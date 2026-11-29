@@ -6488,10 +6488,11 @@ class Acceptance(CompilerCase):
             extern "C" func allow_cleanup() void;
             class Probe {
                 #copy: disabled
-                func deinit() void { unsafe { cleanup(); } }
+                pub func init() {}
+                pub func deinit() void { unsafe { cleanup(); } }
             }
             export "C" func exercise() c_int {
-                var probe = Probe{};
+                var probe = Probe();
                 var callback = [move(probe)]() i32 => 23;
                 var worker = thread.Thread<i32>.spawnOwned(move(callback)) catch { return 1; };
                 unsafe { await_cleanup(); }

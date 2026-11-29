@@ -1,5 +1,5 @@
 package cell
-import (core, opt)
+import (core, meta, opt)
 
 pub class Cell<T: Copyable + Movable> {
     var slot: ?T;
@@ -21,10 +21,18 @@ pub class OnceCell<T: Movable> {
     pub const func get() ?*const T { opt.asPtr<T>(raw slot) }
     pub func getMut() ?*T { opt.asMutPtr<T>(raw slot) }
 
-    pub func set(value: T) ?T {
-        if initializing || core.isSome<T>(raw slot) { return some(move(value)); }
-        slot = some(move(value));
-        null
+    comptime if meta.isCopyable<T>() {
+        pub func set(value: T) ?T {
+            if initializing || core.isSome<T>(raw slot) { return some(move(value)); }
+            slot = some(move(value));
+            null
+        }
+    } else {
+        pub func set(value: move T) ?T {
+            if initializing || core.isSome<T>(raw slot) { return some(move(value)); }
+            slot = some(move(value));
+            null
+        }
     }
 
     pub func take() ?T {
@@ -95,7 +103,11 @@ pub class Lazy<T: Movable, F: Movable> {
     var slot: ?T;
     var factory: F;
     var initializing: bool;
-    pub func init(factory: F) : slot(null), factory(move(factory)), initializing(false) {}
+    comptime if meta.isCopyable<F>() {
+        pub func init(factory: F) : slot(null), factory(move(factory)), initializing(false) {}
+    } else {
+        pub func init(factory: move F) : slot(null), factory(move(factory)), initializing(false) {}
+    }
 
     pub func force() !*const T {
         switch opt.asPtr<T>(raw slot) {
@@ -119,7 +131,13 @@ pub class Lazy<T: Movable, F: Movable> {
 pub class UnsafeCell<T: Movable> {
     #copy: disabled
     var slot: T;
-    func init(value: T) : slot(move(value)) {}
-    pub static func new(value: T) Self { UnsafeCell<T>(move(value)) }
+    comptime if meta.isCopyable<T>() {
+        func init(value: T) : slot(move(value)) {}
+        pub static func new(value: T) Self { UnsafeCell<T>(move(value)) }
+    } else {
+        func init(value: move T) : slot(move(value)) {}
+        pub static func new(value: move T) Self { UnsafeCell<T>(move(value)) }
+    }
+
     pub unsafe func get() *T { raw slot }
 }

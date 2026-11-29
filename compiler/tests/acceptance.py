@@ -5222,6 +5222,31 @@ class Acceptance(CompilerCase):
             }
         """, "3\n3\n3\n8\n10\n20\ntrue\ntrue\n")
 
+    def test_cell_storage_accepts_explicitly_moved_values(self):
+        self.hosted("""
+            import (cell)
+            class Item {
+                #copy: disabled
+                pub var id: i32;
+            }
+            func main() !void {
+                var first = Item{id: 1};
+                var second = Item{id: 2};
+                var once = cell.OnceCell<Item>.new();
+                if once.set(move(first)) != null { panic("initial value rejected"); }
+                var rejected = once.set(move(second)).unwrap();
+                io.println(rejected.id)!;
+                var taken = once.take().unwrap();
+                io.println(taken.id)!;
+                var locked = cell.OnceLock<Item>.new();
+                if locked.set(move(taken)) != null { panic("lock value rejected"); }
+                var unused = locked.set(move(rejected)).unwrap();
+                io.println(unused.id)!;
+                var slot = cell.UnsafeCell<Item>.new(move(unused));
+                io.println(unsafe { (*slot.get()).id })!;
+            }
+        """, "2\n1\n2\n2\n", "-O2")
+
     def test_scope_guard_owns_move_only_callback(self):
         self.hosted("""
             import (mem)

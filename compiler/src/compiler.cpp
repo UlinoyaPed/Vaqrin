@@ -393,6 +393,8 @@ Type *Program::named(std::string name, const File &file, Span span, const Types 
   if (!defs.empty()) {
     auto d = defs.front();
     const auto kind = d.decl->kind;
+    if (d.decl->generator)
+      fail(span, "a generator name denotes a factory; infer its concrete type from a call", "E201");
     if (kind != DeclKind::Alias && kind != DeclKind::Class && kind != DeclKind::Enum &&
         kind != DeclKind::Interface)
       fail(span, "'" + name + "' does not name a type");
@@ -581,6 +583,10 @@ Type *Program::nominal(Definition d, const std::vector<Type *> &args, bool compl
 }
 
 void Program::ensureSized(Type *t, Span span) {
+  if (t->kind == Kind::Generator) {
+    lower(*t->generatorFactory);
+    return;
+  }
   if (t->kind == Kind::Interface) fail(span, "an interface has no by-value representation");
   if ((t->kind != Kind::Class && t->kind != Kind::Enum) || t->filled) return;
   if (t->filling) fail(span, "recursive by-value layout of '" + t->name + "'");
@@ -765,6 +771,12 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
   if (t->kind == Kind::Interface && !isStatic) {
     for (const auto &method : t->def.decl->members)
       if (method.name == name) out.push_back({t->def.file, &method});
+    return out;
+  }
+  if (t->kind == Kind::Generator) {
+    if (!isStatic)
+      for (const auto &method : t->generatorMethods)
+        if (method.name == name) out.push_back({t->def.file, &method});
     return out;
   }
   if (t->kind != Kind::Class) return out;
@@ -965,7 +977,7 @@ void Program::verifyValueParameter(Type *t, ParameterMode mode, Span span) {
 
 bool Program::copyable(Type *t) {
   if (t->kind == Kind::Reference) return t->readOnly;
-  if (t->kind == Kind::Interface) return false;
+  if (t->kind == Kind::Interface || t->kind == Kind::Generator) return false;
   if (t->kind == Kind::Box || t->kind == Kind::Allocation || t->kind == Kind::RawStorage) return false;
   if (t->kind == Kind::Closure)
     return std::ranges::all_of(t->captures, [&](const auto &c) {
@@ -1089,6 +1101,7 @@ bool Program::transferable(Type *t, bool shared) {
 
 bool Program::drops(Type *t) {
   if (t->kind == Kind::Text) return heapAvailable();
+  if (t->kind == Kind::Generator) return true;
   if (t->kind == Kind::Box || t->kind == Kind::Allocation || t->kind == Kind::PatternRemainder) return true;
   if (t->kind == Kind::Closure)
     return std::ranges::any_of(t->captures, [&](const auto &c) { return !c.reference && drops(c.type); });
@@ -1304,16 +1317,39 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     value.second->printAsOperand(output, false);
     instance += '.' + name + '=' + operand;
   }
-  auto *ret = type(decl.type, *d.file, substitutions, values);
-  ensureSized(ret, decl.span);
-  borrowParameter(d, params, ret, owner && !decl.associated);
-  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
-    fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
-         "E290");
   if (auto f = functions.find(instance); f != functions.end()) {
     if (f->second.def.decl != d.decl) fail(decl.span, "duplicate overload '" + id + "'");
     return f->second;
   }
+  Type *item = nullptr, *ret = nullptr;
+  if (decl.generator) {
+    item = type(decl.type, *d.file, substitutions, values);
+    ensureSized(item, decl.span);
+    if (!movable(item) || item == neverTy || generatorBorrowed(item, decl.span, false))
+      fail(decl.type->span, "generator Item must be movable and cannot contain checked or unproven borrows", "E230");
+    for (unsigned i = 0; i < params.size(); ++i)
+      if (generatorBorrowed(params[i], decl.params[i].span))
+        fail(decl.params[i].span, "generator parameter cannot retain checked or unproven borrows", "E230");
+    ret = add(Kind::Generator, StructType::create(context, "vqr.frame." + instance),
+              "generator " + instance);
+    ret->def = d;
+    for (unsigned i = 0; i < ret->generatorMethods.size(); ++i) {
+      auto &method = ret->generatorMethods[i];
+      method.kind = DeclKind::Function;
+      method.span = method.nameSpan = decl.nameSpan;
+      method.name = i == 0 ? "next" : "close";
+      method.visible = true;
+    }
+  } else if (owner && owner->kind == Kind::Generator) {
+    ret = decl.name == "next" ? aggregate(Kind::Optional, {owner->generatorFactory->generatorItem}) : voidTy;
+  } else {
+    ret = type(decl.type, *d.file, substitutions, values);
+    ensureSized(ret, decl.span);
+  }
+  borrowParameter(d, params, ret, owner && !decl.associated);
+  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
+    fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
+         "E290");
   if (decl.external || decl.exported) {
     if (!scalarCAbi()) fail(decl.span, "this target has no C ABI profile", "E290");
     if (hasComptimeParameters(decl) || !decl.generics.empty())
@@ -1369,10 +1405,21 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
       .emplace(instance, FunctionEntry{d, ret, params, std::move(substitutions), std::move(values), fn, owner})
       .first->second;
   entry.cBridge = bridge;
+  if (item) {
+    entry.generatorItem = item;
+    ret->generatorFactory = &entry;
+    auto *next = aggregate(Kind::Optional, {item});
+    auto *resumeType = FunctionType::get(next->ir, {PointerType::getUnqual(context), boolTy->ir}, false);
+    ret->generatorResume = Function::Create(resumeType, GlobalValue::InternalLinkage,
+                                            "vqr.resume." + instance, *module);
+    ret->generatorResume->setDoesNotThrow();
+  }
   return entry;
 }
 
 Type *Program::signature(FunctionEntry &entry) {
+  if (entry.generatorItem)
+    fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))
     fail(entry.def.decl->span, "comptime parameters require a direct call");
   auto types = entry.parameters;
@@ -1385,16 +1432,52 @@ Type *Program::signature(FunctionEntry &entry) {
                    std::move(moveParameters));
 }
 
-void Program::lower(FunctionEntry &entry) {
+void Program::lower(FunctionEntry &entry, bool needBody) {
   if (entry.lowered || entry.lowering) return;
+  auto generatorMethod = entry.owner && entry.owner->kind == Kind::Generator;
+  // Runtime callees only need their declarations while the generator's
+  // concrete layout is being discovered. Delay their bodies so ordinary
+  // mutual call recursion never asks LLVM to lay out an opaque frame.
+  if (!activeGeneratorLayouts.empty() && !entry.generatorItem && !generatorMethod &&
+      !entry.def.decl->external && !entry.def.decl->comptime && !needBody) {
+    pendingGeneratorCallees.push_back(&entry);
+    return;
+  }
   CompileTimings::Scope timer(options.compileTimings, CompileTimings::Lowering);
   entry.lowering = true;
-  if (!entry.def.decl->external)
+  if (entry.generatorItem) {
+    if (activeGeneratorLayouts.size() >= 64)
+      fail(entry.def.decl->span, "generator frame layout does not terminate within the instantiation limit", "E230");
+    activeGeneratorLayouts.push_back(&entry);
+    Body(*this, *entry.def.file, entry.result->generatorResume, voidTy, entry.substitutions)
+        .buildGenerator(entry);
+    activeGeneratorLayouts.pop_back();
+    std::erase_if(deferredStackAlignment, [&](AllocaInst *slot) {
+      if (!slot->getAllocatedType()->isSized()) return false;
+      slot->setAlignment(module->getDataLayout().getPrefTypeAlign(slot->getAllocatedType()));
+      return true;
+    });
+  } else if (generatorMethod) {
+    IRBuilder<> builder(BasicBlock::Create(context, "entry", entry.ir));
+    bool closing = entry.def.decl->name == "close";
+    auto *item = builder.CreateCall(entry.owner->generatorResume, {entry.ir->getArg(0), builder.getInt1(closing)});
+    if (closing) builder.CreateRetVoid();
+    else builder.CreateRet(item);
+  } else if (!entry.def.decl->external) {
     Body(*this, *entry.def.file, entry.ir, entry.result, entry.substitutions, entry.def.decl->comptime,
-         entry.owner)
-        .build(entry);
+         entry.owner).build(entry);
+  }
   entry.lowered = true;
   entry.lowering = false;
+  if (activeGeneratorLayouts.empty() && !drainingGeneratorCallees) {
+    drainingGeneratorCallees = true;
+    while (!pendingGeneratorCallees.empty()) {
+      auto *pending = pendingGeneratorCallees.front();
+      pendingGeneratorCallees.pop_front();
+      lower(*pending);
+    }
+    drainingGeneratorCallees = false;
+  }
 }
 
 std::pair<Type *, Constant *> Program::evaluate(const Ast &node, const File &file, Type *expected,
@@ -2094,6 +2177,8 @@ std::unique_ptr<Module> Program::build() {
     }
   } while (checked < files.size());
   emitGenericInterfaces();
+  if (!deferredStackAlignment.empty())
+    fail({}, "unresolved by-value generator frame layout", "E230");
   if (!options.check && options.emit == "exe" && options.profile == "hosted") {
     auto selected = std::ranges::find(files, true, &File::selected);
     if (selected == files.end()) fail({}, "no entry selected");

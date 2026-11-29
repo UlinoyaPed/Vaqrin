@@ -287,9 +287,11 @@ ValueAt Body::match(const Ast &n, Type *expected) {
     enter();
     int armOwner = -1;
     if (ownerType) {
-      auto *owner = ir.CreateInsertValue(Constant::getNullValue(ownerType->ir), subject.address, 0);
+      Value *owner = Constant::getNullValue(ownerType->ir);
+      if (!generatorItem) owner = ir.CreateInsertValue(owner, subject.address, 0);
       owner = ir.CreateInsertValue(owner, ir.CreateLoad(ir.getInt32Ty(), selection), 1);
       armOwner = bind(" <match remainder>", ownerType, true, owner, arm->span);
+      if (generatorItem) locals[armOwner].patternSubject = subject.address;
     }
     for (unsigned j = 0; j < signature.size(); ++j) {
       auto &[key, t, mode, borrowed, temporary] = signature[j];

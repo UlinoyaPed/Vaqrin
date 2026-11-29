@@ -56,6 +56,12 @@ pub class Vec<T: Movable> {
         move(out)
     }
 
+    pub static func fromIterOwned<I: Movable>(values: move I) !Self {
+        var out = Vec<T>();
+        out.extendOwned(move(values))!;
+        move(out)
+    }
+
     pub const func len() usize { length }
     pub const func capacity() usize { reserved }
     pub const func isEmpty() bool { length == 0 }
@@ -313,6 +319,10 @@ pub class Vec<T: Movable> {
     }
 
     pub func extend<I: Movable + Copyable>(values: I) !void {
+        for item in move(values) { push(move(item))!; }
+    }
+
+    pub func extendOwned<I: Movable>(values: move I) !void {
         for item in move(values) { push(move(item))!; }
     }
 

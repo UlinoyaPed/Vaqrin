@@ -105,7 +105,7 @@ template <bool Reading> class Archive {
     if (++depth > maxDepth) throw InvalidCache{};
     if constexpr (Reading) value = std::make_shared<Node>();
     auto &node = *value;
-    kind(node.kind, NodeKind::Defer);
+    kind(node.kind, NodeKind::Yield);
     fields(node.span, node.text, node.children, node.names, node.parameters, node.type, node.tail, node.bindingSpans);
     kind(node.iterationBinding, IterationBinding::Exclusive);
     --depth;
@@ -121,7 +121,7 @@ template <bool Reading> class Archive {
     fields(value.span, value.nameSpan, value.name, value.type, value.body, value.params, value.generics,
            value.attributes, value.members, value.otherwise, value.initializers, value.visible, value.external,
            value.exported, value.readOnly, value.comptime, value.unsafe, value.associated, value.embed,
-           value.borrowSource);
+           value.borrowSource, value.generator);
     --depth;
   }
 
@@ -254,7 +254,7 @@ SyntaxCache::SyntaxCache(const std::filesystem::path &executable) {
     directory.clear();
     return;
   }
-  compilerKey = "v9\n" + *identity;
+  compilerKey = "v10\n" + *identity;
 }
 
 std::filesystem::path SyntaxCache::entry(const Source &source) const {

@@ -20,7 +20,7 @@
 
 (source_file (identifier) @function . (bracket "("))
 (source_file (keyword "const") . (identifier) @constant)
-(source_file (keyword "func") . (identifier) @function)
+(source_file (keyword ["func" "generator"]) . (identifier) @function)
 (source_file (keyword ["class" "interface" "enum" "type" "error"]) . (identifier) @type)
 ((source_file (identifier) @type.builtin)
  (#match? @type.builtin "^([iu][1-9][0-9]*|isize|usize|f16|f32|f64|bool|char|str|string|void|never|ErrorId|Self|c_int|c_char)$"))
@@ -39,12 +39,12 @@
 ; a binding named ref do not match. Operators/keywords cover expression starts.
 ((source_file
   [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "in" "move"])] .
+   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "ref"))
 ((source_file
   [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "in" "move"])] .
+   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . (identifier) @keyword .
   [(identifier) (keyword "self") (operator "*")])
  (#any-eq? @keyword "ref")
@@ -53,7 +53,7 @@
 ; Raw address expressions accept a place name, self, or an explicit dereference.
 ((source_file
   [(bracket ["(" "[" "{"]) (delimiter ["," ";"])
-   (operator ["=" ":=" "=>" "??"]) (keyword "return")] .
+   (operator ["=" ":=" "=>" "??"]) (keyword ["return" "yield"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "raw"))
 

@@ -94,6 +94,24 @@ func example() void {
         result = self.process(VAQC, "check", "--editor-hints", source)
         self.assertEqual([entry["type"] for entry in json.loads(result.stdout)], ["i32", "ref i32"])
 
+    def test_generator_diagnostics_and_inferred_binding(self):
+        source = self.source("generator.vqr", """
+            generator pair() (i64, i64) { yield (1, 2); }
+            func main() void {
+                var generatorObject = pair();
+                var item = generatorObject.next();
+            }
+        """)
+        result = self.process(VAQC, "check", "--editor-hints", source)
+        types = [entry["type"] for entry in json.loads(result.stdout)]
+        self.assertTrue(types[0].startswith("generator "))
+        self.assertEqual(types[1], "?(i64, i64)")
+        bad = self.source("yield.vqr", "func f() i64 { yield 1; }")
+        result = self.process(VAQC, "check", "--syntax-only", "--diagnostics=json", bad, good=False)
+        diagnostic = json.loads(result.stderr)
+        self.assertEqual(diagnostic["code"], "E231")
+        self.assertIn("only allowed in a generator", diagnostic["message"])
+
     def test_formatter_preserves_expression_roles(self):
         source = self.source("style.vqr", """func main() i32 {
 var n=1+2*3;

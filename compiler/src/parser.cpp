@@ -303,6 +303,30 @@ void Parser::genericParameters(Decl &d) {
   endGeneric();
 }
 
+// Propagate suspension permission only through statement control flow. A
+// block evaluated as an operand cannot suspend a partially evaluated expression.
+void checkYieldContext(const Ast &node, bool generator, bool statement) {
+  if (!node) return;
+  const auto kind = node->kind;
+  if (kind == NodeKind::Yield && (!generator || !statement))
+    fail(node->span, generator ? "yield cannot suspend inside an expression"
+                               : "yield is only allowed in a generator body, outside deferred cleanup and nested functions",
+         "E231");
+  if (generator && kind == NodeKind::Return && !node->children.empty())
+    fail(node->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
+  if (generator && kind == NodeKind::Unary && (node->text == "post!" || node->text == "post?"))
+    fail(node->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
+  const bool ownBody = generator && kind != NodeKind::Lambda && kind != NodeKind::Defer;
+  for (std::size_t i = 0; i < node->children.size(); ++i) {
+    bool nestedStatement = statement &&
+        (kind == NodeKind::Block || (kind == NodeKind::If && i > 0) ||
+         (kind == NodeKind::Switch && i > 0) || kind == NodeKind::Unsafe ||
+         ((kind == NodeKind::For || kind == NodeKind::ForIn) && i + 1 == node->children.size()));
+    checkYieldContext(node->children[i], ownBody, nestedStatement);
+  }
+  checkYieldContext(node->tail, ownBody, statement && (kind == NodeKind::Block || kind == NodeKind::Arm));
+}
+
 Decl Parser::declaration(bool member, bool iface) {
   Nest nesting(*this);
   Decl d{};
@@ -319,21 +343,35 @@ Decl Parser::declaration(bool member, bool iface) {
   }
   d.associated = member && eat("static");
   bool isConst = eat("const");
+  if (atWord("async") && current(1).text == "generator")
+    fail(current().span, "async generators are not supported", "E110");
   bool isOperator = member && eat("operator");
-  if (isOperator || eat("func")) {
+  d.generator = !isOperator && eat("generator");
+  if (d.generator && (member || d.comptime || d.external || d.exported || isConst))
+    fail(d.span, "generators must be native runtime functions declared at package scope", "E110");
+  if (isOperator || d.generator || eat("func")) {
     d.kind = DeclKind::Function;
     d.readOnly = isConst;
     auto n = (isOperator || at("select") || (d.associated && at("new"))) ? take() : name();
     d.name = isOperator ? "operator" + n.text : n.text;
     if (!isOperator) d.nameSpan = n.span;
+    if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     genericParameters(d);
     parameters(d);
+    if (d.generator)
+      for (const auto &param : d.params)
+        if (parameterMode(param.type) == ParameterMode::In || parameterMode(param.type) == ParameterMode::Mut)
+          fail(param.span, "a generator cannot retain an in or mut parameter", "E230");
     if (!(member && n.text == "init" && (at(":") || at("{"))))
       d.type = type();
     else
       d.type = make(NodeKind::TypeName, n.span, "void");
-    if (eatWord("from")) d.borrowSource = at("self") ? take().text : name().text;
+    if (eatWord("from")) {
+      if (d.generator) fail(d.span, "generator items cannot borrow from factory parameters", "E230");
+      d.borrowSource = at("self") ? take().text : name().text;
+    }
     if (eat(":")) {
+      if (d.generator) fail(d.span, "a generator cannot have constructor initializers", "E110");
       do {
         auto field = at("self") ? take() : name();
         require("(");
@@ -345,6 +383,7 @@ Decl Parser::declaration(bool member, bool iface) {
       require(";");
     else {
       d.body = block();
+      checkYieldContext(d.body, d.generator, true);
       eat(";");
     }
     return d;
@@ -641,6 +680,15 @@ Ast Parser::block() {
   auto previous = std::exchange(armExpression, false);
   while (!eat("}")) {
     Ast n;
+    if (at("yield")) {
+      auto start = take();
+      if (atWord("from")) fail(current().span, "yield from is not supported", "E110");
+      auto item = expression();
+      if (at(",")) fail(current().span, "yield a tuple using parentheses", "E110");
+      require(";");
+      block->children.push_back(make(NodeKind::Yield, start.span, "", {item}));
+      continue;
+    }
     if (at("defer")) {
       auto start = take();
       auto action = at("{") ? this->block() : expression();
@@ -988,6 +1036,7 @@ Ast Parser::primary(bool excludeFields) {
     require(")");
     return make(NodeKind::Move, t.span, "", {n});
   }
+  if (at("yield")) fail(t.span, "yield must be a statement in a block", "E110");
   if (eat("return")) {
     auto n = make(NodeKind::Return, t.span);
     if (!at(";") && !at("}") && !at(",")) {
@@ -1127,7 +1176,9 @@ Ast Parser::expression(int minimum, bool excludeFields) {
 
 void show(const Ast &node, unsigned indent) {
   if (!node) return;
-  std::cout << std::string(indent, ' ') << static_cast<int>(node->kind);
+  std::cout << std::string(indent, ' ');
+  if (node->kind == NodeKind::Yield) std::cout << "yield";
+  else std::cout << static_cast<int>(node->kind);
   if (!node->text.empty()) std::cout << ' ' << node->text;
   for (const auto &n : node->names)
     std::cout << ' ' << n;
@@ -1154,7 +1205,7 @@ File parse(const Source &source, std::vector<Token> tokens) {
 void printAst(const File &file) {
   if (!file.package.empty()) std::cout << "package " << file.package << '\n';
   for (const auto &d : file.declarations) {
-    std::cout << d.name << '\n';
+    std::cout << (d.generator ? "generator " : "") << d.name << '\n';
     show(d.body, 2);
   }
 }

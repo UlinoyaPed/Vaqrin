@@ -1,5 +1,6 @@
 #include "compiler_internal.hpp"
 
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/Support/SaveAndRestore.h>
 
 #include <tuple>
@@ -19,6 +20,9 @@ BasicBlock *Body::block(std::string_view name) {
 
 AllocaInst *Body::rawSlot(llvm::Type *t, std::string_view name) {
   IRBuilder<> entry(&fn->getEntryBlock(), fn->getEntryBlock().getFirstInsertionPt());
+  if (!t->isSized())
+    return entry.Insert(new AllocaInst(t, p.module->getDataLayout().getAllocaAddrSpace(), nullptr, Align(1)),
+                        StringRef(name));
   return entry.CreateAlloca(t, nullptr, StringRef(name));
 }
 
@@ -28,8 +32,10 @@ AllocaInst *Body::slot(Type *t, std::string_view name) {
 
 AllocaInst *Body::cleanupOrder() {
   auto *order = rawSlot(ir.getInt32Ty(), "drop.order");
-  IRBuilder<> entry(order->getParent(), std::next(order->getIterator()));
-  entry.CreateStore(ir.getInt32(0), order);
+  if (!generatorItem) {
+    IRBuilder<> entry(order->getParent(), std::next(order->getIterator()));
+    entry.CreateStore(ir.getInt32(0), order);
+  }
   ir.CreateStore(ir.getInt32(0), order);
   return order;
 }
@@ -688,7 +694,9 @@ void Body::drop(Type *t, Value *address) {
 }
 
 void Body::emitDrop(Type *t, Value *address) {
-  if (t->kind == Kind::Text) {
+  if (t->kind == Kind::Generator) {
+    ir.CreateCall(t->generatorResume, {address, ir.getTrue()});
+  } else if (t->kind == Kind::Text) {
     auto *data = ir.CreateLoad(t->ir, address);
     auto *owner = ir.CreateExtractValue(data, 2);
     auto *release = block("text.release"), *last = block("text.last"), *end = block("text.done");
@@ -736,7 +744,7 @@ void Body::emitDrop(Type *t, Value *address) {
     auto methods = p.methods(t, "deinit", false);
     if (!methods.empty()) {
       auto &f = p.function(methods.front(), p.classTypes(t), t);
-      p.lower(f);
+      p.lower(f, evaluating);
       ir.CreateCall(f.ir, {address});
     }
     for (auto f = t->fields.rbegin(); f != t->fields.rend(); ++f)
@@ -800,6 +808,10 @@ void Body::dropLocal(int i) {
 void Body::emitCleanup(int i) {
   const auto &local = locals[i];
   if (!local.deferredCall) {
+    // A suspended owned pattern stores its selector. Reconstruct the
+    // subject address only after the cleanup flag has been cleared.
+    if (local.patternSubject)
+      ir.CreateStore(local.patternSubject, ir.CreateStructGEP(local.type->ir, local.slot, 0));
     drop(local.type, local.slot);
     return;
   }
@@ -808,8 +820,10 @@ void Body::emitCleanup(int i) {
   auto previousLocation = ir.getCurrentDebugLocation();
   setDebug(action.span);
   std::vector<Value *> arguments;
-  for (auto [type, address] : action.arguments)
-    arguments.push_back(ir.CreateLoad(type, address));
+  for (auto [type, address, relative] : action.arguments) {
+    auto *saved = ir.CreateLoad(type, address);
+    arguments.push_back(relative ? ir.CreateGEP(ir.getInt8Ty(), fn->getArg(0), saved) : saved);
+  }
   auto *callee = action.callee;
   if (auto *address = dyn_cast<AllocaInst>(callee))
     callee = ir.CreateLoad(address->getAllocatedType(), address);
@@ -828,8 +842,19 @@ void Body::registerDefer(CallInst *call, Span span, DeferRegistration &registrat
   auto *callee = call->getCalledOperand();
   if (!isa<Function>(callee)) callee = capture(callee, "defer.callee");
   DeferredCall action{call->getFunctionType(), call->getAttributes(), call->getCallingConv(), span, callee, {}};
-  for (auto &argument : call->args())
-    action.arguments.emplace_back(argument->getType(), capture(argument.get(), "defer.argument"));
+  for (auto &argument : call->args()) {
+    auto *value = argument.get();
+    bool relative = false;
+    if (generatorItem && value->getType()->isPointerTy()) {
+      auto *root = getUnderlyingObject(value, 0);
+      relative = isa<AllocaInst>(root);
+      if (relative)
+        value = ir.CreatePtrDiff(ir.getInt8Ty(), value, fn->getArg(0));
+      else if (!isa<Constant>(root))
+        fail(span, "deferred generator borrow requires a relocatable frame slot or static address", "E230");
+    }
+    action.arguments.push_back({value->getType(), capture(value, "defer.argument"), relative});
+  }
   call->eraseFromParent();
 
   auto id = static_cast<int>(locals.size());
@@ -992,6 +1017,8 @@ void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, b
   if (untracked(untracked, value.type))
     fail(span, "deferred calls cannot save pointers, views or other untracked borrows", "E230");
   if (!p.hasReference(value.type)) return;
+  if (generatorItem && value.type->kind != Kind::Reference)
+    fail(span, "a deferred aggregate borrow cannot be relocated in a generator", "E230");
   rejectTemporaryBorrow(value, span);
   if (!value.hasBorrowPayload()) return;
   auto expired = [&](int root) { return root < 0 || locals[root].scope > scope; };
@@ -1006,6 +1033,7 @@ void Body::retainDeferredLocal(int i, std::size_t scope) {
   registerDrop(i, false);
   std::erase(scopes[locals[i].scope], i);
   locals[i].scope = scope;
+  locals[i].relocatedDeferLoan = generatorItem != nullptr;
   scopes[scope].push_back(i);
   registerDrop(i, true);
 }
@@ -1083,7 +1111,7 @@ Value *Body::emitCopy(Type *t, Value *address, Span span) {
       auto methods = p.methods(t, "copy", false);
       if (!methods.empty()) {
         auto &f = p.function(methods.front(), p.classTypes(t), t);
-        p.lower(f);
+        p.lower(f, evaluating);
         return ir.CreateCall(f.ir, {address});
       }
     }
@@ -1209,6 +1237,8 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
     wrapped.noPayload = inner.noPayload;
     return wrapped;
   }
+  if (t->kind == Kind::Generator && v.type->kind == Kind::Generator)
+    fail(span, "different generator factories have different concrete types; use separate bindings", "E201");
   fail(span, "expected '" + t->name + "', found '" + v.type->name + "'", "E201");
 }
 
@@ -1311,6 +1341,12 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
 }
 
 void Body::emitReturn(ValueAt value, Span span) {
+  if (generatorItem) {
+    if (value.type != p.voidTy)
+      fail(span, "a generator ends with 'return;'; use yield to produce an item", "E231");
+    finishGenerator();
+    return;
+  }
   if (value.type == p.neverTy) return;
   if (result == p.neverTy) fail(span, "never function cannot return normally");
   value = coerce(value, result, span);
@@ -1717,6 +1753,12 @@ void Body::statement(const Ast &n) {
 }
 
 void Body::statementContents(const Ast &n, std::size_t bindingScope) {
+  if (n->kind == NodeKind::Yield) {
+    if (!generatorItem)
+      fail(n->span, "yield is only allowed in a generator body, outside deferred cleanup and nested functions", "E231");
+    suspendGenerator(n);
+    return;
+  }
   if (n->kind == NodeKind::Defer) {
     if (evaluating) fail(n->span, "defer is unavailable at compile time", "E220");
     DeferRegistration registration{bindingScope};
@@ -1767,6 +1809,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
                      n->span, bindingScope);
       indexLocal(id, n->bindingSpans[0]);
       recordBorrow(id, v, n->span);
+      if (generatorItem && !writable && !n->children.empty() && p.generatorBorrowed(v.type, n->span))
+        locals[id].staticGeneratorView = generatorStaticView(v, n->span);
       debugLocal(id, n->span);
       if (!n->type)
         hintBinding(n->bindingSpans[0], locals[id].reference ? locals[id].reference : locals[id].type,
@@ -1974,7 +2018,9 @@ ValueAt Body::loop(const Ast &n) {
         leave();
         return neverValue();
       }
-      if (array.type->kind == Kind::Class) {
+      if (array.type->kind == Kind::Generator && array.address && array.borrowed)
+        fail(range->span, "iteration owns its generator; use move(g) or manually call g.next()", "E230");
+      if (array.type->kind == Kind::Class || array.type->kind == Kind::Generator) {
         auto call = std::make_shared<Node>();
         call->kind = NodeKind::Call;
         call->span = n->span;
@@ -1988,7 +2034,8 @@ ValueAt Body::loop(const Ast &n) {
           }
           source = invoke(call, methods, {}, array, array.type);
         }
-        if (source.type->kind != Kind::Class || p.methods(source.type, "next", false).empty())
+        if ((source.type->kind != Kind::Class && source.type->kind != Kind::Generator) ||
+            p.methods(source.type, "next", false).empty())
           fail(n->span, "iterator requires a next() method returning ?Item");
         int i = bind(" <iterator>", source.type, true, read(source, n->span), n->span);
         // Keep an iterator's borrow live across the body and all loop back edges.
@@ -2396,6 +2443,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   case NodeKind::Return: {
     if (deferredCleanup) fail(n->span, "deferred cleanup cannot return from the enclosing function", "E231");
     if (!result) fail(n->span, "return is unavailable in this constant initializer");
+    if (generatorItem && !n->children.empty())
+      fail(n->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
     auto out = n->children.empty() ? voidValue() : expression(n->children[0], result);
     if (live()) emitReturn(out, n->span);
     return neverValue();

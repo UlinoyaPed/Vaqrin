@@ -524,6 +524,10 @@
     "named": false
   },
   {
+    "type": "generator",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },
@@ -610,6 +614,10 @@
   },
   {
     "type": "var",
+    "named": false
+  },
+  {
+    "type": "yield",
     "named": false
   },
   {

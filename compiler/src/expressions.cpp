@@ -152,13 +152,22 @@ Type *Body::hint(const Ast &n) {
     if (callee->kind == NodeKind::Generic) {
       typeArguments = ArrayRef<Ast>(callee->children).drop_front();
       callee = callee->children.front();
-      if (std::ranges::any_of(typeArguments, [](const Ast &argument) {
+    }
+    // Factory calls have a different result than their declared Item. Reuse
+    // the overload solver without executing or lowering argument expressions.
+    auto factoryName = path(callee);
+    if (!factoryName.empty() && findLocal(factoryName.substr(0, factoryName.find('.'))) < 0) {
+      auto defs = p.resolve(file, factoryName, n->span);
+      if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
+        return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
+                      std::nullopt, nullptr, false, nullptr, true).type;
+    }
+    if (std::ranges::any_of(typeArguments, [](const Ast &argument) {
             return argument->kind != NodeKind::TypeName && argument->kind != NodeKind::TypePrefix &&
                    argument->kind != NodeKind::TypeArray && argument->kind != NodeKind::TypeTuple &&
                    argument->kind != NodeKind::TypeFunction && argument->kind != NodeKind::Name;
-          }))
-        return nullptr;
-    }
+        }))
+      return nullptr;
     auto canHint = [&](const Decl &definition) {
       return definition.generics.size() == typeArguments.size() && !hasComptimeParameters(definition) &&
              std::ranges::none_of(definition.generics, &Parameter::comptime);
@@ -167,6 +176,8 @@ Type *Body::hint(const Ast &n) {
       auto types = declaring ? p.classTypes(declaring) : Types{};
       for (unsigned i = 0; i < typeArguments.size(); ++i)
         types[definition.decl->generics[i].name] = parseType(typeArguments[i]);
+      if (definition.decl->generator || (declaring && declaring->kind == Kind::Generator))
+        return p.function(definition, types, declaring).result;
       return p.type(definition.decl->type, *definition.file, types,
                     declaring ? declaring->comptimeArguments : Constants{});
     };
@@ -174,7 +185,7 @@ Type *Body::hint(const Ast &n) {
       auto source = callee->children[0];
       auto *receiver = hint(source);
       if (receiver && receiver->kind == Kind::Optional && callee->text == "unwrap") return receiver->parts[0];
-      if (receiver && receiver->kind == Kind::Class) {
+      if (receiver && (receiver->kind == Kind::Class || receiver->kind == Kind::Generator)) {
         int i = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
         bool writable = i < 0 || locals[i].writable;
         Definition method{};
@@ -291,6 +302,10 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
     auto &g = p.global(defs[0]);
     return {g.type, nullptr, g.ir, !defs[0].decl->readOnly, -1, true};
   }
+  if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &definition) {
+        return definition.decl->generator;
+      }))
+    fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty()) {
     if (defs[0].decl->unsafe || defs[0].decl->comptime || hasComptimeParameters(*defs[0].decl))
       fail(n->span, "unsafe and comptime functions require a direct call");
@@ -298,7 +313,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
         !defs[0].decl->external && !defs[0].decl->exported)
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
     auto &f = p.function(defs[0]);
-    p.lower(f);
+    p.lower(f, evaluating);
     return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
   }
   if (defs.size() > 1) fail(n->span, "overloaded name requires a call with arguments");
@@ -416,6 +431,10 @@ ValueAt Body::member(const Ast &n) {
         auto &g = p.global(full[0]);
         return {g.type, nullptr, g.ir, !full[0].decl->readOnly, -1, true};
       }
+      if (!full.empty() && std::ranges::all_of(full, [](const Definition &definition) {
+            return definition.decl->generator;
+          }))
+        fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
       if (full.size() == 1 && full[0].decl->kind == DeclKind::Function && full[0].decl->generics.empty()) {
         if (full[0].decl->unsafe || full[0].decl->comptime || hasComptimeParameters(*full[0].decl))
           fail(n->span, "function requires a direct call");
@@ -423,7 +442,7 @@ ValueAt Body::member(const Ast &n) {
             !full[0].decl->external && !full[0].decl->exported)
           indexSymbol(n->span, full[0].decl->nameSpan, false);
         auto &f = p.function(full[0]);
-        p.lower(f);
+        p.lower(f, evaluating);
         return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
       }
       fail(n->span, "unresolved imported symbol '" + basePath + "." + n->text + "'");
@@ -599,6 +618,8 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     if (reference && reference->kind == Kind::Reference)
       fail(n->span, "use toRaw() to convert a safe reference", "E230");
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
+    if (generatorItem && (v.local >= 0 || v.origin.root >= 0))
+      fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
     return asPointer(v, n->span);
   }
   if (op == "*") {
@@ -607,6 +628,8 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
   if (op == "post!" || op == "post?") {
     if (deferredCleanup)
       fail(n->span, "deferred cleanup cannot propagate; handle the result or absence locally", "E231");
+    if (generatorItem)
+      fail(n->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
     const bool optional = op == "post?";
     Type *emptyChannel = nullptr;
     if (optional) {
@@ -1115,7 +1138,8 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
 }
 
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
-                     std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer) {
+                     std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
+                     bool typeOnly) {
   struct Candidate {
     Definition definition;
     Types substitutions;
@@ -1375,9 +1399,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   };
   for (auto &a : candidates)
     if (std::ranges::none_of(candidates, [&](const auto &b) { return better(b, a); })) {
+      if (best && typeOnly) return {};
       if (best) fail(n->span, "ambiguous overload", "E202");
       best = &a;
     }
+  if (!best && typeOnly) return {};
   if (!best) {
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
@@ -1394,7 +1420,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
-  if (auto *hints = p.options.editorHints; hints && hints->workspace && !classType &&
+  if (auto *hints = p.options.editorHints; !typeOnly && hints && hints->workspace && !classType &&
       !best->definition.file->standard && !d.external && !d.exported && d.name != "main") {
     auto callee = n->children.front();
     if (callee->kind == NodeKind::Generic) callee = callee->children.front();
@@ -1419,6 +1445,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (delegation && entry && entry->lowering) fail(n->span, "cyclic constructor delegation");
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
+  if (typeOnly) return {returnType};
   if (defer && (returnType != p.voidTy || d.comptime))
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
@@ -1437,6 +1464,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       fail(n->span, "this method requires the concrete interface implementation");
   }
   if ((d.external || d.unsafe) && !unsafeDepth) fail(n->span, "this call requires an unsafe block", "E240");
+  if (evaluating && (d.generator || (declaring && declaring->kind == Kind::Generator)))
+    fail(n->span, "generator factories and operations are unavailable during compile-time evaluation", "E220");
   if (evaluating && d.external)
     fail(n->span, "external calls are unavailable during compile-time evaluation", "E220");
   std::vector<Value *> values;
@@ -1556,7 +1585,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   for (auto i : transfers)
     setAlive(i, false);
-  if (entry) p.lower(*entry);
+  if (entry) p.lower(*entry, evaluating);
   if (d.comptime && !evaluating) {
     std::vector<Constant *> constants;
     for (auto *v : values) {
@@ -2177,7 +2206,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       if (reference && reference->kind == Kind::Reference) {
         auto borrowed = expression(base, reference);
         if (!live()) return neverValue();
-        return asPointer(dereference(borrowed, n->span), n->span);
+        auto location = dereference(borrowed, n->span);
+        if (generatorItem && (location.local >= 0 || location.origin.root >= 0))
+          fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
+        return asPointer(location, n->span);
       }
     }
     auto v = expression(base);
@@ -2260,7 +2292,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         fail(callee->span, "Box payload method calls require explicit dereference", "E230");
       if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
         v = dereference(v, n->span, true);
-      if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface)
+      if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
         fail(n->span, "unknown method '" + member + "'");
       if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);
       requireInit(v, n->span);

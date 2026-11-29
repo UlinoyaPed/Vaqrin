@@ -51,3 +51,30 @@ import ()
 ---
 
 (source_file)
+
+==================
+Generator and yield keywords
+==================
+pub generator pairs() (i64, i64) { yield (1, 2); }
+---
+
+(source_file
+  (keyword)
+  (keyword)
+  (identifier)
+  (bracket)
+  (bracket)
+  (bracket)
+  (identifier)
+  (delimiter)
+  (identifier)
+  (bracket)
+  (bracket)
+  (keyword)
+  (bracket)
+  (number)
+  (delimiter)
+  (number)
+  (bracket)
+  (delimiter)
+  (bracket))

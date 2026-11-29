@@ -55,7 +55,8 @@ enum class NodeKind {
   TypeTuple,
   TypePrefix,
   TypeFunction,
-  Defer
+  Defer,
+  Yield
 };
 
 struct Node;
@@ -116,6 +117,7 @@ struct Decl {
   bool unsafe = false;
   bool associated = false;
   bool embed = false;
+  bool generator = false;
   std::string borrowSource;
 };
 

@@ -237,6 +237,10 @@
         },
         {
           "type": "STRING",
+          "value": "generator"
+        },
+        {
+          "type": "STRING",
           "value": "class"
         },
         {
@@ -286,6 +290,10 @@
         {
           "type": "STRING",
           "value": "return"
+        },
+        {
+          "type": "STRING",
+          "value": "yield"
         },
         {
           "type": "STRING",

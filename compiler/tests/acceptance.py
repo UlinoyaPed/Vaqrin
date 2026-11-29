@@ -5222,6 +5222,36 @@ class Acceptance(CompilerCase):
             }
         """, "3\n3\n3\n8\n10\n20\ntrue\ntrue\n")
 
+    def test_once_lock_consumes_move_only_factory(self):
+        self.hosted("""
+            import (cell)
+            error Attempt { Failed }
+            class Item {
+                #copy: disabled
+                pub var id: i32;
+                pub func deinit() void { io.println(id) catch {}; }
+            }
+            func main() !void {
+                var once = cell.OnceLock<i32>.new();
+                var first = Item{id: 1};
+                var rejected = [move(first)]() !i32 => {
+                    io.println(first.id + 10)!;
+                    Attempt.Failed
+                };
+                const fallback: i32 = 0;
+                once.getOrTryInitOwned(move(rejected)) catch (reason) {
+                    if reason != Attempt.Failed { panic("unexpected error"); }
+                    raw fallback
+                };
+                var second = Item{id: 2};
+                var accepted = [move(second)]() i32 => second.id + 20;
+                io.println(unsafe { *once.getOrInitOwned(move(accepted)) })!;
+                var third = Item{id: 3};
+                var unused = [move(third)]() i32 => third.id + 30;
+                io.println(unsafe { *once.getOrInitOwned(move(unused)) })!;
+            }
+        """, "11\n1\n2\n22\n3\n22\n", "-O2")
+
     def test_cell_storage_accepts_explicitly_moved_values(self):
         self.hosted("""
             import (cell)

@@ -57,7 +57,7 @@ pub class CondVar {
     }
 }
 
-pub func waitUntil<T, F>(condition: *const CondVar, guard: move MutexGuard<T>, pred: F) !MutexGuard<T> {
+pub func waitUntil<T, F: Copyable>(condition: *const CondVar, guard: move MutexGuard<T>, pred: F) !MutexGuard<T> {
     while !pred(guard.get()) { guard = condition.wait<T>(move(guard))!; }
     move(guard)
 }
@@ -70,7 +70,7 @@ pub class Once {
     func init() : cell(cell.OnceLock<bool>.new()) {}
     pub static func new() Self { Once() }
 
-    pub func callOnce<F: Movable>(callback: F) !void {
+    pub func callOnce<F: Movable + Copyable>(callback: F) !void {
         var initialize = [move(callback)]() !bool => {
             var outcome: !void = move(callback)();
             outcome!;

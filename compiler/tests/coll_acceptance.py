@@ -41,6 +41,28 @@ class ContainerAcceptance(CompilerCase):
         """)
         self.assertEqual(sorted(map(int, output)), [1, 2, 3, 4, 5])
 
+    def test_owned_container_entry_points_require_explicit_transfer(self):
+        for name, operation in (
+            ("insert", "queue.insert(0, item)!;"),
+            ("replace", "var previous = queue.replace(0, item);"),
+            ("tree", "var scan = coll.BTreeMap<i32, Item>.intoIter(tree);"),
+            ("deque", "var scan = coll.VecDeque<Item>.intoIter(queue);"),
+            ("list", "var scan = coll.LinkedList<Item>.intoIter(list);"),
+        ):
+            with self.subTest(operation=name):
+                entry = self.source(name + "/main.vqr", """
+                    import (coll)
+                    class Item { #copy: disabled; pub var id: i32; }
+                    func less(a, b: *const i32) bool { unsafe { *a < *b } }
+                    func check() !void {
+                        var item = Item{id: 1};
+                        var queue = coll.VecDeque<Item>();
+                        var list = coll.LinkedList<Item>();
+                        var tree = coll.BTreeMap<i32, Item>.withComparator(less);
+                """ + operation + "\n}")
+                rejected = self.process(VAQC, "check", entry, good=False)
+                self.assertIn(b"move parameter requires", rejected.stderr)
+
     def test_vec_checked_slice_keeps_owner_live(self):
         prelude = """
             import (coll)

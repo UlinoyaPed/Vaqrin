@@ -21,8 +21,8 @@ if "debug_hover_frames" not in globals():
 if "read_packet" not in globals():
     from protocol import read_packet
 
-KEYWORDS = """package import as pub var const comptime func class interface enum error type
-static operator embed self extern export unsafe return break continue if else switch
+KEYWORDS = """package import as pub var const comptime func generator class interface enum error type
+static operator embed self extern export unsafe return yield break continue if else switch
 select for in move new catch defer true false null ref""".split()
 CONTEXTUAL_KEYWORDS = ("from", "let", "mut", "raw", "while")
 TYPES = """bool char str string void never ErrorId Self isize usize c_int c_char
@@ -35,7 +35,8 @@ IMPORT_ITEM = re.compile(rf"\s*({IDENT}(?:\s*/\s*{IDENT})*)(?:\s+as\s+({IDENT}))
 PACKAGE = re.compile(rf"\s*package\s+({IDENT})")
 ERROR = re.compile(r"^(.*):(\d+):(\d+): error\[([^]]+)\]: (.+(?:\n  candidate [^\n]+)*)$", re.M)
 GLOBAL_ERROR = re.compile(r"^vaqc: error\[([^]]+)\]: (.+)$", re.M)
-KINDS = {"func": 3, "class": 7, "interface": 8, "enum": 13, "error": 13, "type": 7, "const": 21, "var": 6}
+CALLABLES = {"func", "generator"}
+KINDS = {"func": 3, "generator": 3, "class": 7, "interface": 8, "enum": 13, "error": 13, "type": 7, "const": 21, "var": 6}
 DECLARED_TYPES = {"class", "interface", "enum", "error", "type"}
 
 
@@ -265,7 +266,7 @@ class SourceIndex:
         return self.text[start:finish].strip()
 
     def parse_declarations(self):
-        heads = re.compile(rf"\b(func|class|interface|enum|error|type)\s+(?:C\s+)?({IDENT})")
+        heads = re.compile(rf"\b(func|generator|class|interface|enum|error|type)\s+(?:C\s+)?({IDENT})")
         for match in heads.finditer(self.code):
             kind, name = match.groups()
             start = match.start(2)
@@ -277,7 +278,7 @@ class SourceIndex:
                 continue
             owner = self.owner(start)
             scope = self.scope(start)
-            if kind == "func" and scope and not owner:
+            if kind in CALLABLES and scope and not owner:
                 continue
             body = re.search(r"[{;\r\n]", self.code[match.end():])
             finish = match.end() + body.start() if body else len(self.code)
@@ -292,7 +293,7 @@ class SourceIndex:
                     bracket += 1
             result = ""
             params = []
-            if kind == "func" and self.code[bracket:bracket + 1] == "(":
+            if kind in CALLABLES and self.code[bracket:bracket + 1] == "(":
                 close = matching_delimiter(self.code, bracket, "(", ")")
                 terminator = re.search(r"[{;\r\n]", self.code[close + 1:])
                 finish = close + 1 + terminator.start() if terminator else len(self.code)
@@ -304,13 +305,14 @@ class SourceIndex:
                 public |= bool(outer and outer.kind == "interface")
             signature = self.text[line + modifiers.start(1):finish].strip()
             labels = tuple(f"{modifier}{name}: {type_name}" for _, name, modifier, type_name in params)
-            if kind == "func" and self.code[bracket:bracket + 1] == "(":
+            if kind in CALLABLES and self.code[bracket:bracket + 1] == "(":
                 head = " ".join(self.text[line + modifiers.start(1):bracket].split())
                 signature = f"{head}({', '.join(labels)})" + (f" {result}" if result else "")
             result_type = re.sub(rf"\s+from\s+{IDENT}$", "", result)
-            symbol = Symbol(self.file, name, kind, start, match.end(), signature, owner=owner, type=result_type,
+            symbol = Symbol(self.file, name, kind, start, match.end(), signature, owner=owner,
+                            type=result_type if kind != "generator" else "",
                             public=public, type_parameters=type_parameters,
-                            declaration_only=kind == "func" and finish not in self.scopes,
+                            declaration_only=kind in CALLABLES and finish not in self.scopes,
                             parameters=labels,
                             initializer=self.initializer(bracket + 1)
                             if kind == "type" and self.code[bracket:bracket + 1] == "=" else "")
@@ -323,7 +325,7 @@ class SourceIndex:
                     if match_impl:
                         symbol.implements = tuple(part.strip() for part in match_impl[1].split(","))
                 self.classes.append(symbol)
-            if finish in self.scopes and kind == "func":
+            if finish in self.scopes and kind in CALLABLES:
                 for position, name, _, type_name in params:
                     p_start = bracket + 1 + position
                     self.symbols.append(Symbol(self.file, name, "var", p_start, p_start + len(name), type_name,
@@ -659,7 +661,7 @@ class Server:
 
         detail = substitute(symbol.detail)
         if arguments and len(arguments) == len(symbol.type_parameters):
-            generic = re.search(rf"\bfunc\s+{re.escape(symbol.name)}\s*<", symbol.detail)
+            generic = re.search(rf"\b(?:func|generator)\s+{re.escape(symbol.name)}\s*<", symbol.detail)
             if generic:
                 end = matching_delimiter(symbol.detail, generic.end() - 1, "<", ">")
                 detail = symbol.detail[:generic.end()] + ", ".join(arguments) + substitute(symbol.detail[end:])
@@ -765,7 +767,7 @@ class Server:
             if mode == "hover":
                 target = targets[0]
                 tail = token.end() + len(model.code[token.end():]) - len(model.code[token.end():].lstrip())
-                if target.kind == "func" and model.code[tail:tail + 1] == "<":
+                if target.kind in CALLABLES and model.code[tail:tail + 1] == "<":
                     end = matching_delimiter(model.code, tail, "<", ">")
                     if end < len(model.code) and model.code[end + 1:].lstrip().startswith("("):
                         args = generic_arguments(model.code[tail + 1:end])
@@ -899,7 +901,7 @@ class Server:
         name, qualifier, generics, start = head
         signatures = []
         for item in self.resolve(model, start, name, qualifier):
-            if item.kind == "func":
+            if item.kind in CALLABLES:
                 if item.file == model.file and item.start == start:
                     continue
                 if len(generics) <= len(item.type_parameters):
@@ -1007,7 +1009,7 @@ class Server:
         items = {name: {"label": name, "kind": kind} for name, kind in entries.items()}
         for symbol in reversed(candidates):
             item = {"label": symbol.name, "kind": KINDS[symbol.kind]}
-            if symbol.kind == "func":
+            if symbol.kind in CALLABLES:
                 item["detail"] = symbol.detail
             items[symbol.name] = item
         suffix = re.match(r"\w*", model.code[offset:]).end()

@@ -150,3 +150,9 @@ arm-none-eabi-objcopy -O binary build/firmware.elf build/firmware.bin
 ```
 
 验收对固件检查向量表地址和未定义符号。板上启动、MMIO 实际行为以及 Windows/macOS 宿主链接和调试仍需相应平台环境验证。
+
+## 同步生成器 lowering
+
+`generator.cpp` 生成拥有型工厂和共享的恢复与关闭入口。函数实例分别记录工厂的具体结果类型与声明的 Item。恢复 CFG 按暂停点分派，跨恢复的 SSA 值转存到帧字段。清理复用作用域 drop 顺序及活动标记。编译器保存帧内 defer 动态投影的相对位置，关闭时按当前帧地址重建。
+
+`ctest --test-dir build/host -R vaqc-generator-acceptance --output-on-failure` 运行定向验收。纯数值用例生成 Thumb IR 与目标对象，通过 LLVM verifier 检查并使用 LLD 离线链接。

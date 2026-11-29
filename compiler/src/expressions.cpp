@@ -44,7 +44,7 @@ Type *standaloneLambdaType(Program &p, const Ast &n, Resolve resolve) {
   auto signature = lambdaAnnotations(n, nullptr, resolve);
   // Borrow-return contracts can depend on the expected callable. Do
   // not guess a source or an environment-backed closure type.
-  if (p.hasReference(signature.result) || p.readonlyView(signature.result)) return nullptr;
+  if (p.hasReference(signature.result) || p.checkedViewResult(signature.result)) return nullptr;
   signature.parameters.push_back(signature.result);
   return p.aggregate(Kind::Function, signature.parameters, 0, false, std::move(signature.moves));
 }
@@ -152,13 +152,22 @@ Type *Body::hint(const Ast &n) {
     if (callee->kind == NodeKind::Generic) {
       typeArguments = ArrayRef<Ast>(callee->children).drop_front();
       callee = callee->children.front();
-      if (std::ranges::any_of(typeArguments, [](const Ast &argument) {
+    }
+    // Factory calls have a different result than their declared Item. Reuse
+    // the overload solver without executing or lowering argument expressions.
+    auto factoryName = path(callee);
+    if (!factoryName.empty() && findLocal(factoryName.substr(0, factoryName.find('.'))) < 0) {
+      auto defs = p.resolve(file, factoryName, n->span);
+      if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
+        return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
+                      std::nullopt, nullptr, false, nullptr, true).type;
+    }
+    if (std::ranges::any_of(typeArguments, [](const Ast &argument) {
             return argument->kind != NodeKind::TypeName && argument->kind != NodeKind::TypePrefix &&
                    argument->kind != NodeKind::TypeArray && argument->kind != NodeKind::TypeTuple &&
                    argument->kind != NodeKind::TypeFunction && argument->kind != NodeKind::Name;
-          }))
-        return nullptr;
-    }
+        }))
+      return nullptr;
     auto canHint = [&](const Decl &definition) {
       return definition.generics.size() == typeArguments.size() && !hasComptimeParameters(definition) &&
              std::ranges::none_of(definition.generics, &Parameter::comptime);
@@ -167,6 +176,8 @@ Type *Body::hint(const Ast &n) {
       auto types = declaring ? p.classTypes(declaring) : Types{};
       for (unsigned i = 0; i < typeArguments.size(); ++i)
         types[definition.decl->generics[i].name] = parseType(typeArguments[i]);
+      if (definition.decl->generator || (declaring && declaring->kind == Kind::Generator))
+        return p.function(definition, types, declaring).result;
       return p.type(definition.decl->type, *definition.file, types,
                     declaring ? declaring->comptimeArguments : Constants{});
     };
@@ -174,7 +185,7 @@ Type *Body::hint(const Ast &n) {
       auto source = callee->children[0];
       auto *receiver = hint(source);
       if (receiver && receiver->kind == Kind::Optional && callee->text == "unwrap") return receiver->parts[0];
-      if (receiver && receiver->kind == Kind::Class) {
+      if (receiver && (receiver->kind == Kind::Class || receiver->kind == Kind::Generator)) {
         int i = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
         bool writable = i < 0 || locals[i].writable;
         Definition method{};
@@ -291,6 +302,10 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
     auto &g = p.global(defs[0]);
     return {g.type, nullptr, g.ir, !defs[0].decl->readOnly, -1, true};
   }
+  if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &definition) {
+        return definition.decl->generator;
+      }))
+    fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty()) {
     if (defs[0].decl->unsafe || defs[0].decl->comptime || hasComptimeParameters(*defs[0].decl))
       fail(n->span, "unsafe and comptime functions require a direct call");
@@ -298,7 +313,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
         !defs[0].decl->external && !defs[0].decl->exported)
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
     auto &f = p.function(defs[0]);
-    p.lower(f);
+    p.lower(f, evaluating);
     return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
   }
   if (defs.size() > 1) fail(n->span, "overloaded name requires a call with arguments");
@@ -416,6 +431,10 @@ ValueAt Body::member(const Ast &n) {
         auto &g = p.global(full[0]);
         return {g.type, nullptr, g.ir, !full[0].decl->readOnly, -1, true};
       }
+      if (!full.empty() && std::ranges::all_of(full, [](const Definition &definition) {
+            return definition.decl->generator;
+          }))
+        fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
       if (full.size() == 1 && full[0].decl->kind == DeclKind::Function && full[0].decl->generics.empty()) {
         if (full[0].decl->unsafe || full[0].decl->comptime || hasComptimeParameters(*full[0].decl))
           fail(n->span, "function requires a direct call");
@@ -423,16 +442,17 @@ ValueAt Body::member(const Ast &n) {
             !full[0].decl->external && !full[0].decl->exported)
           indexSymbol(n->span, full[0].decl->nameSpan, false);
         auto &f = p.function(full[0]);
-        p.lower(f);
+        p.lower(f, evaluating);
         return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
       }
       fail(n->span, "unresolved imported symbol '" + basePath + "." + n->text + "'");
     }
   }
   ValueAt v;
-  if (constructing && base->kind == NodeKind::Name && base->text == "self")
-    v = {locals[findLocal("self")].type, fn->getArg(0)};
-  else
+  if (constructing && base->kind == NodeKind::Name && base->text == "self") {
+    auto *receiver = locals[findLocal("self")].type;
+    v = {owner, nullptr, fn->getArg(0), !receiver->readOnly, -1, true};
+  } else
     v = expression(base);
   if (v.type == p.neverTy) return v;
   if (v.type->kind == Kind::Box)
@@ -440,7 +460,7 @@ ValueAt Body::member(const Ast &n) {
   if (!v.borrowed && p.drops(v.type))
     fail(n->span, "bind a resource-owning temporary before projecting one of its fields", "E290");
   if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
-    v = dereference(v, n->span);
+    v = dereference(v, n->span, true);
   p.ensureSized(v.type, n->span);
   if (v.type->kind == Kind::Tuple) {
     auto index = tupleIndex(v.type);
@@ -527,6 +547,22 @@ ValueAt Body::index(const Ast &n) {
   if (n->kind == NodeKind::Index) {
     auto *i = bound(n->children[1], false);
     if (!i) return neverValue();
+    Borrow origin;
+    if (t->kind == Kind::Array) {
+      origin = v.origin;
+    } else if (t->readOnly && v.origin.checkedView && v.origin.root >= 0 && !v.origin.raw) {
+      // Scoped view inputs also accept ordinary slice descriptors. Their
+      // parameter slots do not prove the lifetime of the storage underneath.
+      auto isViewInput = [&](int root) {
+        const auto &source = locals[root];
+        return source.reference && source.origin.checkedView && source.origin.root == root;
+      };
+      if (!isViewInput(v.origin.root) &&
+          (!v.origin.alternatives || std::ranges::none_of(*v.origin.alternatives, isViewInput))) {
+        origin = v.origin;
+        origin.checkedView = false; // The element is a regular scalar place.
+      }
+    }
     return {element,
             nullptr,
             offset(i),
@@ -534,7 +570,7 @@ ValueAt Body::index(const Ast &n) {
             t->kind == Kind::Array ? v.local : -1,
             true,
             v.temporaryBorrow,
-            t->kind == Kind::Array ? v.origin : Borrow{}};
+            std::move(origin)};
   }
   Value *lo = zero, *hi = count;
   if (n->children.size() > 1) {
@@ -582,6 +618,8 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     if (reference && reference->kind == Kind::Reference)
       fail(n->span, "use toRaw() to convert a safe reference", "E230");
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
+    if (generatorItem && (v.local >= 0 || v.origin.root >= 0))
+      fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
     return asPointer(v, n->span);
   }
   if (op == "*") {
@@ -590,6 +628,8 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
   if (op == "post!" || op == "post?") {
     if (deferredCleanup)
       fail(n->span, "deferred cleanup cannot propagate; handle the result or absence locally", "E231");
+    if (generatorItem)
+      fail(n->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
     const bool optional = op == "post?";
     Type *emptyChannel = nullptr;
     if (optional) {
@@ -878,20 +918,14 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   merge(other ? std::vector{initial, initialized} : std::vector<std::vector<bool>>{initial}, initial.size());
   Borrow origin = v.origin;
   const bool reference = p.hasReference(inner);
-  bool borrowPayload = reference && v.hasBorrowPayload();
+  const bool view = p.optionalReadonlyView(v.type);
+  bool borrowPayload = (reference || view) && v.hasBorrowPayload();
   if (other) {
-    if (reference) mergeValueBorrow(origin, borrowPayload, alt, n->span);
+    if (reference || view) mergeValueBorrow(origin, borrowPayload, alt, n->span);
     else if (!(v.origin == alt.origin)) origin = {};
   }
-  return {inner,
-          phi,
-          nullptr,
-          false,
-          -1,
-          false,
-          v.temporaryBorrow || alt.temporaryBorrow,
-          origin,
-          reference && !borrowPayload};
+  return trackView({inner, phi, nullptr, false, -1, false,
+                    v.temporaryBorrow || alt.temporaryBorrow, origin, reference && !borrowPayload}, n->span);
 }
 
 ValueAt Body::castNumber(Type *to, const Ast &arg, Span span) {
@@ -949,8 +983,9 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
       target = target->parts[0];
     auto value = expression(n->children[1], target && target->kind == kind ? target->parts[0] : nullptr);
     if (!live()) return neverValue();
-    rejectViewEscape(value, n->span);
-    auto wrapped = wrap(p.aggregate(kind, {value.type}), read(value, n->span), true);
+    auto *wrappedType = p.aggregate(kind, {value.type});
+    if (!p.optionalReadonlyView(wrappedType)) rejectViewEscape(value, n->span);
+    auto wrapped = wrap(wrappedType, read(value, n->span), true);
     wrapped.temporaryBorrow = value.temporaryBorrow;
     wrapped.origin = value.origin;
     wrapped.noPayload = value.noPayload;
@@ -1103,7 +1138,8 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
 }
 
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
-                     std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer) {
+                     std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
+                     bool typeOnly) {
   struct Candidate {
     Definition definition;
     Types substitutions;
@@ -1363,9 +1399,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   };
   for (auto &a : candidates)
     if (std::ranges::none_of(candidates, [&](const auto &b) { return better(b, a); })) {
+      if (best && typeOnly) return {};
       if (best) fail(n->span, "ambiguous overload", "E202");
       best = &a;
     }
+  if (!best && typeOnly) return {};
   if (!best) {
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
@@ -1382,7 +1420,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
-  if (auto *hints = p.options.editorHints; hints && hints->workspace && !classType &&
+  if (auto *hints = p.options.editorHints; !typeOnly && hints && hints->workspace && !classType &&
       !best->definition.file->standard && !d.external && !d.exported && d.name != "main") {
     auto callee = n->children.front();
     if (callee->kind == NodeKind::Generic) callee = callee->children.front();
@@ -1407,10 +1445,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (delegation && entry && entry->lowering) fail(n->span, "cyclic constructor delegation");
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
+  if (typeOnly) return {returnType};
   if (defer && (returnType != p.voidTy || d.comptime))
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
-  const bool viewResult = borrowFrom >= 0 && p.readonlyView(returnType);
+  const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   Borrow returnOrigin{};
   bool returnTemporary = false;
   if (dynamic) {
@@ -1425,10 +1464,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       fail(n->span, "this method requires the concrete interface implementation");
   }
   if ((d.external || d.unsafe) && !unsafeDepth) fail(n->span, "this call requires an unsafe block", "E240");
+  if (evaluating && (d.generator || (declaring && declaring->kind == Kind::Generator)))
+    fail(n->span, "generator factories and operations are unavailable during compile-time evaluation", "E220");
   if (evaluating && d.external)
     fail(n->span, "external calls are unavailable during compile-time evaluation", "E220");
   std::vector<Value *> values;
   Value *callee = entry ? entry->ir : nullptr;
+  const bool scopedReceiver = receiver && receiver->type->kind == Kind::Class && receiver->type->scopedBorrow;
   if (receiver) {
     checkAccess(*receiver, !d.readOnly, n->span);
     if (borrowFrom == 0) {
@@ -1442,7 +1484,17 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       returnOrigin.raw = false;
       returnTemporary = receiver->temporaryBorrow;
     }
-    auto *address = asPointer(*receiver, n->span).value;
+    Value *address;
+    if (scopedReceiver) {
+      // Pass the physical slot for this synchronous const call only. Do not
+      // construct a source-level raw pointer to a reference-bearing record.
+      if (defer || receiver->local < 0 || receiver->address != locals[receiver->local].slot)
+        fail(n->span, "a scoped borrow method requires a whole bound receiver and a direct call", "E230");
+      requireInit(*receiver, n->span);
+      address = receiver->address;
+    } else {
+      address = asPointer(*receiver, n->span).value;
+    }
     if (dynamic) {
       auto *table = ir.CreateExtractValue(address, 1);
       if (!d.generics.empty() || hasComptimeParameters(d)) {
@@ -1473,7 +1525,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     // The receiver has already been evaluated. Keep its storage alive while
     // arguments are evaluated, but allow nested reads until the call starts.
     auto loan = *receiver;
-    if (loan.origin.root < 0) loan.origin.root = loan.local;
+    if (scopedReceiver && !locals[loan.local].reference) loan.origin = {loan.local};
+    else if (loan.origin.root < 0) loan.origin.root = loan.local;
     if (loan.origin.root >= 0) {
       loan.type = p.reference(loan.type, true);
       loan.temporaryBorrow = false; // The reservation ends within this full expression.
@@ -1532,7 +1585,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   for (auto i : transfers)
     setAlive(i, false);
-  if (entry) p.lower(*entry);
+  if (entry) p.lower(*entry, evaluating);
   if (d.comptime && !evaluating) {
     std::vector<Constant *> constants;
     for (auto *v : values) {
@@ -1626,7 +1679,7 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     }
     if (!initializer) fail(n->span, "missing initializer for '" + f.decl->name + "'");
     auto v = f.type->kind == Kind::Reference
-                 ? borrow(expression(initializer), f.type, initializer->span, false)
+                 ? borrowExpression(initializer, f.type)
                  : expression(initializer, f.type);
     if (!live()) {
       leave();
@@ -1786,7 +1839,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected) {
     body.locals[id].origin.checkedView = p.scopedViewInput(signature[i]);
   }
   auto source = result ? p.functionBorrow(signature, result, expected ? expected->count : 0, n->span) : 0;
-  body.checkedViewReturn = source && p.readonlyView(result);
+  body.checkedViewReturn = source && p.checkedViewResult(result);
   if (source) body.returnRoot = parameterLocals[source - 1];
   auto returned = body.expression(n->tail, result);
   if (!result) {
@@ -1991,8 +2044,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         self->text = "self";
         self->span = n->span;
         auto v = name(self);
+        // The hidden ABI pointer is not an unproven source-language pointer.
+        // A checked method called on this receiver borrows the enclosing self.
+        auto origin = v.origin;
+        origin.raw = false;
         return invoke(n, ms, types,
-                      ValueAt{owner, nullptr, read(v, n->span), !v.type->readOnly, -1, true, false, v.origin},
+                      ValueAt{owner, nullptr, read(v, n->span), !v.type->readOnly, -1, true, false, origin},
                       owner, false, defer);
       }
     }
@@ -2126,7 +2183,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         const auto &syntax = n->children[i + 1];
         auto *field = variant->fields[i];
         auto v = field->kind == Kind::Reference
-                     ? borrow(expression(syntax), field, syntax->span, false)
+                     ? borrowExpression(syntax, field)
                      : expression(syntax, field);
         if (!live()) {
           leave();
@@ -2149,7 +2206,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       if (reference && reference->kind == Kind::Reference) {
         auto borrowed = expression(base, reference);
         if (!live()) return neverValue();
-        return asPointer(dereference(borrowed, n->span), n->span);
+        auto location = dereference(borrowed, n->span);
+        if (generatorItem && (location.local >= 0 || location.origin.root >= 0))
+          fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
+        return asPointer(location, n->span);
       }
     }
     auto v = expression(base);
@@ -2231,8 +2291,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       if (v.type->kind == Kind::Box)
         fail(callee->span, "Box payload method calls require explicit dereference", "E230");
       if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
-        v = dereference(v, n->span);
-      if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface)
+        v = dereference(v, n->span, true);
+      if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
         fail(n->span, "unknown method '" + member + "'");
       if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);
       requireInit(v, n->span);
@@ -2397,7 +2457,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     return neverValue();
   }
   if (ret == p.voidTy) return voidValue();
-  const bool viewResult = target.type->count && p.readonlyView(ret);
+  const bool viewResult = target.type->count && p.checkedViewResult(ret);
   returnOrigin.checkedView = viewResult;
   return trackView({ret, f, nullptr, false, -1, false,
                     (p.hasReference(ret) || viewResult) ? returnTemporary || returnOrigin.root < 0

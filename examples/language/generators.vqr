@@ -1,0 +1,49 @@
+package generators
+import (io)
+
+generator fibonacci() i64 {
+    var a: i64 = 0;
+    var b: i64 = 1;
+    for {
+        yield a;
+        var c = a + b;
+        a = b;
+        b = c;
+    }
+}
+
+generator pairs() (i64, i64) {
+    yield (1, 10);
+    yield (2, 20);
+}
+
+generator modifiedPairs() (i64, i64) {
+    for a, b in pairs() {
+        a += 1;
+        b *= 2;
+        yield (a, b);
+    }
+}
+
+generator closeEarly() i64 {
+    defer { io.println("closed") catch { panic("output failed"); }; }
+    yield 42;
+    io.println("ordinary tail") catch { panic("output failed"); };
+}
+
+func main() !void {
+    var numbers = fibonacci();
+    for i in 0..8 {
+        io.println(numbers.next().unwrap())!;
+    }
+    numbers.close();
+
+    for a, b in modifiedPairs() {
+        io.println(a)!;
+        io.println(b)!;
+    }
+
+    var early = closeEarly();
+    io.println(early.next().unwrap())!;
+    early.close();
+}

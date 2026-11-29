@@ -521,7 +521,7 @@ Inputs::Outline &Inputs::outline(const Path &path, Span span) {
     if (t.text == "const" && i && (token(i - 1) == "*" || token(i - 1) == "]")) continue;
     if (t.text == "export") out.exported = true;
     if (tokens[i + 1].kind != TokenKind::Name) continue;
-    if (t.text == "func" || t.text == "type" || t.text == "class" || t.text == "interface" ||
+    if (t.text == "func" || t.text == "generator" || t.text == "type" || t.text == "class" || t.text == "interface" ||
         t.text == "error" || t.text == "enum" || t.text == "var" || t.text == "const") {
       const auto &name = tokens[i + 1].text;
       out.names.insert(name);

@@ -1,5 +1,8 @@
 #include "compiler_internal.hpp"
 
+#include <llvm/Analysis/ValueTracking.h>
+#include <llvm/Support/SaveAndRestore.h>
+
 #include <tuple>
 
 namespace vqr::detail {
@@ -17,6 +20,9 @@ BasicBlock *Body::block(std::string_view name) {
 
 AllocaInst *Body::rawSlot(llvm::Type *t, std::string_view name) {
   IRBuilder<> entry(&fn->getEntryBlock(), fn->getEntryBlock().getFirstInsertionPt());
+  if (!t->isSized())
+    return entry.Insert(new AllocaInst(t, p.module->getDataLayout().getAllocaAddrSpace(), nullptr, Align(1)),
+                        StringRef(name));
   return entry.CreateAlloca(t, nullptr, StringRef(name));
 }
 
@@ -26,8 +32,10 @@ AllocaInst *Body::slot(Type *t, std::string_view name) {
 
 AllocaInst *Body::cleanupOrder() {
   auto *order = rawSlot(ir.getInt32Ty(), "drop.order");
-  IRBuilder<> entry(order->getParent(), std::next(order->getIterator()));
-  entry.CreateStore(ir.getInt32(0), order);
+  if (!generatorItem) {
+    IRBuilder<> entry(order->getParent(), std::next(order->getIterator()));
+    entry.CreateStore(ir.getInt32(0), order);
+  }
   ir.CreateStore(ir.getInt32(0), order);
   return order;
 }
@@ -171,9 +179,9 @@ Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
 }
 
 void Body::checkAccess(ValueAt v, bool write, Span span) {
-  // Payload loans protect referents, not a tuple or closure's own bytes.
+  // Payload loans protect referents, not the carrier's own bytes.
   // Whole local reads must also respect an active loan on its own slot.
-  if (v.local >= 0 && (v.type->kind == Kind::Tuple || v.type->kind == Kind::Closure) &&
+  if (v.local >= 0 && (v.type->kind == Kind::Tuple || v.type->scopedBorrow) &&
       p.hasReference(v.type) &&
       !locals[v.local].reference && v.address == locals[v.local].slot && v.origin.root != v.local)
     checkRootAccess(v.local, {v.local}, write, span);
@@ -290,7 +298,9 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, Sp
 }
 
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
-  if (p.readonlyView(value.type)) {
+  if (p.checkedViewResult(value.type)) {
+    // A provably null Optional has no view. A present empty slice still has an owner.
+    if (p.optionalReadonlyView(value.type) && !value.origin.checkedView && !value.hasBorrowPayload()) return;
     if (payload && combined.checkedView != value.origin.checkedView)
       fail(span, "checked and untracked views cannot be merged", "E230");
     if (value.origin.checkedView)
@@ -313,7 +323,7 @@ ValueAt Body::referenceName(int id, Span span) {
   return {local.reference, local.slot, nullptr, false, -1, false, false, origin};
 }
 
-ValueAt Body::dereference(ValueAt v, Span span) {
+ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
   auto *t = v.type;
   if (t->kind == Kind::Box) {
     if (!v.address) {
@@ -335,9 +345,22 @@ ValueAt Body::dereference(ValueAt v, Span span) {
   }
   if (t->kind != Kind::Pointer && t->kind != Kind::Reference)
     fail(span, "dereference requires a pointer, reference or Box");
-  if (t->kind == Kind::Pointer && explicitBorrowDepth && !unsafeDepth)
-    fail(span, "borrowing through a raw pointer requires unsafe", "E240");
-  auto origin = t->kind == Kind::Reference || v.origin.raw ? v.origin : Borrow{};
+  // Only the compiler-bound receiver has this reserved name. Explicit
+  // pointer operations and values copied out of self stay raw.
+  const bool hiddenReceiver = t->kind == Kind::Pointer && implicit && owner &&
+                              t->parts[0] == owner && v.local >= 0 &&
+                              locals[v.local].name == "self";
+  if (t->kind == Kind::Pointer && !hiddenReceiver) {
+    if (explicitBorrowDepth) {
+      if (implicit) fail(span, "raw pointer access in a checked borrow requires explicit dereference", "E240");
+      if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
+    } else if (registeringDefer || deferredCleanup) {
+      if (implicit) fail(span, "raw pointer access in defer requires explicit dereference", "E240");
+      if (!unsafeDepth) fail(span, "raw pointer access in defer requires unsafe", "E240");
+    }
+  }
+  auto origin = t->kind == Kind::Reference || v.origin.raw || hiddenReceiver ? v.origin : Borrow{};
+  if (hiddenReceiver) origin.raw = false;
   return {t->parts[0], nullptr, read(v, span, false), !t->readOnly, -1, true, v.temporaryBorrow, origin};
 }
 
@@ -345,14 +368,15 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (v.type == p.neverTy) return v;
   if (!p.scopedViewInput(t)) rejectViewEscape(v, span);
   auto *target = t->parts[0];
-  bool raw = v.type->kind == Kind::Pointer && v.type != target;
   auto accepts = [target](Type *source) {
     return source == target || (target->kind == Kind::Interface && source->kind == Kind::Class);
   };
   if (v.type != target) {
     if (v.type->kind == Kind::Box)
       fail(span, "borrowing a Box payload requires explicit dereference", "E230");
-    if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
+    if (v.type->kind == Kind::Pointer)
+      fail(span, "borrowing a raw pointer's target requires explicit dereference in unsafe", "E240");
+    if (v.type->kind == Kind::Reference)
       v = dereference(v, span);
     if (!accepts(v.type)) fail(span, "cannot borrow '" + v.type->name + "' as '" + t->name + "'", "E201");
   } else if (v.origin.raw && v.local >= 0 && !locals[v.local].reference) {
@@ -412,9 +436,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
       fail(span, "cannot prove the lifetime of the reference source", "E230");
     v.temporaryBorrow = true;
-  } else if (v.origin.root < 0 && materialize && raw)
-    v.temporaryBorrow = true;
-  else if (v.origin.root < 0 && !unsafeDepth)
+  } else if (v.origin.root < 0 && !unsafeDepth)
     fail(span, "reference source is unproven; borrowing a raw address requires unsafe", "E230");
   auto *address = v.address;
   if (target != v.type) {
@@ -430,6 +452,11 @@ void Body::validateScopedCallArgument(const Ast &arg, Type *parameter) {
   const int local = findLocal(arg->text);
   if (local >= 0 && scopedCallableInput(locals[local].reference))
     (void)name(arg); // Use the same invalid-alias diagnostic as other value uses.
+}
+
+ValueAt Body::borrowExpression(const Ast &n, Type *t) {
+  llvm::SaveAndRestore guard(explicitBorrowDepth, explicitBorrowDepth + 1);
+  return borrow(expression(n), t, n->span, false);
 }
 
 ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
@@ -465,11 +492,7 @@ ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
     auto *target = t->parts[0];
     if (n->kind == NodeKind::Move)
       fail(n->span, "a borrow parameter does not consume its argument", "E230");
-    struct Guard {
-      unsigned &depth;
-      ~Guard() { --depth; }
-    } guard{explicitBorrowDepth};
-    ++explicitBorrowDepth;
+    llvm::SaveAndRestore guard(explicitBorrowDepth, explicitBorrowDepth + 1);
     auto *hinted = referenceHint(n);
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
                     : !hinted && (target->kind == Kind::Int || target->kind == Kind::Float) ? target : nullptr;
@@ -671,7 +694,9 @@ void Body::drop(Type *t, Value *address) {
 }
 
 void Body::emitDrop(Type *t, Value *address) {
-  if (t->kind == Kind::Text) {
+  if (t->kind == Kind::Generator) {
+    ir.CreateCall(t->generatorResume, {address, ir.getTrue()});
+  } else if (t->kind == Kind::Text) {
     auto *data = ir.CreateLoad(t->ir, address);
     auto *owner = ir.CreateExtractValue(data, 2);
     auto *release = block("text.release"), *last = block("text.last"), *end = block("text.done");
@@ -719,7 +744,7 @@ void Body::emitDrop(Type *t, Value *address) {
     auto methods = p.methods(t, "deinit", false);
     if (!methods.empty()) {
       auto &f = p.function(methods.front(), p.classTypes(t), t);
-      p.lower(f);
+      p.lower(f, evaluating);
       ir.CreateCall(f.ir, {address});
     }
     for (auto f = t->fields.rbegin(); f != t->fields.rend(); ++f)
@@ -783,6 +808,10 @@ void Body::dropLocal(int i) {
 void Body::emitCleanup(int i) {
   const auto &local = locals[i];
   if (!local.deferredCall) {
+    // A suspended owned pattern stores its selector. Reconstruct the
+    // subject address only after the cleanup flag has been cleared.
+    if (local.patternSubject)
+      ir.CreateStore(local.patternSubject, ir.CreateStructGEP(local.type->ir, local.slot, 0));
     drop(local.type, local.slot);
     return;
   }
@@ -791,8 +820,10 @@ void Body::emitCleanup(int i) {
   auto previousLocation = ir.getCurrentDebugLocation();
   setDebug(action.span);
   std::vector<Value *> arguments;
-  for (auto [type, address] : action.arguments)
-    arguments.push_back(ir.CreateLoad(type, address));
+  for (auto [type, address, relative] : action.arguments) {
+    auto *saved = ir.CreateLoad(type, address);
+    arguments.push_back(relative ? ir.CreateGEP(ir.getInt8Ty(), fn->getArg(0), saved) : saved);
+  }
   auto *callee = action.callee;
   if (auto *address = dyn_cast<AllocaInst>(callee))
     callee = ir.CreateLoad(address->getAllocatedType(), address);
@@ -811,8 +842,19 @@ void Body::registerDefer(CallInst *call, Span span, DeferRegistration &registrat
   auto *callee = call->getCalledOperand();
   if (!isa<Function>(callee)) callee = capture(callee, "defer.callee");
   DeferredCall action{call->getFunctionType(), call->getAttributes(), call->getCallingConv(), span, callee, {}};
-  for (auto &argument : call->args())
-    action.arguments.emplace_back(argument->getType(), capture(argument.get(), "defer.argument"));
+  for (auto &argument : call->args()) {
+    auto *value = argument.get();
+    bool relative = false;
+    if (generatorItem && value->getType()->isPointerTy()) {
+      auto *root = getUnderlyingObject(value, 0);
+      relative = isa<AllocaInst>(root);
+      if (relative)
+        value = ir.CreatePtrDiff(ir.getInt8Ty(), value, fn->getArg(0));
+      else if (!isa<Constant>(root))
+        fail(span, "deferred generator borrow requires a relocatable frame slot or static address", "E230");
+    }
+    action.arguments.push_back({value->getType(), capture(value, "defer.argument"), relative});
+  }
   call->eraseFromParent();
 
   auto id = static_cast<int>(locals.size());
@@ -975,6 +1017,8 @@ void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, b
   if (untracked(untracked, value.type))
     fail(span, "deferred calls cannot save pointers, views or other untracked borrows", "E230");
   if (!p.hasReference(value.type)) return;
+  if (generatorItem && value.type->kind != Kind::Reference)
+    fail(span, "a deferred aggregate borrow cannot be relocated in a generator", "E230");
   rejectTemporaryBorrow(value, span);
   if (!value.hasBorrowPayload()) return;
   auto expired = [&](int root) { return root < 0 || locals[root].scope > scope; };
@@ -989,6 +1033,7 @@ void Body::retainDeferredLocal(int i, std::size_t scope) {
   registerDrop(i, false);
   std::erase(scopes[locals[i].scope], i);
   locals[i].scope = scope;
+  locals[i].relocatedDeferLoan = generatorItem != nullptr;
   scopes[scope].push_back(i);
   registerDrop(i, true);
 }
@@ -1066,7 +1111,7 @@ Value *Body::emitCopy(Type *t, Value *address, Span span) {
       auto methods = p.methods(t, "copy", false);
       if (!methods.empty()) {
         auto &f = p.function(methods.front(), p.classTypes(t), t);
-        p.lower(f);
+        p.lower(f, evaluating);
         return ir.CreateCall(f.ir, {address});
       }
     }
@@ -1185,13 +1230,15 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
   if (t->kind == Kind::Result && v.type == p.errorTy) return wrap(t, read(v, span), false);
   if (t->kind == Kind::Result || t->kind == Kind::Optional) {
     auto inner = coerce(v, t->parts[0], span);
-    rejectViewEscape(inner, span);
+    if (!p.optionalReadonlyView(t)) rejectViewEscape(inner, span);
     auto wrapped = wrap(t, read(inner, span), true);
     wrapped.temporaryBorrow = inner.temporaryBorrow;
     wrapped.origin = inner.origin;
     wrapped.noPayload = inner.noPayload;
     return wrapped;
   }
+  if (t->kind == Kind::Generator && v.type->kind == Kind::Generator)
+    fail(span, "different generator factories have different concrete types; use separate bindings", "E201");
   fail(span, "expected '" + t->name + "', found '" + v.type->name + "'", "E201");
 }
 
@@ -1294,12 +1341,19 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
 }
 
 void Body::emitReturn(ValueAt value, Span span) {
+  if (generatorItem) {
+    if (value.type != p.voidTy)
+      fail(span, "a generator ends with 'return;'; use yield to produce an item", "E231");
+    finishGenerator();
+    return;
+  }
   if (value.type == p.neverTy) return;
   if (result == p.neverTy) fail(span, "never function cannot return normally");
   value = coerce(value, result, span);
   rejectTemporaryBorrow(value, span);
   if (checkedViewReturn) {
-    if (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives)
+    const bool absent = p.optionalReadonlyView(result) && !value.origin.checkedView && !value.hasBorrowPayload();
+    if (!absent && (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives))
       fail(span, "returned view must borrow from its declared source", "E230");
   } else {
     rejectViewEscape(value, span);
@@ -1520,7 +1574,7 @@ void Body::build(FunctionEntry &entry) {
       bindConstant(name, value.first, value.second, d.span);
   unsigned index = 0, runtime = 0;
   auto borrowArgument = p.borrowParameter(entry.def, entry.parameters, entry.result, owner && !d.associated);
-  checkedViewReturn = borrowArgument >= 0 && p.readonlyView(result);
+  checkedViewReturn = borrowArgument >= 0 && p.checkedViewResult(result);
   if (owner && !d.associated) {
     auto *arg = fn->getArg(runtime++);
     ++index;
@@ -1678,7 +1732,7 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
   for (auto [value, from] : edges)
     phi->addIncoming(value, from);
   return trackView({t, phi, nullptr, false, -1, false, temporaryBorrow, origin,
-                    p.hasReference(t) && !borrowPayload}, n->span);
+                    (p.hasReference(t) || p.optionalReadonlyView(t)) && !borrowPayload}, n->span);
 }
 
 void Body::statement(const Ast &n) {
@@ -1699,6 +1753,12 @@ void Body::statement(const Ast &n) {
 }
 
 void Body::statementContents(const Ast &n, std::size_t bindingScope) {
+  if (n->kind == NodeKind::Yield) {
+    if (!generatorItem)
+      fail(n->span, "yield is only allowed in a generator body, outside deferred cleanup and nested functions", "E231");
+    suspendGenerator(n);
+    return;
+  }
   if (n->kind == NodeKind::Defer) {
     if (evaluating) fail(n->span, "defer is unavailable at compile time", "E220");
     DeferRegistration registration{bindingScope};
@@ -1707,6 +1767,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       registerDeferBlock(action, n->span, registration);
       return;
     }
+    llvm::SaveAndRestore guard(registeringDefer, true);
     auto value = call(action, nullptr, &registration);
     if (!registration.completed && value.type != p.neverTy)
       fail(n->span, "defer currently requires an ordinary void function or method call", "E290");
@@ -1719,6 +1780,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     if (!n->children.empty()) {
       const auto &init = n->children[0];
       if (t && t->kind == Kind::Reference) {
+        llvm::SaveAndRestore guard(explicitBorrowDepth, explicitBorrowDepth + 1);
         auto id = init->kind == NodeKind::Name ? findLocal(init->text) : -1;
         if (id >= 0 && locals[id].reference)
           v = referenceName(id, init->span);
@@ -1747,6 +1809,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
                      n->span, bindingScope);
       indexLocal(id, n->bindingSpans[0]);
       recordBorrow(id, v, n->span);
+      if (generatorItem && !writable && !n->children.empty() && p.generatorBorrowed(v.type, n->span))
+        locals[id].staticGeneratorView = generatorStaticView(v, n->span);
       debugLocal(id, n->span);
       if (!n->type)
         hintBinding(n->bindingSpans[0], locals[id].reference ? locals[id].reference : locals[id].type,
@@ -1954,7 +2018,9 @@ ValueAt Body::loop(const Ast &n) {
         leave();
         return neverValue();
       }
-      if (array.type->kind == Kind::Class) {
+      if (array.type->kind == Kind::Generator && array.address && array.borrowed)
+        fail(range->span, "iteration owns its generator; use move(g) or manually call g.next()", "E230");
+      if (array.type->kind == Kind::Class || array.type->kind == Kind::Generator) {
         auto call = std::make_shared<Node>();
         call->kind = NodeKind::Call;
         call->span = n->span;
@@ -1968,9 +2034,12 @@ ValueAt Body::loop(const Ast &n) {
           }
           source = invoke(call, methods, {}, array, array.type);
         }
-        if (source.type->kind != Kind::Class || p.methods(source.type, "next", false).empty())
+        if ((source.type->kind != Kind::Class && source.type->kind != Kind::Generator) ||
+            p.methods(source.type, "next", false).empty())
           fail(n->span, "iterator requires a next() method returning ?Item");
         int i = bind(" <iterator>", source.type, true, read(source, n->span), n->span);
+        // Keep an iterator's borrow live across the body and all loop back edges.
+        recordBorrow(i, source, n->span);
         iterator = {source.type, nullptr, locals[i].slot, true, i, true};
         nextCall = call;
         if (enumerate) {
@@ -2270,7 +2339,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       const auto &syntax = n->children[i];
       auto *expectedItem = array ? element : t ? t->parts[i] : nullptr;
       auto item = expectedItem && expectedItem->kind == Kind::Reference
-                      ? borrow(expression(syntax), expectedItem, syntax->span, false)
+                      ? borrowExpression(syntax, expectedItem)
                       : expression(syntax, expectedItem);
       if (!live()) {
         leave();
@@ -2374,6 +2443,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   case NodeKind::Return: {
     if (deferredCleanup) fail(n->span, "deferred cleanup cannot return from the enclosing function", "E231");
     if (!result) fail(n->span, "return is unavailable in this constant initializer");
+    if (generatorItem && !n->children.empty())
+      fail(n->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
     auto out = n->children.empty() ? voidValue() : expression(n->children[0], result);
     if (live()) emitReturn(out, n->span);
     return neverValue();

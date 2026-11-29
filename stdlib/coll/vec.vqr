@@ -50,9 +50,15 @@ pub class Vec<T: Movable> {
         }
     }
 
-    pub static func fromIter<I: Movable>(values: I) !Self {
+    pub static func fromIter<I: Movable + Copyable>(values: I) !Self {
         var out = Vec<T>();
         for item in move(values) { out.push(move(item))!; }
+        move(out)
+    }
+
+    pub static func fromIterOwned<I: Movable>(values: move I) !Self {
+        var out = Vec<T>();
+        out.extendOwned(move(values))!;
         move(out)
     }
 
@@ -296,7 +302,7 @@ pub class Vec<T: Movable> {
         }
     }
 
-    pub func retain<F: Movable>(predicate: F) void {
+    pub func retain<F: Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
             var address = data.unwrap().offset(i);
@@ -312,7 +318,11 @@ pub class Vec<T: Movable> {
         length = kept;
     }
 
-    pub func extend<I: Movable>(values: I) !void {
+    pub func extend<I: Movable + Copyable>(values: I) !void {
+        for item in move(values) { push(move(item))!; }
+    }
+
+    pub func extendOwned<I: Movable>(values: move I) !void {
         for item in move(values) { push(move(item))!; }
     }
 
@@ -431,6 +441,12 @@ pub class Vec<T: Movable> {
     }
 
     pub static func intoIter(value: move Self) IntoVecIter<T> { IntoVecIter<T>(move(value)) }
+
+    // A checked, read-only slice for scalar elements. Its lifetime is tied
+    // to this Vec, not to the slice descriptor or the current buffer.
+    pub const func borrowSlice() []const T from self {
+        unsafe { __vqr_borrow_slice_from_self<T>(data, length) }
+    }
 
     pub const func asConstSlice() []const T { asSlice() }
     pub func asPtr() ?*T { if length == 0 { null } else { data } }

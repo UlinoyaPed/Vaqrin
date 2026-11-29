@@ -14,7 +14,7 @@ qualified-name    = identifier, { ".", identifier } ;
 (* ---------- Declarations ---------- *)
 
 declaration       = { attribute }, [ "pub" ], declaration-body ;
-declaration-body  = function | alias | class | interface | enum | error | global ;
+declaration-body  = function | generator | alias | class | interface | enum | error | global ;
 alias             = "type", identifier, [ generic-parameters ], "=", data-type, ";" ;
 class             = "class", identifier, [ generic-parameters ], "{",
                     { attribute }, { class-member }, "}", [ ";" ] ;
@@ -48,6 +48,8 @@ function          = [ "comptime" ], [ "unsafe" ],
                       parameter-list, result-type, ";"
                     | [ "export", c-abi ], [ "const" ], "func", callable-name,
                       [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ) ;
+generator         = [ "unsafe" ], "generator", identifier, [ generic-parameters ],
+                    parameter-list, data-type, block, [ ";" ] ;
 method            = [ "comptime" ], [ "unsafe" ], [ "static" ], [ "const" ],
                     ( "func", callable-name | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ;
@@ -99,7 +101,7 @@ block             = "{", { statement }, [ tail ], "}" ;
 statement         = simple-statement, ";"
                   | block-expression, [ ";" ]
                   | loop, [ ";" ]
-                  | defer-statement ;
+                  | defer-statement | yield-statement ;
 simple-statement  = binding | ref-binding | short-binding | assignment
                   | return-expression | jump | expression ;
 tail              = expression ;
@@ -116,6 +118,11 @@ return-expression = "return", [ expression ] ;
 jump              = ( "break" | "continue" ), [ label-use ] ;
 label-use         = identifier ;
 defer-statement   = "defer", ( call-expression, ";" | block, [ ";" ] ) ;
+yield-statement   = "yield", expression, ";" ;
+
+(* yield is restricted to generator statement blocks.
+   A tuple is yielded as one expression: yield (a, b);
+   return in a generator carries no value. *)
 
 block-expression  = block | if-expression | switch-expression | "unsafe", block ;
 if-expression     = "if", ( header-expression | "let", pattern, "=", header-expression ),

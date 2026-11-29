@@ -20,6 +20,7 @@ Zed 的 `run code` 任务可直接启动单文件和各项目的入口文件。
 | [basics/control_flow.vqr](basics/control_flow.vqr) | 常量、数组、`if`、`for`、函数末尾表达式 | `excellent`、`retry`、`pass`、`2` |
 | [basics/collections.vqr](basics/collections.vqr) | `Vec` 的索引读取和 `HashMap` 频次统计 | `2`、`1`、`0` |
 | [language/optional.vqr](language/optional.vqr) | `?` 传播空值，`!` 传播错误，`??` 提供后备值 | `42`、`0`、`-1` |
+| [language/generators.vqr](language/generators.vqr) | 同步生成器、元组解包再产出、显式关闭 | Fibonacci 前 8 项，数对 (2, 20)、(3, 40)，最后 42、closed |
 | [language/generics.vqr](language/generics.vqr) | 类型参数和函数类型 | `42`、`true` |
 | [language/interfaces.vqr](language/interfaces.vqr) | 接口、带载荷的枚举和模式匹配 | `21`、`16`、`10` |
 | [language/ownership.vqr](language/ownership.vqr) | Box、借用、`move`、作用域退出时的析构 | `42`、`Counter released` |
@@ -27,6 +28,8 @@ Zed 的 `run code` 任务可直接启动单文件和各项目的入口文件。
 | [language/parameter_modes.vqr](language/parameter_modes.vqr) | v0.2.0 开发分支的参数模式、重借用和返回借用 | `20`、`11`、`21`、`11` |
 
 函数尾部不带分号的表达式可以作为返回值。示例多用 `main() !void`，从而能把 I/O 错误传播给运行时。
+
+生成器示例只拉取有限 Fibonacci 前缀。若持续取值，该更新顺序在产出 F91 后会计算超出 i64 的 F93，触发整数溢出检查。
 
 ## 标准库
 

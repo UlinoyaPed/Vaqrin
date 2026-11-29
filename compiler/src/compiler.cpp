@@ -147,6 +147,15 @@ bool Program::readonlyView(Type *t) const {
   return kind == Kind::Int || kind == Kind::Bool || kind == Kind::Char || kind == Kind::Float;
 }
 
+bool Program::optionalReadonlyView(Type *t) const {
+  // One nullable layer preserves the same owner contract as its readonly payload.
+  return t && t->kind == Kind::Optional && readonlyView(t->parts[0]);
+}
+
+bool Program::checkedViewResult(Type *t) const {
+  return readonlyView(t) || optionalReadonlyView(t);
+}
+
 bool Program::scopedViewInput(Type *t) const {
   return t->kind == Kind::Reference && t->parameterMode == ParameterMode::In && readonlyView(t->parts[0]);
 }
@@ -167,7 +176,7 @@ bool Program::viewContractSource(Type *parameter) const {
 
 int Program::borrowParameter(Definition def, const std::vector<Type *> &params, Type *result, bool receiver) {
   const auto &source = def.decl->borrowSource;
-  const bool view = !source.empty() && readonlyView(result);
+  const bool view = !source.empty() && checkedViewResult(result);
   if (view && (def.decl->external || def.decl->comptime))
     fail(def.decl->span, "checked view source requires a runtime Vaqrin function", "E230");
   if (!hasReference(result) && !view) {
@@ -201,7 +210,7 @@ std::size_t Program::functionBorrow(ArrayRef<Type *> parameters, Type *result, s
                                     Span span) {
   if (!hasReference(result)) {
     if (!explicitSource) return 0;
-    if (!readonlyView(result) || explicitSource > parameters.size() ||
+    if (!checkedViewResult(result) || explicitSource > parameters.size() ||
         !viewContractSource(parameters[explicitSource - 1]))
       fail(span, "checked readonly view requires a named 'in' source with owning storage", "E230");
     return explicitSource;
@@ -384,6 +393,8 @@ Type *Program::named(std::string name, const File &file, Span span, const Types 
   if (!defs.empty()) {
     auto d = defs.front();
     const auto kind = d.decl->kind;
+    if (d.decl->generator)
+      fail(span, "a generator name denotes a factory; infer its concrete type from a call", "E201");
     if (kind != DeclKind::Alias && kind != DeclKind::Class && kind != DeclKind::Enum &&
         kind != DeclKind::Interface)
       fail(span, "'" + name + "' does not name a type");
@@ -572,6 +583,10 @@ Type *Program::nominal(Definition d, const std::vector<Type *> &args, bool compl
 }
 
 void Program::ensureSized(Type *t, Span span) {
+  if (t->kind == Kind::Generator) {
+    lower(*t->generatorFactory);
+    return;
+  }
   if (t->kind == Kind::Interface) fail(span, "an interface has no by-value representation");
   if ((t->kind != Kind::Class && t->kind != Kind::Enum) || t->filled) return;
   if (t->filling) fail(span, "recursive by-value layout of '" + t->name + "'");
@@ -647,8 +662,13 @@ void Program::fill(Type *t, const Types &substitutions) {
       fail(d.span, "a scoped borrow record cannot declare other class attributes", "E230");
     for (const auto *member : t->members) {
       const auto &m = *member;
-      if (t->scopedBorrow && (m.kind != DeclKind::Field || m.embed))
-        fail(m.span, "a scoped borrow record can only declare fields", "E230");
+      if (t->scopedBorrow && m.kind == DeclKind::Function) {
+        if ((!m.associated && !m.readOnly) || m.name == "init" || m.name == "deinit" ||
+            m.name == "copy" || m.name == "clone")
+          fail(m.span, "a scoped borrow record can only declare const methods and static factories", "E230");
+      } else if (t->scopedBorrow && (m.kind != DeclKind::Field || m.embed)) {
+        fail(m.span, "a scoped borrow record can only declare fields, const methods and static factories", "E230");
+      }
       if (m.kind != DeclKind::Field) continue;
       if (!names.insert(m.name).second) fail(m.span, "duplicate field '" + m.name + "'");
       auto *field = m.type ? type(m.type, *t->def.file, substitutions, t->comptimeArguments)
@@ -753,6 +773,12 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
       if (method.name == name) out.push_back({t->def.file, &method});
     return out;
   }
+  if (t->kind == Kind::Generator) {
+    if (!isStatic)
+      for (const auto &method : t->generatorMethods)
+        if (method.name == name) out.push_back({t->def.file, &method});
+    return out;
+  }
   if (t->kind != Kind::Class) return out;
   if (!t->filling) ensureSized(t, t->def.decl->span);
   for (const auto *member : resolvedMembers(t, name, isStatic))
@@ -852,7 +878,7 @@ void Program::validateInterfaces(Type *type) {
           auto actual = parameters(found, methodTypes, nullptr, owner->comptimeArguments);
           if (actual != expected) continue;
           if (this->type(method.type, *found.file, methodTypes, owner->comptimeArguments) != result) continue;
-          if (hasReference(result) || readonlyView(result)) {
+          if (hasReference(result) || checkedViewResult(result)) {
             actual.insert(actual.begin(), pointer(owner, method.readOnly));
             auto expectedReceiver = expected;
             expectedReceiver.insert(expectedReceiver.begin(), pointer(interface, requirement.readOnly));
@@ -951,7 +977,7 @@ void Program::verifyValueParameter(Type *t, ParameterMode mode, Span span) {
 
 bool Program::copyable(Type *t) {
   if (t->kind == Kind::Reference) return t->readOnly;
-  if (t->kind == Kind::Interface) return false;
+  if (t->kind == Kind::Interface || t->kind == Kind::Generator) return false;
   if (t->kind == Kind::Box || t->kind == Kind::Allocation || t->kind == Kind::RawStorage) return false;
   if (t->kind == Kind::Closure)
     return std::ranges::all_of(t->captures, [&](const auto &c) {
@@ -1075,6 +1101,7 @@ bool Program::transferable(Type *t, bool shared) {
 
 bool Program::drops(Type *t) {
   if (t->kind == Kind::Text) return heapAvailable();
+  if (t->kind == Kind::Generator) return true;
   if (t->kind == Kind::Box || t->kind == Kind::Allocation || t->kind == Kind::PatternRemainder) return true;
   if (t->kind == Kind::Closure)
     return std::ranges::any_of(t->captures, [&](const auto &c) { return !c.reference && drops(c.type); });
@@ -1290,16 +1317,39 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     value.second->printAsOperand(output, false);
     instance += '.' + name + '=' + operand;
   }
-  auto *ret = type(decl.type, *d.file, substitutions, values);
-  ensureSized(ret, decl.span);
-  borrowParameter(d, params, ret, owner && !decl.associated);
-  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
-    fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
-         "E290");
   if (auto f = functions.find(instance); f != functions.end()) {
     if (f->second.def.decl != d.decl) fail(decl.span, "duplicate overload '" + id + "'");
     return f->second;
   }
+  Type *item = nullptr, *ret = nullptr;
+  if (decl.generator) {
+    item = type(decl.type, *d.file, substitutions, values);
+    ensureSized(item, decl.span);
+    if (!movable(item) || item == neverTy || generatorBorrowed(item, decl.span, false))
+      fail(decl.type->span, "generator Item must be movable and cannot contain checked or unproven borrows", "E230");
+    for (unsigned i = 0; i < params.size(); ++i)
+      if (generatorBorrowed(params[i], decl.params[i].span))
+        fail(decl.params[i].span, "generator parameter cannot retain checked or unproven borrows", "E230");
+    ret = add(Kind::Generator, StructType::create(context, "vqr.frame." + instance),
+              "generator " + instance);
+    ret->def = d;
+    for (unsigned i = 0; i < ret->generatorMethods.size(); ++i) {
+      auto &method = ret->generatorMethods[i];
+      method.kind = DeclKind::Function;
+      method.span = method.nameSpan = decl.nameSpan;
+      method.name = i == 0 ? "next" : "close";
+      method.visible = true;
+    }
+  } else if (owner && owner->kind == Kind::Generator) {
+    ret = decl.name == "next" ? aggregate(Kind::Optional, {owner->generatorFactory->generatorItem}) : voidTy;
+  } else {
+    ret = type(decl.type, *d.file, substitutions, values);
+    ensureSized(ret, decl.span);
+  }
+  borrowParameter(d, params, ret, owner && !decl.associated);
+  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
+    fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
+         "E290");
   if (decl.external || decl.exported) {
     if (!scalarCAbi()) fail(decl.span, "this target has no C ABI profile", "E290");
     if (hasComptimeParameters(decl) || !decl.generics.empty())
@@ -1355,10 +1405,21 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
       .emplace(instance, FunctionEntry{d, ret, params, std::move(substitutions), std::move(values), fn, owner})
       .first->second;
   entry.cBridge = bridge;
+  if (item) {
+    entry.generatorItem = item;
+    ret->generatorFactory = &entry;
+    auto *next = aggregate(Kind::Optional, {item});
+    auto *resumeType = FunctionType::get(next->ir, {PointerType::getUnqual(context), boolTy->ir}, false);
+    ret->generatorResume = Function::Create(resumeType, GlobalValue::InternalLinkage,
+                                            "vqr.resume." + instance, *module);
+    ret->generatorResume->setDoesNotThrow();
+  }
   return entry;
 }
 
 Type *Program::signature(FunctionEntry &entry) {
+  if (entry.generatorItem)
+    fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))
     fail(entry.def.decl->span, "comptime parameters require a direct call");
   auto types = entry.parameters;
@@ -1371,16 +1432,52 @@ Type *Program::signature(FunctionEntry &entry) {
                    std::move(moveParameters));
 }
 
-void Program::lower(FunctionEntry &entry) {
+void Program::lower(FunctionEntry &entry, bool needBody) {
   if (entry.lowered || entry.lowering) return;
+  auto generatorMethod = entry.owner && entry.owner->kind == Kind::Generator;
+  // Runtime callees only need their declarations while the generator's
+  // concrete layout is being discovered. Delay their bodies so ordinary
+  // mutual call recursion never asks LLVM to lay out an opaque frame.
+  if (!activeGeneratorLayouts.empty() && !entry.generatorItem && !generatorMethod &&
+      !entry.def.decl->external && !entry.def.decl->comptime && !needBody) {
+    pendingGeneratorCallees.push_back(&entry);
+    return;
+  }
   CompileTimings::Scope timer(options.compileTimings, CompileTimings::Lowering);
   entry.lowering = true;
-  if (!entry.def.decl->external)
+  if (entry.generatorItem) {
+    if (activeGeneratorLayouts.size() >= 64)
+      fail(entry.def.decl->span, "generator frame layout does not terminate within the instantiation limit", "E230");
+    activeGeneratorLayouts.push_back(&entry);
+    Body(*this, *entry.def.file, entry.result->generatorResume, voidTy, entry.substitutions)
+        .buildGenerator(entry);
+    activeGeneratorLayouts.pop_back();
+    std::erase_if(deferredStackAlignment, [&](AllocaInst *slot) {
+      if (!slot->getAllocatedType()->isSized()) return false;
+      slot->setAlignment(module->getDataLayout().getPrefTypeAlign(slot->getAllocatedType()));
+      return true;
+    });
+  } else if (generatorMethod) {
+    IRBuilder<> builder(BasicBlock::Create(context, "entry", entry.ir));
+    bool closing = entry.def.decl->name == "close";
+    auto *item = builder.CreateCall(entry.owner->generatorResume, {entry.ir->getArg(0), builder.getInt1(closing)});
+    if (closing) builder.CreateRetVoid();
+    else builder.CreateRet(item);
+  } else if (!entry.def.decl->external) {
     Body(*this, *entry.def.file, entry.ir, entry.result, entry.substitutions, entry.def.decl->comptime,
-         entry.owner)
-        .build(entry);
+         entry.owner).build(entry);
+  }
   entry.lowered = true;
   entry.lowering = false;
+  if (activeGeneratorLayouts.empty() && !drainingGeneratorCallees) {
+    drainingGeneratorCallees = true;
+    while (!pendingGeneratorCallees.empty()) {
+      auto *pending = pendingGeneratorCallees.front();
+      pendingGeneratorCallees.pop_front();
+      lower(*pending);
+    }
+    drainingGeneratorCallees = false;
+  }
 }
 
 std::pair<Type *, Constant *> Program::evaluate(const Ast &node, const File &file, Type *expected,
@@ -1410,6 +1507,614 @@ std::pair<Type *, Constant *> Program::evaluate(const Ast &node, const File &fil
   return {v.type, result};
 }
 
+namespace {
+
+// This declaration-only pass does not construct dummy LLVM types.
+// Deferred denotes an unsupported proof obligation, not a Copyable fact.
+enum class GenericCopyProof { Proven, Missing, Deferred };
+using GenericCopyFacts = std::map<std::string, GenericCopyProof>;
+using ActiveCopyTypes = std::set<const Decl *>;
+
+bool requiresGenericCopy(const Parameter &generic) {
+  if (generic.comptime) return false;
+  for (auto constraint = generic.type; constraint; constraint = constraint->tail)
+    if (constraint->kind == NodeKind::TypeName && constraint->text == "Copyable" &&
+        constraint->children.empty())
+      return true;
+  return false;
+}
+
+void addGenericCopyFacts(GenericCopyFacts &facts, const Decl &decl) {
+  for (const auto &generic : decl.generics) {
+    if (generic.comptime) {
+      facts.erase(generic.name);
+      continue;
+    }
+    // A method's generic parameter shadows the enclosing class parameter.
+    facts.insert_or_assign(generic.name, requiresGenericCopy(generic)
+        ? GenericCopyProof::Proven : GenericCopyProof::Missing);
+  }
+}
+
+GenericCopyProof combineCopyProof(GenericCopyProof left, GenericCopyProof right) {
+  if (left == GenericCopyProof::Missing || right == GenericCopyProof::Missing)
+    return GenericCopyProof::Missing;
+  if (left == GenericCopyProof::Deferred || right == GenericCopyProof::Deferred)
+    return GenericCopyProof::Deferred;
+  return GenericCopyProof::Proven;
+}
+
+GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast &type,
+                                  const GenericCopyFacts &facts, ActiveCopyTypes &active);
+
+// Resolve the actual standard-library query before using it as a fact.
+// Copyable is not established by a spelling match or a user look-alike.
+std::optional<std::string> genericCopyQuery(Program &program, const File &file,
+                                             const Ast &condition, const GenericCopyFacts &facts) {
+  if (!condition || condition->kind != NodeKind::Call || condition->children.size() != 1)
+    return {};
+  const auto &callee = condition->children.front();
+  if (callee->kind != NodeKind::Generic || callee->children.size() != 2) return {};
+  const auto &argument = callee->children[1];
+  auto target = path(callee->children.front());
+  if ((target != "isCopyable" && !target.ends_with(".isCopyable")) ||
+      argument->kind != NodeKind::TypeName || !argument->children.empty() ||
+      argument->text == "Self" || !facts.contains(argument->text))
+    return {};
+  auto definitions = program.resolve(file, target, callee->span);
+  if (definitions.size() == 1 && definitions.front().file->standard &&
+      definitions.front().file->package == "meta" &&
+      definitions.front().decl->name == "isCopyable" && definitions.front().decl->comptime)
+    return argument->text;
+  return {};
+}
+
+std::optional<bool> knownGenericCopyCondition(Program &program, const File &file,
+                                              const Ast &condition, const GenericCopyFacts &facts) {
+  if (!condition) return {};
+  if (condition->kind == NodeKind::Boolean) return condition->text == "true";
+  if (auto query = genericCopyQuery(program, file, condition, facts);
+      query && facts.at(*query) == GenericCopyProof::Proven)
+    return true;
+  // Missing is absence of a universal proof, NOT a negative trait fact.
+  if (condition->kind == NodeKind::Unary && condition->text == "!" &&
+      condition->children.size() == 1) {
+    auto inner = knownGenericCopyCondition(program, file, condition->children.front(), facts);
+    if (inner) return !*inner;
+    return {};
+  }
+  if (condition->kind == NodeKind::Binary && condition->children.size() == 2 &&
+      (condition->text == "&&" || condition->text == "||")) {
+    auto left = knownGenericCopyCondition(program, file, condition->children[0], facts);
+    const bool isAnd = condition->text == "&&";
+    if (left && *left != isAnd) return !isAnd;
+    auto right = knownGenericCopyCondition(program, file, condition->children[1], facts);
+    if (right && *right != isAnd) return !isAnd;
+    if (left && right) return isAnd;
+  }
+  return {};
+}
+
+void refineGenericCopyFacts(Program &program, const File &file, const Ast &condition,
+                            bool selected, GenericCopyFacts &facts) {
+  if (!condition) return;
+  if (condition->kind == NodeKind::Unary && condition->text == "!" &&
+      condition->children.size() == 1) {
+    refineGenericCopyFacts(program, file, condition->children[0], !selected, facts);
+    return;
+  }
+  if (condition->kind == NodeKind::Binary && condition->children.size() == 2 &&
+      ((selected && condition->text == "&&") || (!selected && condition->text == "||"))) {
+    for (const auto &operand : condition->children)
+      refineGenericCopyFacts(program, file, operand, selected, facts);
+    return;
+  }
+  if (selected)
+    if (auto query = genericCopyQuery(program, file, condition, facts))
+      facts[*query] = GenericCopyProof::Proven;
+}
+
+bool affectsCopyLayout(const Decl &member) {
+  if (member.kind == DeclKind::Field) return true;
+  if (member.kind == DeclKind::Function)
+    return !member.associated && (member.name == "copy" || member.name == "deinit");
+  if (member.kind == DeclKind::Conditional)
+    return std::ranges::any_of(member.members, affectsCopyLayout) ||
+           std::ranges::any_of(member.otherwise, affectsCopyLayout);
+  return false;
+}
+
+GenericCopyProof proveNominalCopy(Program &program, const File &file, const Decl &decl,
+                                 const GenericCopyFacts &facts, ActiveCopyTypes &active) {
+  using Proof = GenericCopyProof;
+  if (decl.kind == DeclKind::Interface) return Proof::Missing;
+  const auto mode = program.attribute(decl, "copy");
+  if (decl.kind == DeclKind::Class && mode == "disabled") return Proof::Missing;
+
+  struct LayoutPath {
+    GenericCopyFacts facts;
+    std::vector<const Decl *> fields;
+    bool hasDeinit = false;
+    bool hasCopy = false;
+    bool validCopy = false;
+  };
+  // Analyze selected storage and special methods together. A destructor or
+  // custom copy can override the answer from fields in its selected branch.
+  // Bound the number of alternatives during migration; never turn exhaustion
+  // into a successful proof.
+  constexpr std::size_t maxPaths = 64;
+  std::vector<LayoutPath> paths{{facts, {}, false, false, false}};
+  auto collect = [&](auto &&self, const std::vector<Decl> &members,
+                     std::vector<LayoutPath> &current) -> bool {
+    for (const auto &member : members) {
+      if (member.kind == DeclKind::Conditional) {
+        if (!affectsCopyLayout(member)) continue;
+        std::vector<LayoutPath> next;
+        for (const auto &state : current) {
+          auto known = knownGenericCopyCondition(program, file, member.body, state.facts);
+          for (bool selected : {true, false}) {
+            if (known && *known != selected) continue;
+            auto branch = state;
+            refineGenericCopyFacts(program, file, member.body, selected, branch.facts);
+            std::vector<LayoutPath> alternatives{std::move(branch)};
+            if (!self(self, selected ? member.members : member.otherwise, alternatives))
+              return false;
+            if (alternatives.size() > maxPaths - next.size()) return false;
+            for (auto &alternative : alternatives) next.push_back(std::move(alternative));
+          }
+        }
+        current = std::move(next);
+      } else {
+        for (auto &state : current) {
+          if (member.kind == DeclKind::Field || member.kind == DeclKind::Variant) {
+            state.fields.push_back(&member);
+          } else if (member.kind == DeclKind::Function && !member.associated) {
+            if (member.name == "deinit") state.hasDeinit = true;
+            if (member.name == "copy") {
+              state.hasCopy = true;
+              state.validCopy |= member.readOnly && member.params.empty() &&
+                                 member.generics.empty() && member.type &&
+                                 member.type->kind == NodeKind::TypeName &&
+                                 member.type->text == "Self" && member.type->children.empty();
+            }
+          }
+        }
+      }
+    }
+    return true;
+  };
+  if (!collect(collect, decl.members, paths)) return Proof::Deferred;
+
+  auto classify = [&](const LayoutPath &state) {
+    if (decl.kind == DeclKind::Class) {
+      if (mode == "enable" && state.validCopy) return Proof::Proven;
+      if (mode == "enable" && state.hasCopy) return Proof::Deferred;
+      if (state.hasDeinit) return Proof::Missing;
+    }
+    auto result = Proof::Proven;
+    for (const auto *member : state.fields) {
+      if (member->kind == DeclKind::Field)
+        result = combineCopyProof(result, proveGenericCopy(program, file, member->type, state.facts, active));
+      else
+        for (const auto &parameter : member->params)
+          result = combineCopyProof(result, proveGenericCopy(program, file, parameter.type, state.facts, active));
+    }
+    return result;
+  };
+  // All possible layouts must prove Copyable. Disagreement is a deferred
+  // obligation (unknown conditions can be correlated); all missing is a
+  // definite missing guarantee for this declaration.
+  auto result = classify(paths.front());
+  for (std::size_t i = 1; i < paths.size(); ++i)
+    if (classify(paths[i]) != result) return Proof::Deferred;
+  return result;
+}
+
+GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast &type,
+                                  const GenericCopyFacts &facts, ActiveCopyTypes &active) {
+  using Proof = GenericCopyProof;
+  if (!type) return Proof::Deferred;
+  if (type->kind == NodeKind::TypePrefix) {
+    const auto &prefix = type->text;
+    if (prefix == "?" || prefix == "!")
+      return proveGenericCopy(program, file, type->children.front(), facts, active);
+    if (prefix == "^" || prefix == "ref mut") return Proof::Missing;
+    if (prefix == "*" || prefix == "*const" || prefix == "[]" ||
+        prefix == "[]const" || prefix == "ref") return Proof::Proven;
+    return Proof::Deferred;
+  }
+  if (type->kind == NodeKind::TypeArray)
+    return proveGenericCopy(program, file, type->children[1], facts, active);
+  if (type->kind == NodeKind::TypeTuple) {
+    auto result = Proof::Proven;
+    for (const auto &part : type->children)
+      result = combineCopyProof(result, proveGenericCopy(program, file, part, facts, active));
+    return result;
+  }
+  if (type->kind == NodeKind::TypeFunction) return Proof::Proven;
+  if (type->kind != NodeKind::TypeName && type->kind != NodeKind::Name) return Proof::Deferred;
+  if (type->children.empty()) {
+    if (auto fact = facts.find(type->text); fact != facts.end()) return fact->second;
+    if (type->text == "Self") return Proof::Deferred;
+  }
+  auto definitions = program.resolve(file, type->text, type->span);
+  if (definitions.empty()) {
+    const auto &name = type->text;
+    if ((name == "Box" || name == "__vqr_RawStorage") && type->children.size() == 1)
+      return Proof::Missing;
+    if (!type->children.empty()) return Proof::Deferred;
+    if (name == "bool" || name == "char" || name == "str" || name == "string" ||
+        name == "ErrorId" || name == "usize" || name == "isize" || name == "c_int" ||
+        name == "c_char" || name == "f32" || name == "f64" || name == "void" || name == "never")
+      return Proof::Proven;
+    if (name.size() > 1 && (name[0] == 'i' || name[0] == 'u') &&
+        std::ranges::all_of(std::string_view(name).substr(1), [](char ch) {
+          return ch >= '0' && ch <= '9';
+        }))
+      return Proof::Proven;
+    return Proof::Deferred;
+  }
+  const auto def = definitions.front();
+  const auto &decl = *def.decl;
+  if (decl.kind != DeclKind::Alias && decl.kind != DeclKind::Class &&
+      decl.kind != DeclKind::Enum && decl.kind != DeclKind::Interface)
+    return Proof::Deferred;
+  if (decl.generics.size() != type->children.size()) return Proof::Deferred;
+  if (active.contains(&decl)) {
+    if (decl.kind == DeclKind::Alias)
+      fail(type->span, "cyclic type alias '" + decl.name + "'", "E230");
+    return Proof::Deferred;
+  }
+  // Compute actual arguments in the caller's scope before entering the
+  // declaration scope. Never infer an actual's proof from a callee bound.
+  // In particular, Alias<Alias<T>> is finite and is not an alias cycle.
+  GenericCopyFacts substituted;
+  for (std::size_t i = 0; i < decl.generics.size(); ++i)
+    if (!decl.generics[i].comptime)
+      substituted.emplace(decl.generics[i].name,
+          proveGenericCopy(program, file, type->children[i], facts, active));
+  active.insert(&decl);
+  struct RemoveActive {
+    ActiveCopyTypes &active;
+    const Decl *decl;
+    ~RemoveActive() { active.erase(decl); }
+  } cleanup{active, &decl};
+  if (decl.kind == DeclKind::Alias)
+    return proveGenericCopy(program, *def.file, decl.type, substituted, active);
+  return proveNominalCopy(program, *def.file, decl, substituted, active);
+}
+
+void auditGenericValueType(Program &program, const File &file, const Ast &type,
+                           const GenericCopyFacts &facts) {
+  if (!type || facts.empty()) return;
+  ActiveCopyTypes active;
+  if (proveGenericCopy(program, file, type, facts, active) == GenericCopyProof::Missing)
+    fail(type->span, "generic Value parameter requires a declared Copyable proof; "
+                     "use in, mut, or move as appropriate", "E230");
+}
+
+void auditNestedGenericCopyTypes(Program &program, const File &file, const Ast &type,
+                                 const GenericCopyFacts &facts) {
+  if (!type || facts.empty()) return;
+  if (type->kind == NodeKind::TypeFunction) {
+    for (const auto &parameter : type->children) {
+      if (parameterMode(parameter) == ParameterMode::Value)
+        auditGenericValueType(program, file, parameter, facts);
+      auditNestedGenericCopyTypes(program, file, parameter, facts);
+    }
+    auditNestedGenericCopyTypes(program, file, type->type, facts);
+    return;
+  }
+  if (type->kind == NodeKind::TypeArray) {
+    auditNestedGenericCopyTypes(program, file, type->children[1], facts);
+    return;
+  }
+  if (type->kind == NodeKind::TypeName && !type->children.empty()) {
+    auto definitions = program.resolve(file, type->text, type->span);
+    const Decl *decl = definitions.empty() ? nullptr : definitions.front().decl;
+    if (decl && decl->generics.size() == type->children.size()) {
+      for (std::size_t i = 0; i < decl->generics.size(); ++i) {
+        const auto &generic = decl->generics[i];
+        if (generic.comptime) continue;
+        const auto &argument = type->children[i];
+        if (requiresGenericCopy(generic)) {
+          ActiveCopyTypes active;
+          if (proveGenericCopy(program, file, argument, facts, active) == GenericCopyProof::Missing)
+            fail(argument->span, "generic type argument requires a declared Copyable proof for '" +
+                                 generic.name + "'", "E230");
+        }
+        auditNestedGenericCopyTypes(program, file, argument, facts);
+      }
+      return;
+    }
+  }
+  if (type->kind == NodeKind::TypePrefix || type->kind == NodeKind::TypeTuple ||
+      type->kind == NodeKind::TypeName)
+    for (const auto &part : type->children)
+      auditNestedGenericCopyTypes(program, file, part, facts);
+}
+
+
+// Visit the type syntax that occurs inside uninstantiated bodies, including
+// explicit Lambda parameters, local bindings, allocations and array lengths.
+// A runtime if is lowered on both paths; it is not a declaration-level
+// comptime member selection and does not establish additional trait facts.
+void auditGenericCopyExpression(Program &program, const File &file, const Ast &node,
+                                 const GenericCopyFacts &facts) {
+  if (!node || facts.empty()) return;
+  if (node->kind == NodeKind::TypeName || node->kind == NodeKind::TypePrefix ||
+      node->kind == NodeKind::TypeTuple || node->kind == NodeKind::TypeFunction ||
+      node->kind == NodeKind::TypeArray) {
+    auditNestedGenericCopyTypes(program, file, node, facts);
+    if (node->kind == NodeKind::TypeArray)
+      auditGenericCopyExpression(program, file, node->children.front(), facts);
+    return;
+  }
+  auditGenericCopyExpression(program, file, node->type, facts);
+  for (const auto &parameter : node->parameters) {
+    if (node->kind == NodeKind::Lambda && parameter.type &&
+        parameterMode(parameter.type) == ParameterMode::Value)
+      auditGenericValueType(program, file, parameter.type, facts);
+    auditGenericCopyExpression(program, file, parameter.type, facts);
+  }
+  for (const auto &child : node->children)
+    auditGenericCopyExpression(program, file, child, facts);
+  auditGenericCopyExpression(program, file, node->tail, facts);
+}
+
+// A separate, conservative call-site audit avoids pretending that syntax
+// alone implements the compiler's complete overload/type inference engine.
+// Shadowed names and unknown actual types are left to semantic lowering.
+struct GenericAuditBindings {
+  std::map<std::string, Ast> types;
+  std::set<std::string> shadowed;
+
+  void add(const std::string &name, const Ast &type = {}) {
+    if (name.empty() || name == "_") return;
+    if (!types.emplace(name, type).second) shadowed.insert(name);
+  }
+
+  bool contains(const std::string &name) const { return types.contains(name); }
+
+  Ast typeOf(const std::string &name) const {
+    auto found = types.find(name);
+    return found == types.end() || shadowed.contains(name) ? Ast{} : found->second;
+  }
+};
+
+void collectGenericAuditBindings(const Ast &node, GenericAuditBindings &bindings) {
+  if (!node) return;
+  if (node->kind == NodeKind::Binding) {
+    for (const auto &name : node->names)
+      bindings.add(name, node->names.size() == 1 ? node->type : Ast{});
+  } else if (node->kind == NodeKind::PatternName || node->kind == NodeKind::PatternRef ||
+             node->kind == NodeKind::PatternMutRef || node->kind == NodeKind::PatternIndirect) {
+    bindings.add(node->text);
+  } else if (node->kind == NodeKind::ForIn || node->kind == NodeKind::Arm ||
+             (node->kind == NodeKind::Binary && node->text == "catch")) {
+    for (const auto &name : node->names) bindings.add(name);
+  }
+  for (const auto &parameter : node->parameters)
+    bindings.add(parameter.name, parameter.type);
+  for (const auto &child : node->children)
+    collectGenericAuditBindings(child, bindings);
+  collectGenericAuditBindings(node->tail, bindings);
+}
+
+// Only compare syntax whose outer constructors have an established
+// correspondence. Alias expansion and implicit coercions belong to the
+// full semantic inference engine; skip those instead of guessing.
+void inferGenericAuditCopy(Program &program, const File &caller, const Ast &pattern,
+                           const Ast &actual, const GenericCopyFacts &facts,
+                           const std::set<std::string> &names, GenericCopyFacts &inferred) {
+  if (!pattern || !actual) return;
+  if (pattern->kind == NodeKind::TypeName && pattern->children.empty() &&
+      names.contains(pattern->text)) {
+    ActiveCopyTypes active;
+    auto proof = proveGenericCopy(program, caller, actual, facts, active);
+    auto [it, inserted] = inferred.emplace(pattern->text, proof);
+    if (!inserted && it->second != proof)
+      it->second = GenericCopyProof::Deferred;
+    return;
+  }
+  if (pattern->kind != actual->kind) return;
+  if (pattern->kind == NodeKind::TypePrefix && pattern->text == actual->text) {
+    inferGenericAuditCopy(program, caller, pattern->children.front(), actual->children.front(),
+                          facts, names, inferred);
+  } else if (pattern->kind == NodeKind::TypeArray) {
+    inferGenericAuditCopy(program, caller, pattern->children[1], actual->children[1],
+                          facts, names, inferred);
+  } else if (pattern->kind == NodeKind::TypeTuple && pattern->children.size() == actual->children.size()) {
+    for (std::size_t i = 0; i < pattern->children.size(); ++i)
+      inferGenericAuditCopy(program, caller, pattern->children[i], actual->children[i],
+                            facts, names, inferred);
+  }
+}
+
+Ast genericAuditActual(const Ast &argument, const Ast &parameter,
+                       const GenericAuditBindings &bindings) {
+  if (!argument || !parameter) return {};
+  auto value = argument;
+  if (value->kind == NodeKind::Move && value->children.size() == 1)
+    value = value->children.front();
+  if (value->kind != NodeKind::Name) return {};
+  auto actual = bindings.typeOf(value->text);
+  if (!actual) return {};
+  auto mode = parameterMode(actual);
+  // A named borrowed formal has a reference hint. Only unwrap it for
+  // another borrowing parameter, as the real inference algorithm does.
+  if (mode == ParameterMode::In || mode == ParameterMode::Mut) {
+    if (argument->kind != NodeKind::Name ||
+        (parameterMode(parameter) != ParameterMode::In &&
+         parameterMode(parameter) != ParameterMode::Mut))
+      return {};
+    actual = actual->children.front();
+  } else if (mode == ParameterMode::Move) {
+    actual = actual->children.front();
+  } else if (actual->kind == NodeKind::TypePrefix &&
+             (actual->text == "ref" || actual->text == "ref mut")) {
+    return {};
+  }
+  return actual;
+}
+
+void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
+                          const GenericCopyFacts &facts, const GenericAuditBindings &bindings,
+                          bool implicitReceiver) {
+  if (call->children.empty()) return;
+  auto callee = call->children.front();
+  std::vector<Ast> arguments;
+  if (callee->kind == NodeKind::Generic) {
+    arguments.assign(callee->children.begin() + 1, callee->children.end());
+    callee = callee->children.front();
+  }
+  auto target = path(callee);
+  if (target.empty()) return;
+  auto dot = target.find('.');
+  auto first = target.substr(0, dot);
+  if (bindings.contains(first) || facts.contains(first)) return;
+  // An unqualified call in a method may resolve to an implicit receiver
+  // member rather than a package function.
+  if (dot == target.npos ? implicitReceiver : program.import(file, first).empty()) return;
+  if (dot != target.npos && target.find('.', dot + 1) != target.npos) return;
+  auto definitions = program.resolve(file, target, callee->span);
+  bool candidate = false, allMissing = true;
+  Span missing = call->span;
+  for (const auto &def : definitions) {
+    const auto &decl = *def.decl;
+    if (decl.kind != DeclKind::Function ||
+        decl.params.size() + 1 != call->children.size() ||
+        arguments.size() > decl.generics.size())
+      continue;
+    candidate = true;
+    std::set<std::string> inferNames;
+    GenericCopyFacts inferred;
+    for (std::size_t i = arguments.size(); i < decl.generics.size(); ++i)
+      if (!decl.generics[i].comptime) inferNames.insert(decl.generics[i].name);
+    for (std::size_t i = 0; i < decl.params.size() && !inferNames.empty(); ++i) {
+      auto pattern = decl.params[i].type;
+      auto actual = genericAuditActual(call->children[i + 1], pattern, bindings);
+      if (!actual || !pattern) continue;
+      if (parameterMode(pattern) != ParameterMode::Value)
+        pattern = pattern->children.front();
+      inferGenericAuditCopy(program, file, pattern, actual, facts, inferNames, inferred);
+    }
+    bool missingBound = false;
+    for (std::size_t i = 0; i < decl.generics.size(); ++i) {
+      const auto &generic = decl.generics[i];
+      if (!requiresGenericCopy(generic)) continue;
+      auto proof = GenericCopyProof::Deferred;
+      if (i < arguments.size()) {
+        ActiveCopyTypes active;
+        proof = proveGenericCopy(program, file, arguments[i], facts, active);
+      } else if (auto it = inferred.find(generic.name); it != inferred.end()) {
+        proof = it->second;
+      }
+      if (proof == GenericCopyProof::Missing) {
+        missingBound = true;
+        if (i < arguments.size()) missing = arguments[i]->span;
+      }
+    }
+    // Do not choose an overload here. Report only when every arity-
+    // compatible candidate is known to lack a Copyable guarantee.
+    allMissing &= missingBound;
+  }
+  if (candidate && allMissing)
+    fail(missing, "generic call requires a declared Copyable proof for its type argument", "E230");
+}
+
+void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
+                           const GenericCopyFacts &facts, const GenericAuditBindings &bindings,
+                           bool implicitReceiver) {
+  if (!node || facts.empty()) return;
+  if (node->kind == NodeKind::Call)
+    auditGenericCopyCall(program, file, node, facts, bindings, implicitReceiver);
+  // A generic class constructor or static receiver also contains an
+  // expression-level Generic node rather than a TypeName node.
+  if (node->kind == NodeKind::Generic && !node->children.empty()) {
+    auto target = path(node->children.front());
+    auto dot = target.find('.');
+    auto first = target.substr(0, dot);
+    if (!target.empty() && !bindings.contains(first) && !facts.contains(first) &&
+        (dot == target.npos ? !implicitReceiver :
+         !program.import(file, first).empty() && target.find('.', dot + 1) == target.npos)) {
+      auto defs = program.resolve(file, target, node->span);
+      if (defs.size() == 1 && (defs.front().decl->kind == DeclKind::Class ||
+                              defs.front().decl->kind == DeclKind::Enum ||
+                              defs.front().decl->kind == DeclKind::Alias)) {
+        auto syntax = std::make_shared<Node>();
+        syntax->kind = NodeKind::TypeName;
+        syntax->span = node->span;
+        syntax->text = target;
+        syntax->children.assign(node->children.begin() + 1, node->children.end());
+        auditNestedGenericCopyTypes(program, file, syntax, facts);
+      }
+    }
+  }
+  for (const auto &child : node->children)
+    auditGenericCopyCalls(program, file, child, facts, bindings, implicitReceiver);
+  auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
+}
+
+void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,
+                                 GenericCopyFacts facts = {}, const Decl *owner = nullptr) {
+  addGenericCopyFacts(facts, decl);
+  if (decl.kind == DeclKind::Class || decl.kind == DeclKind::Enum ||
+      decl.kind == DeclKind::Interface)
+    owner = &decl;
+  auto refreshSelf = [&](GenericCopyFacts &scope) {
+    if (!owner || owner->generics.empty()) return;
+    scope.erase("Self");
+    ActiveCopyTypes active{owner};
+    scope["Self"] = proveNominalCopy(program, file, *owner, scope, active);
+  };
+  if (owner == &decl) refreshSelf(facts);
+  if (decl.kind == DeclKind::Conditional) {
+    auditGenericCopyExpression(program, file, decl.body, facts);
+    auto known = knownGenericCopyCondition(program, file, decl.body, facts);
+    if (!known || *known) {
+      auto yes = facts;
+      refineGenericCopyFacts(program, file, decl.body, true, yes);
+      refreshSelf(yes);
+      for (const auto &member : decl.members)
+        auditGenericCopyDeclaration(program, file, member, yes, owner);
+    }
+    if (!known || !*known) {
+      auto no = facts;
+      refineGenericCopyFacts(program, file, decl.body, false, no);
+      refreshSelf(no);
+      for (const auto &member : decl.otherwise)
+        auditGenericCopyDeclaration(program, file, member, no, owner);
+    }
+    return;
+  }
+  for (const auto &parameter : decl.params) {
+    if (decl.kind == DeclKind::Function && parameterMode(parameter.type) == ParameterMode::Value)
+      auditGenericValueType(program, file, parameter.type, facts);
+    auditNestedGenericCopyTypes(program, file, parameter.type, facts);
+  }
+  auditNestedGenericCopyTypes(program, file, decl.type, facts);
+  for (const auto &attribute : decl.attributes)
+    for (const auto &type : attribute.types)
+      auditNestedGenericCopyTypes(program, file, type, facts);
+  for (const auto &[name, value] : decl.initializers)
+    auditGenericCopyExpression(program, file, value, facts);
+  auditGenericCopyExpression(program, file, decl.body, facts);
+  if (!facts.empty()) {
+    GenericAuditBindings bindings;
+    for (const auto &parameter : decl.params) bindings.add(parameter.name, parameter.type);
+    for (const auto &[name, value] : decl.initializers) collectGenericAuditBindings(value, bindings);
+    collectGenericAuditBindings(decl.body, bindings);
+    for (const auto &[name, value] : decl.initializers)
+      auditGenericCopyCalls(program, file, value, facts, bindings, owner != nullptr);
+    auditGenericCopyCalls(program, file, decl.body, facts, bindings, owner != nullptr);
+  }
+  for (const auto &member : decl.members)
+    auditGenericCopyDeclaration(program, file, member, facts, owner);
+}
+
+} // namespace
+
 std::unique_ptr<Module> Program::build() {
   std::size_t checked = 0;
   do {
@@ -1418,6 +2123,8 @@ std::unique_ptr<Module> Program::build() {
       const auto &file = files[checked++];
       if (file.standard && file.package == "net" && !hostedLinux64() && !hostedMac64())
         fail(file.span, "standard package 'net' requires hosted GNU/Linux or macOS on x86-64 or AArch64", "E290");
+      if (options.auditGenericCopy)
+        for (const auto &decl : file.declarations) auditGenericCopyDeclaration(*this, file, decl);
       if (file.standard && file.package != root) continue;
       for (const auto &d : file.declarations) {
         std::set<std::string> seen;
@@ -1470,6 +2177,8 @@ std::unique_ptr<Module> Program::build() {
     }
   } while (checked < files.size());
   emitGenericInterfaces();
+  if (!deferredStackAlignment.empty())
+    fail({}, "unresolved by-value generator frame layout", "E230");
   if (!options.check && options.emit == "exe" && options.profile == "hosted") {
     auto selected = std::ranges::find(files, true, &File::selected);
     if (selected == files.end()) fail({}, "no entry selected");

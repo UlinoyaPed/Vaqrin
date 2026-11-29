@@ -12,6 +12,7 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <deque>
 #include <filesystem>
@@ -48,11 +49,13 @@ enum class Kind {
   Function,
   Closure,
   PatternRemainder,
+  Generator,
   Class,
   Interface,
   Enum
 };
 struct Type;
+struct FunctionEntry;
 using Types = std::map<std::string, Type *>;
 using Constants = std::map<std::string, std::pair<Type *, Constant *>>;
 
@@ -112,6 +115,9 @@ struct Type {
   std::vector<Ast> patterns;
   ParameterMode parameterMode = ParameterMode::Value;
   std::vector<unsigned> moveParameters;
+  FunctionEntry *generatorFactory = nullptr;
+  Function *generatorResume = nullptr;
+  std::array<Decl, 2> generatorMethods{};
 };
 
 // Unlike an ordinary mutable reference, a scoped callable parameter is
@@ -175,6 +181,7 @@ struct FunctionEntry {
   bool lowering = false;
   bool lowered = false;
   Function *cBridge = nullptr;
+  Type *generatorItem = nullptr;
 };
 struct GlobalEntry {
   Definition def;
@@ -201,6 +208,9 @@ struct Local {
   std::optional<std::size_t> deferredCall = std::nullopt;
   int deferOuter = -1;
   bool receiverReservation = false;
+  bool relocatedDeferLoan = false;
+  bool staticGeneratorView = false;
+  Value *patternSubject = nullptr;
 };
 struct Loop {
   BasicBlock *leave, *next;
@@ -210,11 +220,37 @@ struct Loop {
 };
 
 class Program;
+
+// During mutually recursive factory lowering, a temporary can refer to an
+// identified frame type whose body is not yet finalized. Avoid asking LLVM's
+// DataLayout to cache a layout for that opaque type.
+class BodyBuilder : public IRBuilder<> {
+  static MaybeAlign knownAlignment(llvm::Type *type) {
+    return type->isSized() ? MaybeAlign() : MaybeAlign(1);
+  }
+
+public:
+  using IRBuilder<>::IRBuilder;
+  LoadInst *CreateLoad(llvm::Type *type, Value *ptr, const Twine &name = "") {
+    return CreateLoad(type, ptr, false, name);
+  }
+  LoadInst *CreateLoad(llvm::Type *type, Value *ptr, const char *name) {
+    return CreateLoad(type, ptr, false, name);
+  }
+  LoadInst *CreateLoad(llvm::Type *type, Value *ptr, bool isVolatile, const Twine &name = "") {
+    return CreateAlignedLoad(type, ptr, knownAlignment(type), isVolatile, name);
+  }
+  StoreInst *CreateStore(Value *value, Value *ptr, bool isVolatile = false) {
+    return CreateAlignedStore(value, ptr, knownAlignment(value->getType()), isVolatile);
+  }
+};
+
 class Body {
 public:
   Body(Program &program, const File &file, Function *function, Type *result, Types generics = {},
        bool constant = false, Type *owner = nullptr);
   void build(FunctionEntry &entry);
+  void buildGenerator(FunctionEntry &entry);
   ValueAt expression(const Ast &node, Type *expected = nullptr);
   ValueAt coerce(ValueAt value, Type *expected, Span span);
   Value *read(ValueAt value, Span span, bool take = true);
@@ -227,7 +263,7 @@ public:
   void emitDrop(Type *t, Value *address);
   void dropRemainder(Type *t, Value *address, const Ast &pattern);
   Value *emitCopy(Type *t, Value *address, Span span);
-  IRBuilder<> ir;
+  BodyBuilder ir;
 
 private:
   Program &p;
@@ -239,6 +275,18 @@ private:
   bool evaluating = false;
   Type *owner;
   Type *closure = nullptr;
+  Type *generatorItem = nullptr;
+  Span generatorSpan{};
+  Value *generatorState = nullptr;
+  SwitchInst *generatorDispatch = nullptr;
+  std::vector<BasicBlock *> generatorContinuations;
+  uint32_t generatorNextState = 4;
+  void suspendGenerator(const Ast &node);
+  void finishGenerator();
+  void validateGeneratorLoans(Span span);
+  bool generatorStaticView(ValueAt value, Span span);
+  static constexpr unsigned generatorCreated = 0, generatorRunning = 1,
+                            generatorClosing = 2, generatorCompleted = 3;
   unsigned unsafeDepth = 0;
   unsigned explicitBorrowDepth = 0;
   struct DeferredCall {
@@ -247,7 +295,12 @@ private:
     CallingConv::ID convention;
     Span span;
     Value *callee;
-    std::vector<std::pair<llvm::Type *, AllocaInst *>> arguments;
+    struct Argument {
+      llvm::Type *type;
+      AllocaInst *slot;
+      bool frameRelative;
+    };
+    std::vector<Argument> arguments;
   };
   struct DeferRegistration {
     std::size_t scope;
@@ -256,6 +309,7 @@ private:
   std::vector<Local> locals;
   std::vector<DeferredCall> deferredCalls;
   bool deferredCleanup = false;
+  bool registeringDefer = false;
   std::map<int, bool> deferredCaptureWrites;
   std::multiset<int> patternBorrows;
   std::vector<std::vector<int>> scopes;
@@ -299,9 +353,10 @@ private:
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);
   Borrow joinBorrow(Borrow left, Borrow right, Type *type, Span span);
   void invalidateOwnedAddresses(ValueAt owner);
-  ValueAt dereference(ValueAt v, Span span);
+  ValueAt dereference(ValueAt v, Span span, bool implicit = false);
   void checkUnwrap(Value *present, Span span);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
+  ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
   ValueAt referenceName(int local, Span span);
@@ -341,7 +396,7 @@ private:
   ValueAt builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected);
   ValueAt invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &typeArgs,
                  std::optional<ValueAt> receiver = std::nullopt, Type *classType = nullptr,
-                 bool delegation = false, DeferRegistration *defer = nullptr);
+                 bool delegation = false, DeferRegistration *defer = nullptr, bool typeOnly = false);
   ValueAt construct(const Ast &n, Type *t, const std::vector<Definition> &defs = {});
   ValueAt allocate(const Ast &n);
   ValueAt lambda(const Ast &n, Type *expected);
@@ -388,6 +443,7 @@ public:
   std::map<std::string, std::vector<Definition>> definitions;
   std::map<std::string, GlobalEntry> globals;
   std::map<std::string, FunctionEntry> functions;
+  std::vector<AllocaInst *> deferredStackAlignment;
   std::set<std::string> cSymbols;
   unsigned lambdaCount = 0, matchCount = 0;
   std::map<std::string, Constant *> strings;
@@ -423,7 +479,10 @@ public:
   Type *pointer(Type *t, bool readOnly);
   Type *reference(Type *t, bool readOnly, ParameterMode mode = ParameterMode::Value);
   bool hasReference(Type *t);
+  bool generatorBorrowed(Type *t, Span span, bool includeViews = true);
   bool readonlyView(Type *t) const;
+  bool optionalReadonlyView(Type *t) const;
+  bool checkedViewResult(Type *t) const;
   bool scopedViewInput(Type *t) const;
   bool canAdaptViewInput(Type *from, Type *target) const;
   bool viewContractSource(Type *parameter) const;
@@ -476,7 +535,7 @@ public:
                                  const Constants &values = {});
   FunctionEntry &function(Definition d, Types substitutions = {}, Type *owner = nullptr,
                           Constants values = {});
-  void lower(FunctionEntry &entry);
+  void lower(FunctionEntry &entry, bool needBody = false);
   Type *signature(FunctionEntry &entry);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,
                                          const Types &generics, const Constants &values = {});
@@ -518,6 +577,7 @@ public:
   }
   Types classTypes(Type *t) {
     Types out{{"Self", t}};
+    if (t->kind == Kind::Generator) return out;
     std::size_t i = 0;
     for (const auto &g : t->def.decl->generics)
       if (!g.comptime) out[g.name] = t->parts[i++];
@@ -525,6 +585,9 @@ public:
   }
 private:
   std::deque<std::pair<Type *, Span>> pendingValueParameters;
+  std::vector<FunctionEntry *> activeGeneratorLayouts;
+  std::deque<FunctionEntry *> pendingGeneratorCallees;
+  bool drainingGeneratorCallees = false;
 };
 
 std::string path(const Ast &node);

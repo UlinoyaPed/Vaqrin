@@ -20,7 +20,7 @@ if(LLVM_PACKAGE_VERSION VERSION_LESS 20.1.8)
     message(FATAL_ERROR "Vaqrin requires LLVM 20.1.8 or newer")
 endif()
 
-add_executable(vaqc src/driver.cpp src/inputs.cpp src/source.cpp src/syntax_cache.cpp src/tooling.cpp src/parser.cpp src/compiler.cpp src/generic_interface.cpp src/derive_serde.cpp src/c_abi.cpp src/body.cpp src/expressions.cpp src/select.cpp src/patterns.cpp src/numeric.cpp src/ctfe.cpp src/stdlib.cpp src/std_bits.cpp src/std_atomic.cpp src/std_thread.cpp src/std_task.cpp)
+add_executable(vaqc src/driver.cpp src/inputs.cpp src/source.cpp src/syntax_cache.cpp src/tooling.cpp src/parser.cpp src/compiler.cpp src/generic_interface.cpp src/derive_serde.cpp src/c_abi.cpp src/body.cpp src/generator.cpp src/expressions.cpp src/select.cpp src/patterns.cpp src/numeric.cpp src/ctfe.cpp src/stdlib.cpp src/std_bits.cpp src/std_atomic.cpp src/std_thread.cpp src/std_task.cpp)
 set_property(SOURCE src/driver.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     "VAQRIN_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(vaqc SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
@@ -87,6 +87,8 @@ if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME vaqc-acceptance COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/acceptance.py $<TARGET_FILE:vaqc>)
+    add_test(NAME vaqc-generator-acceptance COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/generator_acceptance.py $<TARGET_FILE:vaqc>)
     add_test(NAME vaqc-container-acceptance COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/coll_acceptance.py $<TARGET_FILE:vaqc>)
     add_test(NAME vaqc-io-acceptance COMMAND ${Python3_EXECUTABLE}

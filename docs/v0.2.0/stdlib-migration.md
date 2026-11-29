@@ -5,15 +5,17 @@
 | 模块 | 已实现的变化 | 实现来源 |
 | --- | --- | --- |
 | `core.unwrapOr` | `unwrapOr` 复制可复制的可选值；`unwrapOrOwned` 消费不可复制的可选值，具名值需显式 `move`。两者仅在空值时调用原有的函数指针回退。 | [core.vqr](../../stdlib/core/core.vqr) |
+| `channel.Receiver.drain` | 返回借用接收端的 `Drain<T>`，无需裸指针或拥有权转移。迭代器通过原邮箱锁非阻塞地取出元素；迭代期间禁止关闭、移动或再次可变借用接收端，循环耗尽或提前退出后即可继续接收。单独保存的迭代器不能超出接收端作用域。 | [channel.vqr](../../stdlib/channel/channel.vqr) |
 | `opt` | `asRef<T>(value: in ?T) ?ref T`；`asMutRef<T>(value: mut ?T) ?ref mut T`。使用可检查的借用，而非旧式指针形参。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
-| `opt` 映射 | 自由函数 `map`、`andThen` 复制可复制的输入和回调；`Transform<T>.map/andThen` 依 T 选取复制或转移输入。`mapOwned/andThenOwned` 额外接管不可复制的回调。空可选值不执行回调，但仍正常回收已取得的回调。带可写作用域引用捕获的闭包不走拥有型转换入口；`filter` 未迁移。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
-| `opt.inspectMut` | 将具名观察回调作为 `mut F` 借给即时调用，不复制或消费它。原捕获的借用仍持续到回调绑定离开作用域；仅在可选值存在时将载荷作为共享借用交给 `in T` 回调，并返回原取得的可选值。已有 `opt.inspect` 及其裸指针回调合同不变，尚需单独迁移。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
+| `opt` 查询与插入 | `isSome/isNone/contains` 共享借用输入；`insert/getOrInsert/getOrInsertWith` 通过 `mut ?T` 借用槽位，返回 `ref mut T from slot`。引用存活时不能改写原槽或再次借用。仅空槽会调用工厂。具名非 Copyable 值的转移替换仍通过 `Storage<T>.replace`；`asPtr/asMutPtr` 仍是底层迁移边界。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
+| `opt` 映射 | 自由函数 `map`、`andThen` 复制可复制的输入和回调。`Transform<T>.map/andThen` 依 T 选取复制或转移输入。`mapOwned/andThenOwned` 可接管不可复制的拥有型回调。空可选值跳过回调，并正常回收已取得的回调。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
+| `opt` 和 `result` 组合器 | `opt.filter`、`opt.inspect`、`result.inspect` 使用安全共享引用传递载荷，观察回调可声明 `item: in T`。`inspectMut` 通过 `mut F` 临时借用具名回调环境。`result.inspectErr` 和 `inspectErrMut` 保留原错误标识。已迁移的按值组合器显式要求 `Copyable`，仅作为返回值的泛型保持原约束。 | [opt.vqr](../../stdlib/opt/opt.vqr)、[result.vqr](../../stdlib/result/result.vqr) |
 | `cell.OnceCell` | `getOrTryInitMut(factory)` 借用具名工厂回调；已初始化时不执行它，失败后仍可重试，递归初始化仍返回错误。已有按值工厂接口和发布地址的裸指针约定不变；这不是并发 `OnceLock` 的迁移。 | [once.vqr](../../stdlib/cell/once.vqr) |
 | `convert.checkedCast` 与 `math` 浮点转换辅助 | `checkedCast<T, U: Copyable>(value: U)` 只约束按值来源；内部 `toF32/toF64` 亦声明复制来源的约束。九个其他按值转换入口也只约束来源类型（包括浮点到整数取整及位转换）。目标类型参数、已有显式转换与失败处理、`fromF32/fromF64` 和常量构造器不变。 | [convert.vqr](../../stdlib/convert/convert.vqr)、[math.vqr](../../stdlib/math/math.vqr) |
 | `math` 浮点舍入 | `floor`、`ceil`、`trunc`、`round`、`roundEven` 和 `fract` 的按值输入明确需要 `T: Copyable`。仍只支持走原有浮点转换路径的类型（`f32`、`f64` 及其别名）；此处不增加整数或自定义数值类型支持，不改变共享转换入口或常量构造器。 | [math.vqr](../../stdlib/math/math.vqr) |
 | `bits` 字操作 | 按值接收泛型整数操作数的 19 个入口明确声明 `T: Copyable`；整数和位宽限制仍由原有内建操作检查。仅将 `T` 用作结果的 `maskLow<T>(count: usize) T` 不额外加界。位流接口未改变。 | [word.vqr](../../stdlib/bits/word.vqr) |
 | `bufio` | `Token.text() str from self`。文本视图受 Token 来源限制；这不等于 `ByteToken.bytes()` 或一般切片都已有相同契约。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr) |
-| `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；现有 Slice 接口尚未同步迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
+| `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；标量 `asSlice()` 及 Matrix 的 `row()` 已保留只读借用；`row()` 越界仍返回 `null`。可写切片尚未迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
 | `coll` | Vec 的追加、插入和替换，以及 HashMap、BTreeMap 的已迁移插入接口，按类型的 `Copyable` 能力选择复制或显式转移。单个实例不会仅靠参数模式区分多个同名入口。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
 
 | `task` 提交工作 | `TaskGroup.spawn` 接收 Copyable 函数或闭包，`spawnOwned` 转移非 Copyable 且可跨任务交付的闭包；具名所有者写 `move(callback)`。这两个任务 API 不是额外参数模式。两者共用排队、取消、回收路径，不保留对调用者捕获的借用。自由函数 `task.spawn` 走复制入口，直接传入可写的组。 | [task.vqr](../../stdlib/task/task.vqr) |

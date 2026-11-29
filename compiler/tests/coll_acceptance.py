@@ -10,6 +10,37 @@ class ContainerAcceptance(CompilerCase):
         self.process(VAQC, "build", entry, "-O2", "-o", "containers")
         return self.process("./containers").stdout.decode().splitlines()
 
+    def test_owned_deque_mutation_and_tree_consumption(self):
+        output = self.run_container("""
+            class Item {
+                #copy: disabled
+                pub var id: i32;
+                pub func deinit() void { io.println(id) catch {}; }
+            }
+            func less(a, b: *const i32) bool { unsafe { *a < *b } }
+            func main() !void {
+                {
+                    var queue = coll.VecDeque<Item>();
+                    queue.insert(0, Item{id: 1})!;
+                    queue.insert(0, Item{id: 2})!;
+                    var old = queue.replace(1, Item{id: 3}).unwrap();
+                    if old.id != 1 { panic("replacement lost its owner"); }
+                    var scan = coll.VecDeque<Item>.intoIter(move(queue));
+                    var first = scan.next().unwrap();
+                    if first.id != 2 { panic("deque order"); }
+                }
+                {
+                    var tree = coll.BTreeMap<i32, Item>.withComparator(less);
+                    tree.insert(1, Item{id: 4})!;
+                    tree.insert(2, Item{id: 5})!;
+                    var scan = coll.BTreeMap<i32, Item>.intoIter(move(tree));
+                    var last = scan.nextBack().unwrap();
+                    if last.0 != 2 || last.1.id != 5 { panic("tree order"); }
+                }
+            }
+        """)
+        self.assertEqual(sorted(map(int, output)), [1, 2, 3, 4, 5])
+
     def test_vec_checked_slice_keeps_owner_live(self):
         prelude = """
             import (coll)

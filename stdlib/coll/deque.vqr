@@ -281,17 +281,32 @@ pub class VecDeque<T: Movable> {
     pub const func back() ?*const T { if length == 0 { null } else { get(length - 1) } }
     pub func backMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
 
-    pub func insert(index: usize, value: T) !void {
-        if index > length { return CapacityError.IndexOutOfBounds; }
-        ensureRoomForOne()!;
-        for i := length; i > index; i-- {
-            var source = physical(i - 1);
-            var target = physical(i);
-            var item = unsafe { slots.getMutPtr(source).unwrap().assumeInit() };
-            unsafe { slots.getMutPtr(target).unwrap().write(move(item)); }
+    comptime if meta.isCopyable<T>() {
+        pub func insert(index: usize, value: T) !void {
+            if index > length { return CapacityError.IndexOutOfBounds; }
+            ensureRoomForOne()!;
+            for i := length; i > index; i-- {
+                var source = physical(i - 1);
+                var target = physical(i);
+                var item = unsafe { slots.getMutPtr(source).unwrap().assumeInit() };
+                unsafe { slots.getMutPtr(target).unwrap().write(move(item)); }
+            }
+            unsafe { slots.getMutPtr(physical(index)).unwrap().write(move(value)); }
+            length++;
         }
-        unsafe { slots.getMutPtr(physical(index)).unwrap().write(move(value)); }
-        length++;
+    } else {
+        pub func insert(index: usize, value: move T) !void {
+            if index > length { return CapacityError.IndexOutOfBounds; }
+            ensureRoomForOne()!;
+            for i := length; i > index; i-- {
+                var source = physical(i - 1);
+                var target = physical(i);
+                var item = unsafe { slots.getMutPtr(source).unwrap().assumeInit() };
+                unsafe { slots.getMutPtr(target).unwrap().write(move(item)); }
+            }
+            unsafe { slots.getMutPtr(physical(index)).unwrap().write(move(value)); }
+            length++;
+        }
     }
 
     pub func remove(index: usize) ?T {
@@ -314,12 +329,22 @@ pub class VecDeque<T: Movable> {
         popBack()
     }
 
-    pub func replace(index: usize, value: T) ?T {
-        if index >= length { return null; }
-        var slot = slots.getMutPtr(physical(index)).unwrap();
-        var previous = unsafe { slot.assumeInit() };
-        unsafe { slot.write(move(value)); }
-        some(move(previous))
+    comptime if meta.isCopyable<T>() {
+        pub func replace(index: usize, value: T) ?T {
+            if index >= length { return null; }
+            var slot = slots.getMutPtr(physical(index)).unwrap();
+            var previous = unsafe { slot.assumeInit() };
+            unsafe { slot.write(move(value)); }
+            some(move(previous))
+        }
+    } else {
+        pub func replace(index: usize, value: move T) ?T {
+            if index >= length { return null; }
+            var slot = slots.getMutPtr(physical(index)).unwrap();
+            var previous = unsafe { slot.assumeInit() };
+            unsafe { slot.write(move(value)); }
+            some(move(previous))
+        }
     }
 
     pub func retain<F: Movable + Copyable>(predicate: F) void {
@@ -385,7 +410,9 @@ pub class VecDeque<T: Movable> {
         for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
     }
 
-    pub const func iter() DequeIter<T> { DequeIter<T>(slots.asConstSlice(), head, length, capacity()) }
+    comptime if meta.isCopyable<T>() {
+        pub const func iter() DequeIter<T> { DequeIter<T>(slots.asConstSlice(), head, length, capacity()) }
+    }
     pub const func iterRef() DequeIterRef<T> {
         DequeIterRef<T>(slots.asConstSlice(), head, length, capacity())
     }
@@ -394,7 +421,7 @@ pub class VecDeque<T: Movable> {
         iterator.rev<DequeIterRef<T>, *const T>(iterRef())
     }
 
-    pub static func intoIter(value: Self) IntoDequeIter<T> { IntoDequeIter<T>(move(value)) }
+    pub static func intoIter(value: move Self) IntoDequeIter<T> { IntoDequeIter<T>(move(value)) }
 
     pub func truncate(n: usize) void {
         while length > n {
@@ -413,7 +440,7 @@ pub class VecDeque<T: Movable> {
 
 pub class IntoDequeIter<T: Movable> {
     var source: VecDeque<T>;
-    pub func init(value: VecDeque<T>) : source(move(value)) {}
+    pub func init(value: move VecDeque<T>) : source(move(value)) {}
     pub func next() ?T { source.popFront() }
     pub func nextBack() ?T { source.popBack() }
     pub const func remaining() usize { source.len() }
@@ -596,8 +623,10 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
     }
 
-    pub const func iter() DequeIter<T> {
-        DequeIter<T>(slots.asConstSlice(), head, length, N)
+    comptime if meta.isCopyable<T>() {
+        pub const func iter() DequeIter<T> {
+            DequeIter<T>(slots.asConstSlice(), head, length, N)
+        }
     }
     pub const func iterRef() DequeIterRef<T> {
         DequeIterRef<T>(slots.asConstSlice(), head, length, N)

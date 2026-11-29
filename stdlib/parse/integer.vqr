@@ -1,12 +1,16 @@
 package parse
-import (core, text)
+import (core, meta, text)
 
 pub error ParseError { InvalidRadix, InvalidSyntax, OutOfRange, TrailingInput }
 
-pub class Parsed<T> {
+pub class Parsed<T: Movable> {
     pub var value: T;
     pub var consumed: usize;
-    pub func init(value: T, consumed: usize) : value(move(value)), consumed(consumed) {}
+    comptime if meta.isCopyable<T>() {
+        pub func init(value: T, consumed: usize) : value(move(value)), consumed(consumed) {}
+    } else {
+        pub func init(value: move T, consumed: usize) : value(move(value)), consumed(consumed) {}
+    }
 }
 
 func digit(byte: u8) u32 {
@@ -89,7 +93,7 @@ pub func parseChar(value: str) !char {
     first.unwrap()
 }
 
-pub func parseWith<T, F>(value: str, parser: F) !T { parser(value) }
+pub func parseWith<T, F: Copyable>(value: str, parser: F) !T { parser(value) }
 
 pub func parseInt<T>(value: in str) !T { parseInt<T>(value, 10) }
 pub func parseUint<T>(value: str) !T { parseUint<T>(value, 10) }

@@ -433,7 +433,9 @@ pub class Vec<T: Movable> {
         }
     }
 
-    pub const func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asSlice()) }
+    comptime if meta.isCopyable<T>() {
+        pub const func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asSlice()) }
+    }
     pub const func iterRef() iterator.SliceIterRef<T> { iterator.SliceIterRef<T>(asSlice()) }
     pub func iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice()) }
     pub const func reverseIter() iterator.RevIter<iterator.SliceIterRef<T>, *const T> {

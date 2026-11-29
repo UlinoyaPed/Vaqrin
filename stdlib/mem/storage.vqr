@@ -52,7 +52,11 @@ pub class ScopeGuard<F: Movable> {
     #copy: disabled
     var callback: F;
     var armed: bool;
-    pub func init(callback: F) : callback(move(callback)), armed(true) {}
+    comptime if meta.isCopyable<F>() {
+        pub func init(callback: F) : callback(move(callback)), armed(true) {}
+    } else {
+        pub func init(callback: move F) : callback(move(callback)), armed(true) {}
+    }
     pub func dismiss() void { armed = false; }
     pub const func isArmed() bool { armed }
 

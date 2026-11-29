@@ -35,7 +35,7 @@ class HashBucket<K: Movable, V: Movable> {
         state == BucketState.Occupied && hashCode == hash && equals(key.asConstPtr(), needle)
     }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         pub func write(hash: usize, entry: (K, V)) void {
             if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
             newKey, newValue := move(entry);
@@ -334,7 +334,7 @@ pub class HashMap<K: Movable, V: Movable> {
         firstTombstone.unwrap()
     }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         func insertAt(index: usize, hash: usize, entry: (K, V)) *V {
             var bucket = buckets.getMutPtr(index).unwrap();
             if bucket.isTombstone() { tombstones--; }
@@ -422,7 +422,7 @@ pub class HashMap<K: Movable, V: Movable> {
         }
     }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         func insertPair(entry: (K, V)) InsertResult<K, V> {
             var plan = insertionPlan(entry.0) catch (reason) {
                 key, value := move(entry);
@@ -545,7 +545,7 @@ pub class HashMap<K: Movable, V: Movable> {
         unsafe { __vqr_borrow_from_self(buckets.getMutPtr(index).unwrap().valueMut()) }
     }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         func getOrInsertPair(entry: (K, V)) !*V {
             var plan = insertionPlan(entry.0)!;
             if plan.2 { return buckets.getMutPtr(plan.0).unwrap().valueMut(); }

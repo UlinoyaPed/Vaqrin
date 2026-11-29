@@ -19,7 +19,7 @@ class BTreeNode<K: Movable, V: Movable> {
     pub const func entryAt(index: usize) *const (K, V) { entries.get(index).unwrap() }
     pub func entryAtMut(index: usize) *(K, V) { entries.getMut(index).unwrap() }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         pub func insertEntry(index: usize, entry: (K, V)) void {
             switch entries.insert(index, move(entry)) {
                 PushResult.Stored => {},
@@ -248,7 +248,7 @@ pub class BTreeSetIterRef<T: Movable> {
 
 pub class IntoBTreeIter<K: Movable, V: Movable> {
     var source: BTreeMap<K, V>;
-    pub func init(value: BTreeMap<K, V>) : source(move(value)) {}
+    pub func init(value: move BTreeMap<K, V>) : source(move(value)) {}
     pub func next() ?(K, V) { source.popFirst() }
     pub func nextBack() ?(K, V) { source.popLast() }
     pub const func remaining() usize { source.len() }
@@ -472,7 +472,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    comptime if meta.isCopyable<(K, V)>() {
+    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         func insertPair(entry: (K, V)) core.ResultOptional<V> {
             node, index, replacing := planInsertion(entry.0)!;
             if replacing {
@@ -682,7 +682,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         BTreeRangeRef<K, V>(root, lower, stop, less, empty)
     }
 
-    pub static func intoIter(value: Self) IntoBTreeIter<K, V> {
+    pub static func intoIter(value: move Self) IntoBTreeIter<K, V> {
         IntoBTreeIter<K, V>(move(value))
     }
 

@@ -5222,6 +5222,26 @@ class Acceptance(CompilerCase):
             }
         """, "3\n3\n3\n8\n10\n20\ntrue\ntrue\n")
 
+    def test_scope_guard_owns_move_only_callback(self):
+        self.hosted("""
+            import (mem)
+            class Item {
+                #copy: disabled
+                pub var id: i32;
+                pub func deinit() void { io.println(id) catch {}; }
+            }
+            func guard<F: Movable>(callback: move F) mem.ScopeGuard<F> {
+                mem.ScopeGuard<F>(move(callback))
+            }
+            func main() void {
+                var item = Item{id: 7};
+                var callback = [move(item)]() void => { io.println(item.id + 10) catch {}; };
+                var cleanup = guard(move(callback));
+                cleanup.runNow();
+                cleanup.runNow();
+            }
+        """, "17\n7\n", "-O2")
+
     def test_raw_storage_and_fixed_vector(self):
         self.hosted("""
             import (coll, core, mem, meta)

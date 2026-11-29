@@ -48,7 +48,7 @@ pub class Cursor {
         true
     }
 
-    pub func takeWhile<F>(pred: F) str {
+    pub func takeWhile<F: Copyable>(pred: F) str {
         var start = position;
         while !isEnd() && pred(peek().unwrap()) { advanceScalar(); }
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[start..position]) }

@@ -208,7 +208,9 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         move(result)
     }
 
-    pub const func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asConstSlice()) }
+    comptime if meta.isCopyable<T>() {
+        pub const func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asConstSlice()) }
+    }
     pub const func iterRef() iterator.SliceIterRef<T> { iterator.SliceIterRef<T>(asConstSlice()) }
     pub func iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice()) }
     pub const func reverseIter() iterator.RevIter<iterator.SliceIterRef<T>, *const T> {

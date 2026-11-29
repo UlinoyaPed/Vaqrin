@@ -1,7 +1,7 @@
 package io
 import (coll)
 
-pub func println<T>(value: T) !void { __vqr_println(move(value)) }
+pub func println<T: Copyable>(value: T) !void { __vqr_println(move(value)) }
 
 pub func print(value: str) !void {
     var output = stdout();

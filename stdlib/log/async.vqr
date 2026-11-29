@@ -1,5 +1,5 @@
 package log
-import (channel, task)
+import (channel, opt, task)
 
 // Only this constructor creates a queued record. Its recursive copy uses the
 // default allocator and retains no source views or custom allocator references.
@@ -24,9 +24,20 @@ pub class AsyncHandler {
     func init(sender: channel.Sender<Delivery>, worker: move task.Task<void>, group: move task.TaskGroup)
         : sender(move(sender)), worker(move(worker)), group(move(group)), closed(false), droppedRecords(0) {}
     // The handler is owned by the worker for the lifetime of this queue.
-    pub static func new<H: Handler + Movable + Sendable>(inner: H, capacity: usize) !Self {
+    pub static func new<H: Handler + Movable + Sendable + Copyable>(inner: H, capacity: usize) !Self {
+        var pending: ?H = some(move(inner));
+        Self.start<H>(pending, capacity)
+    }
+
+    pub static func newOwned<H: Handler + Movable + Sendable>(inner: move H, capacity: usize) !Self {
+        var pending: ?H = some(move(inner));
+        Self.start<H>(pending, capacity)
+    }
+
+    static func start<H: Handler + Movable + Sendable>(pending: mut ?H, capacity: usize) !Self {
         tx, rx := channel.bounded<Delivery>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
+        var inner = opt.take<H>(pending).unwrap();
         var run = [move(inner), move(rx)]() !void => {
             var handler = move(inner);
             var reader = move(rx);

@@ -142,6 +142,28 @@ class StandardLibraryAcceptance(CompilerCase):
         """, '{"entry":{"id":-9223372036854775810,"display-name":"hello"},"data":32,"maybe":null}\n'
              + "true\n" * 5)
 
+    def test_async_log_worker_owns_move_only_handler(self):
+        self.hosted("""
+            import (log)
+            class Handler {
+                #copy: disabled
+                #implements: log.Handler
+                pub func init() {}
+                pub const func enabled(level: log.Level) bool { true }
+                pub func handle(record: *const log.Record) !void { io.println(42) }
+                pub func flush() !void {}
+                pub func deinit() void { io.println(99) catch {}; }
+            }
+            func main() !void {
+                var inner = Handler();
+                var handler = log.AsyncHandler.newOwned(move(inner), 2)!;
+                var logger = log.Logger.new(raw handler)!;
+                var attrs: [0]log.Attr = [0]log.Attr{};
+                logger.log(log.Level.Info, "worker", attrs[:])!;
+                handler.close()!;
+            }
+        """, "42\n99\n")
+
     def test_json_and_async_logging(self):
         self.hosted(r"""
             import (channel, log)

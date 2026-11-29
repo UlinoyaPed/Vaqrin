@@ -110,7 +110,24 @@ struct Type {
   Function *callEntry = nullptr;
   bool consuming = false;
   std::vector<Ast> patterns;
-  bool compatible = false;
+  ParameterMode parameterMode = ParameterMode::Value;
+  std::vector<unsigned> moveParameters;
+};
+
+// Unlike an ordinary mutable reference, a scoped callable parameter is
+// an immediate invocation capability for its whole closure environment.
+inline bool scopedCallableInput(const Type *type) {
+  return type && type->kind == Kind::Reference && type->parameterMode == ParameterMode::Mut &&
+         type->parts[0]->kind == Kind::Closure && type->parts[0]->scopedBorrow;
+}
+
+struct CapturedLoan {
+  int root;
+  int via;
+  std::vector<unsigned> fields;
+  bool exclusive;
+
+  bool operator==(const CapturedLoan &) const = default;
 };
 
 struct Borrow {
@@ -119,8 +136,14 @@ struct Borrow {
   bool raw = false;
   // A read-only merge conservatively pins every possible source.
   std::shared_ptr<const std::vector<int>> alternatives{};
+  std::vector<unsigned> fields{};
+  bool checkedView = false;
+  // Closure payloads preserve the authority, projection and mode of each
+  // capture. The root/alternatives summary still serves escape checks.
+  std::shared_ptr<const std::vector<CapturedLoan>> captures{};
 
   bool protects(int owner) const;
+  bool overlaps(int owner, const Borrow &access) const;
   bool operator==(const Borrow &other) const;
 };
 
@@ -175,11 +198,15 @@ struct Local {
   Borrow origin{};
   Span declaration{};
   bool noBorrowPayload = false;
+  std::optional<std::size_t> deferredCall = std::nullopt;
+  int deferOuter = -1;
+  bool receiverReservation = false;
 };
 struct Loop {
   BasicBlock *leave, *next;
   std::size_t depth;
   std::vector<std::vector<bool>> continues, breaks;
+  std::string label;
 };
 
 class Program;
@@ -213,7 +240,23 @@ private:
   Type *owner;
   Type *closure = nullptr;
   unsigned unsafeDepth = 0;
+  unsigned explicitBorrowDepth = 0;
+  struct DeferredCall {
+    FunctionType *signature;
+    AttributeList attributes;
+    CallingConv::ID convention;
+    Span span;
+    Value *callee;
+    std::vector<std::pair<llvm::Type *, AllocaInst *>> arguments;
+  };
+  struct DeferRegistration {
+    std::size_t scope;
+    bool completed = false;
+  };
   std::vector<Local> locals;
+  std::vector<DeferredCall> deferredCalls;
+  bool deferredCleanup = false;
+  std::map<int, bool> deferredCaptureWrites;
   std::multiset<int> patternBorrows;
   std::vector<std::vector<int>> scopes;
   std::size_t temporaryScope = 0;
@@ -221,12 +264,15 @@ private:
   std::vector<Loop> loops;
   bool constructing = false;
   int returnRoot = -1;
+  bool checkedViewReturn = false;
   std::set<unsigned> constructed;
   DISubprogram *debug = nullptr;
 
   bool live() const { return !ir.GetInsertBlock()->getTerminator(); }
   BasicBlock *block(std::string_view name);
+  AllocaInst *rawSlot(llvm::Type *t, std::string_view name);
   AllocaInst *slot(Type *t, std::string_view name);
+  AllocaInst *cleanupOrder();
   int bind(std::string name, Type *t, bool writable, Value *initial, Span span,
            std::optional<std::size_t> scope = {});
   bool carriesBorrow(Type *t);
@@ -241,19 +287,29 @@ private:
   void clean(std::size_t depth);
   void drop(Type *t, Value *address);
   void dropLocal(int index);
+  void emitCleanup(int index);
+  void registerDefer(CallInst *call, Span span, DeferRegistration &registration);
+  void registerDeferBlock(const Ast &block, Span span, DeferRegistration &registration);
+  void holdDeferCapture(int local, bool write, Span span, std::size_t scope);
+  void validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, bool closureEnvironment = false);
+  void retainDeferredLocal(int index, std::size_t scope);
   void requireInit(ValueAt v, Span span);
   void checkAccess(ValueAt v, bool write, Span span);
-  void checkRootAccess(int root, Borrow origin, bool write, Span span);
+  bool hasReceiverReservation(const ValueAt &v) const;
+  void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);
   Borrow joinBorrow(Borrow left, Borrow right, Type *type, Span span);
   void invalidateOwnedAddresses(ValueAt owner);
   ValueAt dereference(ValueAt v, Span span);
   void checkUnwrap(Value *present, Span span);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
-  ValueAt argument(const Ast &n, Type *t);
+  void validateScopedCallArgument(const Ast &arg, Type *parameter);
+  ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
   void recordBorrow(int local, ValueAt v, Span span);
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);
+  void holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, Span span);
+  Borrow captureBorrow(std::vector<CapturedLoan> loans, int carrier = -1);
   void mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span);
   void setAlive(int local, bool alive);
   void registerDrop(int local, bool alive);
@@ -261,21 +317,21 @@ private:
   void statement(const Ast &n);
   void statementContents(const Ast &n, std::size_t bindingScope);
   ValueAt sequence(const Ast &n, Type *expected, bool scoped);
-  ValueAt name(const Ast &n);
+  ValueAt name(const Ast &n, bool useScopedCallable = false);
   ValueAt numeric(const Ast &n, Type *expected);
   ValueAt member(const Ast &n);
   ValueAt index(const Ast &n);
   Value *arrayStorage(ValueAt array, Span span, std::size_t scope);
-  void pinBorrow(ValueAt value, Span span, std::size_t scope);
+  int pinBorrow(ValueAt value, Span span, std::size_t scope);
   ValueAt unary(const Ast &n, Type *expected);
   ValueAt binary(const Ast &n, Type *expected);
   ValueAt compareText(const Ast &node, ValueAt left);
-  ValueAt operate(std::string_view op, ValueAt left, ValueAt right, Span span, bool retainWidth = false);
+  ValueAt operate(std::string_view op, ValueAt left, ValueAt right, Span span);
   ValueAt chain(const Ast &n);
   ValueAt conditional(const Ast &n, Type *expected);
   ValueAt fallback(const Ast &n, Type *expected);
   ValueAt loop(const Ast &n);
-  ValueAt call(const Ast &n, Type *expected);
+  ValueAt call(const Ast &n, Type *expected, DeferRegistration *defer = nullptr);
   ValueAt atomicIntrinsic(std::string_view op, const Ast &n, const std::vector<Ast> &types);
   ValueAt bitIntrinsic(std::string_view op, const Ast &n, const std::vector<Ast> &types);
   ValueAt threadIntrinsic(std::string_view op, const Ast &n, const std::vector<Ast> &types);
@@ -285,7 +341,7 @@ private:
   ValueAt builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected);
   ValueAt invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &typeArgs,
                  std::optional<ValueAt> receiver = std::nullopt, Type *classType = nullptr,
-                 bool delegation = false);
+                 bool delegation = false, DeferRegistration *defer = nullptr);
   ValueAt construct(const Ast &n, Type *t, const std::vector<Definition> &defs = {});
   ValueAt allocate(const Ast &n);
   ValueAt lambda(const Ast &n, Type *expected);
@@ -294,6 +350,9 @@ private:
   void freeAllocation(Value *address, bool aligned);
   void releaseBox(Value *address, Value *context);
   Value *textView(ValueAt value, Span span);
+  Borrow viewOrigin(ValueAt source, bool ownsStorage, bool force = false) const;
+  ValueAt trackView(ValueAt value, Span span);
+  void rejectViewEscape(ValueAt value, Span span);
   void disposeTemporary(ValueAt value, Span span);
   ValueAt match(const Ast &n, Type *expected);
   ValueAt selection(const Ast &n, Type *expected);
@@ -359,10 +418,15 @@ public:
   Type *integer(unsigned bits, bool sign);
   std::size_t functionBorrow(llvm::ArrayRef<Type *> parameters, Type *result, std::size_t explicitSource,
                              Span span);
-  Type *aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count = 0, bool cAbi = false);
+  Type *aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count = 0, bool cAbi = false,
+                  std::vector<unsigned> moveParameters = {});
   Type *pointer(Type *t, bool readOnly);
-  Type *reference(Type *t, bool readOnly, bool compatible = false);
+  Type *reference(Type *t, bool readOnly, ParameterMode mode = ParameterMode::Value);
   bool hasReference(Type *t);
+  bool readonlyView(Type *t) const;
+  bool scopedViewInput(Type *t) const;
+  bool canAdaptViewInput(Type *from, Type *target) const;
+  bool viewContractSource(Type *parameter) const;
   int borrowParameter(Definition def, const std::vector<Type *> &parameters, Type *result, bool receiver);
   Type *slice(Type *t, bool readOnly);
   Type *box(Type *t);
@@ -378,6 +442,8 @@ public:
                                              const Types &types, const Constants &values);
   void fill(Type *t, const Types &substitutions);
   void validatePromotions(Type *type);
+  std::vector<const Decl *> resolvedMembers(Type *t, std::string_view name = {},
+                                            std::optional<bool> associated = {});
   void validateInterfaces(Type *type);
   bool matchesGenericInterface(Definition required, const Types &requiredTypes,
                                const Constants &requiredValues, Definition method,
@@ -390,6 +456,7 @@ public:
   GlobalVariable *interfaceTable(Type *type, Type *interface, Span span);
   void ensureSized(Type *t, Span span);
   bool copyable(Type *t);
+  void verifyValueParameter(Type *t, ParameterMode mode, Span span);
   bool satisfies(Type *t, const Ast &constraint, const File &file, const Types &generics = {},
                  const Constants &values = {});
   bool movable(Type *t);
@@ -456,6 +523,8 @@ public:
       if (!g.comptime) out[g.name] = t->parts[i++];
     return out;
   }
+private:
+  std::deque<std::pair<Type *, Span>> pendingValueParameters;
 };
 
 std::string path(const Ast &node);

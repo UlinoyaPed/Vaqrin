@@ -6,7 +6,7 @@ class IdleConnection {
     pub var authority: string;
     pub var connection: AsyncConnection;
     pub var expires: time.Deadline;
-    pub func init(secure: bool, authority: string, connection: AsyncConnection, expires: time.Deadline)
+    pub func init(secure: bool, authority: string, connection: move AsyncConnection, expires: time.Deadline)
         : secure(secure), authority(move(authority)), connection(move(connection)), expires(expires) {}
 }
 
@@ -19,33 +19,32 @@ pub class AsyncPool {
     var capacity: usize;
     var idleTimeout: time.Duration;
     var closed: bool;
-    func init(client: AsyncClient, entries: coll.Vec<IdleConnection>, capacity: usize,
+    func init(client: move AsyncClient, entries: move coll.Vec<IdleConnection>, capacity: usize,
               idleTimeout: time.Duration)
         : client(move(client)), entries(move(entries)), capacity(capacity), idleTimeout(idleTimeout),
           closed(false) {}
-public:
-    static func new(client: AsyncClient, capacity: usize, idleTimeout: time.Duration) !Self {
+    pub static func new(client: move AsyncClient, capacity: usize, idleTimeout: time.Duration) !Self {
         if idleTimeout.isNegative() { return io.IoError.InvalidArgument; }
         var entries = coll.Vec<IdleConnection>.withCapacity(capacity)!;
         AsyncPool(move(client), move(entries), capacity, idleTimeout)
     }
 
-    func close() void {
+    pub func close() void {
         closed = true;
         entries.clear();
     }
 
-    func request(address: str, method: Method, body: Body) !Response {
+    pub func request(address: str, method: Method, body: move Body) !Response {
         var target = parseUrl(address)!;
-        var path = pathTarget(&target)!;
+        var path = pathTarget(raw target)!;
         var request = Request.new(method, path)!;
         request.setBody(move(body));
-        send(address, &request)
+        send(address, raw request)
     }
 
-    func get(address: str) !Response { request(address, Method.GET, Body()) }
+    pub func get(address: str) !Response { request(address, Method.GET, Body()) }
 
-    func send(address: str, request: *Request) !Response {
+    pub func send(address: str, request: *Request) !Response {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
         secure, authority, connection := acquire(address, deadline)!;
         var response = connection.sendUntil(request, deadline)!;
@@ -53,7 +52,7 @@ public:
         move(response)
     }
 
-    func sendStreaming(address: str, request: *Request, source: ?*io.Reader,
+    pub func sendStreaming(address: str, request: *Request, source: ?*io.Reader,
                        consumer: *ResponseConsumer) !void {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
         secure, authority, connection := acquire(address, deadline)!;
@@ -61,16 +60,15 @@ public:
         recycle(secure, move(authority), move(connection));
     }
 
-private:
     func acquire(address: str, deadline: ?time.Deadline) !(bool, string, AsyncConnection) {
         if closed { return io.IoError.Closed; }
         var target = parseUrl(address)!;
         var secure = sameName(target.scheme(), "https");
         if !secure && !sameName(target.scheme(), "http") { return HttpError.UnsupportedScheme; }
-        var host = httpHost(&target)!;
-        var authority = hostHeader(&target, host)!;
+        var host = httpHost(raw target)!;
+        var authority = hostHeader(raw target, host)!;
         var index = usize(0);
-        for index < entries.len() {
+        while index < entries.len() {
             var idle = entries.at(index);
             if idle.expires.expired()! {
                 var expired = entries.remove(index);
@@ -78,7 +76,7 @@ private:
             }
             if idle.secure == secure && sameName(idle.authority, authority) {
                 var taken = entries.remove(index).unwrap();
-                var connection = core.replace<AsyncConnection>(&taken.connection,
+                var connection = core.Exchange<AsyncConnection>.replace(taken.connection,
                     AsyncConnection(null, null, "", client.limits));
                 return (secure, move(authority), move(connection));
             }
@@ -88,7 +86,7 @@ private:
         (secure, move(authority), move(connection))
     }
 
-    func recycle(secure: bool, authority: string, connection: AsyncConnection) void {
+    func recycle(secure: bool, authority: string, connection: move AsyncConnection) void {
         if capacity == 0 || idleTimeout.isZero() || !connection.isOpen() { return; }
         var expiry = time.Deadline.after(idleTimeout) catch { return; };
         if entries.len() == capacity { var evicted = entries.remove(0); }

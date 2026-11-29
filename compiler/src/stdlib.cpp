@@ -12,6 +12,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   if (key.starts_with("__vqr_task_")) return taskIntrinsic(key.substr(11), n, types);
   if (key.starts_with("__vqr_sync_")) return syncIntrinsic(key.substr(11), n);
   if (key == "__vqr_host_supports_tasks") return {p.boolTy, ir.getInt1(p.hostedLinux64())};
+  if (key == "__vqr_host_supports_io") return {p.boolTy, ir.getInt1(p.hostedLinux64() || p.hostedMac64())};
   if (key == "__vqr_host_is_windows") return {p.boolTy, ir.getInt1(p.hostedWindows64())};
   if (key == "__vqr_clock_platform") {
     if (!p.hostedLinux64() && !p.hostedMac64() && !p.hostedWindows64())
@@ -152,6 +153,16 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
       return castNumber(to, n->children[1], n->span);
     }
     if (op == "trunc") return builtin("truncToInt", n, types, nullptr);
+    if (op == "trunc_bits") {
+      arity(1);
+      if (types.size() != 1) fail(n->span, "truncBits requires one target type");
+      auto *target = parseType(types[0]);
+      auto value = expression(n->children[1]);
+      if (!live()) return neverValue();
+      if (target->kind != Kind::Int || value.type->kind != Kind::Int || target->bits >= value.type->bits)
+        fail(n->span, "truncBits requires an integer destination narrower than its integer source", "E201");
+      return {target, ir.CreateTrunc(read(value, n->span), target->ir)};
+    }
     if (op == "floor") return builtin("floorToInt", n, types, nullptr);
     if (op == "ceil") return builtin("ceilToInt", n, types, nullptr);
     if (op == "round") return builtin("roundToInt", n, types, nullptr);
@@ -205,7 +216,8 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (!live()) return neverValue();
     auto *slice = read(data, n->span);
     auto *view = ir.CreateInsertValue(UndefValue::get(p.viewTy->ir), ir.CreateExtractValue(slice, 0), 0);
-    return {p.viewTy, ir.CreateInsertValue(view, ir.CreateExtractValue(slice, 1), 1)};
+    return trackView({p.viewTy, ir.CreateInsertValue(view, ir.CreateExtractValue(slice, 1), 1),
+                      nullptr, false, -1, false, data.temporaryBorrow, data.origin}, n->span);
   }
   if (key == "__vqr_char_code") {
     arity(1);
@@ -510,6 +522,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   } else {
     auto value = expression(n->children[2], element);
     if (!live()) return neverValue();
+    rejectViewEscape(value, n->span);
     ir.CreateStore(read(value, n->span), address);
   }
   return voidValue();

@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from queue import Queue
+import select
 import socket
 import ssl
 import subprocess
@@ -77,6 +78,97 @@ class ProtocolAcceptance(CompilerCase):
                      "-keyout", key, "-out", cert)
         return cert, key
 
+    def test_greeter_example(self):
+        project = REPOSITORY / "examples/projects/grpc"
+        for role in ("server", "client"):
+            # Match the single-file entry used by Zed's run code task.
+            self.process(VAQC, "build", project / role / "main.vqr", "-o", role)
+        certificate, key = self.make_certificate()
+        env = dict(os.environ, VAQRIN_GRPC_CERT=str(certificate), VAQRIN_GRPC_KEY=str(key), VAQRIN_GRPC_PORT="0")
+        with subprocess.Popen([self.root / "server"], cwd=self.root, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as server:
+            try:
+                ready, _, _ = select.select([server.stdout], [], [], 10)
+                self.assertTrue(ready, "Greeter server did not report a port")
+                port = server.stdout.readline().strip()
+                self.assertTrue(port.isdigit(), server.stderr.read() if server.poll() is not None else port)
+                self.assertTrue(0 < int(port) <= 65535)
+                env["VAQRIN_GRPC_PORT"] = port.decode("ascii")
+                result = subprocess.run([self.root / "client"], cwd=self.root, env=env, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, b"Hello, Vaqrin\n")
+                _, errors = server.communicate(timeout=10)
+                self.assertEqual(server.returncode, 0, errors)
+            finally:
+                if server.poll() is None:
+                    server.kill()
+
+    def test_generated_unary_service_requires_request_transfer(self):
+        project = REPOSITORY / "examples/projects/grpc"
+        explicit = "service.rpc_SayHello(move(request), context)!"
+        for service in ("*generated.GreeterService", "*const generated.ConcurrentService_Greeter"):
+            for call, following, diagnostic in (
+                (explicit, "", None),
+                ("service.rpc_SayHello(generated.Msg_HelloRequest(), context)!", "", None),
+                ("service.rpc_SayHello(request, context)!", "",
+                 b"move parameter requires move(object) or an owning temporary"),
+                (explicit, "request.f_name;", b"not initialized"),
+            ):
+                with self.subTest(service=service, call=call, following=following):
+                    source = self.source("unary_transfer.vqr", f"""
+                        import (grpc, pb_example as generated)
+                        func invoke(service: {service}, context: *const grpc.UnaryRequest) !void {{
+                            var request = generated.Msg_HelloRequest();
+                            var reply = {call};
+                            {following}
+                        }}
+                    """)
+                    result = self.process(VAQC, "check", source, "--package-path", project,
+                                          good=diagnostic is None)
+                    if diagnostic:
+                        self.assertIn(diagnostic, result.stderr)
+
+    def test_http_connection_and_body_transfer_owners(self):
+        source = self.source("http_move.vqr", r"""
+            import (bytes, coll, http, io, net)
+            extern "C" func fcntl(fd: c_int, command: c_int) c_int;
+
+            func main() !void {
+                var listener = net.TcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
+                var socket = net.AsyncTcpStream.fromTcp(net.TcpStream.connect(listener.localAddr()!)!)!;
+                var descriptor = socket.systemDescriptor()!;
+                var optional: ?net.AsyncTcpStream = some(move(socket));
+                var connection = http.AsyncConnection(move(optional), null, "localhost", http.HttpLimits());
+                io.println(connection.isOpen() && unsafe { fcntl(descriptor, 1) } >= 0)!;
+                connection.close()!;
+                io.println(!connection.isOpen() && unsafe { fcntl(descriptor, 1) } < 0)!;
+
+                var payload = coll.Vec<u8>.fromSlice("body".asBytes())!;
+                var body = http.Body.fromOwned(move(payload));
+                var request = http.Request.new(http.Method.POST, "/")!;
+                request.setBody(move(body));
+                io.println(bytes.equal(request.bodyBytes(), "body".asBytes()))!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "http-move")
+        self.assertEqual(self.process("./http-move").stdout, b"true\n" * 3)
+
+        for params, call in (
+            ("plain: move ?net.AsyncTcpStream",
+             'var connection = http.AsyncConnection(plain, null, "localhost", http.HttpLimits());'),
+            ("encrypted: move ?tls.TlsStream",
+             'var connection = http.AsyncConnection(null, encrypted, "localhost", http.HttpLimits());'),
+            ("request: mut http.Request, body: move http.Body",
+             "request.setBody(body);"),
+        ):
+            with self.subTest(call=call):
+                source = self.source("named_http_owner.vqr", f"""
+                    import (http, net, tls)
+                    func invalid({params}) void {{ {call} }}
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+
     def test_async_http_stream_and_connection_reuse(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(5)
@@ -113,10 +205,10 @@ class ProtocolAcceptance(CompilerCase):
                     var first = http.Request.new(http.Method.POST, "/one")!;
                     var count = Count{total: 0};
                     var upload = Payload{remaining: 9005};
-                    connection.sendWithBodyStream(&first, &upload, &count)!;
+                    connection.sendWithBodyStream(raw first, raw upload, raw count)!;
                     io.println(connection.isOpen() && count.total == 5005)!;
                     var second = http.Request.new(http.Method.GET, "/two")!;
-                    var response = connection.send(&second)!;
+                    var response = connection.send(raw second)!;
                     io.println(response.status().value() == 204 && !connection.isOpen())!;
                 }
             """.replace("URL", url))
@@ -169,7 +261,7 @@ class ProtocolAcceptance(CompilerCase):
                                other.status().value() == 204 && reopened.status().value() == 204)!;
                     pool.close();
                     var closed = pool.get(FIRST);
-                    io.println(result.errorOf(&closed).unwrap() == io.IoError.Closed)!;
+                    io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
                 }
             """.replace('URL_ONE', json.dumps(f"http://127.0.0.1:{first.getsockname()[1]}/one"))
                 .replace('URL_TWO', json.dumps(f"http://127.0.0.1:{first.getsockname()[1]}/two"))
@@ -223,8 +315,8 @@ class ProtocolAcceptance(CompilerCase):
             func main() !void {
                 var server = http.AsyncServer.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 io.println(server.localAddr()!.port())!;
-                var handler = Upload{};
-                server.serveOneStreaming(&handler, null)!;
+                var handler = Upload();
+                server.serveOneStreaming(raw handler, null)!;
             }
         """)
         self.process(VAQC, program, "-o", "upload")
@@ -251,7 +343,7 @@ class ProtocolAcceptance(CompilerCase):
 
             class Echo {
                 #implements: http.Handler
-                pub func handle(request: http.Request) !http.Response {
+                pub func handle(request: move http.Request) !http.Response {
                     var reply = http.Response.new(201)!;
                     reply.setBody(http.Body.fromBytes(request.bodyBytes())!);
                     move(reply)
@@ -276,9 +368,9 @@ class ProtocolAcceptance(CompilerCase):
                     var config = tls.TlsConfig();
                     var acceptor = tls.TlsAcceptor.fromPem(CERT, KEY, move(config))!;
                     var server = move(listener);
-                    var handler = Echo{};
+                    var handler = Echo();
                     var deadline = some(time.Deadline.after(time.Duration.fromSeconds(4))!);
-                    server.serveOneTls(&handler, &acceptor, deadline)
+                    server.serveOneTls(raw handler, raw acceptor, deadline)
                 };
                 var call = [move(target)]() !bool => {
                     var client = http.AsyncClient();
@@ -287,7 +379,7 @@ class ProtocolAcceptance(CompilerCase):
                     var reply = client.post(target, move(request))!;
                     reply.status().value() == 201 && bytes.equal(reply.bodyBytes(), "payload".asBytes())
                 };
-                var serverJob = group.spawn<void>(move(serve))!;
+                var serverJob = group.spawnOwned<void>(move(serve))!;
                 var clientJob = group.spawn<bool>(move(call))!;
                 io.println(clientJob.join()!)!;
                 serverJob.join()!;
@@ -304,9 +396,9 @@ class ProtocolAcceptance(CompilerCase):
                     client.setRootFile(CERT)!;
                     client.setTimeout(time.Duration.fromMillis(100));
                     var outcome = client.get(idleTarget);
-                    result.errorOf(&outcome).unwrap() == io.IoError.DeadlineExceeded
+                    result.errorOf(raw outcome).unwrap() == io.IoError.DeadlineExceeded
                 };
-                var stalled = group.spawn<void>(move(stall))!;
+                var stalled = group.spawnOwned<void>(move(stall))!;
                 var timed = group.spawn<bool>(move(request))!;
                 io.println(timed.join()!)!;
                 stalled.join()!;
@@ -314,6 +406,51 @@ class ProtocolAcceptance(CompilerCase):
         """.replace("CERT", json.dumps(str(cert))).replace("KEY", json.dumps(str(key))))
         self.process(VAQC, program, "-o", "async-https")
         self.assertEqual(self.process("./async-https").stdout, b"true\n" * 2)
+
+    def test_tls_socket_ownership_on_pre_handshake_errors(self):
+        source = self.source("tls_move.vqr", r"""
+            import (io, net, result, tls)
+            extern "C" func fcntl(fd: c_int, command: c_int) c_int;
+
+            func main() !void {
+                var listener = net.TcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
+                var address = listener.localAddr()!;
+                var config = tls.TlsConfig();
+
+                var tcp = net.TcpStream.connect(address)!;
+                var fd = tcp.systemDescriptor()!;
+                var invalidName = config.connect(move(tcp), "");
+                io.println(result.errorOf(raw invalidName).unwrap() == tls.TlsError.InvalidName)!;
+                io.println(unsafe { fcntl(fd, 1) } < 0)!;
+
+                var asynchronous = net.AsyncTcpStream.fromTcp(net.TcpStream.connect(address)!)!;
+                fd = asynchronous.systemDescriptor()!;
+                config.requireProtocol = true;
+                var invalidProtocol = config.connectAsync(move(asynchronous), "localhost", null);
+                io.println(result.errorOf(raw invalidProtocol).unwrap() == tls.TlsError.InvalidProtocol)!;
+                io.println(unsafe { fcntl(fd, 1) } < 0)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "tls-move")
+        self.assertEqual(self.process("./tls-move").stdout, b"true\n" * 4)
+
+        for params, call in (
+            ("config: in tls.TlsConfig, input: move net.TcpStream",
+             'config.connect(input, "localhost")'),
+            ("config: in tls.TlsConfig, input: move net.AsyncTcpStream",
+             'config.connectAsync(input, "localhost", null)'),
+            ("config: move tls.TlsConfig",
+             'tls.TlsAcceptor.fromPem("server.pem", "server.key", config)'),
+        ):
+            with self.subTest(call=call):
+                source = self.source("named_tls_owner.vqr", f"""
+                    import (net, tls)
+                    func invalid({params}) !void {{
+                        var wrapped = {call}!;
+                    }}
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
 
     def test_tls_client_alpn(self):
         cert, key = self.make_certificate()
@@ -342,21 +479,21 @@ class ProtocolAcceptance(CompilerCase):
                     config.requireProtocol = true;
                     config.setRootFile({json.dumps(str(cert))})!;
                     config.addProtocol("h2".asBytes())!;
-                    var active = tls.TlsStream.connect(dial()!, "localhost", &config)!;
+                    var active = tls.TlsStream.connect(dial()!, "localhost", raw config)!;
                     var chosen = active.negotiatedProtocol()!.unwrap();
                     io.println(bytes.equal(chosen.asConstSlice(), "h2".asBytes()))!;
-                    io.writeString(&active, "ping")!;
+                    io.writeString(raw active, "ping")!;
                     var reply = [4]u8{{0, 0, 0, 0}};
-                    io.readExact(&active, reply[:])!;
+                    io.readExact(raw active, reply[:])!;
                     io.println(bytes.equal(reply[:], "pong".asBytes()))!;
                     active.close()!;
                     active.close()!;
                     var closed = active.read(reply[:]);
-                    io.println(result.errorOf(&closed).unwrap() == io.IoError.Closed)!;
-                    var rejected = tls.TlsStream.connect(dial()!, "localhost", &config);
-                    io.println(result.errorOf(&rejected).unwrap() == tls.TlsError.MissingProtocol)!;
-                    var wrongHost = tls.TlsStream.connect(dial()!, "wrong.example", &config);
-                    io.println(result.errorOf(&wrongHost).unwrap() == tls.TlsError.Certificate)!;
+                    io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
+                    var rejected = tls.TlsStream.connect(dial()!, "localhost", raw config);
+                    io.println(result.errorOf(raw rejected).unwrap() == tls.TlsError.MissingProtocol)!;
+                    var wrongHost = tls.TlsStream.connect(dial()!, "wrong.example", raw config);
+                    io.println(result.errorOf(raw wrongHost).unwrap() == tls.TlsError.Certificate)!;
                 }}
             """)
             self.process(VAQC, program, "-o", "client")
@@ -403,13 +540,13 @@ class ProtocolAcceptance(CompilerCase):
                 config.addProtocol("h2".asBytes())!;
                 config.requireProtocol = true;
                 var acceptor = tls.TlsAcceptor.fromPem({json.dumps(str(cert))}, {json.dumps(str(key))}, move(config))!;
-                var rejected = acceptor.accept(take(&listener)!);
-                io.println(result.errorOf(&rejected).unwrap() == tls.TlsError.Handshake)!;
-                var missing = acceptor.accept(take(&listener)!);
-                io.println(result.errorOf(&missing).unwrap() == tls.TlsError.MissingProtocol)!;
-                var active = acceptor.accept(take(&listener)!)!;
+                var rejected = acceptor.accept(take(raw listener)!);
+                io.println(result.errorOf(raw rejected).unwrap() == tls.TlsError.Handshake)!;
+                var missing = acceptor.accept(take(raw listener)!);
+                io.println(result.errorOf(raw missing).unwrap() == tls.TlsError.MissingProtocol)!;
+                var active = acceptor.accept(take(raw listener)!)!;
                 var chosen = active.negotiatedProtocol()!.unwrap();
-                io.writeAll(&active, chosen.asConstSlice())!
+                io.writeAll(raw active, chosen.asConstSlice())!
             }}
         """)
         self.process(VAQC, program, "-o", "server")
@@ -444,6 +581,39 @@ class ProtocolAcceptance(CompilerCase):
             finally:
                 if server.poll() is None:
                     server.kill()
+
+    def test_http2_event_transfers_payload_and_preserves_header_metadata(self):
+        source = self.source("http2_event_move.vqr", r"""
+            import (bytes, coll, http2, io, result)
+            func main() !void {
+                var payload = coll.Vec<u8>.fromSlice("data".asBytes())!;
+                var data = http2.Event(http2.EventKind.Data, 3, 17, move(payload));
+                io.println(data.kind == http2.EventKind.Data && data.stream == 3 &&
+                           data.code == 17 && bytes.equal(data.payload(), "data".asBytes()))!;
+                var wrong = data.headers();
+                io.println(result.errorOf(raw wrong).unwrap() == http2.Http2Error.WrongEvent)!;
+
+                var block = http2.HeaderBlock();
+                block.addBytes("test", "value".asBytes(), true)!;
+                var event = http2.Event(http2.EventKind.Headers, 3, 0,
+                                       coll.Vec<u8>.fromSlice(block.encoded())!);
+                var reader = event.headers()!;
+                var field = reader.next()!.unwrap();
+                io.println(field.name == "test" && bytes.equal(field.value, "value".asBytes()) &&
+                           field.sensitive && reader.next()! == null)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "http2-event")
+        self.assertEqual(self.process("./http2-event").stdout, b"true\n" * 3)
+
+        source = self.source("named_http2_payload.vqr", r"""
+            import (coll, http2)
+            func invalid(payload: move coll.Vec<u8>) void {
+                var event = http2.Event(http2.EventKind.Data, 1, 0, payload);
+            }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
 
     def test_http2_client_tls(self):
         from h2.config import H2Configuration
@@ -592,17 +762,17 @@ class ProtocolAcceptance(CompilerCase):
             func main() !void {
                 var short = [2]u8{0, 0};
                 var rejected = http2.FrameHeader.parse(short[:]);
-                io.println(result.errorOf(&rejected).unwrap() == http2.Http2Error.Protocol)!;
+                io.println(result.errorOf(raw rejected).unwrap() == http2.Http2Error.Protocol)!;
                 var header = [9]u8{0, 1, 2, 10, 1, 128, 0, 0, 7};
                 var frame = http2.FrameHeader.parse(header[:])!;
                 io.println(frame.length == 258 && frame.stream == 7 && frame.kind == 10 && frame.flags == 1)!;
                 var connection = http2.Connection.open(http2.Role.Server, http2.Settings())!;
                 var bad = connection.ingest("invalid HTTP/2 client connection preface".asBytes());
-                io.println(result.errorOf(&bad).unwrap() == http2.Http2Error.Protocol)!;
+                io.println(result.errorOf(raw bad).unwrap() == http2.Http2Error.Protocol)!;
                 var invalidOptions = http2.Settings();
                 invalidOptions.initialStreamWindow = 0xffffffffu32;
                 var badSize = http2.Connection.open(http2.Role.Client, invalidOptions);
-                io.println(result.errorOf(&badSize).unwrap() == http2.Http2Error.InvalidArgument)!;
+                io.println(result.errorOf(raw badSize).unwrap() == http2.Http2Error.InvalidArgument)!;
             }
         """, "true\n" * 4)
 
@@ -696,6 +866,18 @@ class ProtocolAcceptance(CompilerCase):
             finally:
                 if server.poll() is None:
                     server.kill()
+
+    def test_grpc_unary_handlers_require_request_transfer(self):
+        for handler in ("*grpc.UnaryHandler", "*const grpc.ConcurrentUnaryHandler"):
+            with self.subTest(handler=handler):
+                source = self.source("grpc_unary_owner.vqr", f"""
+                    import (grpc)
+                    func invalid(handler: {handler}, request: move grpc.UnaryRequest) !grpc.UnaryResponse {{
+                        handler.call(request)
+                    }}
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
 
     def test_grpc_vaqrin_to_vaqrin(self):
         cert, key = self.make_certificate()
@@ -808,6 +990,55 @@ class ProtocolAcceptance(CompilerCase):
                 if server.poll() is None:
                     server.kill()
 
+    def test_generated_map_setter_transfers_entry_into_map(self):
+        plugin = VAQC.parent / "protoc-gen-vaqrin"
+        if not plugin.is_file():
+            plugin = REPOSITORY / "compiler/tools/protoc-gen-vaqrin"
+        self.process(sys.executable, "-m", "grpc_tools.protoc",
+                     f"-I{FIXTURES}", f"--plugin=protoc-gen-vaqrin={plugin}",
+                     "--vaqrin_out=.", "map_entry.proto")
+        source = self.source("map_entry.vqr", """
+            import (io, pb_mapentry as wire)
+
+            func main() !void {
+                var values = wire.Msg_Payload();
+                var first = wire.Msg_Payload_nLabelsEntry();
+                first.f_key = "name";
+                first.f_value = "before";
+                values.put_labels(move(first))!;
+                io.println(values.f_labels.len() == 1)!;
+                io.println(values.f_labels[0].f_value == "before")!;
+
+                var next = wire.Msg_Payload_nLabelsEntry();
+                next.f_key = "name";
+                next.f_value = "after";
+                values.put_labels(move(next))!;
+                io.println(values.f_labels.len() == 1)!;
+                io.println(values.f_labels[0].f_value == "after")!;
+
+                values.put_labels(wire.Msg_Payload_nLabelsEntry())!;
+                io.println(values.f_labels.len() == 2)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "map-entry")
+        self.assertEqual(self.process("./map-entry").stdout, b"true\n" * 5)
+
+        for body, diagnostic in (
+            ("values.put_labels(entry)!;", b"move parameter requires move(object) or an owning temporary"),
+            ("values.put_labels(move(entry))!; entry.f_key;", b"not initialized"),
+        ):
+            with self.subTest(body=body):
+                invalid = self.source("invalid_map_entry.vqr", f"""
+                    import (pb_mapentry as wire)
+                    func invalid() !void {{
+                        var values = wire.Msg_Payload();
+                        var entry = wire.Msg_Payload_nLabelsEntry();
+                        {body}
+                    }}
+                """)
+                result = self.process(VAQC, "check", invalid, good=False)
+                self.assertIn(diagnostic, result.stderr)
+
     def test_protoc_vaqrin_plugin(self):
         self.process(sys.executable, "-m", "grpc_tools.protoc",
                      f"-I{FIXTURES}", "--python_out=.", "wire.proto", "typed.proto")
@@ -845,6 +1076,11 @@ class ProtocolAcceptance(CompilerCase):
         self.process(*options, "--vaqrin_out=repeat", "typed.proto", "wire.proto")
         for subpath in ("pb_interop/wire_pb.vqr", "pb_demo_ddeep/typed_pb.vqr"):
             self.assertEqual((self.root / subpath).read_bytes(), (repeat / subpath).read_bytes())
+        greeter = REPOSITORY / "examples/projects/grpc"
+        self.process(sys.executable, "-m", "grpc_tools.protoc", f"-I{greeter}",
+                     f"--plugin=protoc-gen-vaqrin={plugin}", "--vaqrin_out=.", "greeter.proto")
+        binding = "pb_example/greeter_pb.vqr"
+        self.assertEqual((self.root / binding).read_bytes(), (greeter / binding).read_bytes())
         test = self.source("main.vqr", (FIXTURES / "typed.vqr").read_text(encoding="utf-8"))
         self.process(VAQC, test, "--package-path", self.root, "-o", "typed")
         self.process("./typed")
@@ -1204,14 +1440,14 @@ class ProtocolAcceptance(CompilerCase):
                 bounded.useCompression(grpc.Compression.Gzip);
                 bounded.feed(wire[:])!;
                 var oversized = bounded.next();
-                io.println(result.errorOf(&oversized).unwrap() == grpc.RpcError.MessageTooLarge)!;
+                io.println(result.errorOf(raw oversized).unwrap() == grpc.RpcError.MessageTooLarge)!;
 
                 var broken = grpc.MessageReader(32768);
                 broken.useCompression(grpc.Compression.Gzip);
                 var corrupt = [_]u8{{{vector(corrupt)}}};
                 broken.feed(corrupt[:])!;
                 var malformed = broken.next();
-                io.println(result.errorOf(&malformed).unwrap() == grpc.RpcError.Protocol)!;
+                io.println(result.errorOf(raw malformed).unwrap() == grpc.RpcError.Protocol)!;
 
                 var full = grpc.MessageReader(32768);
                 full.useCompression(grpc.Compression.Gzip);
@@ -1242,12 +1478,12 @@ class ProtocolAcceptance(CompilerCase):
                 var invalid = [5]u8{1, 0, 0, 0, 0};
                 reader.feed(invalid[:])!;
                 var unsupported = reader.next();
-                io.println(result.errorOf(&unsupported).unwrap() == grpc.RpcError.UnsupportedEncoding)!;
+                io.println(result.errorOf(raw unsupported).unwrap() == grpc.RpcError.UnsupportedEncoding)!;
                 var size = [5]u8{0, 0, 0, 0, 11};
                 var bounded = grpc.MessageReader(10);
                 bounded.feed(size[:])!;
                 var tooLong = bounded.next();
-                io.println(result.errorOf(&tooLong).unwrap() == grpc.RpcError.MessageTooLarge)!;
+                io.println(result.errorOf(raw tooLong).unwrap() == grpc.RpcError.MessageTooLarge)!;
             }
         """, "true\n" * 5)
 

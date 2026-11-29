@@ -1,7 +1,7 @@
 package linalg
 import (math, num)
 
-func applyReflector<T: Copyable>(matrix: *Matrix<T>, reflectors: *const Matrix<T>,
+func applyReflector<T: Copyable + Movable>(matrix: mut Matrix<T>, reflectors: in Matrix<T>,
                                 column: usize, firstColumn: usize) !void {
     for j in firstColumn..matrix.cols() {
         var projection = T(0);
@@ -19,13 +19,12 @@ func applyReflector<T: Copyable>(matrix: *Matrix<T>, reflectors: *const Matrix<T
 }
 
 // Thin Householder QR. Q is rows-by-cols and R is square.
-pub class QR<T: Copyable> {
+pub class QR<T: Copyable + Movable> {
     #copy: disabled
     var orthogonal: Matrix<T>;
     var triangular: Matrix<T>;
-    func init(q: Matrix<T>, r: Matrix<T>) : orthogonal(move(q)), triangular(move(r)) {}
-public:
-    static func factor(matrix: *const Matrix<T>) !Self {
+    func init(q: move Matrix<T>, r: move Matrix<T>) : orthogonal(move(q)), triangular(move(r)) {}
+    pub static func factor(matrix: in Matrix<T>) !Self {
         var rows = matrix.rows();
         var cols = matrix.cols();
         if rows < cols { return LinalgError.ShapeMismatch; }
@@ -53,7 +52,7 @@ public:
                 reflectors.set(i, k, reflectors.at(i, k) / length);
             }
             factors.set(k, k, -sign * norm);
-            applyReflector<T>(&factors, &reflectors, k, k + 1)!;
+            applyReflector<T>(factors, reflectors, k, k + 1)!;
         }
 
         var q = Matrix<T>.zeros(rows, cols)!;
@@ -63,19 +62,19 @@ public:
             for j in i..cols { r.set(i, j, factors.at(i, j)); }
         }
         var k = cols;
-        for k != 0 {
+        while k != 0 {
             k--;
             if reflectors.at(k, k) != T(0) {
-                applyReflector<T>(&q, &reflectors, k, 0)!;
+                applyReflector<T>(q, reflectors, k, 0)!;
             }
         }
         QR<T>(move(q), move(r))
     }
 
-    const func q() !Matrix<T> { orthogonal.clone() }
-    const func r() !Matrix<T> { triangular.clone() }
+    pub const func q() !Matrix<T> { orthogonal.clone() }
+    pub const func r() !Matrix<T> { triangular.clone() }
 
-    const func solveLeastSquares(rhs: *const Vector<T>) !Vector<T> {
+    pub const func solveLeastSquares(rhs: in Vector<T>) !Vector<T> {
         var rows = orthogonal.rows();
         var cols = triangular.cols();
         if rhs.len() != rows { return LinalgError.ShapeMismatch; }
@@ -98,7 +97,7 @@ public:
         var epsilon = num.floatInfo<T>().epsilon;
         var tolerance = epsilon * T(rows);
         var i = cols;
-        for i != 0 {
+        while i != 0 {
             i--;
             var diagonal = triangular.at(i, i);
             if largest == T(0) || math.abs<T>(diagonal) / largest <= tolerance {
@@ -114,4 +113,4 @@ public:
     }
 }
 
-pub func qr<T: Copyable>(matrix: *const Matrix<T>) !QR<T> { QR<T>.factor(matrix) }
+pub func qr<T: Copyable + Movable>(matrix: in Matrix<T>) !QR<T> { QR<T>.factor(matrix) }

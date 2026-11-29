@@ -21,13 +21,14 @@ func heapWorks() !bool {
     var layout = mem.Layout.fromSizeAlign(31, 64)!;
     var block = allocator.alloc(layout)!.unwrap();
     var aligned = mem.isAligned(block, 64);
-    allocator.free(block, layout);
+    // Return the live block to the same allocator with its original layout.
+    unsafe { allocator.free(block, layout); }
     var items = coll.Vec<u64>();
     for value in u64(0)..u64(96) { items.push(value)!; }
     var boxed = new u64(23)!;
     var owned = text.fromBytes("Windows heap".asBytes())!;
     var copy = owned;
-    return aligned && items[95] == 95 && *boxed.asPtr() == 23 && copy == "Windows heap";
+    return aligned && items[95] == 95 && *boxed == 23 && copy == "Windows heap";
 }
 
 func clocksWork() !bool {
@@ -51,7 +52,7 @@ func threadsWork() !bool {
     var mainId = thread.currentId().value;
     var work = [mainId]() u32 => {
         if thread.currentId().value == mainId { return 0; }
-        for !thread.stopRequested() { thread.yieldNow(); }
+        while !thread.stopRequested() { thread.yieldNow(); }
         42
     };
     var worker = thread.Thread<u32>.spawn(move(work))!;
@@ -79,7 +80,7 @@ func synchronizationWorks() !bool {
     };
     var updater = thread.Thread<void>.spawn(move(update))!;
     var updated = (value: *i32) bool => *value == 23;
-    var acquired = sync.waitUntil(&local.ready, move(guard), updated)!;
+    var acquired = sync.waitUntil(raw local.ready, move(guard), updated)!;
     updater.join()!;
 
     var deadline = time.Deadline.after(time.Duration.fromMillis(5))!;
@@ -230,6 +231,16 @@ func main() !i32 {
             raise RuntimeError("installed POSIX runtime smoke test failed")
 
 
+def smoke_version(compiler, llvm_version):
+    version = (ROOT / "compiler" / "VERSION").read_text(encoding="utf-8").strip()
+    expected = f"vaqc {version} (Vaqrin {version}, LLVM {llvm_version})\n"
+    result = subprocess.run([str(compiler), "--version"], capture_output=True, text=True, check=True)
+    if result.stdout != expected or result.stderr:
+        raise RuntimeError(f"unexpected installed compiler version: expected {expected!r}, "
+                           f"got stdout={result.stdout!r}, stderr={result.stderr!r}")
+    print(result.stdout, end="")
+
+
 def package():
     platform_id = os.environ["VAQRIN_RELEASE_PLATFORM"]
     reported = platform.machine().lower()
@@ -252,7 +263,7 @@ def package():
     run("cmake", "--build", output, "--parallel", "2")
     run("cmake", "--install", output, "--prefix", prefix)
     compiler = prefix / "bin" / ("vaqc.exe" if WINDOWS else "vaqc")
-    run(compiler, "--version")
+    smoke_version(compiler, "20.1.8")  # Required by VAQRIN_REQUIRE_BASELINE.
     smoke(compiler, prefix)
     shutil.copy2(ROOT / "README.md", prefix)
     shutil.copy2(ROOT / "LICENSE", prefix)

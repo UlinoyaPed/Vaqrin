@@ -21,11 +21,10 @@ pub class AsyncHandler {
     var group: task.TaskGroup;
     var closed: bool;
     var droppedRecords: u64;
-    func init(sender: channel.Sender<Delivery>, worker: task.Task<void>, group: task.TaskGroup)
+    func init(sender: channel.Sender<Delivery>, worker: move task.Task<void>, group: move task.TaskGroup)
         : sender(move(sender)), worker(move(worker)), group(move(group)), closed(false), droppedRecords(0) {}
-public:
     // The handler is owned by the worker for the lifetime of this queue.
-    static func new<H: Handler & Movable & Sendable>(inner: H, capacity: usize) !Self {
+    pub static func new<H: Handler + Movable + Sendable>(inner: H, capacity: usize) !Self {
         tx, rx := channel.bounded<Delivery>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
         var run = [move(inner), move(rx)]() !void => {
@@ -37,7 +36,7 @@ public:
                 switch move(item) {
                     Delivery.Write(record) => {
                         if handler.enabled(record.contents.level()) {
-                            handler.handle(&record.contents) catch (reason) {
+                            handler.handle(raw record.contents) catch (reason) {
                                 if failure == null { failure = some(reason); }
                             };
                         }
@@ -55,14 +54,14 @@ public:
             if failure != null { return failure.unwrap(); }
             final
         };
-        var worker = group.spawn<void>(move(run))!;
+        var worker = group.spawnOwned<void>(move(run))!;
         AsyncHandler(move(tx), move(worker), move(group))
     }
 
-    const func enabled(level: Level) bool { !closed }
-    const func dropped() u64 { droppedRecords }
+    pub const func enabled(level: Level) bool { !closed }
+    pub const func dropped() u64 { droppedRecords }
 
-    func handle(record: *const Record) !void {
+    pub func handle(record: *const Record) !void {
         if closed { return channel.ChannelError.Closed; }
         var queued = Delivery.Write(QueuedRecord(record)!);
         switch sender.trySend(move(queued)) {
@@ -75,7 +74,7 @@ public:
         }
     }
 
-    func flush() !void {
+    pub func flush() !void {
         if closed { return channel.ChannelError.Closed; }
         tx, rx := channel.bounded<?ErrorId>(1)!;
         sender.send(Delivery.Flush(move(tx)))!;
@@ -83,7 +82,7 @@ public:
         if result != null { return result.unwrap(); }
     }
 
-    func close() !void {
+    pub func close() !void {
         if closed { return; }
         closed = true;
         sender.close();
@@ -92,5 +91,5 @@ public:
         joined
     }
 
-    func deinit() void { close() catch {}; }
+    pub func deinit() void { close() catch {}; }
 }

@@ -39,7 +39,7 @@ func cString(value: str) !coll.Vec<u8> {
 
 func formatIp(version: i32, data: []const u8) !string {
     var buffer = mem.zeroedBytes<46>();
-    var count = unsafe { __vqr_net_format_ip(version, &data[0], &buffer[0], buffer.len()) };
+    var count = unsafe { __vqr_net_format_ip(version, raw data[0], raw buffer[0], buffer.len()) };
     if count < 0 { return NetError.InvalidAddress; }
     text.fromBytes(buffer[0..usize(count)!])
 }
@@ -47,34 +47,32 @@ func formatIp(version: i32, data: []const u8) !string {
 pub class Ipv4Addr {
     var data: [4]u8;
     func init(bytes: [4]u8) : data(bytes) {}
-public:
-    static func new(a: u8, b: u8, c: u8, d: u8) Self {
+    pub static func new(a: u8, b: u8, c: u8, d: u8) Self {
         var octets = [4]u8{a, b, c, d};
         Ipv4Addr(octets)
     }
-    static func fromOctets(bytes: [4]u8) Self { Ipv4Addr(bytes) }
-    const func octets() [4]u8 { data }
-    const func isLoopback() bool { data[0] == 127 }
-    const func isPrivate() bool {
+    pub static func fromOctets(bytes: [4]u8) Self { Ipv4Addr(bytes) }
+    pub const func octets() [4]u8 { data }
+    pub const func isLoopback() bool { data[0] == 127 }
+    pub const func isPrivate() bool {
         data[0] == 10 || (data[0] == 172 && 16 <= data[1] && data[1] <= 31) ||
             (data[0] == 192 && data[1] == 168)
     }
-    const func isMulticast() bool { 224 <= data[0] && data[0] <= 239 }
-    const func toString() !string { formatIp(4, data[:]) }
+    pub const func isMulticast() bool { 224 <= data[0] && data[0] <= 239 }
+    pub const func toString() !string { formatIp(4, data[:]) }
 }
 
 pub class Ipv6Addr {
     var data: [16]u8;
     func init(bytes: [16]u8) : data(bytes) {}
-public:
-    static func fromOctets(bytes: [16]u8) Self { Ipv6Addr(bytes) }
-    const func octets() [16]u8 { data }
-    const func isLoopback() bool {
+    pub static func fromOctets(bytes: [16]u8) Self { Ipv6Addr(bytes) }
+    pub const func octets() [16]u8 { data }
+    pub const func isLoopback() bool {
         for byte in data[0..15] { if byte != 0 { return false; } }
         data[15] == 1
     }
-    const func isMulticast() bool { data[0] == 255 }
-    const func toString() !string { formatIp(6, data[:]) }
+    pub const func isMulticast() bool { data[0] == 255 }
+    pub const func toString() !string { formatIp(6, data[:]) }
 }
 
 pub enum IpAddr { V4(Ipv4Addr), V6(Ipv6Addr) }
@@ -84,15 +82,14 @@ pub class SocketAddr {
     var portNumber: u16;
     var scope: u32;
     func init(ip: IpAddr, port: u16, scope: u32) : address(ip), portNumber(port), scope(scope) {}
-public:
-    static func new(ip: IpAddr, port: u16) Self { SocketAddr(ip, port, 0) }
-    static func scoped(ip: Ipv6Addr, port: u16, scope: u32) Self {
+    pub static func new(ip: IpAddr, port: u16) Self { SocketAddr(ip, port, 0) }
+    pub static func scoped(ip: Ipv6Addr, port: u16, scope: u32) Self {
         SocketAddr(IpAddr.V6(ip), port, scope)
     }
-    const func ip() IpAddr { address }
-    const func port() u16 { portNumber }
-    const func scopeId() u32 { scope }
-    const func toString() !string {
+    pub const func ip() IpAddr { address }
+    pub const func port() u16 { portNumber }
+    pub const func scopeId() u32 { scope }
+    pub const func toString() !string {
         var out = text.StringBuilder();
         switch address {
             IpAddr.V4(value) => {
@@ -121,14 +118,14 @@ public:
 pub func parseIpv4(value: str) !Ipv4Addr {
     var input = cString(value)!;
     var data = mem.zeroedBytes<4>();
-    if unsafe { __vqr_net_parse_ip(4, &input[0], &data[0]) } != 1 { return NetError.InvalidAddress; }
+    if unsafe { __vqr_net_parse_ip(4, raw input[0], raw data[0]) } != 1 { return NetError.InvalidAddress; }
     Ipv4Addr.fromOctets(data)
 }
 
 pub func parseIpv6(value: str) !Ipv6Addr {
     var input = cString(value)!;
     var data = mem.zeroedBytes<16>();
-    if unsafe { __vqr_net_parse_ip(6, &input[0], &data[0]) } != 1 { return NetError.InvalidAddress; }
+    if unsafe { __vqr_net_parse_ip(6, raw input[0], raw data[0]) } != 1 { return NetError.InvalidAddress; }
     Ipv6Addr.fromOctets(data)
 }
 
@@ -152,17 +149,17 @@ pub func parseSocketAddr(value: str) !SocketAddr {
     if data.len() == 0 { return NetError.InvalidAddress; }
     if data[0] == 91 {
         var end: usize = 1;
-        for end < data.len() && data[end] != 93 { end++; }
+        while end < data.len() && data[end] != 93 { end++; }
         if data.len() - end < 2 || data[end + 1] != 58 { return NetError.InvalidAddress; }
         var split: usize = 1;
-        for split < end && data[split] != 37 { split++; }
+        while split < end && data[split] != 37 { split++; }
         var host = unsafe { __vqr_text_borrow_utf8(data[1..split]) };
         var scope = if split == end { 0u32 } else { parseDecimal<u32>(data[split + 1..end])! };
         var port = parseDecimal<u16>(data[end + 2..data.len()])!;
         return SocketAddr.scoped(parseIpv6(host)!, port, scope);
     }
     var split: usize = 0;
-    for split < data.len() && data[split] != 58 { split++; }
+    while split < data.len() && data[split] != 58 { split++; }
     if split == data.len() { return NetError.InvalidAddress; }
     var host = unsafe { __vqr_text_borrow_utf8(data[0..split]) };
     SocketAddr.new(IpAddr.V4(parseIpv4(host)!), parseDecimal<u16>(data[split + 1..data.len()])!)
@@ -209,25 +206,24 @@ func checkStatus(reason: i32) !void {
 class Socket {
     #copy: disabled
     var descriptor: i32;
-public:
-    func init(fd: i32) : descriptor(fd) {}
-    const func fd() !i32 {
+    pub func init(fd: i32) : descriptor(fd) {}
+    pub const func fd() !i32 {
         if descriptor < 0 { return io.IoError.Closed; }
         descriptor
     }
-    func close() !void {
+    pub func close() !void {
         if descriptor < 0 { return; }
         var previous = descriptor;
         descriptor = -1;
         checkStatus(unsafe { __vqr_net_close(previous) })
     }
-    func deinit() void { close() catch {}; }
-    const func address(peer: i32) !SocketAddr {
+    pub func deinit() void { close() catch {}; }
+    pub const func address(peer: i32) !SocketAddr {
         var wire = mem.zeroedBytes<24>();
-        checkStatus(unsafe { __vqr_net_address(fd()!, peer, &wire[0]) })!;
+        checkStatus(unsafe { __vqr_net_address(fd()!, peer, raw wire[0]) })!;
         fromWire(wire[:])
     }
-    const func option(option: i32, value: bool) !void {
+    pub const func option(option: i32, value: bool) !void {
         var raw = if value { 1 } else { 0 };
         checkStatus(unsafe { __vqr_net_set_option(fd()!, option, raw) })
     }
@@ -236,16 +232,16 @@ public:
 func openSocket(address: SocketAddr, operation: i32, timeout: i64) !Socket {
     var wire = toWire(address);
     var reason: i32 = 0;
-    var fd = unsafe { __vqr_net_open(&wire[0], operation, timeout, &reason) };
+    var fd = unsafe { __vqr_net_open(raw wire[0], operation, timeout, raw reason) };
     checkStatus(reason)!;
     Socket(fd)
 }
 
 func sendBytes(fd: i32, source: []const u8) !usize {
     var dummy: u8 = 0;
-    var data: *const u8 = if source.len() == 0 { &dummy } else { &source[0] };
+    var data: *const u8 = if source.len() == 0 { raw dummy } else { raw source[0] };
     var reason: i32 = 0;
-    var count = unsafe { __vqr_net_send(fd, data, source.len(), &reason) };
+    var count = unsafe { __vqr_net_send(fd, data, source.len(), raw reason) };
     checkStatus(reason)!;
     usize(count)
 }
@@ -254,46 +250,44 @@ pub class TcpStream {
     #copy: disabled
     #implements: io.Reader, io.Writer, io.Closer
     var socket: Socket;
-public:
-    func init(value: Socket) : socket(move(value)) {}
-    static func connect(address: SocketAddr) !Self { TcpStream(openSocket(address, 0, -1)!) }
-    static func connectTimeout(address: SocketAddr, timeout: time.Duration) !Self {
+    pub func init(value: move Socket) : socket(move(value)) {}
+    pub static func connect(address: SocketAddr) !Self { TcpStream(openSocket(address, 0, -1)!) }
+    pub static func connectTimeout(address: SocketAddr, timeout: time.Duration) !Self {
         if timeout.isNegative() || timeout.isZero() { return NetError.InvalidTimeout; }
         var nanos = timeout.toNanos()!;
         TcpStream(openSocket(address, 0, nanos)!)
     }
-    func read(dst: []u8) !usize {
+    pub func read(dst: []u8) !usize {
         var fd = socket.fd()!;
         if dst.len() == 0 { return 0; }
         var reason: i32 = 0;
-        var count = unsafe { __vqr_net_receive(fd, &dst[0], dst.len(), &reason) };
+        var count = unsafe { __vqr_net_receive(fd, raw dst[0], dst.len(), raw reason) };
         checkStatus(reason)!;
         usize(count)
     }
-    func write(src: []const u8) !usize {
+    pub func write(src: []const u8) !usize {
         var fd = socket.fd()!;
         if src.len() == 0 { return 0; }
         sendBytes(fd, src)
     }
-    func flush() !void { var fd = socket.fd()!; }
-    func close() !void { socket.close() }
-    func shutdownRead() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 0) }) }
-    func shutdownWrite() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 1) }) }
+    pub func flush() !void { var fd = socket.fd()!; }
+    pub func close() !void { socket.close() }
+    pub func shutdownRead() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 0) }) }
+    pub func shutdownWrite() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 1) }) }
     // The stream retains ownership of this descriptor.
-    const func systemDescriptor() !i32 { socket.fd() }
-    const func localAddr() !SocketAddr { socket.address(0) }
-    const func peerAddr() !SocketAddr { socket.address(1) }
-    func setNonblocking(value: bool) !void { socket.option(0, value) }
-    func setNoDelay(value: bool) !void { socket.option(1, value) }
-    func setReadTimeout(value: ?time.Duration) !void { setTimeout(value, 0) }
-    func setWriteTimeout(value: ?time.Duration) !void { setTimeout(value, 1) }
-    const func tryClone() !Self {
+    pub const func systemDescriptor() !i32 { socket.fd() }
+    pub const func localAddr() !SocketAddr { socket.address(0) }
+    pub const func peerAddr() !SocketAddr { socket.address(1) }
+    pub func setNonblocking(value: bool) !void { socket.option(0, value) }
+    pub func setNoDelay(value: bool) !void { socket.option(1, value) }
+    pub func setReadTimeout(value: ?time.Duration) !void { setTimeout(value, 0) }
+    pub func setWriteTimeout(value: ?time.Duration) !void { setTimeout(value, 1) }
+    pub const func tryClone() !Self {
         var reason: i32 = 0;
-        var copy = unsafe { __vqr_net_clone(socket.fd()!, &reason) };
+        var copy = unsafe { __vqr_net_clone(socket.fd()!, raw reason) };
         checkStatus(reason)!;
         TcpStream(Socket(copy))
     }
-private:
     func setTimeout(input: ?time.Duration, writing: i32) !void {
         var value = input ?? time.Duration.zero();
         if value.isNegative() || (value.isZero() && input != null) { return NetError.InvalidTimeout; }
@@ -304,80 +298,80 @@ private:
 pub class TcpListener {
     #copy: disabled
     var socket: Socket;
-    func init(value: Socket) : socket(move(value)) {}
-public:
-    static func bind(address: SocketAddr) !Self { TcpListener(openSocket(address, 1, -1)!) }
-    func accept() !(TcpStream, SocketAddr) {
+    func init(value: move Socket) : socket(move(value)) {}
+    pub static func bind(address: SocketAddr) !Self { TcpListener(openSocket(address, 1, -1)!) }
+    pub func accept() !(TcpStream, SocketAddr) {
         var wire = mem.zeroedBytes<24>();
         var reason: i32 = 0;
-        var client = unsafe { __vqr_net_accept(socket.fd()!, &wire[0], &reason) };
+        var client = unsafe { __vqr_net_accept(socket.fd()!, raw wire[0], raw reason) };
         checkStatus(reason)!;
         var stream = TcpStream(Socket(client));
         var peer = fromWire(wire[:])!;
         (move(stream), peer)
     }
-    const func localAddr() !SocketAddr { socket.address(0) }
-    const func systemDescriptor() !i32 { socket.fd() }
-    func setNonblocking(value: bool) !void { socket.option(0, value) }
-    func close() !void { socket.close() }
+    pub const func localAddr() !SocketAddr { socket.address(0) }
+    pub const func systemDescriptor() !i32 { socket.fd() }
+    pub func setNonblocking(value: bool) !void { socket.option(0, value) }
+    pub func close() !void { socket.close() }
 }
 
 pub class Datagram {
     pub var len: usize;
     pub var source: SocketAddr;
     pub var truncated: bool;
+
+    pub func init(len: usize, source: SocketAddr, truncated: bool)
+        : len(len), source(source), truncated(truncated) {}
 }
 
 pub class UdpSocket {
     #copy: disabled
     var socket: Socket;
-    func init(value: Socket) : socket(move(value)) {}
-public:
-    static func bind(address: SocketAddr) !Self { UdpSocket(openSocket(address, 2, -1)!) }
-    func connect(address: SocketAddr) !void {
+    func init(value: move Socket) : socket(move(value)) {}
+    pub static func bind(address: SocketAddr) !Self { UdpSocket(openSocket(address, 2, -1)!) }
+    pub func connect(address: SocketAddr) !void {
         var wire = toWire(address);
-        checkStatus(unsafe { __vqr_net_connect(socket.fd()!, &wire[0]) })
+        checkStatus(unsafe { __vqr_net_connect(socket.fd()!, raw wire[0]) })
     }
-    func send(src: []const u8) !usize { sendBytes(socket.fd()!, src) }
-    func sendTo(src: []const u8, address: SocketAddr) !usize {
+    pub func send(src: []const u8) !usize { sendBytes(socket.fd()!, src) }
+    pub func sendTo(src: []const u8, address: SocketAddr) !usize {
         var wire = toWire(address);
         var dummy: u8 = 0;
-        var data: *const u8 = if src.len() == 0 { &dummy } else { &src[0] };
+        var data: *const u8 = if src.len() == 0 { raw dummy } else { raw src[0] };
         var reason: i32 = 0;
-        var count = unsafe { __vqr_net_send_to(socket.fd()!, data, src.len(), &wire[0], &reason) };
+        var count = unsafe { __vqr_net_send_to(socket.fd()!, data, src.len(), raw wire[0], raw reason) };
         checkStatus(reason)!;
         usize(count)
     }
-    func recvFrom(dst: []u8) !Datagram {
+    pub func recvFrom(dst: []u8) !Datagram {
         var wire = mem.zeroedBytes<24>();
         var dummy: u8 = 0;
-        var data = if dst.len() == 0 { &dummy } else { &dst[0] };
+        var data = if dst.len() == 0 { raw dummy } else { raw dst[0] };
         var reason: i32 = 0;
         var truncated: i32 = 0;
-        var count = unsafe { __vqr_net_receive_from(socket.fd()!, data, dst.len(), &wire[0], &truncated, &reason) };
+        var count = unsafe { __vqr_net_receive_from(socket.fd()!, data, dst.len(), raw wire[0], raw truncated, raw reason) };
         checkStatus(reason)!;
-        Datagram{len: usize(count)!, source: fromWire(wire[:])!, truncated: truncated != 0}
+        Datagram(usize(count)!, fromWire(wire[:])!, truncated != 0)
     }
-    func recv(dst: []u8) !Datagram { recvFrom(dst) }
-    func setBroadcast(value: bool) !void { socket.option(2, value) }
-    func setNonblocking(value: bool) !void { socket.option(0, value) }
-    const func systemDescriptor() !i32 { socket.fd() }
-    const func localAddr() !SocketAddr { socket.address(0) }
-    func close() !void { socket.close() }
+    pub func recv(dst: []u8) !Datagram { recvFrom(dst) }
+    pub func setBroadcast(value: bool) !void { socket.option(2, value) }
+    pub func setNonblocking(value: bool) !void { socket.option(0, value) }
+    pub const func systemDescriptor() !i32 { socket.fd() }
+    pub const func localAddr() !SocketAddr { socket.address(0) }
+    pub func close() !void { socket.close() }
 }
 
 class ResolverResults {
     #copy: disabled
     var handle: usize;
-public:
-    func init(value: usize) : handle(value) {}
-    func deinit() void { unsafe { __vqr_net_free_addresses(handle); } }
-    const func copyAddresses(port: u16) !coll.Vec<SocketAddr> {
+    pub func init(value: usize) : handle(value) {}
+    pub func deinit() void { unsafe { __vqr_net_free_addresses(handle); } }
+    pub const func copyAddresses(port: u16) !coll.Vec<SocketAddr> {
         var addresses = coll.Vec<SocketAddr>();
         var cursor = handle;
         var wire = mem.zeroedBytes<24>();
         var portBytes = binary.u16ToBytes(port, binary.Endian.Big);
-        for unsafe { __vqr_net_next_address(&cursor, &wire[0]) } != 0 {
+        while unsafe { __vqr_net_next_address(raw cursor, raw wire[0]) } != 0 {
             wire[2] = portBytes[0];
             wire[3] = portBytes[1];
             addresses.push(fromWire(wire[:])!)!;
@@ -390,7 +384,7 @@ public:
 pub func resolveAddr(name: str, port: u16) !coll.Vec<SocketAddr> {
     var input = cString(name)!;
     var reason: i32 = 0;
-    var handle = unsafe { __vqr_net_resolve(&input[0], &reason) };
+    var handle = unsafe { __vqr_net_resolve(raw input[0], raw reason) };
     if reason == -1 { return NetError.NameResolution; }
     checkStatus(reason)!;
     var results = ResolverResults(handle);

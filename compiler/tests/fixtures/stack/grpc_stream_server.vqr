@@ -1,9 +1,9 @@
 package main
-import (env, fmt, grpc, io, net, protobuf, time, tls)
+import (core, env, fmt, grpc, io, net, protobuf, time, tls)
 
 error StreamTestError { BadValue }
 
-func receive(stream: *grpc.ServerStream) !?i32 {
+func receive(stream: *grpc.ServerStream) core.ResultOptional<i32> {
     var message = stream.recvMessage()! ?? { return null; };
     var reader = protobuf.Reader.open(message.asConstSlice(), protobuf.DecodeLimits())!;
     some(reader.next()!.unwrap().asInt32()!)
@@ -55,11 +55,11 @@ func main() !void {
     io.print(port)!;
     io.print("\n")!;
     var server = grpc.Server();
-    var handler = Handler{};
-    server.registerStreaming("/interop.Stream/Broadcast", &handler)!;
-    server.registerStreaming("/interop.Stream/Sum", &handler)!;
-    server.registerStreaming("/interop.Stream/Echo", &handler)!;
+    var handler = Handler();
+    server.registerStreaming("/interop.Stream/Broadcast", raw handler)!;
+    server.registerStreaming("/interop.Stream/Sum", raw handler)!;
+    server.registerStreaming("/interop.Stream/Echo", raw handler)!;
     var options = grpc.ServeOptions();
     options.timeout = time.Duration.fromSeconds(5);
-    server.acceptTls(&listener, &acceptor, options)
+    server.acceptTls(raw listener, raw acceptor, options)
 }

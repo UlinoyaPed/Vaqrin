@@ -73,7 +73,7 @@ func main() !void {
 }
 ```
 
-Vec 按值接收可移动元素。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素；`withAllocator` 可绑定自定义分配器，分配器及其上下文必须比容器活得更久。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。`asSlice` 返回借用视图，重分配或移动相关元素后原视图失效。
+Vec 对 Copyable 元素按值复制；对于不可复制的可移动元素，具名实参须用 `move(...)` 交付所有权。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素；`withAllocator` 可绑定自定义分配器，分配器及其上下文必须比容器活得更久。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。`asSlice` 返回借用视图，重分配或移动相关元素后原视图失效。
 
 `VecDeque` 使用循环缓冲槽数组，支持两端插入、移除和随机访问；`FixedDeque<T,N>` 使用内联固定槽，容量不足时以 `PushResult.Full(value)` 归还元素。两者均提供正反向借用迭代。Stack 以 Vec 尾部实现 LIFO，Queue 以 VecDeque 实现 FIFO。BinaryHeap 通过显式比较回调和 `HeapOrder.Min/Max` 构造最小堆或最大堆，也提供 `min()` / `max()` 使用 `<` 运算符；PriorityQueue 是同一实现的别名。
 
@@ -81,7 +81,7 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 
 容器的安全查询 `get/getMut` 返回绑定到接收者的可空引用。活跃引用结束前，禁止冲突的写入和结构性修改。Vec 的 `getPtr/getMutPtr` 提供遵循失效合同的裸指针。
 
-按裸指针遍历时使用 `iterRef()` 或 `iterMut()`，后者可配合 `for &item in ...` 修改原位置。
+当前的 `iterRef()` 和 `iterMut()` 仍返回裸指针迭代器，不提供静态生命周期保证。对于 Copyable 元素，可按索引读取副本；需要借用时，用 `get` / `getMut`，使编译器追踪借用来源。
 
 文本按字节比较，`chars` 按 Unicode 标量遍历。`fromBytes` 验证 UTF-8 后复制成不可变字符串，`StringBuilder.build()` 生成可独立持有的快照。拥有型 `string` 的副本共享不可变存储，`str` 与字节视图遵守来源的生命周期。
 
@@ -91,7 +91,7 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 
 位流的 `LsbFirst` 从字节低位开始，也先读写结果或参数的低位。`MsbFirst` 从字节高位开始，从读写宽度所覆盖的最高位开始。读不到足够位时，`BitReader` 返回成功的空值并保持位置。超出写入容量时，`BitWriter` 返回错误并保持缓冲区和位置。
 
-`atomic` 在 x86-64 和 AArch64 上支持 8、16、32、64 位原子操作，在 Thumbv7-M 和 Thumbv7E-M 上支持 8、16、32 位原子操作。默认内存顺序为 `SeqCst`，非法的顺序组合触发 trap。用 `Atomic<T>.intoInner(move(value))` 交付原子对象并取出其值。
+`atomic` 在 x86-64 和 AArch64 上支持 8、16、32、64 位原子操作，在 Thumbv7-M 和 Thumbv7E-M 上支持 8、16、32 位原子操作。`Atomic<T>` 和 `CompareExchange<T>` 要求 `T: Copyable`；实际可用于原子操作的类型还受目标限制。`AtomicPtr<T>` 不要求所指的 `T` 可复制。默认内存顺序为 `SeqCst`，非法的顺序组合触发 trap。用 `Atomic<T>.intoInner(move(value))` 交付原子对象并取出其值。
 
 `RefCell` 用借用守卫管理共享和独占访问，守卫或其映射结果释放时归还借用。`OnceCell` 检测重入，`OnceLock` 使用 Acquire/Release 发布已初始化的值，争抢初始化的线程采用自旋等待。可失败的初始化失败后允许重试。守卫和借出的指针必须在对应容器的有效期内使用。
 
@@ -106,6 +106,8 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 `Duration` 将亚秒部分归一化到与整数秒一致的方向，整数换算向零截断。可失败的算术操作报告溢出，`fromMinutes`、`fromHours` 和 `fromDays` 在超出表示范围时饱和。`Date.toOrdinal` 以 1970 年 1 月 1 日为第 0 天，公历规则向前后延伸到整个 `i32` 年份范围。`Instant`、`Deadline`、`Timer` 和 `Ticker` 以 Linux 单调时钟为准，睡眠阻塞调用线程，周期定时按前一次计划的到期点推进。
 
 `channel` 的接收端排空关闭的缓冲区后返回成功的外层 `null`。零容量通道只在发送与接收配对时交付。`sendPreserving` 在关闭或内存不足时交还值，`sendTimeout` 以 `Cancelled(value)` 交还超时值，`recvTimeout` 以 `ChannelError.Timeout` 报告超时。轻量任务通过调度器挂起，可由关闭、取消和单调时钟截止唤醒。原生线程通过 futex 等待。`drain` 只迭代本次可立即取得的消息。
+
+`Sender<T>` 的 `send`、`trySend`、`sendPreserving`、`sendTimeout` 对 Copyable 的消息按值复制一次；不可复制的具名消息用 `move(value)`，新建的临时消息可直接发送。拒绝时，保留消息的接口交还的是这次发送取得的副本或所有者。自由函数 `channel.send`、`channel.trySend` 只接收 Copyable 消息；不可复制的消息使用对应的 Sender 方法。
 
 `new(allocator) T(...)` 借用一个实现 `mem.Allocator` 的可变位置。分配器及其缓冲区必须比所有借用它的 Box 活得更久。拆出自定义分配的 Box 时使用 `Box.intoRawParts`，恢复时传回原释放上下文。由于同一个 `^T` 类型可保存借用的分配器，当前线程能力检查保守地拒绝跨线程移交或共享 Box。
 
@@ -128,6 +130,11 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 和十进制指数，例如 `+12.5e-2` 和 `.5`。前缀输入 `1e+` 消费 `1`，整串解析
 返回 `TrailingInput`。空串和缺少数字的前缀返回 `InvalidSyntax`，溢出或非零值
 舍入为零返回 `OutOfRange`。识别范围限于有限十进制数，输入不跳过空白。
+
+`bufio.Token.text()` 返回来自其自有字符串的已检查视图（`str from self`）。可在完整表达式内读临时 Token 的文本，例如 `parse.parseInt<i32>(scanner.next()!.unwrap().text())!`；要保存视图，先绑定 Token。视图存活期间不能移动或覆盖 Token。`parseInt`、`parseFloat`、`parseFloatPrefix`、`parseBool` 与字节复制入口 `text.fromBytes` 接收非逃逸的只读视图。浮点解析只在同步调用中借用字节，原生实现只返回数字和字节计数。
+
+`ByteToken.bytes()` 仍通过 `Vec` 的旧式切片描述符；不能据此声称已完成该返回值的生命周期追踪。
+
 `bufio.Scanner.nextFloat<T>()` 在 EOF 时返回 `null`，`readFloat<T>()` 返回
 `IoError.UnexpectedEof`。十进制转换在原生链接时需要 hosted GNU/Linux x86-64
 或 AArch64，以及支持浮点 charconv 的 libstdc++。链接静态库的外部程序需要链接

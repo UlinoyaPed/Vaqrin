@@ -16,14 +16,22 @@ from urllib.request import url2pathname
 
 from dataclasses import dataclass, replace
 
-KEYWORDS = """package import as pub var const comptime func class interface enum error type public
-private static operator embed self extern export unsafe return break continue if else switch
-select for in move new catch true false null ref""".split()
+if "debug_hover_frames" not in globals():
+    from debug_hover import debug_hover_frames
+if "read_packet" not in globals():
+    from protocol import read_packet
+
+KEYWORDS = """package import as pub var const comptime func class interface enum error type
+static operator embed self extern export unsafe return break continue if else switch
+select for in move new catch defer true false null ref""".split()
+CONTEXTUAL_KEYWORDS = ("from", "let", "mut", "raw", "while")
 TYPES = """bool char str string void never ErrorId Self isize usize c_int c_char
 i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f16 f32 f64""".split()
 IDENT = r"[^\W\d]\w*"
 MASK = re.compile(r'''//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)|"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?''')
 IMPORT = re.compile(r"\bimport\s*\(([^)]*)\)", re.S)
+IMPORT_START = re.compile(r"\bimport\s*\(")
+IMPORT_ITEM = re.compile(rf"\s*({IDENT}(?:\s*/\s*{IDENT})*)(?:\s+as\s+({IDENT}))?\s*")
 PACKAGE = re.compile(rf"\s*package\s+({IDENT})")
 ERROR = re.compile(r"^(.*):(\d+):(\d+): error\[([^]]+)\]: (.+(?:\n  candidate [^\n]+)*)$", re.M)
 GLOBAL_ERROR = re.compile(r"^vaqc: error\[([^]]+)\]: (.+)$", re.M)
@@ -33,6 +41,24 @@ DECLARED_TYPES = {"class", "interface", "enum", "error", "type"}
 
 def masked(text):
     return MASK.sub(lambda match: re.sub(r"[^\r\n]", " ", match[0]), text)
+
+
+def import_text(text):
+    return MASK.sub(lambda match: match[0] if match[0].startswith('"') else masked(match[0]), text)
+
+
+def import_items(model):
+    for group in IMPORT.finditer(model.code):
+        start = group.start(1)
+        for part in re.finditer(r"[^,]+", group[1]):
+            item = import_text(model.text[start + part.start():start + part.end()])
+            if match := IMPORT_ITEM.fullmatch(item):
+                name, alias = match.groups()
+                name = re.sub(r"\s+", "", name)
+                default = name.rsplit("/", 1)[-1]
+                if alias or (re.fullmatch(IDENT, default) and default != "_"
+                             and (default not in KEYWORDS or default == "ref")):
+                    yield name, alias or default
 
 
 def matching_delimiter(code, start, left, right):
@@ -60,16 +86,6 @@ def file_path(uri):
     parts = urlsplit(uri)
     if parts.scheme == "file" and parts.netloc in ("", "localhost"):
         return Path(url2pathname(parts.path)).resolve()
-
-
-def read_message():
-    headers = {}
-    while line := sys.stdin.buffer.readline():
-        if not line.strip():
-            size = int(headers[b"content-length"])
-            return json.loads(sys.stdin.buffer.read(size))
-        key, value = line.split(b":", 1)
-        headers[key.lower()] = value.strip()
 
 
 @dataclass
@@ -116,6 +132,81 @@ def generic_arguments(text):
             start = index + 1
     parts.append(text[start:].strip())
     return tuple(part for part in parts if part)
+
+
+def parameter_bindings(code):
+    pending = []
+    start = 0
+    for part in generic_arguments(code):
+        offset = code.index(part, start)
+        start = offset + len(part)
+        match = re.fullmatch(rf"(comptime\s+)?({IDENT})(?:\s*:\s*(.+))?", part, re.S)
+        if not match:
+            continue
+        pending.append((offset + match.start(2), match[2], match[1] or ""))
+        if match[3]:
+            type_name = " ".join(match[3].split())
+            modifier = "comptime " if pending[0][2] else ""
+            yield from ((position, name, modifier, type_name) for position, name, _ in pending)
+            pending.clear()
+
+
+def unqualified_type(type_name):
+    return re.sub(r"^(?:(?:[!?*^]\s*|(?:ref|const|in|mut|move)\s+))+", "", type_name).strip()
+
+
+def call_tokens(code, start=0):
+    skip = start
+    for token in re.finditer(r"[()\[\]{},<]", code[start:]):
+        offset = start + token.start()
+        if offset < skip:
+            continue
+        if token[0] == "<":
+            if not re.search(r"\w\s*$", code[max(start, offset - 64):offset]):
+                continue
+            depth = 1
+            for part in re.finditer(r"[<>()[\]{};=]", code[offset + 1:]):
+                at = offset + 1 + part.start()
+                if at < skip:
+                    continue
+                symbol = part[0]
+                if symbol in "([":
+                    skip = matching_delimiter(code, at, symbol, ")" if symbol == "(" else "]") + 1
+                elif symbol == "<":
+                    depth += 1
+                elif symbol == ">":
+                    depth -= 1
+                    if depth == 0:
+                        if code[at + 1:].lstrip().startswith(("(", ".", "{")):
+                            skip = at + 1
+                        else:
+                            skip = offset
+                        break
+                else:
+                    skip = offset
+                    break
+            else:
+                skip = offset
+            continue
+        yield token[0], offset
+
+
+def call_head(code, opening):
+    head = code[:opening].rstrip()
+    arguments = ()
+    if head.endswith(">"):
+        depth = 1
+        for start in range(len(head) - 2, -1, -1):
+            if head[start] == ">":
+                depth += 1
+            elif head[start] == "<":
+                depth -= 1
+                if not depth:
+                    arguments = generic_arguments(head[start + 1:-1])
+                    head = head[:start].rstrip()
+                    break
+    if name := re.search(rf"{IDENT}$", head):
+        return name[0], member_qualifier(code, name.start()), arguments, name.start()
 
 
 def member_qualifier(code, offset):
@@ -194,8 +285,8 @@ class SourceIndex:
             type_parameters = ()
             if self.code[bracket:bracket + 1] == "<":
                 end = matching_delimiter(self.code, bracket, "<", ">")
-                type_parameters = tuple(p.strip().split(":", 1)[0].strip()
-                                        for p in self.code[bracket + 1:end].split(","))
+                type_parameters = tuple(p.split(":", 1)[0].strip().removeprefix("comptime ")
+                                        for p in generic_arguments(self.code[bracket + 1:end]))
                 bracket = end + 1
                 while self.code[bracket:bracket+1].isspace():
                     bracket += 1
@@ -206,18 +297,23 @@ class SourceIndex:
                 terminator = re.search(r"[{;\r\n]", self.code[close + 1:])
                 finish = close + 1 + terminator.start() if terminator else len(self.code)
                 result = self.text[close + 1:finish].split(":", 1)[0].strip()
-                params = list(re.finditer(rf"(?:^|,)\s*&?({IDENT})\s*:\s*([^,]+)", self.code[bracket+1:close]))
+                params = list(parameter_bindings(self.code[bracket + 1:close]))
             public = "pub" in modifiers[1].split()
             if owner:
                 outer = next((item for item in self.classes if item.name == owner), None)
-                access = self.code[outer.scope[0]:start] if outer else ""
-                labels = re.findall(r"(?m)^\s*(public|private):", access)
-                public |= bool(outer and outer.kind == "interface" or labels and labels[-1] == "public")
+                public |= bool(outer and outer.kind == "interface")
             signature = self.text[line + modifiers.start(1):finish].strip()
-            symbol = Symbol(self.file, name, kind, start, match.end(), signature, owner=owner, type=result,
+            labels = tuple(f"{modifier}{name}: {type_name}" for _, name, modifier, type_name in params)
+            if kind == "func" and self.code[bracket:bracket + 1] == "(":
+                head = " ".join(self.text[line + modifiers.start(1):bracket].split())
+                signature = f"{head}({', '.join(labels)})" + (f" {result}" if result else "")
+            result_type = re.sub(rf"\s+from\s+{IDENT}$", "", result)
+            symbol = Symbol(self.file, name, kind, start, match.end(), signature, owner=owner, type=result_type,
                             public=public, type_parameters=type_parameters,
                             declaration_only=kind == "func" and finish not in self.scopes,
-                            parameters=tuple(p[0].lstrip(", ").strip() for p in params))
+                            parameters=labels,
+                            initializer=self.initializer(bracket + 1)
+                            if kind == "type" and self.code[bracket:bracket + 1] == "=" else "")
             self.symbols.append(symbol)
             if finish in self.scopes and kind in ("class", "interface", "enum", "error"):
                 symbol.scope = (finish, self.scopes[finish])
@@ -228,18 +324,19 @@ class SourceIndex:
                         symbol.implements = tuple(part.strip() for part in match_impl[1].split(","))
                 self.classes.append(symbol)
             if finish in self.scopes and kind == "func":
-                for param in params:
-                    p_start = bracket + 1 + param.start(1)
-                    self.symbols.append(Symbol(self.file, param[1], "var", p_start, p_start + len(param[1]),
-                                               param[2].strip(), (finish, self.scopes[finish]), type=param[2].strip()))
+                for position, name, _, type_name in params:
+                    p_start = bracket + 1 + position
+                    self.symbols.append(Symbol(self.file, name, "var", p_start, p_start + len(name), type_name,
+                                               (finish, self.scopes[finish]), type=type_name))
 
     def parse_bindings(self):
-        pattern = re.compile(rf"(?m)(?:\b(var|const)\s+&?({IDENT})(?:\s*:\s*([^=;\n{{]+))?\s*(=|;)|(?<!\w)&?({IDENT})\s*:=)")
+        pattern = re.compile(
+            rf"(?m)(?:\b(var|const)\s+&?({IDENT})(?:\s*:\s*([^=;\n{{]+))?\s*(=|;)"
+            rf"|(?<!\w)&?({IDENT})\s*:=|(?:^|(?<=[;{{}}]))[ \t]*ref[ \t]+(?:mut[ \t]+)?({IDENT})\s*=(?!=))"
+        )
         for match in pattern.finditer(self.code):
-            if match[5]:
-                name, index = match[5], match.start(5)
-            else:
-                name, index = match[2], match.start(2)
+            binding = 6 if match[6] else 5 if match[5] else 2
+            name, index = match[binding], match.start(binding)
             scope = self.scope(index)
             declared = (match[3] or "").strip()
             initializer = self.initializer(match.end()) if match[4] != ";" else ""
@@ -276,6 +373,7 @@ class Server:
         self.inlay_refresh = False
         self.refresh_id = 0
         self.snippets = False
+        self.signature_offsets = False
         self.thread = ThreadPoolExecutor(max_workers=2)
         self.lock = threading.Lock()
         self.output = threading.Lock()
@@ -316,30 +414,81 @@ class Server:
         self.indices[path] = (stamp, model)
         return model
 
-    def roots(self, path):
+    def standard_roots(self):
         compiler = self.compiler()
         roots = [p / "stdlib" for p in (self.root, *self.root.parents) if (p / "stdlib").is_dir()]
         if compiler:
             roots.extend(p / "share/vaqrin/stdlib" for p in list(compiler.parents)[:2])
-        package = next((p for p in path.parents if (p / "package.toml").is_file()), self.root)
-        return [*roots, package, package.parent, path.parent]
+        if sources := os.environ.get("VAQRIN_STDLIB_DIR"):
+            roots.insert(0, Path(sources))
+        return roots
+
+    def project_root(self, path):
+        return next((p for p in path.parents if (p / "package.toml").is_file()), path.parent)
+
+    def local_dependencies(self, project):
+        try:
+            manifest = (project / "package.toml").read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return {}
+        section = re.search(r"(?ms)^[ \t]*\[dependencies\][^\n]*\n(.*?)(?=^[ \t]*\[|\Z)", manifest)
+        if not section:
+            return {}
+        paths = re.findall(rf'''(?m)^\s*({IDENT})\s*=\s*\{{\s*path\s*=\s*("|')([^"'\n]+)\2\s*\}}''',
+                           section[1])
+        return {name: project / path for name, _, path in paths if not Path(path).is_absolute()}
+
+    def source_paths(self, folder):
+        paths = {p for p in folder.glob("*.vqr") if p.is_file()}
+        paths.update(p for uri in self.documents if (p := file_path(uri))
+                     and p.parent == folder and p.suffix == ".vqr")
+        return sorted(paths)
 
     def imports(self, model):
-        for group in IMPORT.finditer(model.code):
-            original = model.text[group.start(1):group.end(1)]
-            for item in re.finditer(rf'"([^"\n]+)"(?:\s+as\s+({IDENT}))?|((?:{IDENT}/)*{IDENT})(?:\s+as\s+({IDENT}))?', original):
-                filename, file_alias, name, package_alias = item.groups()
-                if filename:
-                    target = (model.file.parent / filename).resolve()
-                    if target.is_file():
-                        yield file_alias or target.stem, [target]
-                else:
-                    for root in self.roots(model.file):
-                        folder = root / name.removeprefix("std/")
-                        paths = sorted(p for p in folder.glob("*.vqr") if p.is_file())
-                        if paths:
-                            yield package_alias or name.split("/")[-1], paths
-                            break
+        for name, alias in import_items(model):
+            logical = name.removeprefix("std/")
+            package = logical.rsplit("/", 1)[-1]
+            folders = [root / logical for root in self.standard_roots()]
+            if not name.startswith("std/"):
+                project = self.project_root(model.file)
+                if dependency := self.local_dependencies(project).get(logical):
+                    folders.append(dependency)
+                folders.extend(root / logical for root in (project, project.parent, model.file.parent))
+            for folder in dict.fromkeys(folders):
+                if folder.is_dir():
+                    results = []
+                    for path in self.source_paths(folder.resolve()):
+                        try:
+                            header = PACKAGE.match(self.source_index(path).code)
+                        except (OSError, UnicodeError):
+                            continue
+                        if header and header[1] == package:
+                            results.append(path.resolve())
+                    if results:
+                        yield alias, sorted(set(results))
+                    break
+
+    def complete_import(self, model, offset, start):
+        prefix = model.code[start:offset]
+        start += prefix.rfind(",") + 1
+        item = import_text(model.text[start:offset]).lstrip()
+        if not re.fullmatch(rf"(?:(?:{IDENT}/)*\w*)", item):
+            return []
+        parent, _, leaf = item.rpartition("/")
+        roots = self.standard_roots()
+        names = set()
+        if parent != "std" and not parent.startswith("std/"):
+            project = self.project_root(model.file)
+            roots.extend((project, project.parent, model.file.parent))
+            if not parent:
+                names.update(name for name in self.local_dependencies(project) if name.startswith(leaf))
+        parent = parent.removeprefix("std/") if parent != "std" else ""
+        for root in dict.fromkeys(roots):
+            folder = root / parent
+            if folder.is_dir():
+                names.update(p.name for p in folder.iterdir() if p.is_dir() and p.name.startswith(leaf)
+                             and re.fullmatch(IDENT, p.name) and any(p.glob("*.vqr")))
+        return [{"label": name, "kind": 9} for name in sorted(names)]
 
     def symbols_in(self, paths):
         for path in paths:
@@ -349,15 +498,16 @@ class Server:
             except (OSError, UnicodeError):
                 continue
 
-    def package_symbols(self, model, package):
-        paths = dict(self.imports(model)).get(package, [])
+    def package_symbols(self, paths):
         return [symbol for symbol in self.symbols_in(paths) if not symbol.owner and symbol.public
                 and (not symbol.scope or symbol.kind in ("class", "interface", "enum", "error"))]
 
     def local_symbols(self, model, offset):
         header = PACKAGE.match(model.code)
-        package = header[1] if header else None
         visible = model.visible(offset)
+        if not header:
+            return visible
+        package = header[1]
         for symbol in self.symbols_in(p for p in model.file.parent.glob("*.vqr") if p != model.file):
             if symbol.owner or (symbol.scope and symbol.kind not in DECLARED_TYPES):
                 continue
@@ -390,23 +540,12 @@ class Server:
             return "bool"
         if match := re.fullmatch(r"[-+]?[0-9][0-9_]*(\.[0-9_]+)?([iuf]\d+|[iu]size)?", value):
             return match[2] or ("f64" if match[1] else "i32")
-        def after_postfix(result, tail):
-            if "??" in tail or not re.fullmatch(r"(?:[!?]\s*)*(?:\.unwrap\(\))?", tail):
-                return ""
-            operators = tail.removesuffix(".unwrap()")
-            if tail.endswith(".unwrap()"):
-                operators += "?"
-            for operator in operators:
-                if operator.isspace():
-                    continue
-                if not result.startswith(operator):
-                    return ""
-                result = result[1:]
-            return result
-
         if bare := re.fullmatch(rf"({IDENT})\s*((?:[!?]\s*)*)", value):
             choices = self.resolve(source, symbol.start, bare[1])
-            return after_postfix(self.type_of(source, choices[0], seen), bare[2]) if choices else ""
+            if choices:
+                origin = choices[0]
+                return self.type_after_postfix(self.type_of(source, origin, seen), bare[2], origin)
+            return ""
         call = re.match(rf"({IDENT}(?:\.{IDENT})*)(?:\s*<([^()]*)>)?\s*[({{]", value)
         if call:
             expression = masked(value)
@@ -416,7 +555,7 @@ class Server:
             if close == len(value):
                 return ""
             if call[1] in TYPES:
-                return after_postfix(call[1], tail)
+                return self.type_after_postfix(call[1], tail, symbol)
             path = call[1].split(".")
             choices = self.resolve(source, symbol.start, path[-1], ".".join(path[:-1]), seen)
             if choices:
@@ -428,8 +567,72 @@ class Server:
                         result += f"<{call[2]}>"
                 elif call[2] and origin.type_parameters:
                     result = self.specialize(origin, arguments=generic_arguments(call[2])).type
-                return after_postfix(result, tail)
+                return self.type_after_postfix(result, tail, origin)
         return ""
+
+    def type_after_postfix(self, result, tail, origin):
+        if "??" in tail or not re.fullmatch(r"(?:[!?]\s*)*(?:\.unwrap\(\))?", tail):
+            return ""
+        operations = [op for op in tail.removesuffix(".unwrap()") if not op.isspace()]
+        if tail.endswith(".unwrap()"):
+            operations.append("?")
+        if not operations or not result:
+            return result
+        source = self.source_index(origin.file)
+        offset = origin.start
+        arguments = {}
+        expanded = ()
+        budget = 64
+        for operator in operations:
+            while not result.startswith(operator):
+                result = result.strip()
+                if result.startswith("(") and matching_delimiter(result, 0, "(", ")") == len(result) - 1:
+                    result = result[1:-1].strip()
+                    continue
+                if result in arguments:
+                    result, source, offset, arguments, expanded = arguments[result]
+                    continue
+                head = re.fullmatch(rf"({IDENT}(?:\.{IDENT})*)(?:\s*<(.*)>)?", result)
+                if not head or not budget:
+                    return ""
+                qualifier, _, name = head[1].rpartition(".")
+                aliases = [item for item in self.resolve(source, offset, name, qualifier)
+                           if item.kind == "type" and item.initializer]
+                if len(aliases) != 1:
+                    return ""
+                alias = aliases[0]
+                actual = generic_arguments(head[2]) if head[2] else ()
+                key = (alias.file, alias.start)
+                if key in expanded or len(actual) != len(alias.type_parameters):
+                    return ""
+                budget -= 1
+                arguments = {name: (arg, source, offset, arguments, expanded)
+                             for name, arg in zip(alias.type_parameters, actual)}
+                expanded = (*expanded, key)
+                source = self.source_index(alias.file)
+                offset = alias.start
+                result = masked(alias.initializer).strip()
+            result = result[1:].strip()
+
+        def substitute(text, parameters):
+            nonlocal budget
+            if not parameters:
+                return text
+
+            def resolve(match):
+                nonlocal budget
+                if match[0] not in parameters:
+                    return match[0]
+                if not budget:
+                    return ""
+                budget -= 1
+                arg, _, _, outer, _ = parameters[match[0]]
+                return substitute(arg, outer)
+
+            return re.sub(IDENT, resolve, text)
+
+        result = substitute(result, arguments)
+        return result if budget else ""
 
     def specialize(self, symbol, receiver="", arguments=()):
         substitutions = {}
@@ -454,13 +657,19 @@ class Server:
         def substitute(text):
             return re.sub(IDENT, lambda token: substitutions.get(token[0], token[0]), text)
 
-        return replace(symbol, type=substitute(symbol.type), detail=substitute(symbol.detail),
+        detail = substitute(symbol.detail)
+        if arguments and len(arguments) == len(symbol.type_parameters):
+            generic = re.search(rf"\bfunc\s+{re.escape(symbol.name)}\s*<", symbol.detail)
+            if generic:
+                end = matching_delimiter(symbol.detail, generic.end() - 1, "<", ">")
+                detail = symbol.detail[:generic.end()] + ", ".join(arguments) + substitute(symbol.detail[end:])
+        return replace(symbol, type=substitute(symbol.type), detail=detail,
                        parameters=tuple(substitute(param) for param in symbol.parameters))
 
     def members(self, model, offset, qualifier, seen=None):
         aliases = dict(self.imports(model))
         if qualifier in aliases:
-            return self.package_symbols(model, qualifier)
+            return self.package_symbols(aliases[qualifier])
         head, generic, arguments = qualifier.partition("<")
         base = head.rstrip().split(".")
         if qualifier == "self" and model.owner(offset):
@@ -472,7 +681,7 @@ class Server:
         if not candidates:
             return []
         source = candidates[0]
-        receiver = self.type_of(model, source, seen).lstrip("!?*& ").removeprefix("const ").strip()
+        receiver = unqualified_type(self.type_of(model, source, seen))
         if generic and source.kind in DECLARED_TYPES:
             receiver = head.rstrip() + "<" + arguments
         name = receiver.split("<", 1)[0]
@@ -515,6 +724,25 @@ class Server:
         return model, sum(len(line) + 1 for line in lines[:row]) + position_offset(
             lines[row], params["position"]["character"])
 
+    def debug_value(self, model, target):
+        if target.file != model.file or not target.scope or target.owner:
+            return None
+        matching = []
+        lines = model.text.split("\n")
+        for frame in debug_hover_frames(self.root):
+            row = frame["line"]
+            if Path(frame["path"]).resolve() != model.file or not 0 <= row < len(lines):
+                continue
+            matching.append(frame)
+        if len(matching) != 1:
+            return None
+        frame = matching[0]
+        row = frame["line"]
+        offset = sum(len(line) + 1 for line in lines[:row]) + position_offset(lines[row], frame["column"])
+        live = next((symbol for symbol in model.visible(offset) if symbol.name == target.name), None)
+        if live is target and target.start < offset:
+            return frame["values"].get(target.name)
+
     def lookup(self, params, mode):
         model, offset = self.editor_position(params)
         if not model:
@@ -547,19 +775,22 @@ class Server:
                 detail = target.detail
                 if target.kind in ("var", "const"):
                     detail = f"{target.kind} {target.name}" + (f": {inferred}" if inferred else "")
-                return {"contents": {"kind": "markdown", "value": f"```vaqrin\n{detail}\n```"},
+                    if (value := self.debug_value(model, target)) is not None:
+                        detail += " = " + value.replace("\n", r"\n").replace("\r", r"\r")
+                fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", detail)), default=0))
+                return {"contents": {"kind": "markdown", "value": f"{fence}vaqrin\n{detail}\n{fence}"},
                         "range": {"start": offset_position(model.text, token.start()),
                                   "end": offset_position(model.text, token.end())}}
             if mode == "typeDefinition":
-                inferred = self.type_of(model, targets[0]).lstrip("!?*& ").removeprefix("const ").split("<", 1)[0]
+                inferred = unqualified_type(self.type_of(model, targets[0])).split("<", 1)[0]
                 if not inferred or inferred in TYPES:
                     return None
                 package, _, name = inferred.rpartition(".")
                 targets = [item for item in self.resolve(model, offset, name, package)
                            if item.kind in DECLARED_TYPES]
                 if not targets and not package:
-                    targets = [item for alias, _ in self.imports(model)
-                               for item in self.package_symbols(model, alias)
+                    targets = [item for _, paths in self.imports(model)
+                               for item in self.package_symbols(paths)
                                if item.name == name and item.kind in DECLARED_TYPES]
                     if len({(item.file, item.start) for item in targets}) > 1:
                         return None
@@ -661,66 +892,117 @@ class Server:
             else:
                 self.send(id=identifier, result=self.inlay_hints(params))
 
+    def call_signatures(self, model, opening):
+        head = call_head(model.code, opening)
+        if not head:
+            return []
+        name, qualifier, generics, start = head
+        signatures = []
+        for item in self.resolve(model, start, name, qualifier):
+            if item.kind == "func":
+                if item.file == model.file and item.start == start:
+                    continue
+                if len(generics) <= len(item.type_parameters):
+                    signatures.append(self.specialize(item, arguments=generics))
+            elif item.kind in ("var", "const"):
+                callable_type = self.type_of(model, item)
+                if callable_type.startswith("func("):
+                    end = matching_delimiter(callable_type, 4, "(", ")")
+                    types = generic_arguments(callable_type[5:end])
+                    result = callable_type[end + 1:].strip()
+                    signatures.append(replace(item, parameters=types,
+                                              detail=f"func {name}({', '.join(types)}) {result}".rstrip()))
+        return signatures
+
     def signature_help(self, params):
         model, offset = self.editor_position(params)
         if not model:
             return None
         stack = []
-        for token in re.finditer(r"[()\[\]{},]", model.code[:offset]):
-            symbol = token[0]
+        for symbol, position in call_tokens(model.code):
+            if position >= offset:
+                break
             if symbol in "([{":
-                stack.append([symbol, token.start(), 0])
+                stack.append([symbol, position, 0])
             elif symbol in ")]}":
                 if stack:
                     stack.pop()
             elif stack:
                 stack[-1][2] += 1
-        if not stack or stack[-1][0] != "(":
+        for bracket, opening, argument in reversed(stack):
+            if bracket == "(" and (functions := self.call_signatures(model, opening)):
+                break
+        else:
             return None
-        _, opening, argument = stack[-1]
-        call = re.search(rf"({IDENT}(?:\.{IDENT})*)(?:\s*<[^()]*>)?\s*$", model.code[:opening])
-        if not call:
-            return None
-        package, _, name = call[1].rpartition(".")
-        functions = [item for item in self.resolve(model, call.start(), name, package) if item.kind == "func"]
-        if not functions:
-            return None
-        signatures = [{"label": item.detail, "parameters": [{"label": p} for p in item.parameters]}
-                      for item in functions]
-        active = next((index for index, item in enumerate(functions) if argument < len(item.parameters)), 0)
-        return {"signatures": signatures, "activeSignature": active, "activeParameter": argument}
+
+        depth = count = 0
+        last = opening
+        for symbol, position in call_tokens(model.code, opening + 1):
+            if symbol in "([{":
+                depth += 1
+            elif symbol in ")]}":
+                if not depth:
+                    expression = model.text[last + 1:position]
+                    if model.code[last + 1:position].strip() or any(
+                            token[0].startswith(('"', "'")) for token in MASK.finditer(expression)):
+                        count += 1
+                    break
+                depth -= 1
+            elif not depth:
+                count += 1
+                last = position
+        else:
+            count = argument + 1
+        desired = max(count, argument + (argument > 0))
+
+        def rank(index):
+            size = len(functions[index].parameters)
+            return (size != desired, size < desired, abs(size - desired))
+
+        signatures = []
+        for item in functions:
+            labels = ", ".join(item.parameters)
+            start = item.detail.find(f"({labels})") + 1
+            parameters = []
+            for parameter in item.parameters:
+                end = start + len(parameter)
+                label = [columns(item.detail[:start]), columns(item.detail[:end])] if self.signature_offsets else parameter
+                parameters.append({"label": label})
+                start = end + 2
+            signature = {"label": item.detail, "parameters": parameters}
+            if argument < len(parameters):
+                signature["activeParameter"] = argument
+            signatures.append(signature)
+        active = min(range(len(functions)), key=rank)
+        result = {"signatures": signatures, "activeSignature": active}
+        if "activeParameter" in signatures[active]:
+            result["activeParameter"] = argument
+        return result
 
     def complete(self, uri, position):
         if uri not in self.documents:
             return []
-        _, text = self.documents[uri]
-        lines = text.split("\n")
-        row = position["line"]
-        if not 0 <= row < len(lines):
-            return []
-        # Keep code-point offsets when comments include supplementary-plane characters.
-        index = position_offset(lines[row], position["character"])
-        clean = masked(text)
-        prefix = clean.split("\n")[row][:index]
-        if lines[row][:index].rstrip() and prefix != prefix.rstrip():
-            offset = sum(len(line) + 1 for line in lines[:row]) + index
-            if any(match.start() < offset <= match.end() for match in MASK.finditer(text)):
-                return []
         model, offset = self.editor_position({"textDocument": {"uri": uri}, "position": position})
         if not model:
             return []
+        masked_token = next((match for match in MASK.finditer(model.text)
+                             if match.start() < offset <= match.end()), None)
+        if masked_token and not masked_token[0].startswith('"'):
+            return []
+        for group in IMPORT_START.finditer(model.code, 0, offset):
+            if ")" not in model.code[group.end():offset]:
+                return self.complete_import(model, offset, group.end())
+        if masked_token:
+            return []
+        prefix = model.code[model.code.rfind("\n", 0, offset) + 1:offset]
         entries = {}
         qualifier = re.search(rf"({IDENT}(?:\.{IDENT})*)\??\.\w*$", prefix)
         if qualifier:
             candidates = self.members(model, offset, qualifier[1])
-        elif re.search(r"\bimport\s*\([^)]*$", clean[:offset]):
-            for root in self.roots(model.file):
-                if root.is_dir():
-                    entries.update({p.name: 9 for p in root.iterdir() if p.is_dir() and any(p.glob("*.vqr"))})
-            candidates = []
         else:
-            entries.update({name: 14 for name in KEYWORDS})
+            entries.update({name: 14 for name in (*KEYWORDS, *CONTEXTUAL_KEYWORDS)})
             entries.update({name: 7 for name in TYPES})
+            entries.update({alias: 9 for _, alias in import_items(model)})
             candidates = self.local_symbols(model, offset)
         items = {name: {"label": name, "kind": kind} for name, kind in entries.items()}
         for symbol in reversed(candidates):
@@ -774,6 +1056,19 @@ class Server:
         if not compiler:
             return [diagnostic("Build vaqc or set VAQC/PATH to enable compiler diagnostics.", severity=2)], None
         try:
+            if not symbols:
+                syntax = subprocess.run(
+                    [compiler, "check", "--syntax-only", "--diagnostics=json", "-"],
+                    input=text.encode("utf-8"), cwd=self.root, capture_output=True, timeout=20)
+                if syntax.returncode:
+                    try:
+                        report = json.loads(syntax.stderr)
+                    except ValueError:
+                        report = None
+                    if isinstance(report, dict) and report.get("path") == "<stdin>":
+                        item = diagnostic(report["message"], report.get("code"))
+                        item["range"] = report.get("range", item["range"])
+                        return [item], None
             with tempfile.TemporaryDirectory(prefix="vaqrin-lsp-") as temp:
                 overlay = Path(temp) / "buffer.vqr"
                 overlay.write_bytes(text.encode("utf-8"))
@@ -880,18 +1175,36 @@ class Server:
                 timer.cancel()
         self.thread.shutdown(wait=False, cancel_futures=True)
 
-    def format_document(self, params):
+    def format_document(self, params, *, report_failure=True):
         document = self.documents.get(params["textDocument"]["uri"])
         compiler = self.compiler()
         if document is None or not compiler:
             return []
         _, text = document
         try:
-            result = subprocess.run([compiler, "fmt", "-"], input=text.encode("utf-8"),
-                                    cwd=self.root, capture_output=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
+            options = params.get("options", {})
+            command = [compiler, "fmt", "--diagnostics=json", f"--tab-size={options.get('tabSize', 4)}"]
+            if not options.get("insertSpaces", True):
+                command.append("--use-tabs")
+            payload = text.encode("utf-8")
+            result = subprocess.run([*command, "-"], input=payload, cwd=self.root,
+                                    capture_output=True, timeout=10)
+            if result.returncode and b"unknown format option" in result.stderr:
+                result = subprocess.run([compiler, "fmt", "-"], input=payload, cwd=self.root,
+                                        capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            if report_failure:
+                raise ValueError(f"Vaqrin formatting failed: {error}") from error
             return []
         if result.returncode:
+            if report_failure:
+                message = result.stderr.decode("utf-8", errors="replace").strip()
+                try:
+                    diagnostic = json.loads(message)
+                    message = diagnostic["message"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+                raise ValueError(f"Vaqrin formatting failed: {message}")
             return []
         formatted = result.stdout.decode("utf-8")
         if formatted == text:
@@ -917,7 +1230,7 @@ class Server:
 
         actions = []
         if includes("source.vaqrin.format"):
-            edits = self.format_document(params)
+            edits = self.format_document(params, report_failure=False)
             if edits:
                 actions.append(action("Format Vaqrin document", "source.vaqrin.format", edits))
         if not includes("refactor.rewrite"):
@@ -1060,11 +1373,14 @@ class Server:
             capabilities = params.get("capabilities", {})
             completion = capabilities.get("textDocument", {}).get("completion", {})
             self.snippets = completion.get("completionItem", {}).get("snippetSupport", False)
+            signature = capabilities.get("textDocument", {}).get("signatureHelp", {})
+            self.signature_offsets = signature.get("signatureInformation", {}).get(
+                "parameterInformation", {}).get("labelOffsetSupport", False)
             self.inlay_refresh = capabilities.get("workspace", {}).get("inlayHint", {}).get("refreshSupport", False)
             return {"capabilities": {"positionEncoding": "utf-16",
                                      "textDocumentSync": {"openClose": True, "change": 1, "save": True},
-                                     "completionProvider": {"triggerCharacters": [".", "/"]},
-                                     "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
+                                     "completionProvider": {"triggerCharacters": [".", "/", '"']},
+                                     "signatureHelpProvider": {"triggerCharacters": ["(", ","], "retriggerCharacters": [")"]},
                                      "hoverProvider": True, "definitionProvider": True,
                                      "declarationProvider": True, "implementationProvider": True,
                                      "typeDefinitionProvider": True, "inlayHintProvider": True,
@@ -1126,24 +1442,30 @@ def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     server = Server(root)
     try:
-        while request := read_message():
+        while (request := read_packet(sys.stdin.buffer)) is not None:
             method = request.get("method")
             if method is None:
                 continue
             if method == "exit":
                 return 0 if server.stopped else 1
             try:
-                params = request.get("params") or {}
+                params = request.get("params")
+                if params is not None and not isinstance(params, dict):
+                    raise ValueError("LSP params must be an object")
+                params = params or {}
                 if method == "textDocument/inlayHint" and "id" in request:
                     server.request_inlays(request["id"], params)
                     continue
                 value = server.handle(method, params)
                 if "id" in request:
                     server.send(id=request["id"], result=value)
-            except (NotImplementedError, OSError, KeyError, TypeError, ValueError) as error:
+            except (NotImplementedError, OSError, KeyError, TypeError, ValueError, AttributeError) as error:
                 if "id" in request:
                     code = -32601 if isinstance(error, NotImplementedError) else -32602
                     server.send(id=request["id"], error={"code": code, "message": str(error)})
+    except ValueError as error:
+        print(f"vaqrin lsp: {error}", file=sys.stderr)
+        return 1
     finally:
         server.stop()
 

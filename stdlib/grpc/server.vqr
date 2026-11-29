@@ -7,10 +7,13 @@ pub class UnaryRequest {
     pub var metadata: Metadata;
     pub var deadline: ?time.Deadline;
     pub var body: coll.Vec<u8>;
+
+    pub func init(path: string, metadata: move Metadata, deadline: ?time.Deadline, body: move coll.Vec<u8>)
+        : path(move(path)), metadata(move(metadata)), deadline(deadline), body(move(body)) {}
 }
 
-pub interface UnaryHandler { func call(request: UnaryRequest) !UnaryResponse; }
-pub interface ConcurrentUnaryHandler { const func call(request: UnaryRequest) !UnaryResponse; }
+pub interface UnaryHandler { func call(request: move UnaryRequest) !UnaryResponse; }
+pub interface ConcurrentUnaryHandler { const func call(request: move UnaryRequest) !UnaryResponse; }
 
 enum UnaryRoute { Synchronous(*UnaryHandler), Concurrent(*const ConcurrentUnaryHandler) }
 
@@ -26,13 +29,12 @@ pub class ServeOptions {
         shutdownTimeout(time.Duration.fromSeconds(15)) {}
 }
 
-pub func reply(status: Status) UnaryResponse {
-    UnaryResponse{initial: Metadata(), trailing: Metadata(), status: move(status), body: null}
+pub func reply(status: move Status) UnaryResponse {
+    UnaryResponse(Metadata(), Metadata(), move(status), null)
 }
 
-pub func response(body: coll.Vec<u8>) UnaryResponse {
-    UnaryResponse{initial: Metadata(), trailing: Metadata(), status: status(StatusCode.Ok, ""),
-                  body: some(move(body))}
+pub func response(body: move coll.Vec<u8>) UnaryResponse {
+    UnaryResponse(Metadata(), Metadata(), status(StatusCode.Ok, ""), some(move(body)))
 }
 
 enum RouteHandler {
@@ -44,6 +46,9 @@ enum RouteHandler {
 class Route {
     pub var path: string;
     pub var handler: RouteHandler;
+
+    pub func init(path: string, handler: RouteHandler)
+        : path(move(path)), handler(handler) {}
 }
 
 class Incoming {
@@ -52,94 +57,91 @@ class Incoming {
     pub var route: UnaryRoute;
     pub var decoder: MessageReader;
     pub var head: HeaderInfo;
-    pub func init(stream: i32, route: UnaryRoute, incoming: HeaderInfo, limit: usize)
+    pub func init(stream: i32, route: UnaryRoute, incoming: move HeaderInfo, limit: usize)
         : stream(stream), route(route), decoder(MessageReader(limit)), head(move(incoming)) {
         if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression(Compression.Gzip); }
     }
     pub func request() !UnaryRequest {
         var body = decoder.next()! ?? { return RpcError.Protocol; };
         decoder.finish()!;
-        var path = core.replace<string>(&head.path, "");
-        var metadata = core.replace<Metadata>(&head.metadata, Metadata());
-        UnaryRequest{path: move(path), metadata: move(metadata), deadline: head.deadline,
-                     body: move(body)}
+        var path = core.Exchange<string>.replace(head.path, "");
+        var metadata = core.Exchange<Metadata>.replace(head.metadata, Metadata());
+        UnaryRequest(move(path), move(metadata), head.deadline, move(body))
     }
 }
 
 pub class Server {
     #copy: disabled
     var routes: coll.Vec<Route>;
-public:
-    func init() : routes(coll.Vec<Route>()) {}
-    func register(path: str, handler: *UnaryHandler) !void {
+    pub func init() : routes(coll.Vec<Route>()) {}
+    pub func register(path: str, handler: *UnaryHandler) !void {
         registerRoute(path, RouteHandler.Unary(UnaryRoute.Synchronous(handler)))
     }
     // The shared handler must remain alive at a stable address while registered.
-    unsafe func registerConcurrent<H: ConcurrentUnaryHandler & Shareable>(path: str, handler: *const H) !void {
+    pub unsafe func registerConcurrent<H: ConcurrentUnaryHandler + Shareable>(path: str, handler: *const H) !void {
         var route: *const ConcurrentUnaryHandler = handler;
         registerRoute(path, RouteHandler.Unary(UnaryRoute.Concurrent(route)))
     }
-    func registerStreaming(path: str, handler: *StreamingHandler) !void {
+    pub func registerStreaming(path: str, handler: *StreamingHandler) !void {
         registerRoute(path, RouteHandler.Streaming(handler))
     }
     // The shared handler must remain alive at a stable address while registered.
-    unsafe func registerConcurrentStreaming<H: ConcurrentStreamingHandler & Shareable>(
+    pub unsafe func registerConcurrentStreaming<H: ConcurrentStreamingHandler + Shareable>(
         path: str, handler: *const H) !void {
         var route: *const ConcurrentStreamingHandler = handler;
         registerRoute(path, RouteHandler.ConcurrentStreaming(route))
     }
-    func serveTls(socket: tls.TlsStream, options: ServeOptions) !void {
+    pub func serveTls(socket: move tls.TlsStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
-        var session = http2.openTls(http2.Role.Server, &socket, settings)!;
+        var session = http2.openTls(http2.Role.Server, raw socket, settings)!;
         var stream = Transport(StreamSocket.Secure(move(socket)));
         stream.setTimeout(options.timeout)!;
-        serve(&stream, &session, options, false, null)
+        serve(raw stream, raw session, options, false, null)
     }
-    func serveH2c(socket: net.TcpStream, options: ServeOptions) !void {
+    pub func serveH2c(socket: move net.TcpStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
         var stream = Transport(StreamSocket.Clear(move(socket)));
         stream.setTimeout(options.timeout)!;
-        serve(&stream, &session, options, false, null)
+        serve(raw stream, raw session, options, false, null)
     }
-    func serveConcurrentH2c(socket: net.AsyncTcpStream, options: ServeOptions) !void {
+    pub func serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions) !void {
         serveConcurrentH2c(move(socket), options, null)
     }
-    func serveConcurrentH2c(socket: net.AsyncTcpStream, options: ServeOptions, stop: ?*const Shutdown) !void {
+    pub func serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions, stop: ?*const Shutdown) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
         var stream = Transport(StreamSocket.AsyncClear(move(socket)));
-        serve(&stream, &session, options, true, stop)
+        serve(raw stream, raw session, options, true, stop)
     }
-    func acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
+    pub func acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline) !void {
         acceptConcurrentTls(listener, acceptor, options, deadline, null)
     }
-    func acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
+    pub func acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline, stop: ?*const Shutdown) !void {
         socket, peer := listener.accept(deadline)!;
         var secure = acceptor.acceptAsync(move(socket), some(time.Deadline.after(options.timeout)!))!;
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
-        var session = http2.openTls(http2.Role.Server, &secure, settings)!;
+        var session = http2.openTls(http2.Role.Server, raw secure, settings)!;
         var stream = Transport(StreamSocket.AsyncSecure(move(secure)));
-        serve(&stream, &session, options, true, stop)
+        serve(raw stream, raw session, options, true, stop)
     }
-    func acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
+    pub func acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
         raw, _ := listener.accept()!;
         raw.setReadTimeout(some(options.timeout))!;
         raw.setWriteTimeout(some(options.timeout))!;
         var secure = acceptor.accept(move(raw))!;
         serveTls(move(secure), options)
     }
-private:
     func registerRoute(path: str, handler: RouteHandler) !void {
         if !validMethod(path) || find(path) != null { return RpcError.InvalidMethod; }
         var name = text.fromBytes(path.asBytes())!;
-        routes.push(Route{path: move(name), handler: handler})
+        routes.push(Route(move(name), handler))
     }
     const func find(path: str) ?RouteHandler {
         for route in routes.iterRef() {
@@ -147,7 +149,7 @@ private:
         }
         null
     }
-    func incoming(event: *const http2.Event, session: *http2.Connection) !?HeaderInfo {
+    func incoming(event: *const http2.Event, session: *http2.Connection) core.ResultOptional<HeaderInfo> {
         var head = parseHeaders(event) catch {
             sendError(session, event.stream, StatusCode.InvalidArgument)!;
             return null;
@@ -178,7 +180,7 @@ private:
         for {
             var queuedWrite = false;
             if !pendingTlsWrite && drainDeadline == null && stop != null && stop.unwrap().requested()! {
-                opt.asMutPtr<CompletionWatch>(&watched).unwrap().stopWatchingShutdown()!;
+                opt.asMutPtr<CompletionWatch>(raw watched).unwrap().stopWatchingShutdown()!;
                 session.goAway(lastProcessed, 0)!;
                 drainDeadline = some(time.Deadline.after(options.shutdownTimeout)!);
             }
@@ -218,7 +220,7 @@ private:
                         continue;
                     }
                     if interest != null {
-                        var wake = opt.asMutPtr<CompletionWatch>(&watched).unwrap();
+                        var wake = opt.asMutPtr<CompletionWatch>(raw watched).unwrap();
                         wake.wait(calls.nextDeadline(idle)) catch (reason) {
                             if reason != io.IoError.DeadlineExceeded { return reason; }
                             if drainDeadline != null && drainDeadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
@@ -266,7 +268,7 @@ private:
                     _ => {},
                 };
             }
-            var position = callAt(&active, event.stream);
+            var position = callAt(raw active, event.stream);
             switch event.kind {
                 http2.EventKind.Headers => {
                     if position != null {
@@ -280,7 +282,7 @@ private:
                             continue;
                         }
                         if event.stream > lastProcessed { lastProcessed = event.stream; }
-                        var head = incoming(&event, session)! ?? { continue; };
+                        var head = incoming(raw event, session)! ?? { continue; };
                         var handler = find(head.path) ?? {
                             sendError(session, event.stream, StatusCode.Unimplemented)!;
                             continue;
@@ -290,7 +292,7 @@ private:
                                 active.push(Incoming(event.stream, handler, move(head), options.maxMessageBytes))!;
                             },
                             RouteHandler.Streaming(handler) => {
-                                performStream(handler, wire, session, &deferred, event.stream,
+                                performStream(handler, wire, session, raw deferred, event.stream,
                                               move(head), options)!;
                             },
                             RouteHandler.ConcurrentStreaming(handler) => {
@@ -324,7 +326,7 @@ private:
                 http2.EventKind.EndStream => {
                     if position != null {
                         var item = active.swapRemove(position.unwrap()).unwrap();
-                        runHandler(session, &item, options, &calls, concurrent)!;
+                        runHandler(session, raw item, options, raw calls, concurrent)!;
                     }
                 },
                 http2.EventKind.Closed => {
@@ -368,7 +370,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
             if deadline != null && deadline.unwrap().expired()! {
                 return sendError(session, item.stream, StatusCode.DeadlineExceeded);
             }
-            sendUnaryResult(session, item.stream, &result, options.maxMessageBytes, compression)
+            sendUnaryResult(session, item.stream, raw result, options.maxMessageBytes, compression)
         },
         UnaryRoute.Concurrent(handler) => {
             if !concurrent { return sendError(session, item.stream, StatusCode.Unimplemented); }
@@ -391,7 +393,7 @@ func sendUnaryResult(session: *http2.Connection, stream: i32, result: *const Una
 
 func sendError(session: *http2.Connection, stream: i32, code: StatusCode) !void {
     var answer = reply(status(code, ""));
-    sendResponse(session, stream, &answer, 0, Compression.Identity)
+    sendResponse(session, stream, raw answer, 0, Compression.Identity)
 }
 
 func sendResponse(session: *http2.Connection, stream: i32,
@@ -401,13 +403,13 @@ func sendResponse(session: *http2.Connection, stream: i32,
     headers.add("content-type", "application/grpc")!;
     headers.add("grpc-accept-encoding", "identity,gzip")!;
     if compression == Compression.Gzip && response.body != null { headers.add("grpc-encoding", "gzip")!; }
-    response.initial.writeTo(&headers)!;
+    response.initial.writeTo(raw headers)!;
     switch response.body {
         null => {
             if response.initial.items().len() == 0 {
-                response.trailing.writeTo(&headers)!;
-                encodeStatus(&headers, &response.status)!;
-                return session.respond(stream, &headers, true);
+                response.trailing.writeTo(raw headers)!;
+                encodeStatus(raw headers, raw response.status)!;
+                return session.respond(stream, raw headers, true);
             }
         },
         some(ref body) => {
@@ -417,9 +419,9 @@ func sendResponse(session: *http2.Connection, stream: i32,
         },
     };
     var trailers = http2.HeaderBlock();
-    response.trailing.writeTo(&trailers)!;
-    encodeStatus(&trailers, &response.status)!;
-    session.respond(stream, &headers, false)!;
+    response.trailing.writeTo(raw trailers)!;
+    encodeStatus(raw trailers, raw response.status)!;
+    session.respond(stream, raw headers, false)!;
     switch response.body {
         some(ref body) => {
             var payload = frameMessage(body.asConstSlice(), limit, compression)!;
@@ -427,5 +429,5 @@ func sendResponse(session: *http2.Connection, stream: i32,
         },
         null => {},
     };
-    session.sendTrailers(stream, &trailers)
+    session.sendTrailers(stream, raw trailers)
 }

@@ -1,0 +1,25 @@
+import (coll, io)
+
+func main() !void {
+    var values = coll.Vec<i32>();
+    values.push(4)!;
+    values.push(7)!;
+    values.push(4)!;
+
+    var counts = coll.i32Map<i32>();
+    // These i32 keys are Copyable, so read each from the live Vec by index.
+    for index in usize(0)..values.len() {
+        var key: i32 = values[index];
+        // The returned map reference is live only during this iteration.
+        var count = counts.getOrInsert(key, 0)!;
+        count++;
+    }
+
+    // Query in a fixed order so the output is independent of hash order.
+    for key in [_]i32{4, 7, 9} {
+        switch counts.get(key) {
+            some(count) => { io.println(count)!; },
+            null => { io.println(0)!; },
+        }
+    }
+}

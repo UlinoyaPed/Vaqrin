@@ -6,7 +6,10 @@ pub error BufferError { InvalidCapacity, BufferFull, UnreadUnavailable, TokenToo
 pub class BufferedReader {
     #copy: disabled
     #implements: io.Reader
-    var source: *io.Reader;
+    var source: ?*io.Reader;
+    comptime if __vqr_host_supports_io() {
+        var ownedSource: ?io.HostFile = null;
+    }
     var data: coll.Vec<u8>;
     var position: usize;
     var filled: usize;
@@ -15,29 +18,47 @@ pub class BufferedReader {
     var lastByte: ?u8;
     var pending: coll.Vec<u8>;
     var pendingDelimiter: u8;
-public:
-    func init(reader: *io.Reader, size: usize) !void
-        : source(reader), data(coll.Vec<u8>()), position(0), filled(0), capacity(size), eof(false), lastByte(null),
+    func init(size: usize) !void
+        : source(null), data(coll.Vec<u8>()), position(0), filled(0), capacity(size), eof(false), lastByte(null),
           pending(coll.Vec<u8>()), pendingDelimiter(0) {
         if size == 0 { return BufferError.InvalidCapacity; }
         data.reserve(size)!;
         for index in usize(0)..size { data.push(0)!; }
     }
-    func fill() !void {
+    comptime if __vqr_host_supports_io() {
+        func readSource(dst: []u8) !usize {
+            switch ownedSource {
+                some(ref mut reader) => { return io.read(reader.toRaw(), dst); },
+                null => {},
+            }
+            io.read(source.unwrap(), dst)
+        }
+        func releaseOwnedSource() void { ownedSource = null; }
+    } else {
+        func readSource(dst: []u8) !usize { io.read(source.unwrap(), dst) }
+        func releaseOwnedSource() void {}
+    }
+    pub func init(reader: *io.Reader, size: usize) !void : self(size) { source = some(reader); }
+    comptime if __vqr_host_supports_io() {
+        pub func init(reader: move io.HostFile, size: usize) !void : self(size) {
+            ownedSource = some(move(reader));
+        }
+    }
+    pub func fill() !void {
         if eof { return; }
         var buffer = data.asSlice();
         if position != 0 {
             var unread = filled - position;
-            if unread != 0 { unsafe { __vqr_move_bytes(&buffer[0], &buffer[position], unread); } }
+            if unread != 0 { unsafe { __vqr_move_bytes(raw buffer[0], raw buffer[position], unread); } }
             filled = unread;
             position = 0;
         }
         if filled == capacity { return; }
-        var count = io.read(source, buffer[filled..capacity])!;
+        var count = readSource(buffer[filled..capacity])!;
         if count == 0 { eof = true; return; }
         filled += count;
     }
-    func read(dst: []u8) !usize {
+    pub func read(dst: []u8) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if dst.len() == 0 { return 0; }
         if position == filled { fill()!; }
@@ -45,18 +66,18 @@ public:
         var count = if available < dst.len() { available } else { dst.len() };
         if count == 0 { lastByte = null; return 0; }
         var bytes = data.asConstSlice();
-        unsafe { __vqr_move_bytes(&dst[0], &bytes[position], count); }
+        unsafe { __vqr_move_bytes(raw dst[0], raw bytes[position], count); }
         position += count;
         lastByte = some(dst[count - 1]);
         count
     }
-    func readByte() !?u8 {
+    pub func readByte() core.ResultOptional<u8> {
         var one = mem.zeroedBytes<1>();
         var count = read(one[:])!;
         if count == 0 { return null; }
         some(one[0])
     }
-    func unreadByte(value: u8) !void {
+    pub func unreadByte(value: u8) !void {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if position == 0 { return BufferError.UnreadUnavailable; }
         switch lastByte {
@@ -66,10 +87,10 @@ public:
         position--;
         lastByte = null;
     }
-    func peek(count: usize) ![]const u8 {
+    pub func peek(count: usize) ![]const u8 {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if count > capacity { return BufferError.BufferFull; }
-        for filled - position < count && !eof {
+        while filled - position < count && !eof {
             var before = filled - position;
             fill()!;
             if filled - position == before { break; }
@@ -77,10 +98,10 @@ public:
         if count > filled - position { return BufferError.BufferFull; }
         data.asConstSlice()[position..position + count]
     }
-    func discard(count: usize) !usize {
+    pub func discard(count: usize) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         var skipped: usize = 0;
-        for skipped < count {
+        while skipped < count {
             if position == filled { fill()!; }
             var available = filled - position;
             if available == 0 { break; }
@@ -92,7 +113,7 @@ public:
         lastByte = null;
         skipped
     }
-    func readUntil(delimiter: u8, maxBytes: usize) !?coll.Vec<u8> {
+    pub func readUntil(delimiter: u8, maxBytes: usize) core.ResultOptional<coll.Vec<u8>> {
         if !pending.isEmpty() && pendingDelimiter != delimiter { return BufferError.PendingRead; }
         pendingDelimiter = delimiter;
         if pending.len() > maxBytes { return BufferError.PendingRead; }
@@ -100,15 +121,15 @@ public:
             if position == filled { fill()!; }
             if position == filled {
                 if pending.isEmpty() { return null; }
-                return some(core.replace<coll.Vec<u8>>(&pending, coll.Vec<u8>()));
+                return some(core.Exchange<coll.Vec<u8>>.replace(pending, coll.Vec<u8>()));
             }
             var buffer = data.asConstSlice();
-            for position < filled {
+            while position < filled {
                 var byte = buffer[position];
                 if byte == delimiter {
                     position++;
                     lastByte = some(byte);
-                    return some(core.replace<coll.Vec<u8>>(&pending, coll.Vec<u8>()));
+                    return some(core.Exchange<coll.Vec<u8>>.replace(pending, coll.Vec<u8>()));
                 }
                 if pending.len() == maxBytes {
                     pending.clear();
@@ -122,14 +143,14 @@ public:
             }
         }
     }
-    func readString(delimiter: u8, maxBytes: usize) !?string {
+    pub func readString(delimiter: u8, maxBytes: usize) core.ResultOptional<string> {
         var bytes = readUntil(delimiter, maxBytes)!;
         switch move(bytes) {
             null => null,
             some(value) => some(text.fromBytes(value.asConstSlice())!),
         }
     }
-    func readLine(maxBytes: usize) !?string {
+    pub func readLine(maxBytes: usize) core.ResultOptional<string> {
         var line = readUntil(10, maxBytes)!;
         switch move(line) {
             null => null,
@@ -141,9 +162,10 @@ public:
             },
         }
     }
-    const func bufferLen() usize { filled - position }
-    func reset(reader: *io.Reader) void {
-        source = reader;
+    pub const func bufferLen() usize { filled - position }
+    pub func reset(reader: *io.Reader) void {
+        releaseOwnedSource();
+        source = some(reader);
         position = 0;
         filled = 0;
         eof = false;
@@ -159,24 +181,23 @@ pub class BufferedWriter {
     var data: coll.Vec<u8>;
     var capacity: usize;
     var finished: bool;
-public:
-    func init(writer: *io.Writer, size: usize) !void
+    pub func init(writer: *io.Writer, size: usize) !void
         : target(writer), data(coll.Vec<u8>()), capacity(size), finished(false) {
         if size == 0 { return BufferError.InvalidCapacity; }
         data.reserve(size)!
     }
-    func retainPending(committed: usize) void {
+    pub func retainPending(committed: usize) void {
         var pending = data.len() - committed;
         var bytes = data.asSlice();
         if pending != 0 {
-            unsafe { __vqr_move_bytes(&bytes[0], &bytes[committed], pending); }
+            unsafe { __vqr_move_bytes(raw bytes[0], raw bytes[committed], pending); }
         }
         data.truncate(pending);
     }
-    func write(src: []const u8) !usize {
+    pub func write(src: []const u8) !usize {
         if finished { return io.IoError.Closed; }
         var total: usize = 0;
-        for total < src.len() {
+        while total < src.len() {
             if data.len() == capacity {
                 flush() catch (reason) {
                     if total != 0 { return total; }
@@ -191,53 +212,52 @@ public:
         }
         total
     }
-    func writeByte(byte: u8) !void {
+    pub func writeByte(byte: u8) !void {
         var one = mem.zeroedBytes<1>();
         one[0] = byte;
         var count = write(one[:])!;
         if count != 1 { return io.IoError.NoProgress; }
     }
-    func writeString(value: str) !void {
+    pub func writeString(value: str) !void {
         var offset: usize = 0;
         var bytes = value.asBytes();
-        for offset < bytes.len() {
+        while offset < bytes.len() {
             var count = write(bytes[offset..bytes.len()])!;
             if count == 0 { return io.IoError.NoProgress; }
             offset += count;
         }
     }
-    const func buffered() usize { data.len() }
-    const func available() usize { capacity - data.len() }
-    func flush() !void {
+    pub const func buffered() usize { data.len() }
+    pub const func available() usize { capacity - data.len() }
+    pub func flush() !void {
         if finished { return; }
         var progress = io.writeAllProgress(target, data.asConstSlice())!;
         retainPending(progress.processed);
         if progress.reason != null { return progress.reason.unwrap(); }
         target.flush()
     }
-    func finish() !void {
+    pub func finish() !void {
         if finished { return; }
         flush()!;
         finished = true;
     }
-    func reset(writer: *io.Writer) !void {
+    pub func reset(writer: *io.Writer) !void {
         flush()!;
         target = writer;
         finished = false;
     }
-    func deinit() void { finish() catch {}; }
+    pub func deinit() void { finish() catch {}; }
 }
 
 pub class Token {
     var contents: string;
     var first: u64;
     var last: u64;
-public:
-    func init(value: string, start: u64, end: u64)
+    pub func init(value: string, start: u64, end: u64)
         : contents(move(value)), first(start), last(end) {}
-    const func text() str { unsafe { __vqr_text_borrow_utf8(contents.asBytes()) } }
-    const func start() u64 { first }
-    const func end() u64 { last }
+    pub const func text() str from self { contents }
+    pub const func start() u64 { first }
+    pub const func end() u64 { last }
 }
 
 pub enum SplitMode { AsciiWhitespace, Delimiter(u8) }
@@ -247,9 +267,8 @@ pub class ByteToken {
     var data: coll.Vec<u8>;
     pub var start: u64;
     pub var end: u64;
-public:
-    func init(data: coll.Vec<u8>, start: u64, end: u64) : data(move(data)), start(start), end(end) {}
-    const func bytes() []const u8 { data.asConstSlice() }
+    pub func init(data: move coll.Vec<u8>, start: u64, end: u64) : data(move(data)), start(start), end(end) {}
+    pub const func bytes() []const u8 { data.asConstSlice() }
 }
 
 pub class Scanner {
@@ -260,14 +279,17 @@ pub class Scanner {
     var mode: SplitMode;
     var pending: coll.Vec<u8>;
     var tokenStart: u64;
-public:
-    func init(source: *io.Reader) !void
-        : reader(BufferedReader(source, 4096)!), maximum(1048576), consumed(0), mode(SplitMode.AsciiWhitespace),
+    func init(buffered: move BufferedReader, maxToken: usize)
+        : reader(move(buffered)), maximum(maxToken), consumed(0), mode(SplitMode.AsciiWhitespace),
           pending(coll.Vec<u8>()), tokenStart(0) {}
-    func setMaxToken(value: usize) void { maximum = value; }
-    func setSplitMode(value: SplitMode) void { mode = value; }
-    const func position() u64 { consumed }
-    func nextBytes() !?ByteToken {
+    pub func init(source: *io.Reader) !void : self(BufferedReader(source, 4096)!, 1048576) {}
+    comptime if __vqr_host_supports_io() {
+        pub func init(source: move io.HostFile) !void : self(BufferedReader(move(source), 4096)!, 1048576) {}
+    }
+    pub func setMaxToken(value: usize) void { maximum = value; }
+    pub func setSplitMode(value: SplitMode) void { mode = value; }
+    pub const func position() u64 { consumed }
+    pub func nextBytes() core.ResultOptional<ByteToken> {
         for {
             var next = reader.readByte()!;
             switch next {
@@ -299,45 +321,43 @@ public:
             }
         }
     }
-private:
     func finishToken(end: u64) ByteToken {
-        var bytes = core.replace<coll.Vec<u8>>(&pending, coll.Vec<u8>());
+        var bytes = core.Exchange<coll.Vec<u8>>.replace(pending, coll.Vec<u8>());
         ByteToken(move(bytes), tokenStart, end)
     }
-public:
-    func next() !?Token {
+    pub func next() core.ResultOptional<Token> {
         var item = nextBytes()! ?? { return null; };
         var textValue = text.fromBytes(item.bytes())!;
         some(Token(move(textValue), item.start, item.end))
     }
-    func nextString() !?string {
+    pub func nextString() core.ResultOptional<string> {
         var item = next()!;
         switch item {
             null => null,
             some(value) => some(text.fromBytes(value.text().asBytes())!),
         }
     }
-    func nextInt<T>() !?T {
+    pub func nextInt<T>() core.ResultOptional<T> {
         var item = next()!;
         switch move(item) {
             null => null,
             some(token) => some(parse.parseInt<T>(token.text())!),
         }
     }
-    func readInt<T>() !T {
+    pub func readInt<T>() !T {
         nextInt<T>()! ?? { return io.IoError.UnexpectedEof; }
     }
-    func nextFloat<T>() !?T {
+    pub func nextFloat<T>() core.ResultOptional<T> {
         var item = next()!;
         switch move(item) {
             null => null,
             some(token) => some(parse.parseFloat<T>(token.text())!),
         }
     }
-    func readFloat<T>() !T {
+    pub func readFloat<T>() !T {
         nextFloat<T>()! ?? { return io.IoError.UnexpectedEof; }
     }
-    func reset(source: *io.Reader) void {
+    pub func reset(source: *io.Reader) void {
         reader.reset(source);
         consumed = 0;
         pending.clear();
@@ -352,11 +372,12 @@ pub func newWriter(writer: *io.Writer, capacity: usize) !BufferedWriter {
     BufferedWriter(writer, capacity)
 }
 pub func newScanner(reader: *io.Reader) !Scanner { Scanner(reader) }
-pub func readLine(reader: *BufferedReader, maxBytes: usize) !?string {
+pub func newScanner(reader: move io.HostFile) !Scanner { Scanner(move(reader)) }
+pub func readLine(reader: *BufferedReader, maxBytes: usize) core.ResultOptional<string> {
     reader.readLine(maxBytes)
 }
 
-pub func readLine(reader: *io.Reader, maxBytes: usize) !?string {
+pub func readLine(reader: *io.Reader, maxBytes: usize) core.ResultOptional<string> {
     // A borrowed unbuffered source cannot safely be read past its delimiter.
     var result = coll.Vec<u8>();
     var byte = [1]u8{0};

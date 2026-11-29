@@ -1,5 +1,5 @@
 package csv
-import (coll, io, text)
+import (core, coll, io, text)
 
 pub error CsvError {
     InvalidOptions, InvalidQuote, UnexpectedAfterQuote, UnterminatedQuote,
@@ -16,8 +16,7 @@ pub class CsvOptions {
     pub var maxRecordBytes: usize;
     pub var maxInputBytes: usize;
     pub var maxRecords: usize;
-public:
-    func init()
+    pub func init()
         : delimiter(44), quote(34), lineEnding(LineEnding.CRLF), hasHeader(false),
           maxFieldBytes(1024 * 1024), maxRecordBytes(8 * 1024 * 1024),
           maxInputBytes(64 * 1024 * 1024), maxRecords(1_000_000) {}
@@ -40,14 +39,13 @@ pub class CsvReader {
     var recordNumber: usize;
     var byteOffset: usize;
     var headerValues: ?coll.Vec<string>;
-public:
-    func init(reader: *io.Reader, options: CsvOptions) !void
+    pub func init(reader: *io.Reader, options: CsvOptions) !void
         : reader(reader), options(options), pendingByte(null), eof(false),
           recordNumber(0), byteOffset(0), headerValues(null) {
-        validateOptions(&options)!;
+        validateOptions(raw options)!;
     }
 
-    func readRecord() !?coll.Vec<string> {
+    pub func readRecord() core.ResultOptional<coll.Vec<string>> {
         for {
             var row = readRawRecord()!;
             switch move(row) {
@@ -63,7 +61,7 @@ public:
         }
     }
 
-    func readFields(dst: *coll.Vec<string>) !bool {
+    pub func readFields(dst: *coll.Vec<string>) !bool {
         dst.clear();
         var row = readRecord()!;
         switch move(row) {
@@ -75,14 +73,13 @@ public:
         }
     }
 
-    const func headers() ?*const coll.Vec<string> {
-        switch headerValues { null => null, some(ref value) => some(&value) }
+    pub const func headers() ?*const coll.Vec<string> {
+        switch headerValues { null => null, some(ref value) => some(value.toRaw()) }
     }
-    const func position() (usize, usize) { (recordNumber, byteOffset) }
-    func close() void {}
+    pub const func position() (usize, usize) { (recordNumber, byteOffset) }
+    pub func close() void {}
 
-private:
-    func nextByte() !?u8 {
+    func nextByte() core.ResultOptional<u8> {
         switch pendingByte {
             some(value) => { pendingByte = null; return some(value); },
             null => {},
@@ -101,33 +98,32 @@ private:
         some(buffer[0])
     }
 
-    func finishField(fields: *coll.Vec<string>, field: *coll.Vec<u8>) !void {
+    func finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
         var value = text.fromBytes(field.asConstSlice()) catch { return CsvError.InvalidUtf8; };
         fields.push(move(value))!;
         field.clear();
     }
 
-    func countRecordByte(recordBytes: &usize) !void {
+    func countRecordByte(recordBytes: mut usize) !void {
         if recordBytes == ~usize(0) { return CsvError.InputLimit; }
         recordBytes += 1;
         if recordBytes > options.maxRecordBytes { return CsvError.RecordLimit; }
     }
 
-    func readRawRecord() !?coll.Vec<string> {
+    func readRawRecord() core.ResultOptional<coll.Vec<string>> {
         var fields = coll.Vec<string>();
         var field = coll.Vec<u8>();
         var inQuotes = false;
         var afterQuote = false;
         var sawInput = false;
-        var byteCount: usize = 0;
-        var recordBytes: &usize = &byteCount;
+        var recordBytes: usize = 0;
         for {
             var next = nextByte()!;
             switch move(next) {
                 null => {
                     if inQuotes { return CsvError.UnterminatedQuote; }
                     if !sawInput { return null; }
-                    finishField(&fields, &field)!;
+                    finishField(fields, field)!;
                     break;
                 },
                 some(byte) => {
@@ -154,10 +150,10 @@ private:
                         }
                     } else if afterQuote {
                         if byte == options.delimiter {
-                            finishField(&fields, &field)!;
+                            finishField(fields, field)!;
                             afterQuote = false;
                         } else if byte == 10 {
-                            finishField(&fields, &field)!;
+                            finishField(fields, field)!;
                             break;
                         } else if byte == 13 {
                             var lookahead = nextByte()!;
@@ -168,7 +164,7 @@ private:
                                 },
                                 null => {},
                             }
-                            finishField(&fields, &field)!;
+                            finishField(fields, field)!;
                             break;
                         } else {
                             return CsvError.UnexpectedAfterQuote;
@@ -177,9 +173,9 @@ private:
                         if field.len() != 0 { return CsvError.InvalidQuote; }
                         inQuotes = true;
                     } else if byte == options.delimiter {
-                        finishField(&fields, &field)!;
+                        finishField(fields, field)!;
                     } else if byte == 10 {
-                        finishField(&fields, &field)!;
+                        finishField(fields, field)!;
                         break;
                     } else if byte == 13 {
                         var lookahead = nextByte()!;
@@ -190,7 +186,7 @@ private:
                             },
                             null => {},
                         }
-                        finishField(&fields, &field)!;
+                        finishField(fields, field)!;
                         break;
                     } else {
                         field.push(byte)!;
@@ -209,11 +205,10 @@ pub class CsvWriter {
     var writer: *io.Writer;
     var options: CsvOptions;
     var recordNumber: usize;
-public:
-    func init(writer: *io.Writer, options: CsvOptions) !void
-        : writer(writer), options(options), recordNumber(0) { validateOptions(&options)!; }
+    pub func init(writer: *io.Writer, options: CsvOptions) !void
+        : writer(writer), options(options), recordNumber(0) { validateOptions(raw options)!; }
 
-    func writeRecord(fields: []const str) !void {
+    pub func writeRecord(fields: []const str) !void {
         var encoded = coll.Vec<u8>();
         for index in usize(0)..fields.len() {
             if index != 0 { encoded.push(options.delimiter)!; }
@@ -228,10 +223,10 @@ public:
         io.writeAll(writer, encoded.asConstSlice())!;
         recordNumber++;
     }
-    func writeAll(rows: []const []const str) !void {
+    pub func writeAll(rows: []const []const str) !void {
         for row in rows { writeRecord(row)!; }
     }
-    func flush() !void { writer.flush() }
+    pub func flush() !void { writer.flush() }
 }
 
 pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {
@@ -243,7 +238,7 @@ pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {
     var localOptions = options;
     localOptions.hasHeader = false;
     var memory = io.MemoryReader(value.asBytes());
-    var reader = CsvReader(&memory, localOptions)!;
+    var reader = CsvReader(raw memory, localOptions)!;
     var fields = reader.readRecord()! ?? { return coll.Vec<string>(); };
     if reader.readRecord()! != null { return CsvError.RecordLimit; }
     move(fields)
@@ -252,7 +247,7 @@ pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {
 pub func parse(value: str, options: CsvOptions) !coll.Vec<coll.Vec<string>> {
     if value.byteLen() > options.maxInputBytes { return CsvError.InputLimit; }
     var memory = io.MemoryReader(value.asBytes());
-    var reader = CsvReader(&memory, options)!;
+    var reader = CsvReader(raw memory, options)!;
     var rows = coll.Vec<coll.Vec<string>>();
     for {
         var row = reader.readRecord()!;
@@ -265,7 +260,7 @@ pub func parse(value: str, options: CsvOptions) !coll.Vec<coll.Vec<string>> {
 }
 
 pub func escapeField(value: str, options: CsvOptions) !string {
-    validateOptions(&options)!;
+    validateOptions(raw options)!;
     var needsQuote = false;
     for byte in value.asBytes() {
         if byte == options.delimiter || byte == options.quote || byte == 10 || byte == 13 {
@@ -285,7 +280,7 @@ pub func escapeField(value: str, options: CsvOptions) !string {
 
 pub func stringify(records: []const []const str, options: CsvOptions) !string {
     var writer = io.MemoryWriter();
-    var csvWriter = CsvWriter(&writer, options)!;
+    var csvWriter = CsvWriter(raw writer, options)!;
     csvWriter.writeAll(records)!;
     var data = io.MemoryWriter.intoBytes(move(writer));
     if data.len() > options.maxInputBytes { return CsvError.InputLimit; }

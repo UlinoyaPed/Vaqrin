@@ -8,14 +8,13 @@ pub class Parser {
     var depth: usize;
     var elements: usize;
     var options: ParseOptions;
-public:
-    func init(value: str, options: ParseOptions)
+    pub func init(value: str, options: ParseOptions)
         : source(value), data(value.asBytes()), position(0), depth(0),
           elements(0), options(move(options)) {}
 
-    const func offset() usize { position }
+    pub const func offset() usize { position }
 
-    func parse() !Value {
+    pub func parse() !Value {
         if data.len() > options.maxBytes { return JsonError.SizeLimit; }
         skipWhitespace();
         var value = parseValue()!;
@@ -24,9 +23,8 @@ public:
         move(value)
     }
 
-private:
     func skipWhitespace() void {
-        for position < data.len() {
+        while position < data.len() {
             var byte = data[position];
             if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
                 position++;
@@ -82,14 +80,14 @@ private:
             }
         } else {
             if data[position] < 49 || data[position] > 57 { return JsonError.InvalidNumber; }
-            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
         }
         if position < data.len() && data[position] == 46 {
             position++;
             var fractionStart = position;
-            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
             if position == fractionStart { return JsonError.InvalidNumber; }
@@ -100,7 +98,7 @@ private:
                 position++;
             }
             var exponentStart = position;
-            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
             if position == exponentStart { return JsonError.InvalidNumber; }
@@ -137,7 +135,7 @@ private:
                 110 => output.push(10)!,
                 114 => output.push(13)!,
                 116 => output.push(9)!,
-                117 => appendUnicodeEscape(&output)!,
+                117 => appendUnicodeEscape(output)!,
                 _ => return JsonError.InvalidEscape,
             }
         }
@@ -157,7 +155,7 @@ private:
         value
     }
 
-    func appendUnicodeEscape(output: *coll.Vec<u8>) !void {
+    func appendUnicodeEscape(output: mut coll.Vec<u8>) !void {
         var first = readHex4()!;
         var scalar = first;
         if 0xd800 <= first && first <= 0xdbff {
@@ -227,8 +225,9 @@ private:
                     DuplicateKeyPolicy.Reject => return JsonError.DuplicateKey,
                     DuplicateKeyPolicy.KeepFirst => {},
                     DuplicateKeyPolicy.KeepLast => {
-                        var target = output.getMut(key).unwrap();
-                        *target = move(value);
+                        // Insert on an existing key replaces its value in place
+                        // and returns the previous owner for normal cleanup.
+                        var previous = output.insert(move(key), move(value))!;
                     },
                 }
             } else {
@@ -255,7 +254,7 @@ func hexValue(byte: u8) ?u8 {
     null
 }
 
-func appendScalar(output: *coll.Vec<u8>, scalar: u32) !void {
+func appendScalar(output: mut coll.Vec<u8>, scalar: u32) !void {
     if scalar > 0x10ffff || (0xd800 <= scalar && scalar <= 0xdfff) {
         return JsonError.InvalidUnicode;
     }

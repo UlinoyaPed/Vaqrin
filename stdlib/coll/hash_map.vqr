@@ -1,5 +1,5 @@
 package coll
-import (core, mem, hash as hashing)
+import (core, mem, meta, hash as hashing)
 
 pub enum InsertResult<K: Movable, V: Movable> {
     Inserted,
@@ -14,39 +14,52 @@ class HashBucket<K: Movable, V: Movable> {
     var key: mem.MaybeUninit<K>;
     var value: mem.MaybeUninit<V>;
     var hashCode: usize;
-public:
-    func init()
+    pub func init()
         : state(BucketState.Empty),
           key(mem.MaybeUninit<K>.uninit()),
           value(mem.MaybeUninit<V>.uninit()),
           hashCode(0) {}
 
-    const func isEmpty() bool { state == BucketState.Empty }
-    const func isTombstone() bool { state == BucketState.Tombstone }
-    const func isOccupied() bool { state == BucketState.Occupied }
-    const func storedHash() usize { hashCode }
-    const func keyRef() *const K { key.asConstPtr() }
-    const func valueRef() *const V { value.asConstPtr() }
-    func valueMut() *V { value.asPtr() }
+    pub const func isEmpty() bool { state == BucketState.Empty }
+    pub const func isTombstone() bool { state == BucketState.Tombstone }
+    pub const func isOccupied() bool { state == BucketState.Occupied }
+    pub const func storedHash() usize { hashCode }
+    pub const func keyRef() *const K { key.asConstPtr() }
+    pub const func valueRef() *const V { value.asConstPtr() }
+    pub func valueMut() *V { value.asPtr() }
 
-    const func matches(
+    pub const func matches(
         hash: usize, needle: *const K,
         equals: func(*const K, *const K) bool
     ) bool {
         state == BucketState.Occupied && hashCode == hash && equals(key.asConstPtr(), needle)
     }
 
-    func write(hash: usize, newKey: K, newValue: V) void {
-        if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
-        unsafe {
-            key.write(move(newKey));
-            value.write(move(newValue));
+    comptime if meta.isCopyable<(K, V)>() {
+        pub func write(hash: usize, entry: (K, V)) void {
+            if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
+            newKey, newValue := move(entry);
+            unsafe {
+                __vqr_slot_write<K>(key.asPtr(), move(newKey));
+                __vqr_slot_write<V>(value.asPtr(), move(newValue));
+            }
+            hashCode = hash;
+            state = BucketState.Occupied;
         }
-        hashCode = hash;
-        state = BucketState.Occupied;
+    } else {
+        pub func write(hash: usize, entry: move (K, V)) void {
+            if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
+            newKey, newValue := move(entry);
+            unsafe {
+                __vqr_slot_write<K>(key.asPtr(), move(newKey));
+                __vqr_slot_write<V>(value.asPtr(), move(newValue));
+            }
+            hashCode = hash;
+            state = BucketState.Occupied;
+        }
     }
 
-    func take() (K, V) {
+    pub func take() (K, V) {
         if state != BucketState.Occupied { panic("taking an empty hash bucket"); }
         state = BucketState.Tombstone;
         var oldKey = unsafe { key.assumeInit() };
@@ -54,7 +67,7 @@ public:
         (move(oldKey), move(oldValue))
     }
 
-    func tombstoneEntry() void {
+    pub func tombstoneEntry() void {
         if state != BucketState.Occupied { return; }
         state = BucketState.Tombstone;
         unsafe {
@@ -63,7 +76,7 @@ public:
         }
     }
 
-    func clearEntry() void {
+    pub func clearEntry() void {
         if state == BucketState.Occupied {
             unsafe {
                 key.assumeInitDrop();
@@ -74,31 +87,32 @@ public:
         hashCode = 0;
     }
 
-    func deinit() void { clearEntry(); }
+    pub func deinit() void { clearEntry(); }
 }
 
+// The cursor owns its traversal state and optional pointer list, not the
+// table storage or pointees. Keep that storage alive and unmodified.
 pub class MapIterRef<K: Movable, V: Movable> {
     var buckets: []const HashBucket<K, V>;
     var frontIndex: usize;
     var backIndex: usize;
     var count: usize;
     var snapshot: ?IteratorSnapshot<(*const K, *const V)>;
-public:
-    func init(buckets: []const HashBucket<K, V>, count: usize)
+    pub func init(buckets: []const HashBucket<K, V>, count: usize)
         : buckets(buckets), frontIndex(0), backIndex(buckets.len()), count(count), snapshot(null) {}
 
-    func init(items: Vec<(*const K, *const V)>, count: usize)
+    pub func init(items: move Vec<(*const K, *const V)>, count: usize)
         : buckets(unsafe { __vqr_const_slice<HashBucket<K, V>>(null, 0) }),
           frontIndex(0), backIndex(0), count(0),
           snapshot(some(IteratorSnapshot<(*const K, *const V)>(move(items), count))) {}
-    func next() ?(*const K, *const V) {
-        switch __vqr_optional_pointer(&snapshot) {
+    pub func next() ?(*const K, *const V) {
+        switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => return saved.take(false),
             null => {},
         }
         if count == 0 { return null; }
-        for frontIndex < backIndex {
-            var bucket = &buckets[frontIndex];
+        while frontIndex < backIndex {
+            var bucket = raw buckets[frontIndex];
             frontIndex++;
             if bucket.isOccupied() {
                 count--;
@@ -108,15 +122,15 @@ public:
         null
     }
 
-    func nextBack() ?(*const K, *const V) {
-        switch __vqr_optional_pointer(&snapshot) {
+    pub func nextBack() ?(*const K, *const V) {
+        switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => return saved.take(true),
             null => {},
         }
         if count == 0 { return null; }
-        for frontIndex < backIndex {
+        while frontIndex < backIndex {
             backIndex--;
-            var bucket = &buckets[backIndex];
+            var bucket = raw buckets[backIndex];
             if bucket.isOccupied() {
                 count--;
                 return some((bucket.keyRef(), bucket.valueRef()));
@@ -125,8 +139,8 @@ public:
         null
     }
 
-    const func remaining() usize {
-        switch __vqr_optional_pointer(&snapshot) {
+    pub const func remaining() usize {
+        switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => saved.remaining(),
             null => count,
         }
@@ -135,34 +149,32 @@ public:
 
 pub class Keys<K: Movable, V: Movable> {
     var source: MapIterRef<K, V>;
-public:
-    func init(source: MapIterRef<K, V>) : source(move(source)) {}
-    func next() ?*const K {
+    pub func init(source: move MapIterRef<K, V>) : source(move(source)) {}
+    pub func next() ?*const K {
         switch source.next() { some(entry) => some(entry.0), null => null, }
     }
-    func nextBack() ?*const K {
+    pub func nextBack() ?*const K {
         switch source.nextBack() { some(entry) => some(entry.0), null => null, }
     }
-    const func remaining() usize { source.remaining() }
+    pub const func remaining() usize { source.remaining() }
 }
 
 pub class Values<K: Movable, V: Movable> {
     var source: MapIterRef<K, V>;
-public:
-    func init(source: MapIterRef<K, V>) : source(move(source)) {}
-    func next() ?*const V {
+    pub func init(source: move MapIterRef<K, V>) : source(move(source)) {}
+    pub func next() ?*const V {
         switch source.next() { some(entry) => some(entry.1), null => null, }
     }
-    func nextBack() ?*const V {
+    pub func nextBack() ?*const V {
         switch source.nextBack() { some(entry) => some(entry.1), null => null, }
     }
-    const func remaining() usize { source.remaining() }
+    pub const func remaining() usize { source.remaining() }
 }
 
 func hashTableCapacity(entries: usize) !usize {
     if entries == 0 { return 0; }
     var capacity: usize = 8;
-    for entries > capacity - capacity / 8 {
+    while entries > capacity - capacity / 8 {
         if capacity > ~usize(0) / 2 { return CapacityError.Overflow; }
         capacity *= 2;
     }
@@ -179,35 +191,34 @@ pub class HashMap<K: Movable, V: Movable> {
     var hashFunction: ?func(*const K, u32) usize;
     var keyed: ?(hashing.HashSeed, func(*const K, *hashing.Hasher) void);
     var equalsFunction: func(*const K, *const K) bool;
-public:
-    func init(
+    pub func init(
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool
     ) : buckets(Vec<HashBucket<K, V>>()), length(0), tombstones(0), seed(0),
         allocator(null), hashFunction(some(hashFunction)), keyed(null), equalsFunction(equalsFunction) {}
 
-    func init(
+    pub func init(
         seed: hashing.HashSeed,
         feed: func(*const K, *hashing.Hasher) void,
         equalsFunction: func(*const K, *const K) bool
     ) : buckets(Vec<HashBucket<K, V>>()), length(0), tombstones(0), seed(0),
         allocator(null), hashFunction(null), keyed(some((seed, feed))), equalsFunction(equalsFunction) {}
 
-    static func withSecureHasher(
+    pub static func withSecureHasher(
         feed: func(*const K, *hashing.Hasher) void,
         equalsFunction: func(*const K, *const K) bool
     ) !Self {
         HashMap<K, V>(hashing.processSeed()!, feed, equalsFunction)
     }
 
-    static func withHasher(
+    pub static func withHasher(
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool
     ) Self {
         HashMap<K, V>(hashFunction, equalsFunction)
     }
 
-    static func withSeed(
+    pub static func withSeed(
         seed: u32,
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool
@@ -217,7 +228,7 @@ public:
         move(result)
     }
 
-    static func withCapacity(
+    pub static func withCapacity(
         n: usize,
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool
@@ -227,7 +238,7 @@ public:
         move(result)
     }
 
-    static func withCapacityAndSeed(
+    pub static func withCapacityAndSeed(
         n: usize, seed: u32,
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool
@@ -237,7 +248,7 @@ public:
         move(result)
     }
 
-    static func withAllocator(
+    pub static func withAllocator(
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool,
         allocator: mem.AllocatorRef
@@ -248,7 +259,7 @@ public:
         move(result)
     }
 
-    static func withSeedAndAllocator(
+    pub static func withSeedAndAllocator(
         seed: u32,
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool,
@@ -259,7 +270,7 @@ public:
         move(result)
     }
 
-    static func withCapacityAndAllocator(
+    pub static func withCapacityAndAllocator(
         n: usize,
         hashFunction: func(*const K, u32) usize,
         equalsFunction: func(*const K, *const K) bool,
@@ -270,17 +281,16 @@ public:
         move(result)
     }
 
-    const func len() usize { length }
-    const func capacity() usize { buckets.len() }
-    const func isEmpty() bool { length == 0 }
+    pub const func len() usize { length }
+    pub const func capacity() usize { buckets.len() }
+    pub const func isEmpty() bool { length == 0 }
 
-private:
     const func hashKey(key: *const K) usize {
         switch keyed {
             some(config) => {
                 var hasher = hashing.SipHasher(config.0);
                 var feed = config.1;
-                feed(key, &hasher);
+                feed(key, raw hasher);
                 hasher.finish()
             },
             null => {
@@ -324,16 +334,22 @@ private:
         firstTombstone.unwrap()
     }
 
-    func insertKnownHash(hash: usize, key: K, value: V) *V {
-        insertAt(insertionIndex(hash), hash, move(key), move(value))
-    }
-
-    func insertAt(index: usize, hash: usize, key: K, value: V) *V {
-        var bucket = buckets.getMutPtr(index).unwrap();
-        if bucket.isTombstone() { tombstones--; }
-        bucket.write(hash, move(key), move(value));
-        length++;
-        bucket.valueMut()
+    comptime if meta.isCopyable<(K, V)>() {
+        func insertAt(index: usize, hash: usize, entry: (K, V)) *V {
+            var bucket = buckets.getMutPtr(index).unwrap();
+            if bucket.isTombstone() { tombstones--; }
+            bucket.write(hash, move(entry));
+            length++;
+            bucket.valueMut()
+        }
+    } else {
+        func insertAt(index: usize, hash: usize, entry: move (K, V)) *V {
+            var bucket = buckets.getMutPtr(index).unwrap();
+            if bucket.isTombstone() { tombstones--; }
+            bucket.write(hash, move(entry));
+            length++;
+            bucket.valueMut()
+        }
     }
 
     func rehash(newCapacity: usize) !void {
@@ -346,7 +362,7 @@ private:
         next.reserve(newCapacity)!;
         for i in usize(0)..newCapacity { next.push(HashBucket<K, V>())!; }
 
-        core.swap<Vec<HashBucket<K, V>>>(&buckets, &next);
+        core.swap<Vec<HashBucket<K, V>>>(raw buckets, raw next);
         var previousLength = length;
         length = 0;
         tombstones = 0;
@@ -356,8 +372,7 @@ private:
             if bucket.isOccupied() {
                 var hash = bucket.storedHash();
                 var pair = bucket.take();
-                key, value := move(pair);
-                insertKnownHash(hash, move(key), move(value));
+                insertAt(insertionIndex(hash), hash, move(pair));
             }
         }
         if length != previousLength { panic("hash table rehash lost an entry"); }
@@ -382,99 +397,208 @@ private:
         false
     }
 
-public:
-    func reserve(minEntries: usize) !void {
+    pub func reserve(minEntries: usize) !void {
         var target = hashTableCapacity(minEntries)!;
         if target > buckets.len() { rehash(target)!; }
     }
 
-    func reserveAdditional(extra: usize) !void {
+    pub func reserveAdditional(extra: usize) !void {
         if extra > ~usize(0) - length { return CapacityError.Overflow; }
         reserve(length + extra)
     }
 
-    func insertPreserving(key: K, value: V) InsertResult<K, V> {
-        var hash = hashKey(&key);
-        switch findIndex(&key, hash) {
-            some(index) => {
-                var bucket = buckets.getMutPtr(index).unwrap();
+    // Probing and possible allocation take place while the incoming key is
+    // only borrowed. A failure leaves both arguments in their owned tuple.
+    func insertionPlan(key: in K) !(usize, usize, bool) {
+        var address = key.toRaw();
+        var hash = hashKey(address);
+        var location = probe(address, hash);
+        switch location.0 {
+            some(index) => (index, hash, true),
+            null => {
+                var index = if ensureRoomForOne()! { insertionIndex(hash) } else { location.1.unwrap() };
+                (index, hash, false)
+            },
+        }
+    }
+
+    comptime if meta.isCopyable<(K, V)>() {
+        func insertPair(entry: (K, V)) InsertResult<K, V> {
+            var plan = insertionPlan(entry.0) catch (reason) {
+                key, value := move(entry);
+                return InsertResult<K, V>.Failed(reason, move(key), move(value));
+            };
+            if plan.2 {
+                var bucket = buckets.getMutPtr(plan.0).unwrap();
                 var previous = bucket.take();
                 oldKey, oldValue := move(previous);
-                bucket.write(hash, move(key), move(value));
-                InsertResult<K, V>.Replaced(move(oldValue))
-            },
-            null => {
-                ensureRoomForOne() catch (reason) {
-                    return InsertResult<K, V>.Failed(reason, move(key), move(value));
-                };
-                insertKnownHash(hash, move(key), move(value));
-                InsertResult<K, V>.Inserted()
-            },
+                bucket.write(plan.1, move(entry));
+                return InsertResult<K, V>.Replaced(move(oldValue));
+            }
+            insertAt(plan.0, plan.1, move(entry));
+            InsertResult<K, V>.Inserted()
+        }
+
+        func insertValuePair(entry: (K, V)) core.ResultOptional<V> {
+            switch insertPair(move(entry)) {
+                InsertResult.Inserted => null,
+                InsertResult.Replaced(previous) => some(move(previous)),
+                InsertResult.Failed(reason, _, _) => return reason,
+            }
+        }
+    } else {
+        func insertPair(entry: move (K, V)) InsertResult<K, V> {
+            var plan = insertionPlan(entry.0) catch (reason) {
+                key, value := move(entry);
+                return InsertResult<K, V>.Failed(reason, move(key), move(value));
+            };
+            if plan.2 {
+                var bucket = buckets.getMutPtr(plan.0).unwrap();
+                var previous = bucket.take();
+                oldKey, oldValue := move(previous);
+                bucket.write(plan.1, move(entry));
+                return InsertResult<K, V>.Replaced(move(oldValue));
+            }
+            insertAt(plan.0, plan.1, move(entry));
+            InsertResult<K, V>.Inserted()
+        }
+
+        func insertValuePair(entry: move (K, V)) core.ResultOptional<V> {
+            switch insertPair(move(entry)) {
+                InsertResult.Inserted => null,
+                InsertResult.Replaced(previous) => some(move(previous)),
+                InsertResult.Failed(reason, _, _) => return reason,
+            }
         }
     }
 
-    func insert(key: K, value: V) !?V {
-        switch insertPreserving(move(key), move(value)) {
-            InsertResult.Inserted => null,
-            InsertResult.Replaced(previous) => some(move(previous)),
-            InsertResult.Failed(reason, _, _) => return reason,
+    // Exactly one public signature is present for each key/value specialization.
+    comptime if meta.isCopyable<K>() {
+        comptime if meta.isCopyable<V>() {
+            pub func insertPreserving(key: K, value: V) InsertResult<K, V> {
+                insertPair((move(key), move(value)))
+            }
+            pub func insert(key: K, value: V) core.ResultOptional<V> {
+                insertValuePair((move(key), move(value)))
+            }
+            pub func getOrInsert(key: K, initial: V) !ref mut V from self {
+                var address = getOrInsertPair((move(key), move(initial)))!;
+                unsafe { __vqr_borrow_from_self(address) }
+            }
+            pub func getOrInsertPtr(key: K, initial: V) !*V {
+                getOrInsertPair((move(key), move(initial)))
+            }
+        } else {
+            pub func insertPreserving(key: K, value: move V) InsertResult<K, V> {
+                insertPair((move(key), move(value)))
+            }
+            pub func insert(key: K, value: move V) core.ResultOptional<V> {
+                insertValuePair((move(key), move(value)))
+            }
+            pub func getOrInsert(key: K, initial: move V) !ref mut V from self {
+                var address = getOrInsertPair((move(key), move(initial)))!;
+                unsafe { __vqr_borrow_from_self(address) }
+            }
+            pub func getOrInsertPtr(key: K, initial: move V) !*V {
+                getOrInsertPair((move(key), move(initial)))
+            }
+        }
+    } else {
+        comptime if meta.isCopyable<V>() {
+            pub func insertPreserving(key: move K, value: V) InsertResult<K, V> {
+                insertPair((move(key), move(value)))
+            }
+            pub func insert(key: move K, value: V) core.ResultOptional<V> {
+                insertValuePair((move(key), move(value)))
+            }
+            pub func getOrInsert(key: move K, initial: V) !ref mut V from self {
+                var address = getOrInsertPair((move(key), move(initial)))!;
+                unsafe { __vqr_borrow_from_self(address) }
+            }
+            pub func getOrInsertPtr(key: move K, initial: V) !*V {
+                getOrInsertPair((move(key), move(initial)))
+            }
+        } else {
+            pub func insertPreserving(key: move K, value: move V) InsertResult<K, V> {
+                insertPair((move(key), move(value)))
+            }
+            pub func insert(key: move K, value: move V) core.ResultOptional<V> {
+                insertValuePair((move(key), move(value)))
+            }
+            pub func getOrInsert(key: move K, initial: move V) !ref mut V from self {
+                var address = getOrInsertPair((move(key), move(initial)))!;
+                unsafe { __vqr_borrow_from_self(address) }
+            }
+            pub func getOrInsertPtr(key: move K, initial: move V) !*V {
+                getOrInsertPair((move(key), move(initial)))
+            }
         }
     }
 
-    #return_borrow: self
-    const func get(key: in &const K) ?&const V {
-        var index = findIndex(&key, hashKey(&key))?;
+    pub const func get(key: in K) ?ref V from self {
+        var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
         unsafe { __vqr_borrow_from_self(buckets.getPtr(index).unwrap().valueRef()) }
     }
 
-    #return_borrow: self
-    func getMut(key: in &const K) ?&V {
-        var index = findIndex(&key, hashKey(&key))?;
+    pub func getMut(key: in K) ?ref mut V from self {
+        var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
         unsafe { __vqr_borrow_from_self(buckets.getMutPtr(index).unwrap().valueMut()) }
     }
 
-    #return_borrow: self
-    func getOrInsert(key: K, initial: V) !&V {
-        var address = getOrInsertPtr(move(key), move(initial))!;
-        unsafe { __vqr_borrow_from_self(address) }
-    }
-
-    #return_borrow: self
-    func getOrInsertWith<F: Movable>(key: K, create: F) !&V {
-        var index = findIndex(&key, hashKey(&key));
-        switch index {
-            some(at) => {
-                return unsafe { __vqr_borrow_from_self(buckets.getMutPtr(at).unwrap().valueMut()) };
-            },
-            null => {},
+    comptime if meta.isCopyable<(K, V)>() {
+        func getOrInsertPair(entry: (K, V)) !*V {
+            var plan = insertionPlan(entry.0)!;
+            if plan.2 { return buckets.getMutPtr(plan.0).unwrap().valueMut(); }
+            insertAt(plan.0, plan.1, move(entry))
         }
-        var initial: V = move(create)();
-        var address = getOrInsertPtr(move(key), move(initial))!;
-        unsafe { __vqr_borrow_from_self(address) }
-    }
-
-    func getOrInsertPtr(key: K, initial: V) !*V {
-        var hash = hashKey(&key);
-        var location = probe(&key, hash);
-        switch location.0 {
-            some(index) => buckets.getMutPtr(index).unwrap().valueMut(),
-            null => {
-                var index = if ensureRoomForOne()! { insertionIndex(hash) } else { location.1.unwrap() };
-                insertAt(index, hash, move(key), move(initial))
-            },
+    } else {
+        func getOrInsertPair(entry: move (K, V)) !*V {
+            var plan = insertionPlan(entry.0)!;
+            if plan.2 { return buckets.getMutPtr(plan.0).unwrap().valueMut(); }
+            insertAt(plan.0, plan.1, move(entry))
         }
     }
 
-public:
-    // Keep the map at this address and use this entry exclusively while it is live.
-    unsafe func entry(key: K) Entry<K, V> { unsafe { Entry<K, V>(self, move(key)) } }
+    comptime if meta.isCopyable<K>() {
+        pub func getOrInsertWith<F: Movable>(key: K, create: F) !ref mut V from self {
+            var index = findIndex(raw key, hashKey(raw key));
+            switch index {
+                some(at) => {
+                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr(at).unwrap().valueMut()) };
+                },
+                null => {},
+            }
+            var initial: V = move(create)();
+            var address = getOrInsertPair((move(key), move(initial)))!;
+            unsafe { __vqr_borrow_from_self(address) }
+        }
 
-    func getMutPtr(key: *const K) ?*V {
+        // Keep the map at this address and use this entry exclusively while it is live.
+        pub unsafe func entry(key: K) Entry<K, V> { unsafe { Entry<K, V>(self, move(key)) } }
+    } else {
+        pub func getOrInsertWith<F: Movable>(key: move K, create: F) !ref mut V from self {
+            var index = findIndex(raw key, hashKey(raw key));
+            switch index {
+                some(at) => {
+                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr(at).unwrap().valueMut()) };
+                },
+                null => {},
+            }
+            var initial: V = move(create)();
+            var address = getOrInsertPair((move(key), move(initial)))!;
+            unsafe { __vqr_borrow_from_self(address) }
+        }
+
+        // Keep the map at this address and use this entry exclusively while it is live.
+        pub unsafe func entry(key: move K) Entry<K, V> { unsafe { Entry<K, V>(self, move(key)) } }
+    }
+
+    pub func getMutPtr(key: *const K) ?*V {
         var index = findIndex(key, hashKey(key)) ?? { return null; };
         some(buckets.getMutPtr(index).unwrap().valueMut())
     }
 
-    const func getKeyValue(key: *const K) ?(*const K, *const V) {
+    pub const func getKeyValue(key: *const K) ?(*const K, *const V) {
         var hash = hashKey(key);
         switch findIndex(key, hash) {
             null => null,
@@ -485,13 +609,13 @@ public:
         }
     }
 
-    const func containsKey(key: in &const K) bool {
-        findIndex(&key, hashKey(&key)) != null
+    pub const func containsKey(key: in K) bool {
+        findIndex(key.toRaw(), hashKey(key.toRaw())) != null
     }
 
-    func removeEntry(key: in &const K) ?(K, V) {
-        var hash = hashKey(&key);
-        switch findIndex(&key, hash) {
+    pub func removeEntry(key: in K) ?(K, V) {
+        var hash = hashKey(key.toRaw());
+        switch findIndex(key.toRaw(), hash) {
             null => null,
             some(index) => {
                 var pair = buckets.getMutPtr(index).unwrap().take();
@@ -502,7 +626,7 @@ public:
         }
     }
 
-    func remove(key: in &const K) ?V {
+    pub func remove(key: in K) ?V {
         switch removeEntry(key) {
             null => null,
             some(pair) => {
@@ -512,7 +636,7 @@ public:
         }
     }
 
-    func retain<F: Movable>(predicate: F) void {
+    pub func retain<F: Movable>(predicate: F) void {
         for i in usize(0)..buckets.len() {
             var bucket = buckets.getMutPtr(i).unwrap();
             if bucket.isOccupied() && !predicate(bucket.keyRef(), bucket.valueRef()) {
@@ -523,7 +647,7 @@ public:
         }
     }
 
-    func clear() void {
+    pub func clear() void {
         for i in usize(0)..buckets.len() {
             buckets.getMutPtr(i).unwrap().clearEntry();
         }
@@ -531,57 +655,64 @@ public:
         tombstones = 0;
     }
 
-    func shrinkToFit() !void {
+    pub func shrinkToFit() !void {
         var target = hashTableCapacity(length)!;
         if target != buckets.len() || tombstones != 0 { rehash(target)!; }
     }
 
-    func extend<I: Movable>(entries: I) !void {
+    pub func extend<I: Movable>(entries: I) !void {
         for key, value in move(entries) { insert(move(key), move(value))!; }
     }
 
-    const func iterRef() !MapIterRef<K, V> {
+    pub const func iterRef() !MapIterRef<K, V> {
         MapIterRef<K, V>(buckets.asConstSlice(), length)
     }
 
-    const func keys() Keys<K, V> { Keys<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
-    const func values() Values<K, V> { Values<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
+    pub const func keys() Keys<K, V> { Keys<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
+    pub const func values() Values<K, V> { Values<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
 
-    func deinit() void { clear(); }
+    pub func deinit() void { clear(); }
 }
 
 pub class Entry<K: Movable, V: Movable> {
     #copy: disabled
     var map: *HashMap<K, V>;
     var query: ?K;
-public:
-    unsafe func init(map: *HashMap<K, V>, key: K) : map(map), query(some(move(key))) {}
+    comptime if meta.isCopyable<K>() {
+        pub unsafe func init(map: *HashMap<K, V>, key: K) : map(map), query(some(move(key))) {}
+    } else {
+        pub unsafe func init(map: *HashMap<K, V>, key: move K) : map(map), query(some(move(key))) {}
+    }
 
-    const func key() *const K {
+    pub const func key() *const K {
         var lookup = queryPtr();
         switch map.getKeyValue(lookup) {
             some(found) => found.0,
             null => lookup,
         }
     }
-    const func isOccupied() bool { map.getKeyValue(queryPtr()) != null }
-    const func isVacant() bool { !isOccupied() }
-    const func get() ?*const V {
+    pub const func isOccupied() bool { map.getKeyValue(queryPtr()) != null }
+    pub const func isVacant() bool { !isOccupied() }
+    pub const func get() ?*const V {
         switch map.getKeyValue(queryPtr()) {
             some(found) => some(found.1),
             null => null,
         }
     }
-    func getMut() ?*V { map.getMutPtr(queryPtr()) }
-    func andModify<F: Movable>(callback: F) *Self {
+    pub func getMut() ?*V { map.getMutPtr(queryPtr()) }
+    pub func andModify<F: Movable>(callback: F) *Self {
         switch getMut() {
             some(address) => { move(callback)(address); },
             null => {},
         }
         self
     }
-    func orInsert(value: V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
-    func orInsertWith<F: Movable>(create: F) !*V {
+    comptime if meta.isCopyable<V>() {
+        pub func orInsert(value: V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
+    } else {
+        pub func orInsert(value: move V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
+    }
+    pub func orInsertWith<F: Movable>(create: F) !*V {
         switch getMut() {
             some(value) => {
                 var used = takeKey();
@@ -592,11 +723,11 @@ public:
         var initial: V = move(create)();
         map.getOrInsertPtr(takeKey(), move(initial))
     }
-    func removeEntry() ?(K, V) {
+    pub func removeEntry() ?(K, V) {
         var key = takeKey();
-        map.removeEntry(&key)
+        map.removeEntry(key)
     }
-    func remove() ?V {
+    pub func remove() ?V {
         switch removeEntry() {
             some(pair) => {
                 key, value := move(pair);
@@ -605,21 +736,19 @@ public:
             null => null,
         }
     }
-private:
     const func queryPtr() *const K {
-        __vqr_optional_pointer(&query) ?? { panic("hash map entry has already been consumed"); }
+        __vqr_optional_pointer(raw query) ?? { panic("hash map entry has already been consumed"); }
     }
     func takeKey() K {
-        var value = core.replace<?K>(&query, null);
+        var value = core.Exchange<?K>.replace(query, null);
         move(value).unwrap()
     }
 }
 
 pub class SetIterRef<T: Movable> {
     var source: MapIterRef<T, u8>;
-public:
-    func init(source: MapIterRef<T, u8>) : source(move(source)) {}
-    func next() ?*const T {
+    pub func init(source: move MapIterRef<T, u8>) : source(move(source)) {}
+    pub func next() ?*const T {
         switch source.next() {
             null => null,
             some(entry) => {
@@ -628,26 +757,25 @@ public:
             },
         }
     }
-    const func remaining() usize { source.remaining() }
+    pub const func remaining() usize { source.remaining() }
 }
 
 pub class HashSet<T: Movable> {
     #copy: disabled
     var values: HashMap<T, u8>;
-public:
-    func init(
+    pub func init(
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool
     ) : values(HashMap<T, u8>(hashFunction, equalsFunction)) {}
 
-    static func withHasher(
+    pub static func withHasher(
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool
     ) Self {
         HashSet<T>(hashFunction, equalsFunction)
     }
 
-    static func withCapacity(
+    pub static func withCapacity(
         n: usize,
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool
@@ -657,7 +785,7 @@ public:
         move(result)
     }
 
-    static func withSeed(
+    pub static func withSeed(
         seed: u32,
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool
@@ -667,7 +795,7 @@ public:
         move(result)
     }
 
-    static func withAllocator(
+    pub static func withAllocator(
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool,
         allocator: mem.AllocatorRef
@@ -677,7 +805,7 @@ public:
         move(result)
     }
 
-    static func withCapacityAndAllocator(
+    pub static func withCapacityAndAllocator(
         n: usize,
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool,
@@ -690,7 +818,7 @@ public:
         move(result)
     }
 
-    static func withSeedAndAllocator(
+    pub static func withSeedAndAllocator(
         seed: u32,
         hashFunction: func(*const T, u32) usize,
         equalsFunction: func(*const T, *const T) bool,
@@ -703,25 +831,34 @@ public:
         move(result)
     }
 
-    const func len() usize { values.len() }
-    const func capacity() usize { values.capacity() }
-    const func isEmpty() bool { values.isEmpty() }
+    pub const func len() usize { values.len() }
+    pub const func capacity() usize { values.capacity() }
+    pub const func isEmpty() bool { values.isEmpty() }
 
-    func insert(value: T) !bool {
-        switch values.insert(move(value), 0u8)! {
-            null => true,
-            some(_) => false,
+    comptime if meta.isCopyable<T>() {
+        pub func insert(value: T) !bool {
+            switch values.insert(move(value), 0u8)! {
+                null => true,
+                some(_) => false,
+            }
+        }
+    } else {
+        pub func insert(value: move T) !bool {
+            switch values.insert(move(value), 0u8)! {
+                null => true,
+                some(_) => false,
+            }
         }
     }
 
-    func remove(value: in &const T) bool {
+    pub func remove(value: in T) bool {
         switch values.remove(value) {
             null => false,
             some(_) => true,
         }
     }
 
-    func take(value: in &const T) ?T {
+    pub func take(value: in T) ?T {
         switch values.removeEntry(value) {
             null => null,
             some(entry) => {
@@ -731,11 +868,11 @@ public:
         }
     }
 
-    const func contains(value: in &const T) bool { values.containsKey(value) }
-    func reserve(n: usize) !void { values.reserve(n) }
-    func clear() void { values.clear(); }
-    const func iterRef() !SetIterRef<T> { SetIterRef<T>(values.iterRef()!) }
-    func deinit() void { values.clear(); }
+    pub const func contains(value: in T) bool { values.containsKey(value) }
+    pub func reserve(n: usize) !void { values.reserve(n) }
+    pub func clear() void { values.clear(); }
+    pub const func iterRef() !SetIterRef<T> { SetIterRef<T>(values.iterRef()!) }
+    pub func deinit() void { values.clear(); }
 }
 
 pub func i32Map<V: Movable>() HashMap<i32, V> {

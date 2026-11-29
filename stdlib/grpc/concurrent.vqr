@@ -5,16 +5,16 @@ class ConcurrentInput {
     #copy: disabled
     var handler: *const ConcurrentUnaryHandler;
     var request: UnaryRequest;
-    pub func init(handler: *const ConcurrentUnaryHandler, request: UnaryRequest)
+    pub func init(handler: *const ConcurrentUnaryHandler, request: move UnaryRequest)
         : handler(handler), request(move(request)) {}
     pub func run(limit: usize) !ConcurrentOutput {
-        var input = core.replace<UnaryRequest>(&request,
-            UnaryRequest{path: "", metadata: Metadata(), deadline: null, body: coll.Vec<u8>()});
+        var input = core.Exchange<UnaryRequest>.replace(request,
+            UnaryRequest("", Metadata(), null, coll.Vec<u8>()));
         var result = handler.call(move(input)) catch {
             var code = if task.isCancelled() { StatusCode.Cancelled } else { StatusCode.Internal };
             reply(status(code, ""))
         };
-        ConcurrentOutput(&result, limit)
+        ConcurrentOutput(result, limit)
     }
 }
 
@@ -23,11 +23,11 @@ class ConcurrentInput {
 class ConcurrentOutput {
     #copy: disabled
     pub var result: UnaryResponse;
-    pub func init(source: *const UnaryResponse, limit: usize) !void
+    pub func init(source: in UnaryResponse, limit: usize) !void
         : result(copyResponse(source, limit)!) {}
 }
 
-func copyResponse(source: *const UnaryResponse, limit: usize) !UnaryResponse {
+func copyResponse(source: in UnaryResponse, limit: usize) !UnaryResponse {
     var content: ?coll.Vec<u8> = null;
     switch source.body {
         some(ref body) => {
@@ -38,9 +38,13 @@ func copyResponse(source: *const UnaryResponse, limit: usize) !UnaryResponse {
     };
     var message = text.fromBytes(source.status.message.asBytes())!;
     var details = coll.Vec<u8>.fromSlice(source.status.details.asConstSlice())!;
-    var code = Status{code: source.status.code, message: move(message), details: move(details)};
-    UnaryResponse{initial: source.initial.cloneOwned()!, trailing: source.trailing.cloneOwned()!,
-                  status: move(code), body: move(content)}
+    var code = Status(source.status.code, move(message), move(details));
+    UnaryResponse(
+        source.initial.cloneOwned()!,
+        source.trailing.cloneOwned()!,
+        move(code),
+        move(content)
+    )
 }
 
 class PendingCall {
@@ -50,7 +54,7 @@ class PendingCall {
     pub var job: task.Task<ConcurrentOutput>;
     pub var compression: Compression;
     pub var replyable: bool;
-    pub func init(stream: i32, deadline: ?time.Deadline, job: task.Task<ConcurrentOutput>, compression: Compression)
+    pub func init(stream: i32, deadline: ?time.Deadline, job: move task.Task<ConcurrentOutput>, compression: Compression)
         : stream(stream), deadline(deadline), job(move(job)), compression(compression), replyable(true) {}
 }
 
@@ -107,7 +111,7 @@ class ConcurrentCalls {
         }
         first
     }
-    pub func start(stream: i32, handler: *const ConcurrentUnaryHandler, request: UnaryRequest,
+    pub func start(stream: i32, handler: *const ConcurrentUnaryHandler, request: move UnaryRequest,
                    compression: Compression, limit: usize) !void {
         running.reserve(running.len() + 1)!;
         var deadline = request.deadline;
@@ -116,11 +120,11 @@ class ConcurrentCalls {
             var owned = move(input);
             owned.run(limit)
         };
-        var job = group.spawn<ConcurrentOutput>(move(run))!;
+        var job = group.spawnOwned<ConcurrentOutput>(move(run))!;
         running.push(PendingCall(stream, deadline, move(job), compression))
     }
 
-    pub func startStream(id: i32, handler: *const ConcurrentStreamingHandler, request: HeaderInfo,
+    pub func startStream(id: i32, handler: *const ConcurrentStreamingHandler, request: move HeaderInfo,
                          options: ServeOptions) !void {
         streaming.reserve(streaming.len() + 1)!;
         var alarm = request.deadline;
@@ -133,12 +137,12 @@ class ConcurrentCalls {
         reply, replies := channel.Channel<StreamReply>.bounded(1)!;
         var stream = ConcurrentServerStream(move(command), move(replies), completionDescriptor()!,
                                             move(request), options);
-        var input = ConcurrentStreamInput{handler: handler, stream: move(stream)};
+        var input = ConcurrentStreamInput(handler, move(stream));
         var run = [move(input)]() !void => {
             var owned = move(input);
             owned.run()
         };
-        var job = group.spawn<void>(move(run))!;
+        var job = group.spawnOwned<void>(move(run))!;
         streaming.push(PendingStream(id, alarm, move(job), move(commands), move(reply), move(decoder)))
     }
 
@@ -169,7 +173,7 @@ class ConcurrentCalls {
     pub func collect(session: *http2.Connection, limit: usize) !void {
         collectStreams(session)!;
         var index = usize(0);
-        for index < running.len() {
+        while index < running.len() {
             var call = running.atMut(index);
             if call.replyable && call.deadline != null && call.deadline.unwrap().expired()! {
                 call.replyable = false;
@@ -188,7 +192,7 @@ class ConcurrentCalls {
                 continue;
             };
             if !completed.replyable { continue; }
-            sendUnaryResult(session, completed.stream, &result.result, limit, completed.compression)
+            sendUnaryResult(session, completed.stream, raw result.result, limit, completed.compression)
                 catch (reason) { if reason != http2.Http2Error.StreamClosed { return reason; } };
         }
     }
@@ -209,7 +213,7 @@ class ConcurrentCalls {
 
     func collectStreams(session: *http2.Connection) !void {
         var index = usize(0);
-        for index < streaming.len() {
+        while index < streaming.len() {
             var stream = streaming.atMut(index);
             stream.poll(session) catch (reason) {
                 if reason == http2.Http2Error.StreamClosed { stream.cancel(); }

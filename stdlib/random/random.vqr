@@ -26,22 +26,21 @@ extern "C" func __vqr_io_random(destination: *u8, length: usize) i32;
 
 // The CNG provider is selected by the OS when BCRYPT_USE_SYSTEM_PREFERRED_RNG is set.
 class NativeEntropy {
-public:
     comptime if __vqr_windows_system_entropy() {
-        static func fill(dst: []u8) !void {
+        pub static func fill(dst: []u8) !void {
             var position: usize = 0;
-            for position < dst.len() {
+            while position < dst.len() {
                 var available = dst.len() - position;
                 var count = if available > 0x40000000 { usize(0x40000000) } else { available };
-                var status = __vqr_windows_fill_entropy(&dst[position], u32(count)!);
+                var status = __vqr_windows_fill_entropy(raw dst[position], u32(count)!);
                 if status < 0 { return RandomError.SystemEntropyUnavailable; }
                 position += count;
             }
         }
     } else {
-        static func fill(dst: []u8) !void {
+        pub static func fill(dst: []u8) !void {
             if dst.len() == 0 { return; }
-            var status = unsafe { __vqr_io_random(&dst[0], dst.len()) };
+            var status = unsafe { __vqr_io_random(raw dst[0], dst.len()) };
             if status != 0 { return io.systemError(status); }
         }
     }
@@ -49,9 +48,8 @@ public:
 
 pub class OsRng {
     #implements: CryptoRng
-public:
-    func init() {}
-    func fillSecure(dst: []u8) !void { fillSystem(dst) }
+    pub func init() {}
+    pub func fillSecure(dst: []u8) !void { fillSystem(dst) }
 }
 
 pub func fillSystem(dst: []u8) !void { NativeEntropy.fill(dst) }
@@ -99,13 +97,12 @@ pub class Pcg64 {
     var state: u128;
     var increment: u128;
 
-    func init(seedValue: u128, streamValue: u128) : state(0), increment((streamValue << 1) | 1) {
+    func init(seedValue: u128, streamValue: u128) : state(0), increment((streamValue <<% 1) | 1) {
         nextU64();
         state +%= seedValue;
         nextU64();
     }
 
-public:
     pub static func seed(value: u64) Self {
         Pcg64(u128(value), u128(0xda3e39cb94b95bdbu64))
     }
@@ -122,14 +119,14 @@ public:
         state = old *% MULTIPLIER +% increment;
         var value = __vqr_parse_bits<u64>((old >> 64) ^ old);
         var rotation = __vqr_parse_bits<u32>(old >> 122);
-        (value >> rotation) | (value << ((u64(0) -% u64(rotation)) & 63))
+        (value >> rotation) | (value <<% ((u64(0) -% u64(rotation)) & 63))
     }
 
     pub func nextU32() u32 { __vqr_parse_bits<u32>(u128(nextU64() >> 32)) }
 
     pub func fill(dst: []u8) void {
         var index: usize = 0;
-        for index < dst.len() {
+        while index < dst.len() {
             var value = nextU64();
             for j in usize(0)..8 {
                 if index >= dst.len() { break; }
@@ -147,7 +144,7 @@ public:
         var plus = increment;
         var accumulatedMultiplier: u128 = 1;
         var accumulatedPlus: u128 = 0;
-        for delta > 0 {
+        while delta > 0 {
             if (delta & 1) != 0 {
                 accumulatedMultiplier *%= multiplier;
                 accumulatedPlus = accumulatedPlus *% multiplier +% plus;
@@ -185,7 +182,6 @@ pub class Xoshiro256 {
         }
     }
 
-public:
     pub static func fromSeed(seed: [32]u8) !Self {
         var zero = true;
         for byte in seed { if byte != 0 { zero = false; } }
@@ -195,20 +191,20 @@ public:
 
     pub func nextU64() u64 {
         var product = s1 *% 5;
-        var result = ((product << 7) | (product >> 57)) *% 9;
-        var temporary = s1 << 17;
+        var result = ((product <<% 7) | (product >> 57)) *% 9;
+        var temporary = s1 <<% 17;
         s2 ^= s0;
         s3 ^= s1;
         s1 ^= s2;
         s0 ^= s3;
         s2 ^= temporary;
-        s3 = (s3 << 45) | (s3 >> 19);
+        s3 = (s3 <<% 45) | (s3 >> 19);
         result
     }
 
     pub func fill(dst: []u8) void {
         var index: usize = 0;
-        for index < dst.len() {
+        while index < dst.len() {
             var value = nextU64();
             for j in usize(0)..8 {
                 if index >= dst.len() { break; }
@@ -235,7 +231,6 @@ public:
         applyJump(JUMP);
     }
 
-private:
     func applyJump(polynomial: [4]u64) void {
         var a: u64 = 0;
         var b: u64 = 0;
@@ -301,9 +296,9 @@ pub func rangeFloat<R: Rng>(rng: *R, low: f64, high: f64) !f64 {
 pub func rangeFloat<R: Rng>(rng: *R, low: f32, high: f32) !f32 {
     if !math.isFinite(low) || !math.isFinite(high) || low > high { return RandomError.EmptyRange; }
     if low == high { return low; }
-    var unit = f32(rng.nextU64() >> 40) * 5.9604644775390625e-8;
-    var result = if (low <= 0.0 && high >= 0.0) {
-        low * (1.0 - unit) + high * unit
+    var unit = f32(rng.nextU64() >> 40) * 5.9604644775390625e-8f32;
+    var result = if (low <= 0.0f32 && high >= 0.0f32) {
+        low * (1.0f32 - unit) + high * unit
     } else {
         low + (high - low) * unit
     };
@@ -312,11 +307,10 @@ pub func rangeFloat<R: Rng>(rng: *R, low: f32, high: f32) !f32 {
     result
 }
 
-pub class UniformInt<T: Copyable & Movable> {
+pub class UniformInt<T: Copyable + Movable> {
     var low: T;
     var highExclusive: T;
     func init(lower: T, upper: T) : low(lower), highExclusive(upper) {}
-public:
     pub static func new(lower: T, upper: T) !Self {
         if meta.bitWidth<T>() > 64 { return RandomError.UnsupportedWidth; }
         if lower >= upper { return RandomError.EmptyRange; }
@@ -336,11 +330,10 @@ public:
     }
 }
 
-pub class UniformFloat<T: Copyable & Movable> {
+pub class UniformFloat<T: Copyable + Movable> {
     var low: T;
     var high: T;
     func init(lower: T, upper: T) : low(lower), high(upper) {}
-public:
     pub static func new(lower: T, upper: T) !Self {
         if meta.bitWidth<T>() != 32 && meta.bitWidth<T>() != 64 {
             return RandomError.UnsupportedWidth;
@@ -365,7 +358,6 @@ public:
 pub class Bernoulli {
     var probability: f64;
     func init(value: f64) : probability(value) {}
-public:
     pub static func new(probability: f64) !Self {
         if !math.isFinite(probability) || probability < 0.0 || probability > 1.0 {
             return RandomError.InvalidProbability;
@@ -386,7 +378,6 @@ pub class Normal {
     var spare: ?f64;
     func init(location: f64, deviation: f64)
         : mean(location), standardDeviation(deviation), spare(null) {}
-public:
     pub static func new(mean: f64, standardDeviation: f64) !Self {
         if !math.isFinite(mean) || !math.isFinite(standardDeviation) || standardDeviation < 0.0 {
             return RandomError.InvalidProbability;
@@ -415,7 +406,6 @@ public:
 pub class Exponential {
     var rate: f64;
     func init(value: f64) : rate(value) {}
-public:
     pub static func new(rate: f64) !Self {
         if !math.isFinite(rate) || rate <= 0.0 { return RandomError.InvalidProbability; }
         Exponential(rate)
@@ -434,7 +424,6 @@ pub class WeightedIndex {
     var cumulative: coll.Vec<f64>;
     var total: f64;
     func init() : cumulative(coll.Vec<f64>()), total(0.0) {}
-public:
     pub static func new(weights: []const f64) !Self {
         var out = WeightedIndex();
         out.update(weights)!;
@@ -460,7 +449,7 @@ public:
         if target >= total { target = math.nextAfter<f64>(total, 0.0); }
         var first: usize = 0;
         var end = cumulative.len();
-        for first < end {
+        while first < end {
             var middle = first + (end - first) / 2;
             if cumulative.asConstSlice()[middle] <= target { first = middle + 1; }
             else { end = middle; }
@@ -471,7 +460,7 @@ public:
 
 pub func shuffle<R: Rng, T: Movable>(items: []T, rng: *R) void {
     var index = items.len();
-    for index > 1 {
+    while index > 1 {
         index--;
         var selected = indexFromU64(rangeInt<R>(rng, 0, u64(index + 1))!);
         if selected != index {
@@ -485,15 +474,15 @@ pub func shuffle<R: Rng, T: Movable>(items: []T, rng: *R) void {
 pub func choose<R: Rng, T>(items: []const T, rng: *R) ?*const T {
     if items.len() == 0 { return null; }
     var index = indexFromU64(rangeInt<R>(rng, 0, u64(items.len()))!);
-    some(&items[index])
+    some(raw items[index])
 }
 pub func chooseMut<R: Rng, T>(items: []T, rng: *R) ?*T {
     if items.len() == 0 { return null; }
     var index = indexFromU64(rangeInt<R>(rng, 0, u64(items.len()))!);
-    some(&items[index])
+    some(raw items[index])
 }
 
-pub func sample<R: Rng, T: Copyable & Movable>(items: []const T, count: usize, rng: *R) !coll.Vec<T> {
+pub func sample<R: Rng, T: Copyable + Movable>(items: []const T, count: usize, rng: *R) !coll.Vec<T> {
     if count > items.len() { return RandomError.SampleTooLarge; }
     var indices = coll.Vec<usize>.withCapacity(items.len())!;
     for i in usize(0)..items.len() { indices.push(i)!; }
@@ -552,7 +541,7 @@ pub func randomString<R: Rng>(alphabet: str, length: usize, rng: *R) !string {
     var output = coll.Vec<u8>();
     for i in usize(0)..length {
         var index = indexFromU64(rangeInt<R>(rng, 0, u64(scalars.len()))!);
-        appendScalar(scalars.asConstSlice()[index], &output)!;
+        appendScalar(scalars.asConstSlice()[index], raw output)!;
     }
     text.fromBytes(output.asConstSlice())
 }

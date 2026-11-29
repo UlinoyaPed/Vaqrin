@@ -108,12 +108,13 @@ Type *Program::pointer(Type *t, bool readOnly) {
   return p;
 }
 
-Type *Program::reference(Type *t, bool readOnly, bool compatible) {
-  auto key = std::string(compatible ? "in &const " : readOnly ? "&const " : "&") + t->name;
+Type *Program::reference(Type *t, bool readOnly, ParameterMode mode) {
+  auto key = std::string(mode == ParameterMode::In ? "in " : mode == ParameterMode::Mut ? "mut "
+                         : readOnly ? "ref " : "ref mut ") + t->name;
   if (auto i = canonical.find(key); i != canonical.end()) return i->second;
   auto *ref = add(Kind::Reference, pointer(t, readOnly)->ir, key, {t});
   ref->readOnly = readOnly;
-  ref->compatible = compatible;
+  ref->parameterMode = mode;
   return ref;
 }
 
@@ -125,46 +126,102 @@ bool Program::hasReference(Type *t) {
   return std::ranges::any_of(t->parts, [&](auto *part) { return hasReference(part); });
 }
 
+static bool returnBorrowSource(Type *t) {
+  return t->kind == Kind::Reference && !scopedCallableInput(t) &&
+         (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut);
+}
+
+static bool mutableReferenceResult(Type *t) {
+  if (t->kind == Kind::Reference) return !t->readOnly;
+  if (t->kind != Kind::Optional && t->kind != Kind::Result && t->kind != Kind::Array &&
+      t->kind != Kind::Tuple)
+    return false;
+  return std::ranges::any_of(t->parts, mutableReferenceResult);
+}
+
+bool Program::readonlyView(Type *t) const {
+  if (!t) return false;
+  if (t == viewTy) return true;
+  if (t->kind != Kind::Slice || !t->readOnly) return false;
+  auto kind = t->parts[0]->kind;
+  return kind == Kind::Int || kind == Kind::Bool || kind == Kind::Char || kind == Kind::Float;
+}
+
+bool Program::scopedViewInput(Type *t) const {
+  return t->kind == Kind::Reference && t->parameterMode == ParameterMode::In && readonlyView(t->parts[0]);
+}
+
+bool Program::canAdaptViewInput(Type *from, Type *target) const {
+  if (!from) return false;
+  if (from->kind == Kind::Reference) from = from->parts[0];
+  return (target == viewTy && from == textTy) ||
+         (target->kind == Kind::Slice && target->readOnly && from->kind == Kind::Slice &&
+          !from->readOnly && from->parts == target->parts);
+}
+
+bool Program::viewContractSource(Type *parameter) const {
+  if (parameter->kind != Kind::Reference || parameter->parameterMode != ParameterMode::In) return false;
+  auto *source = parameter->parts[0];
+  return source == textTy || source->kind == Kind::Array || source->kind == Kind::Class;
+}
+
 int Program::borrowParameter(Definition def, const std::vector<Type *> &params, Type *result, bool receiver) {
-  if (std::ranges::count(def.decl->attributes, "return_borrow", &Attribute::name) > 1)
-    fail(def.decl->span, "duplicate attribute 'return_borrow'");
-  auto source = attribute(*def.decl, "return_borrow");
-  if (!hasReference(result)) {
-    if (!source.empty()) fail(def.decl->span, "#return_borrow requires a reference result", "E230");
+  const auto &source = def.decl->borrowSource;
+  const bool view = !source.empty() && readonlyView(result);
+  if (view && (def.decl->external || def.decl->comptime))
+    fail(def.decl->span, "checked view source requires a runtime Vaqrin function", "E230");
+  if (!hasReference(result) && !view) {
+    if (!source.empty()) fail(def.decl->span, "borrow source requires a reference or checked readonly view result", "E230");
     return -1;
   }
-  if (receiver && source == "self") return 0;
+  if (receiver && source == "self") {
+    if (view && !def.decl->readOnly)
+      fail(def.decl->span, "a checked view from self requires a const method", "E230");
+    if (def.decl->readOnly && mutableReferenceResult(result))
+      fail(def.decl->span, "mutable reference result requires a mutable source", "E230");
+    return 0;
+  }
   int found = -1;
   for (unsigned i = 0; i < def.decl->params.size(); ++i) {
-    if (!hasReference(params[i + receiver])) continue;
+    auto *param = params[i + receiver];
+    if (view ? !viewContractSource(param) : !returnBorrowSource(param)) continue;
     if (!source.empty() && def.decl->params[i].name != source) continue;
     if (found >= 0)
-      fail(def.decl->span, "reference result requires #return_borrow naming its source", "E230");
+      fail(def.decl->span, "reference result requires an explicit borrow source", "E230");
     found = i + receiver;
   }
   if (found < 0)
-    fail(def.decl->span, "reference result requires a reference parameter or #return_borrow: self", "E230");
+    fail(def.decl->span, "reference result requires a valid borrow source ('in', 'mut', or 'from self')", "E230");
+  if (params[found]->readOnly && mutableReferenceResult(result))
+    fail(def.decl->span, "mutable reference result requires a mutable source", "E230");
   return found;
 }
 
 std::size_t Program::functionBorrow(ArrayRef<Type *> parameters, Type *result, std::size_t explicitSource,
                                     Span span) {
   if (!hasReference(result)) {
-    if (explicitSource) fail(span, "borrow source requires a reference result", "E230");
-    return 0;
+    if (!explicitSource) return 0;
+    if (!readonlyView(result) || explicitSource > parameters.size() ||
+        !viewContractSource(parameters[explicitSource - 1]))
+      fail(span, "checked readonly view requires a named 'in' source with owning storage", "E230");
+    return explicitSource;
   }
   if (explicitSource != 0) {
-    if (explicitSource > parameters.size() || !hasReference(parameters[explicitSource - 1]))
-      fail(span, "borrow source must identify a reference parameter", "E230");
+    if (explicitSource > parameters.size() || !returnBorrowSource(parameters[explicitSource - 1]))
+      fail(span, "borrow source must identify an 'in' or 'mut' parameter", "E230");
+    if (parameters[explicitSource - 1]->readOnly && mutableReferenceResult(result))
+      fail(span, "mutable reference result requires a mutable source", "E230");
     return explicitSource;
   }
   std::size_t source = 0;
   for (std::size_t i = 0; i < parameters.size(); ++i) {
-    if (!hasReference(parameters[i])) continue;
-    if (source) fail(span, "reference result requires borrow(index) to identify its source", "E230");
+    if (!returnBorrowSource(parameters[i])) continue;
+    if (source) fail(span, "reference result requires 'from name' to identify its source", "E230");
     source = i + 1;
   }
-  if (!source) fail(span, "reference result requires a reference parameter", "E230");
+  if (!source) fail(span, "reference result requires an 'in' or 'mut' parameter", "E230");
+  if (parameters[source - 1]->readOnly && mutableReferenceResult(result))
+    fail(span, "mutable reference result requires a mutable source", "E230");
   return source;
 }
 
@@ -229,7 +286,8 @@ Type *Program::rawStorage(Type *element, Span span) {
   return add(Kind::RawStorage, StructType::get(context, layout), key, {element});
 }
 
-Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count, bool cAbi) {
+Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count, bool cAbi,
+                         std::vector<unsigned> moveParameters) {
   std::string key;
   switch (kind) {
   case Kind::Array:
@@ -244,6 +302,7 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
   case Kind::Function:
     key = typeKey(cAbi ? "extern C func" : "func", parts);
     if (count != 0) key += " borrow(" + std::to_string(count) + ')';
+    for (auto index : moveParameters) key += " move(" + std::to_string(index) + ')';
     break;
   default:
     key = typeKey("tuple", parts);
@@ -268,18 +327,19 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
   auto *out = add(kind, ir, key, std::move(parts));
   out->count = count;
   out->cAbi = cAbi;
+  out->moveParameters = std::move(moveParameters);
   return out;
 }
 
 std::string Program::import(const File &file, std::string_view name) {
-  return inputs.qualifier(file, name, file.span);
+  return inputs.qualifier(file, name);
 }
 
 std::vector<Definition> Program::resolve(const File &f, std::string_view name, Span span) {
   auto dot = name.find('.');
   auto symbol = dot == name.npos ? name : name.substr(dot + 1);
   if (symbol == "main" && dot != name.npos) return {};
-  auto package = dot == name.npos ? inputs.scope(f, name, span) : inputs.qualifier(f, name.substr(0, dot), span);
+  auto package = dot == name.npos ? inputs.scope(f, name, span) : inputs.qualifier(f, name.substr(0, dot));
   indexFiles();
   if (package.empty()) return {};
   auto id = package + (symbol == "main" ? ":" + f.identity : "") + "." + std::string(symbol);
@@ -287,7 +347,7 @@ std::vector<Definition> Program::resolve(const File &f, std::string_view name, S
   if (i == definitions.end()) return {};
   auto out = i->second;
   if (package != f.module) {
-    std::erase_if(out, [&](auto d) { return !d.decl->visible && !inputs.directoryVisible(f, *d.file); });
+    std::erase_if(out, [&](auto d) { return !d.decl->visible; });
     if (out.empty()) fail(span, "declaration '" + std::string(name) + "' is private");
   }
   return out;
@@ -406,12 +466,21 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
   }
   if (n->kind == NodeKind::TypeTuple || n->kind == NodeKind::TypeFunction) {
     std::vector<Type *> parts;
-    for (const auto &a : n->children)
-      parts.push_back(type(a, file, generics, values));
+    std::vector<unsigned> moveParameters;
+    for (const auto &a : n->children) {
+      auto mode = parameterMode(a);
+      if (mode == ParameterMode::Move) moveParameters.push_back(parts.size());
+      auto *part = type(a, file, generics, values);
+      if (scopedCallableInput(part) && mode != ParameterMode::Mut)
+        fail(a->span, "a scoped callable loan requires an explicit 'mut' parameter", "E230");
+      parts.push_back(part);
+      if (n->kind == NodeKind::TypeFunction && mode == ParameterMode::Value)
+        pendingValueParameters.emplace_back(part, a->span);
+    }
     if (n->type) {
       parts.push_back(type(n->type, file, generics, values));
       const bool c = n->text == "C";
-      if (c && (!n->names.empty() || std::ranges::any_of(parts, [&](auto *part) {
+      if (c && (!moveParameters.empty() || !n->names.empty() || std::ranges::any_of(parts, [&](auto *part) {
             return hasReference(part) || (part->kind == Kind::Pointer && !part->ir->isPointerTy());
           })))
         fail(n->span, "references and interface views cannot use the C ABI");
@@ -424,7 +493,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
           fail(n->bindingSpans.front(), "borrow source must be a 1-based parameter index", "E230");
       }
       source = functionBorrow(ArrayRef<Type *>(parts).drop_back(), parts.back(), source, n->span);
-      return aggregate(Kind::Function, parts, source, c);
+      return aggregate(Kind::Function, parts, source, c, std::move(moveParameters));
     }
     for (auto *t : parts)
       ensureSized(t, n->span);
@@ -432,12 +501,27 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
   }
   if (n->kind == NodeKind::TypePrefix) {
     auto *inner = type(n->children[0], file, generics, values);
-    if (n->text != "?" && n->text != "!" && hasReference(inner))
+    auto mode = parameterMode(n);
+    if (mode == ParameterMode::Move) {
+      ensureSized(inner, n->span);
+      if (!movable(inner) || copyable(inner) || hasReference(inner))
+        fail(n->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
+      return inner;
+    }
+    // Mutating a scoped callable may only borrow its entire environment
+    // for immediate invocation/reborrowing. It is not a storable reference.
+    if (mode == ParameterMode::Mut && inner->kind == Kind::Closure && inner->scopedBorrow)
+      return reference(inner, false, mode);
+    // A call-scoped read-only borrow of a copyable reference aggregate
+    // preserves its existing provenance; pointers and exclusive borrows do not.
+    if (n->text != "?" && n->text != "!" && hasReference(inner) &&
+        !(mode == ParameterMode::In && inner->kind != Kind::Reference && copyable(inner) && !drops(inner)))
       fail(n->span, "indirect storage of a reference-bearing type is not supported", "E230");
     if (n->text == "*" || n->text == "*const") return pointer(inner, n->text == "*const");
-    if (n->text == "&" || n->text == "&const" || n->text == "in &const") {
+    if (n->text == "ref" || n->text == "ref mut" ||
+        mode == ParameterMode::In || mode == ParameterMode::Mut) {
       if (inner == voidTy || inner == neverTy) fail(n->span, "reference requires an object type");
-      return reference(inner, n->text != "&", n->text == "in &const");
+      return reference(inner, n->text != "ref mut" && mode != ParameterMode::Mut, mode);
     }
     if (n->text == "^") return box(inner);
     if (n->text == "[]" || n->text == "[]const") return slice(inner, n->text == "[]const");
@@ -519,6 +603,13 @@ void Program::ensureSized(Type *t, Span span) {
   checkingLayoutConstraints = false;
 }
 
+static bool containsLayoutMember(const std::vector<Decl> &members) {
+  return std::ranges::any_of(members, [](const Decl &member) {
+    if (member.kind != DeclKind::Conditional) return member.kind != DeclKind::Function;
+    return containsLayoutMember(member.members) || containsLayoutMember(member.otherwise);
+  });
+}
+
 void Program::fill(Type *t, const Types &substitutions) {
   const auto &d = *t->def.decl;
   std::set<std::string> names;
@@ -526,6 +617,13 @@ void Program::fill(Type *t, const Types &substitutions) {
   auto collect = [&](auto &&self, const std::vector<Decl> &members) -> void {
     for (const auto &member : members) {
       if (member.kind == DeclKind::Conditional) {
+        // Conditional methods do not affect the class's storage. Resolve them
+        // only when needed, after pointer-backed recursive layout can finish.
+        if (!t->scopedBorrow && !containsLayoutMember(member.members) &&
+            !containsLayoutMember(member.otherwise)) {
+          t->members.push_back(&member);
+          continue;
+        }
         auto [_, condition] = evaluate(member.body, *t->def.file, boolTy, substitutions,
                                         t->comptimeArguments);
         self(self, cast<ConstantInt>(condition)->isOne() ? member.members : member.otherwise);
@@ -537,7 +635,7 @@ void Program::fill(Type *t, const Types &substitutions) {
   collect(collect, d.members);
   bool referenceField = false;
   auto validateBorrowField = [&](Type *field, Span span) {
-    if (field->kind == Kind::Reference && field->readOnly && !field->compatible)
+    if (field->kind == Kind::Reference && field->readOnly)
       referenceField = true;
     else if (field->kind != Kind::Int && field->kind != Kind::Bool &&
              field->kind != Kind::Char && field->kind != Kind::Float)
@@ -609,6 +707,45 @@ void Program::fill(Type *t, const Types &substitutions) {
   cast<StructType>(t->ir)->setBody(layout);
 }
 
+std::vector<const Decl *> Program::resolvedMembers(Type *t, std::string_view name,
+                                                    std::optional<bool> associated) {
+  auto matches = [&](const Decl &member) {
+    return name.empty() || (member.kind == DeclKind::Function && member.name == name &&
+                            (!associated || member.associated == *associated));
+  };
+  auto mayMatch = [&](auto &&self, const Decl &member) -> bool {
+    if (member.kind != DeclKind::Conditional) return matches(member);
+    auto search = [&](const Decl &branch) { return self(self, branch); };
+    return std::ranges::any_of(member.members, search) || std::ranges::any_of(member.otherwise, search);
+  };
+  std::vector<const Decl *> out;
+  auto collect = [&](auto &&self, const Decl &member) -> void {
+    if (member.kind != DeclKind::Conditional) {
+      if (matches(member)) out.push_back(&member);
+      return;
+    }
+    if (!mayMatch(mayMatch, member)) return;
+    // Compile-time evaluation may itself look up members. Reject an actual
+    // dependency cycle rather than recursing in the compiler.
+    using Active = std::pair<Type *, const Decl *>;
+    static thread_local std::vector<Active> active;
+    Active key{t, &member};
+    if (std::ranges::find(active, key) != active.end())
+      fail(member.span, "cycle in compile-time method selection", "E220");
+    active.push_back(key);
+    struct PopActive {
+      std::vector<Active> &entries;
+      ~PopActive() { entries.pop_back(); }
+    } guard{active};
+    auto [_, condition] =
+        evaluate(member.body, *t->def.file, boolTy, classTypes(t), t->comptimeArguments);
+    for (const auto &child : cast<ConstantInt>(condition)->isOne() ? member.members : member.otherwise)
+      self(self, child);
+  };
+  for (const auto *member : t->members) collect(collect, *member);
+  return out;
+}
+
 std::vector<Definition> Program::methods(Type *t, std::string_view name, bool isStatic, bool keepHidden) {
   std::vector<Definition> out;
   if (t->kind == Kind::Interface && !isStatic) {
@@ -618,7 +755,7 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
   }
   if (t->kind != Kind::Class) return out;
   if (!t->filling) ensureSized(t, t->def.decl->span);
-  for (const auto *member : t->members)
+  for (const auto *member : resolvedMembers(t, name, isStatic))
     if (member->kind == DeclKind::Function && member->name == name && member->associated == isStatic)
       out.push_back({t->def.file, member});
   if (isStatic || name == "init" || name == "deinit" || name == "copy" || name == "clone")
@@ -651,7 +788,7 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
 void Program::validatePromotions(Type *type) {
   if (std::ranges::none_of(type->fields, [](const auto &field) { return field.decl->embed; })) return;
   auto substitutions = classTypes(type);
-  for (const auto *own : type->members) {
+  for (const auto *own : resolvedMembers(type)) {
     if (own->kind != DeclKind::Function || own->associated || !own->generics.empty() ||
         hasComptimeParameters(*own))
       continue;
@@ -699,6 +836,10 @@ void Program::validateInterfaces(Type *type) {
               method.readOnly != requirement.readOnly || method.params.size() != requirement.params.size() ||
               method.comptime != requirement.comptime)
             continue;
+          if (!std::ranges::equal(method.params, requirement.params, {},
+                                 [](const auto &param) { return parameterMode(param.type); },
+                                 [](const auto &param) { return parameterMode(param.type); }))
+            continue;
           auto *owner = found.declaringType ? found.declaringType : type;
           auto methodTypes = classTypes(owner);
           if (generic) {
@@ -711,7 +852,7 @@ void Program::validateInterfaces(Type *type) {
           auto actual = parameters(found, methodTypes, nullptr, owner->comptimeArguments);
           if (actual != expected) continue;
           if (this->type(method.type, *found.file, methodTypes, owner->comptimeArguments) != result) continue;
-          if (hasReference(result)) {
+          if (hasReference(result) || readonlyView(result)) {
             actual.insert(actual.begin(), pointer(owner, method.readOnly));
             auto expectedReceiver = expected;
             expectedReceiver.insert(expectedReceiver.begin(), pointer(interface, requirement.readOnly));
@@ -800,12 +941,22 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
   return true;
 }
 
+void Program::verifyValueParameter(Type *t, ParameterMode mode, Span span) {
+  if (mode != ParameterMode::Value) return;
+  if (t->kind != Kind::Interface) ensureSized(t, span);
+  if (!copyable(t))
+    fail(span, "Value parameter requires a Copyable type, but '" + t->name +
+                   "' is not Copyable; use in, mut, or move as appropriate", "E230");
+}
+
 bool Program::copyable(Type *t) {
   if (t->kind == Kind::Reference) return t->readOnly;
   if (t->kind == Kind::Interface) return false;
   if (t->kind == Kind::Box || t->kind == Kind::Allocation || t->kind == Kind::RawStorage) return false;
   if (t->kind == Kind::Closure)
-    return std::ranges::all_of(t->captures, [&](const auto &c) { return c.reference || copyable(c.type); });
+    return std::ranges::all_of(t->captures, [&](const auto &c) {
+      return c.reference ? !c.writable : copyable(c.type);
+    });
   if (t->kind == Kind::Class) {
     auto mode = attribute(*t->def.decl, "copy");
     if (mode == "disabled") return false;
@@ -1103,7 +1254,12 @@ std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *
   std::vector<Type *> params;
   if (owner && !d.decl->associated) params.push_back(pointer(owner, d.decl->readOnly));
   for (const auto &param : d.decl->params) {
+    auto mode = parameterMode(param.type);
+    if ((param.comptime || d.decl->external || d.decl->exported) && mode != ParameterMode::Value)
+      fail(param.span, "parameter modes require a native runtime parameter", "E230");
     auto *t = type(param.type, *d.file, types, values);
+    if (scopedCallableInput(t) && mode != ParameterMode::Mut)
+      fail(param.span, "a scoped callable loan requires an explicit 'mut' parameter", "E230");
     ensureSized(t, param.span);
     params.push_back(t);
   }
@@ -1115,13 +1271,18 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   auto &decl = *d.decl;
   if (owner) values.insert(owner->comptimeArguments.begin(), owner->comptimeArguments.end());
   auto params = parameters(d, substitutions, owner, values);
+  const unsigned receiverOffset = owner && !decl.associated;
+  for (unsigned i = 0; i < decl.params.size(); ++i)
+    verifyValueParameter(params[receiverOffset + i], parameterMode(decl.params[i].type), decl.params[i].span);
   std::string id = owner ? owner->name + "." + decl.name : key(d);
   std::vector<Type *> genericTypes;
   for (const auto &g : decl.generics)
     if (!g.comptime) genericTypes.push_back(substitutions.at(g.name));
   auto overloadParams = params;
-  for (auto *&param : overloadParams)
-    if (param->compatible) param = reference(param->parts[0], true);
+  for (auto *&param : overloadParams) {
+    if (param->parameterMode != ParameterMode::Value)
+      param = param->parts[0];
+  }
   auto instance = typeKey(typeKey(id, genericTypes), overloadParams);
   for (const auto &[name, value] : values) {
     std::string operand;
@@ -1131,6 +1292,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   }
   auto *ret = type(decl.type, *d.file, substitutions, values);
   ensureSized(ret, decl.span);
+  borrowParameter(d, params, ret, owner && !decl.associated);
   if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
     fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
          "E290");
@@ -1202,7 +1364,11 @@ Type *Program::signature(FunctionEntry &entry) {
   auto types = entry.parameters;
   types.push_back(entry.result);
   auto source = borrowParameter(entry.def, entry.parameters, entry.result, false);
-  return aggregate(Kind::Function, types, source + 1, entry.def.decl->external || entry.def.decl->exported);
+  std::vector<unsigned> moveParameters;
+  for (unsigned i = 0; i < entry.def.decl->params.size(); ++i)
+    if (parameterMode(entry.def.decl->params[i].type) == ParameterMode::Move) moveParameters.push_back(i);
+  return aggregate(Kind::Function, types, source + 1, entry.def.decl->external || entry.def.decl->exported,
+                   std::move(moveParameters));
 }
 
 void Program::lower(FunctionEntry &entry) {
@@ -1261,7 +1427,6 @@ std::unique_ptr<Module> Program::build() {
                (d.kind == DeclKind::Class || d.kind == DeclKind::Enum)) ||
               (a.name == "repr" &&
                (d.kind == DeclKind::Enum || (d.kind == DeclKind::Class && a.value == "C"))) ||
-              (d.kind == DeclKind::Function && a.name == "return_borrow") ||
               (d.kind == DeclKind::Class &&
                ((a.name == "copy" && (a.value == "enable" || a.value == "disabled")) ||
                 (a.name == "move" && a.value == "disabled") || a.name == "implements" || a.name == "derive")))
@@ -1284,7 +1449,7 @@ std::unique_ptr<Module> Program::build() {
         if (d.kind == DeclKind::Global) global(def);
         if ((d.kind == DeclKind::Enum || d.kind == DeclKind::Class) && d.generics.empty()) {
           auto *t = nominal(def, {});
-          for (const auto *member : t->members)
+          for (const auto *member : resolvedMembers(t))
             if (member->kind == DeclKind::Function && member->generics.empty() &&
                 !hasComptimeParameters(*member))
               function({&file, member}, classTypes(t), t);
@@ -1295,6 +1460,14 @@ std::unique_ptr<Module> Program::build() {
       for (auto &[_, entry] : functions) lower(entry);
     }
     prepareGenericInterfaces();
+    // A function pointer is fixed-size even when its parameter names an
+    // enclosing record. Do not force that record's layout while resolving
+    // its fields or an alias to the function pointer.
+    while (!pendingValueParameters.empty()) {
+      auto [parameter, span] = pendingValueParameters.front();
+      pendingValueParameters.pop_front();
+      verifyValueParameter(parameter, ParameterMode::Value, span);
+    }
   } while (checked < files.size());
   emitGenericInterfaces();
   if (!options.check && options.emit == "exe" && options.profile == "hosted") {

@@ -1,5 +1,5 @@
 package cell
-import (opt)
+import (meta, opt)
 
 pub error CellError { Borrowed, RecursiveInitialization }
 
@@ -7,18 +7,17 @@ pub class BorrowRef<T> {
     #copy: disabled
     var pointer: *const T;
     var counter: *isize;
-public:
-    unsafe func init(pointer: *const T, counter: *isize) : pointer(pointer), counter(counter) {}
+    pub unsafe func init(pointer: *const T, counter: *isize) : pointer(pointer), counter(counter) {}
 
-    const func get() *const T { pointer }
+    pub const func get() *const T { pointer }
 
-    const func map<U, F: Movable>(project: F) BorrowRef<U> {
+    pub const func map<U, F: Movable>(project: F) BorrowRef<U> {
         var target = project(pointer);
         (*counter)++;
         unsafe { BorrowRef<U>(target, counter) }
     }
 
-    func deinit() void { *counter -= 1; }
+    pub func deinit() void { *counter -= 1; }
 }
 
 pub class BorrowMut<T> {
@@ -26,20 +25,19 @@ pub class BorrowMut<T> {
     var pointer: *T;
     var counter: *isize;
     var ownsBorrow: bool;
-public:
-    unsafe func init(pointer: *T, counter: *isize)
+    pub unsafe func init(pointer: *T, counter: *isize)
         : pointer(pointer), counter(counter), ownsBorrow(true) {}
 
-    func get() *T { pointer }
+    pub func get() *T { pointer }
 
-    static func map<U, F: Movable>(value: Self, project: F) BorrowMut<U> {
+    pub static func map<U, F: Movable>(value: move Self, project: F) BorrowMut<U> {
         var target = project(value.pointer);
         var state = value.counter;
         value.ownsBorrow = false;
         unsafe { BorrowMut<U>(target, state) }
     }
 
-    func deinit() void {
+    pub func deinit() void {
         if ownsBorrow {
             *counter = 0;
         }
@@ -50,47 +48,54 @@ pub class RefCell<T: Movable> {
     #copy: disabled
     var value: ?T;
     var count: isize;
-    func init(initial: T) : value(some(move(initial))), count(0) {}
-public:
-    static func new(value: T) Self { RefCell<T>(move(value)) }
-
-    func tryBorrow() ?BorrowRef<T> {
-        if count < 0 { return null; }
-        count++;
-        unsafe {
-            some(BorrowRef<T>(opt.asPtr<T>(&value).unwrap(), &count))
+    comptime if meta.isCopyable<T>() {
+        func init(initial: T) : value(some(move(initial))), count(0) {}
+        pub static func new(value: T) Self { RefCell<T>(move(value)) }
+        pub func replace(replacement: T) !T {
+            if count != 0 { return CellError.Borrowed; }
+            opt.Storage<T>.replace(value, move(replacement)).unwrap()
+        }
+    } else {
+        func init(initial: move T) : value(some(move(initial))), count(0) {}
+        pub static func new(value: move T) Self { RefCell<T>(move(value)) }
+        pub func replace(replacement: move T) !T {
+            if count != 0 { return CellError.Borrowed; }
+            opt.Storage<T>.replace(value, move(replacement)).unwrap()
         }
     }
 
-    func borrow() !BorrowRef<T> {
+    pub func tryBorrow() ?BorrowRef<T> {
+        if count < 0 { return null; }
+        count++;
+        unsafe {
+            some(BorrowRef<T>(opt.asPtr<T>(raw value).unwrap(), raw count))
+        }
+    }
+
+    pub func borrow() !BorrowRef<T> {
         switch tryBorrow() {
             null => CellError.Borrowed,
             some(held) => move(held),
         }
     }
 
-    func tryBorrowMut() ?BorrowMut<T> {
+    pub func tryBorrowMut() ?BorrowMut<T> {
         if count != 0 { return null; }
         count = -1;
         unsafe {
-            some(BorrowMut<T>(opt.asMutPtr<T>(&value).unwrap(), &count))
+            some(BorrowMut<T>(opt.asMutPtr<T>(raw value).unwrap(), raw count))
         }
     }
 
-    func borrowMut() !BorrowMut<T> {
+    pub func borrowMut() !BorrowMut<T> {
         switch tryBorrowMut() {
             null => CellError.Borrowed,
             some(held) => move(held),
         }
     }
 
-    func replace(replacement: T) !T {
-        if count != 0 { return CellError.Borrowed; }
-        opt.replace<T>(&value, move(replacement)).unwrap()
-    }
-
-    static func intoInner(inner: Self) T {
+    pub static func intoInner(inner: move Self) T {
         if inner.count != 0 { panic("ref cell still borrowed"); }
-        opt.take<T>(&inner.value).unwrap()
+        opt.take<T>(inner.value).unwrap()
     }
 }

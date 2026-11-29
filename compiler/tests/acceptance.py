@@ -46,6 +46,1264 @@ class CompilerCase(unittest.TestCase):
 
 
 class Acceptance(CompilerCase):
+    def test_v020_box_payload_requires_explicit_dereference(self):
+        setup = """
+            class Item {
+                pub var number: i32;
+                pub func init(n: i32) : number(n) {}
+                pub const func get() i32 { number }
+            }
+            type Callback = func(i32) i32;
+            func identity(n: i32) i32 { n }
+            class Boxes {
+                pub func init() {}
+                pub func next() ?^Item {
+                    some(new Item(11) catch { panic("allocation failed"); })
+                }
+            }
+        """
+        self.hosted(setup + """
+            func readBox(owner: in ^Item) i32 { (*owner).get() }
+            func main() !void {
+                var owner = new Item(5)!;
+                (*owner).number++;
+                {
+                    var payload: ref Item = ref *owner;
+                    io.println(payload.get())!;
+                    io.println(readBox(owner))!;
+                }
+                io.println(owner.intoInner().get())!;
+                var items = new [2]i32([2]i32{8, 9})!;
+                io.println((*items)[0])!;
+                for item in *items { io.println(item)!; }
+                var callback = new Callback(identity)!;
+                io.println((*callback)(10))!;
+                for owner in Boxes() {
+                    io.println((*owner).get())!;
+                    break;
+                }
+            }
+        """, "6\n6\n6\n8\n8\n9\n10\n11\n", "-O2")
+        for name, body in {
+            "field": "var b = new Item(3)!; var x = b.number;",
+            "assignment": "var b = new Item(3)!; b.number = 4;",
+            "method": "var b = new Item(3)!; var x = b.get();",
+            "index": "var b = new [1]i32([1]i32{3})!; var x = b[0];",
+            "iterate": "var b = new [1]i32([1]i32{3})!; for x in b {}",
+            "borrow": "var b = new Item(3)!; var x: ref Item = b;",
+            "pattern": "var b = some(new Item(3)!); if let some(&x) = b {}",
+            "indirect_iteration_item": "for &item in Boxes() {}",
+            "call": "var b = new Callback(identity)!; var x = b(7);",
+        }.items():
+            with self.subTest(name=name):
+                entry = self.source(name + ".vqr", setup + "func main() !void { " + body + " }")
+                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                self.assertIn(b"explicit", diagnostic)
+
+    def test_v020_pattern_borrow_and_explicit_box_dereference(self):
+        self.hosted("""
+            func main() !void {
+                var input = some(new i32(40)!);
+                if let some(ref mut box) = input {
+                    ref mut value = *box;
+                    value++;
+                    io.println(value)!;
+                }
+                if let some(ref box) = input { io.println(*box)!; }
+                if let some(box) = move(input) { io.println(box.intoInner())!; }
+            }
+        """, "41\n41\n41\n")
+        for pattern in ("some(&x)", "some(ref mut &x)"):
+            with self.subTest(pattern=pattern):
+                source = self.source("legacy-pattern.vqr",
+                    "func bad(x: ?*i32) void { if let " + pattern + " = x {} }")
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"E110", diagnostic)
+
+    def test_v020_optional_member_access_does_not_dereference(self):
+        setup = """
+            class Item {
+                pub var number: i32;
+                pub func init(n: i32) : number(n) {}
+                pub const func get() i32 { number }
+            }
+        """
+        self.hosted(setup + """
+            func main() !void {
+                var item = Item(7);
+                var value = some(item);
+                io.println(value?.number.unwrap())!;
+                io.println(value?.get().unwrap())!;
+                var pointer = some(raw item);
+                if let some(p) = pointer { unsafe { io.println((*p).get())!; } }
+                var advanced = unsafe { pointer?.offset(0) }.unwrap();
+                unsafe { io.println((*advanced).get())!; }
+                var boxed = some(new Item(8)!);
+                if let some(ref owner) = boxed { io.println((*owner).get())!; }
+                var address = boxed?.asPtr().unwrap();
+                unsafe { io.println((*address).get())!; }
+            }
+        """, "7\n7\n7\n7\n8\n8\n")
+        for base in ("some(raw item)", "some(new Item(8)!)"):
+            for member in ("number", "get()"):
+                with self.subTest(base=base, member=member):
+                    entry = self.source("optional.vqr", setup + f"""
+                        func main() !void {{
+                            var item = Item(7);
+                            var indirect = {base};
+                            unsafe {{ var value = indirect?.{member}; }}
+                        }}
+                    """)
+                    diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                    self.assertIn(b"optional member access cannot implicitly dereference", diagnostic)
+
+    def test_v020_select_requires_explicit_dereference(self):
+        program = """
+            import (channel)
+            func main() !void {
+                writer, reader := channel.bounded<i32>(1)!;
+                writer.send(19)!;
+                var address = raw reader;
+                var received = unsafe { select {
+                    item := TARGET.recv() => item.unwrap(),
+                } }!;
+                io.println(received)!;
+            }
+        """
+        self.hosted(program.replace("TARGET", "(*address)"), "19\n", "-O2")
+        entry = self.source("indirect_select.vqr", "import (io)\n" + program.replace("TARGET", "address"))
+        diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+        self.assertIn(b"select endpoint requires explicit dereference", diagnostic)
+
+    def test_v020_parameter_modes_and_reference_sources(self):
+        source = self.source("modes.vqr", '''
+            package main;
+            import (io);
+
+            func add(value: i32) i32 { value++; value }
+            func inspect<T: Copyable + Movable>(value: in T) T { value }
+            func increment(value: mut i32) void { value++; }
+            func first(a: in i32, b: in i32) ref i32 from a { a }
+            func take(owner: move ^i32) i32 { owner.intoInner() }
+            func identity(x: in i32) ref i32 { x }
+
+            func main() !void {
+                var value = 10;
+                io.println(add(value))!;
+                io.println(inspect(value))!;
+                {
+                    ref mut alias = value;
+                    var update: func(mut i32) void = increment;
+                    update(alias);
+                    var inspectAgain: func(in i32) i32 = (x: in i32) i32 => x;
+                    io.println(inspectAgain(alias))!;
+                }
+                {
+                    var pick: func(left: in i32, right: in i32) ref i32 from left = first;
+                    var selected: ref i32 = pick(value, 2);
+                    var pointer: *const i32 = selected.toRaw();
+                    io.println(unsafe { *pointer })!;
+                }
+                io.println(*identity(42))!;
+                var pointer = raw value;
+                unsafe { increment(*pointer); }
+                var box = new i32(value)!;
+                increment(*box);
+                var consume: func(move ^i32) i32 = take;
+                io.println(consume(move(box)))!;
+                box = new i32(14)!;
+                io.println(take(move(box)))!;
+            }
+        ''')
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.process(VAQC, "build", optimization, "-g", source, "-o", "modes")
+                self.assertEqual(self.process("./modes").stdout, b"11\n10\n11\n11\n42\n13\n14\n")
+
+    def test_v020_rejects_invalid_argument_modes_and_borrows(self):
+        prefix = '''
+            func read(n: in i32) i32 { n }
+            func edit(n: mut i32) void { n++; }
+            func mixed(a: in i32, b: mut i32) void { b += a; }
+            func same(a: mut i32, b: mut i32) void { a++; b++; }
+            func identity(n: in i32) ref i32 { n }
+            func take(box: move ^i32) void {}
+        '''
+        cases = {
+            "temporary_mut": ("edit(1);", "borrow requires"),
+            "const_mut": ("const n = 1; edit(n);", "read-only"),
+            "shared_mut": ("var n = 1; var r = ref n; edit(r);", "no accessible overload"),
+            "implicit_pointer": ("var n = 1; var p = raw n; read(p);", "no accessible overload"),
+            "raw_access": ("var n = 1; var p = raw n; edit(*p);", "requires unsafe"),
+            "implicit_box": ("var b = new i32(1)!; edit(b);", "no accessible overload"),
+            "read_and_write": ("var n = 1; mixed(n, n);", "active borrow"),
+            "two_writes": ("var n = 1; same(n, n);", "active borrow"),
+            "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
+            "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
+            "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
+            "live_box_borrow": ("var b = new i32(1)!; var r = ref *b; b.intoInner();", "active borrow"),
+            "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
+            "exclusive_pattern": ("const n = some(1); if let some(ref mut r) = n {}", "writable storage"),
+            "temporary_pattern_escape": ("""
+                var base = 0;
+                var escaped: ref i32 = switch some(1) {
+                    some(ref r) => ref r,
+                    null => ref base,
+                };
+            """, "outlive its owner"),
+        }
+        for name, (body, message) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", prefix + "func f() !void { " + body + " }")
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+        source = self.source("bad_return.vqr", "func f() ref i32 { var n = 1; ref n }")
+        self.assertIn(b"borrow source", self.process(VAQC, "check", source, good=False).stderr)
+        source = self.source("bad_move.vqr", "func f(n: move i32) void {}")
+        self.assertIn(b"non-Copyable", self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_generic_call_infers_explicit_standalone_lambda(self):
+        self.hosted("""
+            func traced(value: i32) i32 { io.println(value) catch {}; value }
+            func run<F: Copyable>(left: i32, callback: F, right: i32) i32 {
+                callback(left + right)
+            }
+            func run(left: i32, callback: func(i64) i64, right: i32) i32 { 99 }
+            func through<T: Copyable>(callback: func(T) T, value: T) T { callback(value) }
+            func consuming<F: Copyable>(callback: F, value: move ^i32) i32 { callback(move(value)) }
+            func main() !void {
+                io.println(run(traced(2), (value: i32) i32 => traced(value * 2), traced(3)))!;
+                io.println(through((value: u16) u16 => value + 1u16, 7u16))!;
+                io.println(consuming((owner: move ^i32) i32 => owner.intoInner(), new i32(21)!))!;
+            }
+        """, "2\n3\n10\n10\n8\n21\n")
+        prelude = "func use<F: Copyable>(callback: F) i32 { 0 }\n"
+        for name, arg in {
+            "missing_parameter_type": "value => value + 1",
+            "missing_return_type": "(value: i32) => value + 1",
+            "capturing_environment": "[local](value: i32) i32 => local + value",
+        }.items():
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", prelude +
+                    "func main() i32 { var local = 3; use(" + arg + ") }")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"no accessible overload", result.stderr)
+
+    def test_v020_value_parameters_require_copyable_even_for_temporaries(self):
+        cases = {
+            "signature": "func f(x: ^i32) void {}",
+            "reference_value_signature": "func f(x: ref mut i32) void {}",
+            "generic_temporary": """
+                func f<T: Movable>(x: T) void {}
+                func caller() !void { f<^i32>(new i32(1)!); }
+            """,
+            "generic_explicit_move": """
+                func f<T: Movable>(x: T) void {}
+                func caller() !void { var box = new i32(1)!; f(move(box)); }
+            """,
+            "constructor": """
+                class Owner<T: Movable> {
+                    var payload: T;
+                    pub func init(value: T) : payload(move(value)) {}
+                }
+                func caller() !void { var x = Owner<^i32>(new i32(1)!); }
+            """,
+            "promoted_method": """
+                class Inner {
+                    pub const func use<T: Movable>(value: T) void {}
+                }
+                class Outer { pub embed Inner; pub func init() : Inner(Inner()) {} }
+                func caller() !void { var x = Outer(); x.use<^i32>(new i32(1)!); }
+            """,
+            "dynamic": """
+                interface Receiver { const func use<T: Movable>(value: T) void; }
+                func caller(receiver: in Receiver) !void { receiver.use<^i32>(new i32(1)!); }
+            """,
+            "deferred": """
+                func f<T: Movable>(x: T) void {}
+                func caller() !void { defer f<^i32>(new i32(1)!); }
+            """,
+            "function_type": "type Handler = func(^(i32, i32)) void;",
+            "recursive_function_type": """
+                class Item { var next: ^i32; var callback: Callback; }
+                type Callback = func(Item) void;
+            """,
+            "lambda": "func caller() void { var f = (value: ^i32) void => {}; }",
+            "closure": "func caller() void { var n = 1; var f = [n](value: ^i32) i32 => n; }",
+        }
+        for name, program in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", program)
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"Value parameter requires a Copyable type", error)
+
+    def test_v020_value_copy_and_explicit_borrow_move_modes_remain_distinct(self):
+        source = self.source("main.vqr", """
+            class Item { var callback: Callback; }
+            type Callback = func(Item) void;
+            func scalar<T: Copyable>(value: T) T { value }
+            func read(owner: in ^i32) i32 { *owner }
+            func edit(owner: mut ^i32, value: i32) void { *owner = value; }
+            func take(owner: move ^i32) i32 { owner.intoInner() }
+            interface Dispatcher { const func apply<T: Copyable>(value: T) T; }
+            class Dispatch {
+                #implements: Dispatcher
+                pub const func apply<U: Copyable>(value: U) U { value }
+            }
+            func dynamic(dispatch: *const Dispatcher) i32 { dispatch.apply(2) }
+            func main() !i32 {
+                var value = 1;
+                var r: ref i32 = ref value;
+                var borrowCopy: func(ref i32) i32 = (arg: ref i32) i32 => arg;
+                var owner = new i32(read(new i32(3)!) + borrowCopy(r))!;
+                var update: func(mut ^i32, i32) void = edit;
+                update(owner, scalar(5));
+                var consume: func(move ^i32) i32 = take;
+                var dispatch = Dispatch();
+                var sum = dynamic(raw dispatch) + consume(move(owner)) + consume(new i32(7)!);
+                sum - 14
+            }
+        """)
+        self.process(VAQC, "build", "-O2", source, "-o", "program")
+        self.process("./program")
+
+    def test_v020_consuming_captured_box_requires_moving_the_closure(self):
+        setup = """
+            var owner = new i32(9)!;
+            var take = [move(owner)]() i32 => owner.intoInner();
+        """
+        source = self.source("repeat.vqr", "func main() !void { " + setup + "take(); take(); }")
+        self.assertIn(b"closure must be consumed with move",
+                      self.process(VAQC, "check", source, good=False).stderr)
+        self.hosted("func main() !void { " + setup + """
+            io.println(move(take)())!;
+        }""", "9\n", "build", "-O2")
+        source = self.source("again.vqr", "func main() !void { " + setup +
+                             "move(take)(); move(take)(); }")
+        self.assertIn(b"not initialized", self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_if_let_and_labeled_loops(self):
+        self.hosted('''
+            func main() !void {
+                var n = 0;
+                outer: while n < 4 {
+                    n++;
+                    for i in 0..3 {
+                        if n == 2 { continue outer; }
+                        if n == 3 { break outer; }
+                        if let some(value) = some(n + i) { io.println(value)!; }
+                    }
+                }
+                var missing: ?i32 = null;
+                if let some(value) = missing { io.println(value)!; } else { io.println(n)!; }
+                var item = some(4);
+                if let some(ref mut value) = item { value++; }
+                if let some(ref value) = item { io.println(value)!; }
+                if let some(ref value) = some(6) {
+                    var saved = ref value;
+                    io.println(saved)!;
+                }
+            }
+        ''', "1\n2\n3\n3\n5\n6\n")
+
+    def test_v020_explicit_capture_modes(self):
+        self.hosted("""
+            func main() !void {
+                var count = 5;
+                var scale = 2;
+                {
+                    var first = [ref count, ref scale]() i32 => count * scale;
+                    var second = [ref count]() i32 => count + 1;
+                    var copy = first;
+                    io.println(first() + second() + copy())!;
+                    var borrowed = ref second;
+                    io.println(borrowed())!;
+                    io.println(count)!;
+                }
+                {
+                    var increment = [ref mut count, scale](by: i32) i32 => {
+                        count += by * scale;
+                        count
+                    };
+                    io.println(increment(3))!;
+                    var transferred = move(increment);
+                    io.println(transferred(2))!;
+                }
+                count++;
+                io.println(count)!;
+            }
+        """, "26\n6\n5\n11\n15\n16\n")
+
+    def test_v020_mixed_capture_permissions_follow_projections(self):
+        self.hosted("""
+            class Record {
+                pub var shared: i32;
+                pub var exclusive: i32;
+                pub var spare: i32;
+                pub func init() : shared(2), exclusive(4), spare(6) {}
+            }
+            func main() !void {
+                var record = Record();
+                var a = 10;
+                var d = new i32(20)!;
+                {
+                    ref b = record.shared;
+                    ref mut c = record.exclusive;
+                    var callback = [a, ref b, ref mut c, move(d)]() i32 => {
+                        c += b;
+                        a + c + *d
+                    };
+                    var anotherReader = [ref b]() i32 => b;
+                    io.println(record.shared + anotherReader())!;
+                    record.spare++;
+                    io.println(callback())!;
+                    var transferred = move(callback);
+                    io.println(transferred())!;
+                }
+                io.println(record.exclusive + record.spare)!;
+                var x = 2;
+                var y = 6;
+                {
+                    var callback = [ref mut x, ref mut y]() void => { x++; y *= 2; };
+                    callback();
+                }
+                io.println(x + y)!;
+            }
+        """, "4\n36\n38\n15\n15\n")
+
+    def test_v020_explicit_capture_rejections(self):
+        cases = {
+            "legacy": ("var n = 0; var f = [&n]() i32 => n;",
+                       b"legacy closure capture"),
+            "write_through_shared": ("var n = 0; var f = [ref n]() void => { n++; };",
+                                     b"assignment requires a writable location"),
+            "write_during_shared": ("var n = 0; var f = [ref n]() i32 => n; n++;",
+                                    b"access conflicts with active borrow"),
+            "read_during_exclusive": ("var n = 0; var f = [ref mut n]() void => { n++; }; var copy = n;",
+                                      b"access conflicts with active borrow"),
+            "overlap": ("var n = 0; var f = [ref n]() i32 => n; var g = [ref mut n]() i32 => n;",
+                        b"access conflicts with active borrow"),
+            "immutable_exclusive": ("const n = 1; var f = [ref mut n]() i32 => n;",
+                                    b"cannot borrow a read-only object mutably"),
+            "copy_exclusive": ("var n = 0; var f = [ref mut n]() i32 => n; var copy = f;",
+                               b"cannot copy"),
+            "escaping": ("var f = { var n = 0; [ref n]() i32 => n };",
+                         b"reference would outlive its owner"),
+            "escaping_environment": ("var n = 0; var f = { var g = [ref n]() i32 => n; ref g };",
+                                     b"reference would outlive its owner"),
+            "move_borrowed_environment": ("var n = 0; var f = [ref n]() i32 => n; "
+                                          "var alias = ref f; var moved = move(f);",
+                                          b"access conflicts with active borrow of 'f'"),
+            "raw_bypass": ("var n = 0; var f = [ref mut n]() *i32 => raw n;",
+                           b"use toRaw() to convert a safe reference"),
+            "raw_pointer_capture": ("var n = 0; var p = raw n; var f = [ref p]() i32 => *p;",
+                                    b"capture requires a place without untracked or nested borrows"),
+            "copy_owner": ("var owner = new i32(4)!; var f = [owner]() i32 => *owner;",
+                           b"copy capture requires a Copyable value"),
+            "same_place_mixed": ("var n = 0; ref part = n; var f = [ref part, ref mut n]() i32 => part + n;",
+                                 b"access conflicts with active borrow"),
+            "exclusive_alias_blocked": ("var n = 0; ref mut part = n; var x = 1; "
+                                         "var f = [ref x, ref mut part]() i32 => x + part; part++;",
+                                         b"access conflicts with active borrow"),
+            "second_origin_escapes": ("var outer = 1; var f = { var inner = 1; "
+                                      "[ref outer, ref mut inner]() i32 => outer + inner };",
+                                      b"reference would outlive its owner"),
+            "owned_raw_bypass": ("var n = 0; var p = raw n; var f = [ref n, p]() i32 => n + *p;",
+                                 b"owned captures in a scoped closure cannot carry untracked borrows"),
+            "carrier_projection_escapes": ("var n = 0; var f = [ref n]() i32 => n; "
+                                           "var alias = { var inner = (f, 1); ref inner.1 };",
+                                           b"cannot borrow a projection through a scoped closure carrier"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(f"{name}/main.vqr", "func run() !void { " + body + " }")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic, result.stderr, result.stderr.decode())
+
+    def test_v020_deferred_calls_capture_and_unwind(self):
+        program = """
+            class Probe {
+                var id: i32;
+                pub func init(id: i32) : id(id) {}
+                pub const func report() void { record(id); }
+                func deinit() void { record(id + 100); }
+            }
+            error Stop { Failure }
+            func record(value: i32) void { io.println(value) catch {}; }
+            func other(value: i32) void { record(value + 1000); }
+            func pair(left: i32, right: i32) void { record(left); record(right); }
+            func observe(value: i32) i32 { record(value); value }
+            func readBorrow(value: in i32) void { record(value); }
+            func consume(box: move ^i32) void { record(box.intoInner()); }
+            func failArgument() !i32 { Stop.Failure }
+            func pendingFailure() !void {
+                defer record(30);
+                defer record(failArgument()!);
+            }
+            func laterFailure() !void {
+                defer record(33);
+                var failed = failArgument()!;
+            }
+            func destroy(probe: move ^Probe, value: i32) void { record(value); }
+            func failedAfterMove() !void {
+                defer record(37);
+                var owned = new Probe(38)!;
+                defer destroy(move(owned), failArgument()!);
+            }
+            func optionalFailure() ?i32 {
+                defer record(35);
+                var missing: ?i32 = null;
+                missing?
+            }
+            func returnCase() i32 {
+                var first = Probe(1);
+                var value = 2;
+                defer record(observe(value));
+                value = 3;
+                var second = Probe(4);
+                defer record(5);
+                return observe(6);
+            }
+            func main() !void {
+                record(returnCase());
+                {
+                    var target: func(i32) void = record;
+                    defer target(7);
+                    target = other;
+                    var probe = Probe(8);
+                    defer probe.report();
+                    var box = new i32(9)!;
+                    defer consume(move(box));
+                    record(10);
+                }
+                var source = 11;
+                { defer readBorrow(source); }
+                source = 12;
+                record(source);
+                {
+                    defer pair(observe(13), observe(14));
+                    record(15);
+                }
+                pendingFailure() catch { record(31); };
+                laterFailure() catch { record(34); };
+                if optionalFailure() == null { record(36); }
+                failedAfterMove() catch { record(39); };
+                outer: for n in 0..4 {
+                    defer record(n + 40);
+                    for m in 0..1 {
+                        defer record(45);
+                        if n == 0 { continue outer; }
+                        if n == 2 { break outer; }
+                    }
+                    record(49);
+                }
+            }
+        """
+        expected = ("2\n6\n5\n104\n2\n101\n6\n10\n9\n8\n108\n7\n11\n12\n"
+                    "13\n14\n15\n13\n14\n30\n31\n33\n34\n35\n36\n138\n37\n39\n"
+                    "45\n40\n45\n49\n41\n45\n42\n")
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, expected, optimization)
+
+    def test_v020_deferred_call_diagnostics(self):
+        prefix = """
+            class Probe {
+                pub func init() {}
+                pub const func report() void {}
+                pub const func withArg(value: i32) void {}
+                func deinit() void {}
+            }
+            func record(x: i32) void {}
+            func read(x: in i32) void {}
+            func borrowProbe(x: in Probe) void {}
+            func mutate(x: mut i32) void {}
+            func mixed(x: (ref i32, str)) void {}
+            func fallible() !void {}
+            func value() i32 { 1 }
+        """
+        cases = {
+            "non_call": ("defer 1;", "defer requires a call"),
+            "missing_semicolon": ("defer record(1)", "expected ';'"),
+            "temporary": ("defer read(1);", "borrow from a temporary"),
+            "overwritten": ("var x = 1; defer read(x); x = 2;", "active borrow"),
+            "exclusive": ("var x = 1; defer mutate(x); record(x);", "active borrow"),
+            "moved": ("var x = Probe(); defer borrowProbe(x); var y = move(x);", "active borrow"),
+            "method_receiver": ("var x = Probe(); defer x.report(); var y = move(x);", "active borrow"),
+            "receiver_argument_replaces_owner": (
+                "var box = new Probe()!; defer (*box).withArg({ box = new Probe()!; 0 });",
+                "active borrow",
+            ),
+            "mixed_aggregate": (
+                'var x = 1; var pair: (ref i32, str) = (ref x, "view"); defer mixed(pair);',
+                "untracked borrows",
+            ),
+            "unhandled_error": ("defer fallible();", "defer requires a runtime void call"),
+            "non_void": ("defer value();", "defer requires a runtime void call"),
+        }
+        for name, (body, message) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", prefix + "func main() !void { " + body + " }")
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_deferred_blocks_capture_lexical_bindings(self):
+        program = """
+            error BlockError { Failed }
+            class Receiver {
+                var id: i32;
+                pub func init(id: i32) : id(id) {}
+                pub const func reportLater() void {
+                    defer { record(id); }
+                    record(61);
+                }
+            }
+            func record(value: i32) void { io.println(value) catch {}; }
+            func cleanup() !void { BlockError.Failed }
+            func formerExit() !i32 {
+                defer {
+                    cleanup() catch (reason) {
+                        if reason == BlockError.Failed { record(100); }
+                    };
+                }
+                return 101;
+            }
+            func preservedError() !void {
+                defer { cleanup() catch { record(102); }; }
+                cleanup()!;
+            }
+            func main() !void {
+                var outside = 7;
+                {
+                    defer {
+                        record(outside);
+                        var local = 3;
+                        defer { record(local); }
+                        for i in 0..4 {
+                            if i == 0 { continue; }
+                            if i == 2 { break; }
+                            record(40 + i);
+                        }
+                    }
+                    var outside = 8;
+                    record(outside);
+                }
+                var state = 1;
+                {
+                    defer { state += 3; }
+                    defer record(55);
+                    record(50);
+                }
+                record(state);
+                var free: i32;
+                {
+                    defer { var free = 10; record(free); }
+                    free = 9;
+                    record(free);
+                }
+                var receiver = Receiver(62);
+                receiver.reportLater();
+                record(formerExit()!);
+                preservedError() catch (reason) {
+                    if reason == BlockError.Failed { record(103); }
+                };
+            }
+        """
+        expected = "8\n7\n41\n3\n50\n55\n4\n9\n10\n61\n62\n100\n101\n102\n103\n"
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, expected, optimization)
+
+    def test_v020_deferred_block_rejects_escaping_control_and_invalid_captures(self):
+        prefix = """
+            error BlockError { Failed }
+            func cleanup() !void { BlockError.Failed }
+            func show(n: i32) void {}
+        """
+        cases = {
+            "returns": ("defer { return; }", "deferred cleanup cannot return"),
+            "loop_exit": ("for { defer { break; } break; }", "deferred cleanup cannot jump"),
+            "propagated_error": ("defer { cleanup()!; }", "deferred cleanup cannot propagate"),
+            "propagated_absence": (
+                "defer { var missing: ?i32 = null; var value = missing?; }",
+                "deferred cleanup cannot propagate",
+            ),
+            "ignored_error": ("defer { cleanup(); }", "unused error result"),
+            "bound_but_ignored_error": (
+                "defer { var unused = cleanup(); }",
+                "handle the error before binding",
+            ),
+            "empty_catch": ("defer { cleanup() catch {}; }", "empty catch discards"),
+            "write_after_read_capture": ("var x = 1; defer { show(x); } x = 2;", "active borrow"),
+            "read_after_write_capture": ("var x = 1; defer { x = 2; } show(x);", "active borrow"),
+            "uninitialized": ("var x: i32; defer { show(x); } x = 1;", "not initialized"),
+            "move_capture": (
+                "var box = new i32(1)!; defer { var moved = move(box); }",
+                "source cannot be moved",
+            ),
+            "deferred_raw": (
+                "var x = 1; var y = raw x; defer { unsafe { show(*y); } }",
+                "untracked borrows",
+            ),
+        }
+        for name, (body, message) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", prefix + "func main() !void { " + body + " }")
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_deferred_closures_keep_their_environment(self):
+        program = """
+            error Stop { Failure }
+            class Probe {
+                var id: i32;
+                pub func init(id: i32) : id(id) {}
+                func deinit() void { record(id + 100); }
+            }
+            func record(value: i32) void { io.println(value) catch {}; }
+            func failed() !i32 { Stop.Failure }
+            func abandon() !void {
+                var resource = new Probe(24)!;
+                var callback = [move(resource)] (value: i32) void => { record(value); };
+                defer move(callback)(failed()!);
+            }
+            func main() !void {
+                {
+                    var base = 20;
+                    var callback = [base] (amount: i32) void => { base += amount; record(base); };
+                    defer callback(2);
+                    base = 99;
+                    record(21);
+                }
+                {
+                    var owned = new i32(23)!;
+                    var consuming = [move(owned)] () void => { var box = move(owned); record(box.intoInner()); };
+                    defer move(consuming)();
+                    record(22);
+                }
+                abandon() catch { record(25); };
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "21\n22\n22\n23\n124\n25\n", optimization)
+
+        invalid = self.source("moved_callback.vqr", """
+            func main() void {
+                var number = 1;
+                var callback = [number] () void => { number++; };
+                defer callback();
+                var moved = move(callback);
+            }
+        """)
+        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", invalid, good=False).stderr)
+        invalid = self.source("mutable_callback_capture.vqr", """
+            func main() void {
+                var number = 1;
+                var callback = [number] () void => { number++; };
+                defer { callback(); }
+                callback();
+            }
+        """)
+        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", invalid, good=False).stderr)
+
+    def test_v020_defer_checked_reference_captures(self):
+        program = """
+            func log(value: i32) void { io.println(value) catch {}; }
+            class Record {
+                pub var left: i32;
+                pub var right: i32;
+                pub var spare: i32;
+                pub func init() : left(3), right(4), spare(5) {}
+                func deinit() void { log(100 + right); }
+            }
+            func main() void {
+                var record = Record();
+                {
+                    ref a = record.left;
+                    ref mut b = record.right;
+                    var shared = [ref a](amount: i32) void => { log(a + amount); };
+                    var exclusive = [ref a, ref mut b]() void => { b += a; log(b); };
+                    defer shared(1);
+                    defer shared(2);
+                    defer { exclusive(); }
+                    record.spare++;
+                    log(record.spare);
+                }
+                log(record.right);
+                {
+                    var direct = [ref mut record]() void => { record.right++; log(record.right); };
+                    defer direct();
+                }
+                {
+                    var separately = 20;
+                    var moved = [ref mut separately]() void => { separately++; log(separately); };
+                    defer move(moved)();
+                    log(19);
+                }
+            }
+        """
+        for level in ("-O0", "-O2"):
+            with self.subTest(level=level):
+                self.hosted(program, "6\n7\n5\n4\n7\n8\n19\n21\n108\n", level)
+
+    def test_v020_defer_checked_reference_capture_rejections(self):
+        prelude = "import (io); func log(value: i32) void { io.println(value) catch {}; }\n"
+        cases = {
+            "repeat_exclusive": ("var n = 1; var f = [ref mut n]() void => { n++; }; "
+                                 "defer f(); defer f();", "active borrow of 'f'"),
+            "call_exclusive_before_cleanup": ("var n = 1; var f = [ref mut n]() void => { n++; }; "
+                                              "defer f(); f();", "active borrow of 'f'"),
+            "call_after_deferred_block": ("var n = 1; var f = [ref mut n]() void => { n++; }; "
+                                          "defer { f(); } f();", "active borrow of 'f'"),
+            "move_shared": ("var n = 1; var f = [ref n]() void => log(n); "
+                            "defer f(); var g = move(f);", "active borrow of 'f'"),
+            "overlapping_argument": ("var n = 1; var f = [ref mut n](x: mut i32) void => { n++; x++; }; "
+                                     "defer f(n);", "active borrow of 'n'"),
+            "expired_capture": ("defer ({ var n = 1; [ref n]() void => log(n) })();", "outlive"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", prelude + "func main() void { " + body + " }")
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_closure_environment_mutation_preserves_shared_referents(self):
+        self.hosted("""
+            class View {
+                #borrowed: scoped
+                pub var number: ref i32;
+            }
+            func record(value: i32) void { io.println(value) catch {}; }
+            func main() void {
+                var referent = 10;
+                {
+                    var view = View{number: ref referent};
+                    var counter = 0;
+                    var first = [view, counter]() void => {
+                        counter++;
+                        record(*view.number + counter);
+                    };
+                    var second = first;
+                    first();
+                    defer first();
+                    defer { second(); }
+                }
+                referent++;
+                record(referent);
+            }
+        """, "11\n11\n12\n11\n")
+
+        invalid = self.source("closure_environment_reserved.vqr", """
+            class View {
+                #borrowed: scoped
+                pub var number: ref i32;
+            }
+            func main() void {
+                var referent = 1;
+                var view = View{number: ref referent};
+                var counter = 0;
+                var update = [view, counter]() void => { counter += *view.number; };
+                defer update();
+                update();
+            }
+        """)
+        self.assertIn(b"active borrow of 'update'", self.process(VAQC, "check", invalid, good=False).stderr)
+
+    def test_v020_return_borrow_sources_require_actual_borrow_modes(self):
+        self.hosted("""
+            import (opt);
+            type MaybeAlias = ?ref mut i32;
+            func borrowAlias(value: mut ?i32) !MaybeAlias { opt.asMutRef(value) }
+            func main() !void {
+                var number: ?i32 = some(41);
+                (*borrowAlias(number)!.unwrap())++;
+                io.println(number.unwrap())!;
+            }
+        """, "42\n")
+        cases = {
+            "value_ref": ("func f(value: ref i32) ref i32 { value }",
+                          "valid borrow source"),
+            "value_optional": ("func f(value: ?ref i32) ?ref i32 { value }",
+                               "valid borrow source"),
+            "value_explicit": ("func f(value: ref i32) ref i32 from value { value }",
+                               "valid borrow source"),
+            "move": ("func f(value: move ^i32) ref i32 { ref *value }", "valid borrow source"),
+            "function_value": ("type F = func(value: ref i32) ref i32 from value; func f(fn: F) void {}",
+                               "from must identify an in or mut parameter"),
+            "function_implicit": ("type F = func(ref i32) ref i32; func f(fn: F) void {}",
+                                  "requires an 'in' or 'mut' parameter"),
+            "readonly_wrapped": ("type MaybeAlias = ?ref mut i32; func f(value: in i32) !MaybeAlias { null }",
+                                 "requires a mutable source"),
+            "readonly_callable": ("type MaybeAlias = ?ref mut i32; "
+                                  "type F = func(value: in i32) !MaybeAlias from value; "
+                                  "func f(fn: F) void {}", "requires a mutable source"),
+            "readonly_self": ("class C { pub var n: i32; pub const func f() ?ref mut i32 from self { null } } "
+                              "func g(c: in C) void { c.f(); }", "requires a mutable source"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", "package main; " + body + " func main() void {}")
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_borrow_projections(self):
+        prelude = '''
+            class Pair {
+                pub var left: i32;
+                pub var right: i32;
+                pub func init() : left(1), right(2) {}
+            }
+            func adjust(a: mut i32, b: mut i32) void { a++; b += 10; }
+            func clear(pair: mut Pair) void { pair.left = 0; pair.right = 0; }
+        '''
+        self.hosted(prelude + '''
+            func main() !void {
+                var pair = Pair();
+                adjust(pair.left, pair.right);
+                {
+                    ref mut left = pair.left;
+                    pair.right++;
+                    left++;
+                }
+                io.println(pair.left)!;
+                io.println(pair.right)!;
+            }
+        ''', "3\n13\n")
+        for name, body in {
+            "same_field": "var p = Pair(); adjust(p.left, p.left);",
+            "whole_owner": "var p = Pair(); ref mut r = p.left; clear(p);",
+            "dynamic_indices": "var a = [2]i32{1, 2}; var i = 1; adjust(a[0], a[i]);",
+        }.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", prelude + "func f() void { " + body + " }")
+                self.assertIn(b"active borrow", self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_receiver_reservation_preserves_order_and_nested_reads(self):
+        source = self.source("receiver-order.vqr", """
+            package main;
+            import (coll, io);
+            var order: i32 = 0;
+            func step(expected: i32) i32 {
+                if order != expected { panic("incorrect operand evaluation order"); }
+                order++;
+                expected
+            }
+            interface Reader { const func readMore(extra: i32) i32; }
+            class Counter {
+                #implements: Reader
+                pub var value: i32;
+                pub func init() : value(4) {}
+                pub const func read() i32 { value }
+                pub const func readMore(extra: i32) i32 { value + extra }
+                pub func add(a: i32, b: i32) i32 { value += a + b; value }
+            }
+            func selectCounter(counter: mut Counter) ref mut Counter from counter {
+                step(0);
+                counter
+            }
+            func main() !void {
+                var counter = Counter();
+                io.println(selectCounter(counter).add(step(1), step(2)))!;
+                io.println(counter.add(counter.read(), if order == 3 { counter.read() } else { 0 }))!;
+                var reader: ref Reader = counter;
+                io.println(reader.readMore(reader.readMore(1)))!;
+                var data = coll.Vec<usize>();
+                data.push(999)!;
+                data.push(data.len())!;
+                data.push(data[1] + 2)!;
+                io.println(data.len())!;
+                io.println(*data.get(2).unwrap())!;
+            }
+        """)
+        for level in ("-O0", "-O2"):
+            with self.subTest(optimization=level):
+                self.process(VAQC, "build", level, source, "-o", "receiver-order")
+                self.assertEqual(self.process("./receiver-order").stdout, b"7\n21\n43\n3\n3\n")
+
+    def test_v020_receiver_reservation_rejects_invalidation_and_overlap(self):
+        prelude = """
+            package main;
+            class Item {
+                pub var tag: i32;
+                pub func init(n: i32) : tag(n) {}
+                pub const func read(extra: i32) i32 { tag + extra }
+                pub func write(extra: in i32) i32 { tag += extra; tag }
+            }
+            func consume(value: move ^Item) i32 {
+                var owned = value.intoInner();
+                owned.tag
+            }
+        """
+        cases = {
+            "replace_owner": "var box = new Item(1)!; (*box).read({ box = new Item(2)!; 0 });",
+            "move_owner": "var box = new Item(1)!; (*box).read(consume(move(box)));",
+            "overlapping_arg": "var item = Item(1); item.write(item.tag);",
+        }
+        for name, body in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", prelude + "func main() !void { " + body + " }")
+                self.assertIn(b"active borrow", self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_checked_readonly_view_contracts(self):
+        source = self.source("views.vqr", """
+            package main;
+            import (io);
+            func word(value: in string) str from value { value }
+            func bytes(value: in [3]u8) []const u8 from value { value[0..3] }
+            func wordAgain(value: in string) str from value {
+                if true { word(value) } else { value }
+            }
+            class Label {
+                var contents: string;
+                pub func init(value: string) : contents(move(value)) {}
+                pub const func text() str from self { contents }
+                pub const func bytes() []const u8 from self { contents.asBytes() }
+            }
+            func main() !void {
+                var message: string = "label";
+                var indirect: func(source: in string) str from source = wordAgain;
+                {
+                    var view = indirect(message);
+                    var forwarded = view;
+                    io.println(forwarded)!;
+                    io.println(view.asBytes()[1..4].len())!;
+                }
+                message = "another";
+                io.println(word(message).byteLen())!;
+                var letters = [3]u8{1, 2, 3};
+                {
+                    var tail = bytes(letters)[1..3];
+                    io.println(tail[0])!;
+                }
+                letters[1] = 4;
+                var label = Label("owned");
+                io.println(label.text())!;
+                io.println(label.bytes()[0])!;
+                io.println(Label("temporary").text().byteLen())!;
+            }
+        """)
+        for level in ("-O0", "-O2"):
+            with self.subTest(optimization=level):
+                self.process(VAQC, "build", level, source, "-o", "checked-view")
+                self.assertEqual(self.process("./checked-view").stdout,
+                                 b"label\n3\n7\n2\nowned\n111\n9\n")
+
+    def test_v020_checked_slice_reference_iteration(self):
+        self.hosted("""
+            func bytes(value: in [4]u8) []const u8 from value { value[0..4] }
+            func sum(view: in []const u8) u64 {
+                var total: u64 = 0;
+                for ref item in view {
+                    if item == 2 { continue; }
+                    var alias = ref item;
+                    total += u64(alias);
+                }
+                total
+            }
+            func main() !void {
+                var owner = [4]u8{1, 2, 3, 4};
+                {
+                    var view = bytes(owner);
+                    var count: u64 = 0;
+                    outer: for ref item in view {
+                        for ref other in view {
+                            if item == 3 { break outer; }
+                            count += u64(item) + u64(other);
+                        }
+                    }
+                    io.println(count)!;
+                    io.println(sum(view))!;
+                    var empty = view[2..2];
+                    io.println(sum(empty))!;
+                }
+                owner[0] = 8;
+                io.println(sum(bytes(owner)))!;
+            }
+        """, "32\n8\n0\n15\n")
+
+    def test_v020_checked_slice_reference_iteration_rejects_invalid_sources(self):
+        prelude = """
+            func bytes(value: in [4]u8) []const u8 from value { value[0..4] }
+        """
+        cases = {
+            "untracked": ("func f(value: []const u8) void { for ref x in value {} }",
+                          "checked readonly slice"),
+            "unnamed": ("func f(value: in [4]u8) void { for ref x in bytes(value) {} }",
+                        "requires a named"),
+            "exclusive": ("func f(value: in []const u8) void { for ref mut x in value {} }",
+                          "checked readonly slice with ref mut"),
+            "write_element": ("func f(value: in []const u8) void { for ref x in value { x++; } }",
+                              "writable"),
+            "return_element": ("func f(owner: in [4]u8) ref u8 from owner { var view = bytes(owner); "
+                               "for ref x in view { return ref x; } ref owner[0] }",
+                               "declared source"),
+            "owner_write": ("func f() void { var owner = [4]u8{1, 2, 3, 4}; var view = bytes(owner); "
+                            "for ref x in view { owner[0]++; } }", "active borrow"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", prelude + body)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
+
+    def test_v020_checked_view_rejects_unproven_origins_and_escapes(self):
+        prelude = """
+            package main;
+            func word(value: in string) str from value { value }
+            func bytes(value: in [3]u8) []const u8 from value { value[0..3] }
+            func untracked(value: str) str { value }
+        """
+        cases = {
+            "wrong_source": ("func bad(a: in string, b: in string) str from a { b }", "declared source"),
+            "literal": ('func bad(a: in string) str from a { "literal" }', "declared source"),
+            "raw_result": ("func bad(a: in i32) *const i32 from a { raw a }", "checked readonly view"),
+            "untracked_call": ('func bad(a: in string) str { untracked(word(a)) }', "untracked storage or call"),
+            "untracked_return": ('func bad(a: in string) str { word(a) }', "untracked storage or call"),
+            "replace_owner": ('func bad() void { var s: string = "first"; var v = word(s); s = "second"; }',
+                              "active borrow"),
+            "move_owner": ('func bad() void { var s: string = "first"; var v = word(s); var t = move(s); }',
+                           "active borrow"),
+            "replace_array": ('func bad() void { var a = [3]u8{0, 1, 2}; var v = bytes(a); a[0] = 3; }',
+                              "active borrow"),
+            "temporary": ('func bad() void { var v = word("temporary"); }', "borrow from a temporary"),
+            "block_local": ('func bad() void { var v = { var s: string = "local"; word(s) }; }',
+                            "outlive its owner"),
+            "aggregate": ('func bad(a: in string) void { var bad = (word(a), 1); }', "untracked storage or call"),
+            "assignment": ('func bad(a: in string) void { var v: str = "untracked"; v = word(a); }',
+                           "untracked storage or call"),
+            "optional": ('func bad(a: in string) ?str { some(word(a)) }', "untracked storage or call"),
+            "result": ('func bad(a: in string) !str { word(a) }', "untracked storage or call"),
+            "member": ('class Holder { pub var value: str; } '
+                       'func bad(a: in string) void { var h = Holder{value: word(a)}; }',
+                       "untracked storage or call"),
+            "enum": ('enum Holder { Text(str), } '
+                     'func bad(a: in string) void { var h = Holder.Text(word(a)); }',
+                     "untracked storage or call"),
+            "callback": ('func bad(a: in string) str { var f: func(str) str = untracked; f(word(a)) }',
+                         "untracked storage or call"),
+            "capture": ('func bad(a: in string) void { var v = word(a); var f = [v]() usize => v.byteLen(); }',
+                        "untracked storage or call"),
+            "raw_view": ('func bad(a: in string) void { var v = word(a); var p = raw v; }',
+                         "untracked storage or call"),
+            "mixed_branch": ('func bad(a: in string) void { var v = if true { word(a) } else { "literal" }; }',
+                             "checked and untracked views"),
+            "alternate_owner": ('func bad() void { var a: string = "A"; var b: string = "B"; '
+                                'var v = if true { word(a) } else { word(b) }; b = "replaced"; }',
+                                "active borrow"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_checked_view_consumers_are_scoped(self):
+        self.hosted("""
+            import (parse);
+            func borrowWord(value: in string) str from value { value }
+            func byteCount(value: in []const u8) usize { value.len() }
+            func measure(value: in str) usize { byteCount(value.asBytes()) }
+            func main() !void {
+                var truth: string = "true";
+                var fn: func(in str) usize = measure;
+                io.println(parse.parseBool(borrowWord(truth))!)!;
+                io.println(fn(borrowWord(truth)))!;
+                io.println(parse.parseBool("false")!)!;
+                io.println(fn(truth))!;
+            }
+        """, "true\n4\nfalse\n4\n")
+        prelude = """
+            package main;
+            func borrowWord(value: in string) str from value { value }
+            func legacy(value: str) str { value }
+            func count(view: in str, extra: usize) usize { view.byteLen() + extra }
+            func sink(view: in str) void {}
+        """
+        cases = {
+            "return": ("func bad(value: in str) str { value }", "untracked storage or call"),
+            "legacy": ("func bad(value: in str) str { legacy(value) }", "untracked storage or call"),
+            "forward": ("func bad(value: in str) str from value { value }", "borrow source"),
+            "callback": ("func bad() void { var fn: func(in str) str = (v: in str) str => v; }",
+                         "untracked storage or call"),
+            "mutate_source": ('func bad() void { var s: string = "truth"; '
+                              'count(s, { s = "other"; 0 }); }', "active borrow"),
+            "defer": ('func bad() void { var s: string = "truth"; var v = borrowWord(s); defer sink(v); }',
+                      "cannot be saved for deferred calls"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_run_single_file(self):
+        source = self.source("test run.vqr", '''
+            import (bufio, io)
+            func main() !i32 {
+                var scan = bufio.newScanner(io.stdin())!;
+                io.println(scan.readInt<i32>()!)!;
+                7
+            }
+        ''')
+        result = self.process(VAQC, "run", source, "--", "--any-program-argument",
+                              input=b"18\n", good=False)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (7, b"18\n", b""))
+        self.assertEqual(list(self.root.iterdir()), [source])
+        result = self.process(VAQC, "run", "--emit=obj", source, good=False)
+        self.assertIn(b"temporary host executable", result.stderr)
+
+    def test_dependency_manifest_preserves_other_links_and_build_outputs(self):
+        source = self.source("main.vqr", "func main() i32 { 0 }\n")
+        original = self.source("original.json", '{"existing":true}\n')
+        manifest = self.root / "dependencies.json"
+        os.link(original, manifest)
+        self.process(VAQC, "check", "--dependencies", manifest, source)
+        self.assertEqual(original.read_text(encoding="utf-8"), '{"existing":true}\n')
+        self.assertIn(str(source), json.loads(manifest.read_bytes())["files"])
+
+        unchanged = manifest.read_bytes()
+        result = self.process(VAQC, "build", "--dependencies", manifest, source,
+                              "-o", manifest, good=False)
+        self.assertIn(b"--dependencies must name a separate .json file", result.stderr)
+        self.assertEqual(manifest.read_bytes(), unchanged)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux runtime cache")
+    def test_runtime_cache_requires_a_protected_directory(self):
+        source = self.source("main.vqr", 'import (io)\nfunc main() !void { io.print("safe")!; }\n')
+        cache = self.root / "cache"
+        runtime = cache / "vaqrin/runtime"
+        runtime.mkdir(parents=True)
+        with patch.dict(os.environ, XDG_CACHE_HOME=str(cache)):
+            runtime.chmod(0o777)
+            first = self.process(VAQC, "build", "--timings", source, "-o", "program")
+            self.assertIn(b"io_posix.cpp uncached", first.stderr)
+            self.assertEqual(list(runtime.iterdir()), [])
+            runtime.chmod(0o700)
+            second = self.process(VAQC, "build", "--timings", source, "-o", "program")
+            self.assertIn(b"io_posix.cpp cache miss", second.stderr)
+            third = self.process(VAQC, "build", "--timings", source, "-o", "program")
+            self.assertIn(b"io_posix.cpp cache hit", third.stderr)
+            self.assertEqual(self.process("./program").stdout, b"safe")
+
+    @unittest.skipUnless(os.name == "posix", "Zed run task uses POSIX file locking")
+    def test_zed_rerun_verifies_successful_artifacts(self):
+        runner = self.root / ".zed/run.py"
+        runner.parent.mkdir()
+        shutil.copyfile(REPOSITORY / ".zed/run.py", runner)
+        build = self.root / "build/host"
+        build.mkdir(parents=True)
+        (build / "vaqc").symlink_to(VAQC)
+        source = self.source("main.vqr", "func main() i32 { 0 }\n")
+        arguments = (sys.executable, runner)
+        self.assertIn(b"building main.vqr", self.process(*arguments, "run", source).stderr)
+        self.assertIn(b"skipping compilation", self.process(*arguments, "run", source).stderr)
+        source.write_text("func main() i32 { 17 }\n", encoding="utf-8")
+        self.assertIn(b"reusing last successful", self.process(*arguments, "rerun", source).stderr)
+
+        program, = (build / "run").glob("*/program")
+        previous = program.with_name("previous")
+        program.rename(previous)
+        program.symlink_to(previous)
+        rejected = self.process(*arguments, "rerun", source, good=False)
+        self.assertIn(b"no verified successful build", rejected.stderr)
+        updated = self.process(*arguments, "run", source, good=False)
+        self.assertEqual(updated.returncode, 17, updated.stderr)
+        self.assertFalse(program.is_symlink())
+
     def test_shipped_packages_load_together(self):
         packages = sorted({source.parent.name for source in (REPOSITORY / "stdlib").glob("*/*.vqr")})
         program = self.source("packages.vqr", "import (" + ", ".join(packages) + ")\nfunc f() void {}")
@@ -116,8 +1374,8 @@ class Acceptance(CompilerCase):
             self.assertEqual(len(list(cache.glob("*.table"))), 4)
 
     def test_optimized_module_cache_reuses_verified_bitcode(self):
-        helper = self.source("math_data.vqr", "pub func square() i32 { 42 }")
-        source = self.source("main.vqr", "func main() i32 { math_data.square() }")
+        helper = self.source("math_data/values.vqr", "package math_data\npub func square() i32 { 42 }")
+        source = self.source("main.vqr", "import (math_data)\nfunc main() i32 { math_data.square() }")
         cache = self.root / "artifacts"
         with patch.dict(os.environ, VAQRIN_MODULE_CACHE=str(cache)):
             def build(expected, hit=False, level="-O2"):
@@ -140,7 +1398,7 @@ class Acceptance(CompilerCase):
             build(42, hit=True)
             build(42, level="-O1")
 
-            helper.write_text("pub func square() i32 { 19 }", encoding="utf-8")
+            helper.write_text("package math_data\npub func square() i32 { 19 }", encoding="utf-8")
             build(19)
             self.assertEqual(len(list(cache.glob("*.bc"))), 3)
 
@@ -239,7 +1497,7 @@ class Acceptance(CompilerCase):
             path = self.source(f"const{size}.vqr", f"const values: [{size}]u32 = [{size}]u32{{{values}}};")
             samples.append(timings(path))
         self.assertLess(samples[1], samples[0] * 3 + 200)
-        self.assertLess(timings(REPOSITORY / "examples/unicode-regex.vqr"), 6000)
+        self.assertLess(timings(REPOSITORY / "examples/stdlib/regex.vqr"), 6000)
 
     def test_git_and_registry_dependencies_build_offline(self):
         if not shutil.which("git"):
@@ -259,10 +1517,10 @@ class Acceptance(CompilerCase):
         indexed = repository("index-source", "offset", 2)
         project = self.root / "offline"
         entry = self.source("offline/main.vqr",
-                            "import (model, offset)\nfunc main() i32 { model.number() + offset.number() - 42 }")
+                            "package offline\nimport (model, offset)\nfunc main() i32 { model.number() + offset.number() - 42 }")
         self.source("offline/package.toml", f"""
             [build]
-            entry = "main.vqr"
+            entry = "offline::main"
             [registry]
             index = "index.json"
             [dependencies]
@@ -300,9 +1558,9 @@ class Acceptance(CompilerCase):
 
     def test_local_path_dependencies_and_lock(self):
         project = self.root / "app"
-        self.source("app/package.toml", '[build]\nentry = "main.vqr"\n'
+        self.source("app/package.toml", '[build]\nentry = "app::main"\n'
                     '[dependencies]\nmodels = { path = "../model-files" }\n')
-        main = self.source("app/main.vqr", "import (models)\nfunc main() i32 { models.answer() - 42 }")
+        main = self.source("app/main.vqr", "package app\nimport (models)\nfunc main() i32 { models.answer() - 42 }")
         self.source("model-files/package.toml", "[dependencies]\nbase = { path = '../base-files' }\n")
         self.source("model-files/models.vqr",
                     "package models\nimport (base)\npub func answer() i32 { base.answer() }")
@@ -332,7 +1590,7 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var tuple = ((1, 2), 3);
                 tuple.0.1 = 9;
-                var pointer: *const ((i32, i32), i32) = &tuple;
+                var pointer: *const ((i32, i32), i32) = raw tuple;
                 io.println(pointer.0.1)!;
                 var optional = some(tuple.0);
                 io.println(optional?.1.unwrap())!;
@@ -357,7 +1615,8 @@ class Acceptance(CompilerCase):
         source = self.source("root/main.vqr", '''
             package main
             import (geometry as g, io)
-            type Nested = !??i32;
+            type NestedOptional = ??i32;
+            type Nested = !NestedOptional;
             func id<T: Copyable>(x: T) T { x }
             func main() !void {
                 café := [_]i32{g.twice(3), id<i32>(4),};
@@ -366,7 +1625,7 @@ class Acceptance(CompilerCase):
                 for i, n in enumerate(café[:]) {
                     io.println(usize(n)! + i)!;
                 }
-                for (i := 0; i < 2; i++) { io.println(i)!; }
+                for i := 0; i < 2; i++ { io.println(i)!; }
                 io.println(value)!;
             }
         ''')
@@ -387,8 +1646,184 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", bad, good=False)
                 self.assertIn(diagnostic, result.stderr.decode())
 
+    def test_v020_raw_address_and_ampersand_operators(self):
+        self.hosted('''
+            func read(pointer: *const i32) i32 { unsafe { *pointer } }
+            func overwrite(pointer: *i32, value: i32) void { unsafe { *pointer = value; } }
+            func borrowed(value: in i32) i32 { read(value.toRaw()) }
+            func raw(value: i32) i32 { value }
+            func main() !void {
+                var numbers = [_]i32{2, 3};
+                const immutable = 6;
+                var writable: *i32 = raw (numbers)[1];
+                var readOnly: *const i32 = raw immutable;
+                overwrite(writable, 7);
+                io.println(read(raw numbers[1]))!;
+                io.println(read(readOnly))!;
+                io.println(borrowed(11))!;
+                var bits = 6 & 3;
+                bits &= 1;
+                if bits == 0 && raw(5) == 5 { io.println(bits)!; }
+            }
+        ''', "7\n6\n11\n0\n")
+        for code, diagnostic in (
+            ("func bad() void { var x = 0; var p = &x; }", "use 'raw place'"),
+            ("func bad(x: in i32) *const i32 { raw x }", "use toRaw()"),
+            ("func bad() *const i32 { raw (1) }", "existing storage location"),
+        ):
+            with self.subTest(code=code):
+                source = self.source("bad_raw.vqr", code)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr)
+
+    def test_v020_direct_wrapper_limit_and_alias_composition(self):
+        self.hosted('''
+            type NestedOptional = ??i32;
+            type DeepResult = !NestedOptional;
+            type NestedResult = !!i32;
+            type WrapperOnEitherSideOfPointer = !?*??i32;
+            type GroupedPair = !(?i32);
+
+            func mixed() GroupedPair { some(42) }
+            func bump() GroupedPair { mixed()!? + 1 }
+            func main() !void {
+                var nested: DeepResult = ok(some(some(40)));
+                var outside: ?!i32 = some(ok(41));
+                var errors: NestedResult = ok(ok(42));
+                io.println(nested!.unwrap().unwrap())!;
+                io.println(outside.unwrap()!)!;
+                io.println(errors!!)!;
+                io.println(bump()! ?? 0)!;
+            }
+        ''', "40\n41\n42\n43\n")
+
+        for code in [
+            *(f"type Bad = {outer}{middle}{inner}i32;"
+              for outer in "?!" for middle in "?!" for inner in "?!"),
+            "type Bad = ? ! ? i32;",
+            "type Bad = ?(!(?i32));",
+            "func bad(value: !??i32) void {}",
+            "func bad() void { var value: ?!!i32; }",
+            "type Bad = (?i32, !??i32);",
+            "type Bad = Box<!!?i32>;",
+        ]:
+            with self.subTest(code=code):
+                source = self.source("bad_wrapper.vqr", code)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"error[E110]", result.stderr)
+                self.assertIn(b"at most two consecutive type wrappers", result.stderr)
+
+        for code in (
+            *(f"func f(value: {outer}{inner}i32) void {{}}"
+              for outer in "?!" for inner in "?!"),
+            "func f() !(?i32) { null }",
+            "func f(value: [2]!?i32) void {}",
+            "interface I { func f() !?i32; }",
+            "class C { var field: (?i32, !?i32); }",
+            "class C { var field: Box<!?i32>; }",
+            "enum E { Variant(!?i32) }",
+            "type Callback = func(?(!i32)) !void;",
+            "type Callback = func() !?i32;",
+            "func f() void { var callback = (x: !?i32) i32 => 0; }",
+            "func f() void { var callback = () !?i32 => null; }",
+        ):
+            with self.subTest(code=code):
+                source = self.source("bad_signature.vqr", code)
+                for mode in ("check", "fmt"):
+                    result = self.process(VAQC, mode, source if mode == "check" else "-", good=False,
+                                          input=code.encode() if mode == "fmt" else None)
+                    self.assertIn(b"error[E110]", result.stderr)
+                    self.assertIn(b"use a named type alias for consecutive wrappers", result.stderr)
+
+    def test_v020_generic_wrapper_aliases_are_transparent(self):
+        self.source("wrappers/types.vqr", """
+            package wrappers
+            pub type LocalOptional<T> = ?T;
+            pub type View<T> = !LocalOptional<T>;
+            pub type Same<T> = View<T>;
+            pub type Cells<T, comptime N: usize> = [N]T;
+        """)
+        self.hosted("""
+            import (core, wrappers)
+            type Deep<T> = core.ResultOptional<core.OptionalResult<T>>;
+            type Layer<T> = ?T;
+            func peel<T: Copyable>(value: Layer<Layer<T>>) ?T { value? }
+            func infer<T: Copyable>(value: wrappers.Same<T>) ?T {
+                value catch null
+            }
+            func inferArray<T: Copyable, comptime N: usize>(cells: wrappers.Cells<T, N>) T {
+                cells[N-1]
+            }
+            func produce() core.ResultOptional<i32> { some(42) }
+            func main() !void {
+                var callback: func() wrappers.View<i32> = produce;
+                var lambda = () core.ResultOptional<i32> => some(7);
+                var deep: Deep<i32> = ok(some(some(ok(9))));
+                var fromCallback = callback();
+                var fromLambda = lambda();
+                io.println(infer(fromCallback) ?? 1)!;
+                io.println(infer(fromLambda) ?? 2)!;
+                var cells = [_]i32{3, 4};
+                io.println(inferArray(cells))!;
+                io.println(deep!.unwrap().unwrap()!)!;
+                var both: Layer<Layer<i32>> = some(some(8));
+                io.println(peel(both) ?? 0)!;
+            }
+        """, "42\n7\n4\n9\n8\n")
+
+        cycle = self.source("cycle.vqr", """
+            type A<T> = B<T>;
+            type B<T> = ?A<T>;
+            func invalid() void { var value: A<i32>; }
+        """)
+        self.assertIn(b"cyclic type alias", self.process(VAQC, "check", cycle, good=False).stderr)
+
+    def test_v020_integer_width_and_overflow(self):
+        for level in ("-O0", "-O2"):
+            with self.subTest(level=level):
+                self.hosted('''
+                    import (convert)
+                    func add(a: u8, b: u8) u8 { a + b }
+                    func run(a: i8, b: u8) !void {
+                        var total: u8 = add(b, 4);
+                        var inverted: u8 = ~b;
+                        var signed: i8 = -a;
+                        var wrap: u8 = b +% 250;
+                        var shifted: u8 = b << 1;
+                        var count: u8 = 8;
+                        var inferred: i32 = (1 << count) + 1;
+                        io.println(0 < 2 < total)!;
+                        io.println(total)!;
+                        io.println(inverted)!;
+                        io.println(signed)!;
+                        io.println(wrap)!;
+                        io.println(shifted)!;
+                        io.println(inferred)!;
+                        io.println(convert.truncBits<i8, u16>(u16(511)))!;
+                        io.println(convert.narrow<u8, u16>(u16(256)) catch u8(7))!;
+                    }
+                    func main() !void { run(-2, 8)!; }
+                ''', "true\n12\n247\n2\n2\n16\n257\n-1\n7\n", level)
+                for body in ("n += 1; n", "n + 1", "n << 1", "u8(0) - n"):
+                    with self.subTest(body=body):
+                        source = self.source("overflow.vqr", f"""
+                            func operation(n: u8) u8 {{ {body} }}
+                            func main() i32 {{ i32(operation(255)) }}
+                        """)
+                        self.process(VAQC, level, source, "-o", "overflow")
+                        result = self.process("./overflow", good=False)
+                        self.assertLess(result.returncode, 0)
+        mixed = self.source("mixed.vqr", "func add(a: u8, b: i16) i16 { a + b }")
+        self.assertIn(b"incompatible operands", self.process(VAQC, "check", mixed, good=False).stderr)
+        for operator in ("+|", "-|", "*|", "<<|", "+|=", "-|=", "*|=", "<<|="):
+            with self.subTest(operator=operator):
+                removed = self.source("removed.vqr", f"func f(n: u8) void {{ n {operator} 1; }}")
+                self.assertIn(b"saturating operators were removed",
+                              self.process(VAQC, "check", "--syntax-only", removed, good=False).stderr)
+
     def test_numerics_ctfe(self):
         self.hosted('''
+            import (num)
             comptime func add(n: usize) usize {
                 var s: usize = 0;
                 for i in usize(1)..=n { s += i; }
@@ -405,14 +1840,14 @@ class Acceptance(CompilerCase):
                 comptime const A: usize = 2;
                 comptime const B: usize = add(A);
                 a := [B]u8{4, 5, 6};
-                io.println(length(&a))!;
-                io.println(length<u8, (1 + 2)>(&a))!;
+                io.println(length(raw a))!;
+                io.println(length<u8, (1 + 2)>(raw a))!;
                 io.println(scale(2 + 3, 8))!;
                 io.println(add(5))!;
-                io.println(u8(250) + u8(10))!;
-                u := u8(250); u += 10;
+                io.println(u8(250) + u8(5))!;
+                u := u8(250); u +%= 10;
                 io.println(u)!;
-                io.println(u8(250) +| 10)!;
+                io.println(num.saturatingAdd(u8(250), u8(10)))!;
                 io.println(narrow(127)!)!;
                 io.println(narrow(128) catch i8(7))!;
                 io.println(typedRem(-2147483648, -1))!;
@@ -422,7 +1857,7 @@ class Acceptance(CompilerCase):
                 for n in u8(254)..=u8(255) { count++; }
                 io.println(count)!;
             }
-        ''', "10\n3\n3\n40\n15\n260\n4\n255\n127\n7\n0\n-1\ntrue\n2\n", "-O2")
+        ''', "10\n3\n3\n40\n15\n255\n4\n255\n127\n7\n0\n-1\ntrue\n2\n", "-O2")
         for expression in ["i32(2147483647) + 1", "i32(1) << -1", "typed(0)", "1 / 0"]:
             with self.subTest(expression=expression):
                 bad = self.source("bad.vqr", f'''
@@ -449,9 +1884,8 @@ class Acceptance(CompilerCase):
         self.hosted('''
             class Probe {
                 var number: i32;
-            public:
-                func init(n: i32) : number(n) {}
-                func deinit() void { io.println(number) catch {}; }
+                pub func init(n: i32) : number(n) {}
+                pub func deinit() void { io.println(number) catch {}; }
             }
             error Stop { Failure }
             func fail() !Probe { Stop.Failure }
@@ -473,18 +1907,17 @@ class Acceptance(CompilerCase):
         self.hosted('''
             class Probe {
                 var number: i32;
-            public:
-                func init(n: i32) : number(n) {}
-                func init() : self(10) {}
-                const func get() i32 { number }
-                func deinit() void { io.println(number) catch {}; }
+                pub func init(n: i32) : number(n) {}
+                pub func init() : self(10) {}
+                pub const func get() i32 { number }
+                pub func deinit() void { io.println(number) catch {}; }
             }
             enum Pair { None, Both(Probe, Probe) }
             func main() !void {
                 const sq: func(i32) i32 = n => n*n;
                 io.println(sq(5))!;
                 x := 1;
-                f := [&x](n: i32) i32 => { x += n; x };
+                f := [ref mut x](n: i32) i32 => { x += n; x };
                 io.println(f(8))!;
                 a := new Probe()!;
                 io.println(a.asPtr().get())!;
@@ -504,7 +1937,8 @@ class Acceptance(CompilerCase):
         self.hosted('''
             enum Item { Unit, Num(i32), }
             error Lookup { Unavailable }
-            func lookup(i: i32) !??Item {
+            type NestedItem = ??Item;
+            func lookup(i: i32) !NestedItem {
                 if i < 0 { return Lookup.Unavailable; }
                 if i == 0 { return null; }
                 if i == 1 { return some(null); }
@@ -563,30 +1997,99 @@ class Acceptance(CompilerCase):
                 io.println(it.next().unwrap() == '🙂')!;
                 var optional: ?i32 = 41;
                 var result: !i32 = 42;
-                io.println(core.isSome(&optional))!;
-                io.println(core.isOk(&result))!;
+                io.println(core.isSome(raw optional))!;
+                io.println(core.isOk(raw result))!;
                 io.println(core.unwrapOr<i32>(null, seven))!;
                 var box: core.Box<i32> = new i32(4)!;
                 io.println(*box.asPtr())!;
             }
         ''', "9\n0\n1\n2\n3\n2\n4\n6\n2\n1\n3\n5\n1\n2\n3\n10\ntrue\nfalse\n9\n3\ntrue\ntrue\ntrue\ntrue\ntrue\n7\n4\n")
 
+    def test_core_unwrap_or_copy_and_owned_fallback(self):
+        setup = """
+            import (core)
+            class Owner {
+                #copy: disabled
+                pub var id: i32;
+                pub func init(id: i32) : id(id) {}
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func ownerFallback() Owner { Owner(71) }
+            func neverOwnerFallback() Owner { panic("unexpected fallback") }
+        """
+        self.hosted(setup + """
+            class Counted {
+                #copy: enable
+                pub var id: i32;
+                pub func init(id: i32) : id(id) {}
+                pub const func copy() Self {
+                    io.println(50) catch {};
+                    Counted(id)
+                }
+            }
+            func forbidden() Counted { panic("unexpected copy fallback") }
+            func seven() i32 { 7 }
+            func main() !void {
+                var copy: ?Counted = some(Counted(11));
+                var got = core.unwrapOr(copy, forbidden);
+                io.println(got.id)!;
+                var original = move(copy).unwrap();
+                if original.id != 11 { panic("copy path consumed the caller"); }
+                var missing: ?i32 = null;
+                var scalarFallback: func() i32 = seven;
+                io.println(core.unwrapOr(missing, scalarFallback))!;
+
+                {
+                    var owned: ?Owner = some(Owner(61));
+                    var first = core.unwrapOrOwned(move(owned), neverOwnerFallback);
+                    if first.id != 61 { panic("lost original owner"); }
+                }
+                {
+                    var empty: ?Owner = null;
+                    var makeOwner: func() Owner = ownerFallback;
+                    var second = core.unwrapOrOwned(move(empty), makeOwner);
+                    if second.id != 71 { panic("wrong fallback owner"); }
+                }
+                {
+                    var temporary = core.unwrapOrOwned<Owner>(some(Owner(81)), neverOwnerFallback);
+                    if temporary.id != 81 { panic("did not accept fresh owner"); }
+                }
+            }
+        """, "50\n11\n7\n61\n71\n81\n", "-O2")
+        for label, statement, diagnostic in (
+            ("unchecked", "core.unwrapOr(owned, ownerFallback);", b"no accessible overload"),
+            ("missing_move", "core.unwrapOrOwned(owned, ownerFallback);",
+             b"move parameter requires move(object) or an owning temporary"),
+            ("copy_in_move", "core.unwrapOrOwned(move(copied), seven);",
+             b"move parameter requires an owning, movable, non-Copyable type"),
+            ("use_after_transfer", "core.unwrapOrOwned(move(owned), ownerFallback); owned.unwrap();",
+             b"not initialized"),
+        ):
+            with self.subTest(label=label):
+                source = self.source(label + ".vqr", "import (io)\n" + setup + """
+                    func seven() i32 { 7 }
+                    func main() void {
+                        var owned: ?Owner = some(Owner(63));
+                        var copied: ?i32 = some(31);
+                """ + statement + "\n}")
+                self.assertIn(diagnostic, self.process(VAQC, "check", source, good=False).stderr)
+
     def test_optional_payloads_and_collection_aliases(self):
         self.hosted('''
-            import (std/opt, coll, std/coll as seq, iter)
+            import (std/opt, coll, std/coll as seq, iter, core)
             func missing(x: i32) ?i32 { null }
             func positive(x: i32) ?i32 {
                 if x > 0 { return x; }
                 null
             }
-            func tag(x: ??i32) i32 {
+            func tag(x: core.NestedOptional<i32>) i32 {
                 switch x { null => 0, some(null) => 1, some(some(_)) => 2 }
             }
             func sequenceLen(v: *seq.Vec<?i32>) usize { v.len() }
             func main() !void {
                 var v = coll.Vec<?i32>();
                 v.push(null)!;
-                io.println(sequenceLen(&v))!;
+                io.println(sequenceLen(raw v))!;
                 var cursor = v.iter();
                 io.println(tag(cursor.next()))!;
                 io.println(tag(cursor.next()))!;
@@ -594,7 +2097,7 @@ class Acceptance(CompilerCase):
                 io.println(tag(v.pop()))!;
                 var nested = opt.map<i32, ?i32>(7, missing);
                 io.println(tag(nested))!;
-                io.println(opt.flatten<i32>(nested) ?? 9)!;
+                io.println(opt.flatten(nested) ?? 9)!;
                 io.println(opt.andThen<i32, i32>(7, missing) ?? 8)!;
                 var data = [_]i32{0, 3};
                 var mapped = iter.map<iter.SliceIter<i32>, i32, ?i32>(iter.iter(data[:]), positive);
@@ -634,7 +2137,7 @@ class Acceptance(CompilerCase):
                 io.println(text.equal(decoded, "é"))!;
                 var bad = [_]u8{0xed, 0xa0, 0x80};
                 var invalid = text.fromBytes(bad[:]);
-                io.println(core.isOk(&invalid))!;
+                io.println(core.isOk(raw invalid))!;
             }
         ''', "静态\n2\ntrue\n中🙂\ntrue\n7\nlatest\ntrue\nfalse\n", "-O2")
 
@@ -643,10 +2146,9 @@ class Acceptance(CompilerCase):
             import (coll)
             class Probe {
                 var id: i32;
-            public:
-                func init(id: i32) : id(id) {}
-                const func get() i32 { id }
-                func deinit() void { io.println(id + 100) catch {}; }
+                pub func init(id: i32) : id(id) {}
+                pub const func get() i32 { id }
+                pub func deinit() void { io.println(id + 100) catch {}; }
             }
             func main() !void {
                 var items = coll.Vec<Probe>();
@@ -669,22 +2171,21 @@ class Acceptance(CompilerCase):
             extern "C" func dropped(id: c_int) void;
             class Probe {
                 var id: i32;
-            public:
-                func init(id: i32) : id(id) {}
-                func deinit() void { unsafe { dropped(id); } }
+                pub func init(id: i32) : id(id) {}
+                pub func deinit() void { unsafe { dropped(id); } }
             }
             func check() !i32 {
                 var vec = coll.Vec<Probe>();
                 for id in 1..=4 { vec.push(Probe(id))!; }
                 unsafe { fail_next(); }
                 var push = vec.push(Probe(99));
-                if core.isOk(&push) || vec.len() != 4 { return 1; }
+                if core.isOk(raw push) || vec.len() != 4 { return 1; }
 
                 var builder = text.StringBuilder();
                 builder.append("持久")!;
                 unsafe { fail_next(); }
                 var failed = builder.build();
-                if core.isOk(&failed) { return 2; }
+                if core.isOk(raw failed) { return 2; }
                 var value = builder.build()!;
                 var copied = value;
                 value = "";
@@ -761,7 +2262,7 @@ class Acceptance(CompilerCase):
             export "C" func allocate_explicit() c_int {
                 var backing = mem.zeroedBytes<64>();
                 var allocator = mem.FixedBufferAllocator(backing[:]);
-                var v = coll.Vec<u8>.withAllocator(&allocator);
+                var v = coll.Vec<u8>.withAllocator(unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
                 v.push(19) catch { return 3; };
                 v.push(10) catch { return 4; };
                 i32(v[0]) + i32(v[1])
@@ -957,57 +2458,408 @@ class Acceptance(CompilerCase):
         self.process("arm-none-eabi-objcopy", "-O", "binary", "firmware.elf", "firmware.bin")
         self.assertGreater((self.root / "firmware.bin").stat().st_size, 236)
 
-    def test_file_entries_and_discovery(self):
-        a = self.source("a.vqr", "func main() i32 { twice(solve()) } func solve() i32 { 5 }")
-        b = self.source("b.vqr", "func main() !i32 { 22 } func solve() i32 { 99 }")
-        self.source("helpers.vqr", "func twice(n: i32) i32 { n * 2 }")
-        self.source("unfinished.vqr", "func unfinished() i32 { @; }")
+    def test_v020_explicit_files_do_not_discover_anonymous_siblings(self):
+        program = self.source("program.vqr", "func main() i32 { 13 }")
+        helper = self.source("helpers.vqr", "pub func twice(n: i32) i32 { n * 2 }")
+        other = self.source("other.vqr", "func main() i32 { 22 }")
         self.source("build/ignored.vqr", "func main() void {}")
-        def status(code, *inputs):
-            self.process(VAQC, "build", *inputs, "-o", "app")
-            self.assertEqual(self.process("./app", good=code == 0).returncode, code)
-            symbols = self.process("llvm-nm", "--defined-only", "app").stdout.splitlines()
-            self.assertEqual(sum(line.endswith(b" T main") for line in symbols), 1)
-        status(10, a)
-        status(22, b)
-        error = self.process(VAQC, self.root, good=False).stderr
-        for filename in (b"a.vqr", b"b.vqr"):
-            self.assertIn(filename, error)
-        self.assertNotIn(b"ignored.vqr", error)
-        self.source("package.toml", "[package]\nname = 'test'\n[build]\nentry = 'a.vqr' # default\n")
-        status(10, self.root)
-        status(22, self.root, "--entry", "b.vqr")
-        status(22, a, b, "--entry", b)
-        self.assertIn(b"explicitly listed", self.process(VAQC, a, "--entry", b, good=False).stderr)
-        self.assertIn(b"inside", self.process(VAQC, self.root, "--entry", "../outside.vqr", good=False).stderr)
-        c = self.source("c.vqr", "func main() i32 { solve() }")
-        self.assertIn(b"ambiguous declaration", self.process(VAQC, c, good=False).stderr)
-        c.write_text("func main() i32 { b.solve() }")
-        status(99, c)
-        a.write_text("package demo func main() i32 { shared() }")
-        b.write_text("package demo func shared() i32 { 17 } func main() void {}")
-        status(17, a)
-        status(17, a, b, "--entry", a)
-        c.write_text("func main() i32 { shared() }")
-        self.assertIn(b"shared", self.process(VAQC, c, good=False).stderr)
+        self.assertEqual(self.process(VAQC, "run", program, good=False).returncode, 13)
+        result = self.process(VAQC, "build", self.root, good=False)
+        for filename in (b"program.vqr", b"other.vqr"):
+            self.assertIn(filename, result.stderr)
+        self.assertNotIn(b"ignored.vqr", result.stderr)
+        self.assertIn(b"directory build and package::main",
+                      self.process(VAQC, "build", program, other, "--entry", other, good=False).stderr)
+        for expr in ("twice(5)", "helpers.twice(5)"):
+            with self.subTest(expr=expr):
+                program.write_text(f"func main() i32 {{ {expr} }}", encoding="utf-8")
+                self.process(VAQC, "check", program, good=False)
+                self.process(VAQC, "check", program, helper, good=False)
 
-    def test_file_imports_and_recursive_entry(self):
-        entry = self.source("src/root.vqr", 'import ("lib/helper-tools.vqr" as h, "lib/./helper-tools.vqr" as j) '
+        program.write_text("package demo; func main() i32 { twice(5) }", encoding="utf-8")
+        helper.write_text("package demo; func twice(n: i32) i32 { n * 2 }", encoding="utf-8")
+        self.assertEqual(self.process(VAQC, "run", program, good=False).returncode, 10)
+        program.write_text("package demo; func main() i32 { helpers.twice(5) }", encoding="utf-8")
+        self.process(VAQC, "check", program, good=False)
+
+    def test_v020_named_package_entry(self):
+        self.source("a/main.vqr", "package alpha; func main() i32 { answer() }")
+        self.source("a/shared.vqr", "package alpha; func answer() i32 { 13 }")
+        self.source("b/main.vqr", "package beta; func main() i32 { 27 }")
+        self.process(VAQC, "build", self.root, "--entry", "beta::main", "-o", "app")
+        self.assertEqual(self.process("./app", good=False).returncode, 27)
+        self.source("package.toml", "[package]\nname = 'project'\n[build]\nentry = 'alpha::main'\n")
+        self.process(VAQC, "build", self.root, "-o", "app")
+        self.assertEqual(self.process("./app", good=False).returncode, 13)
+        self.assertIn(b"package::main", self.process(
+            VAQC, "build", self.root, "--entry", "a/main.vqr", good=False).stderr)
+        missing = self.process(VAQC, "build", self.root, "--entry", "missing::main", good=False)
+        self.assertIn(b"no main in package missing", missing.stderr)
+        self.source("a/second.vqr", "package alpha; func main() void {}")
+        duplicate = self.process(VAQC, "build", self.root, "--entry", "alpha::main", good=False)
+        self.assertIn(b"multiple main files in package alpha", duplicate.stderr)
+        self.source("package.toml", "[build]\nentry = 'a/main.vqr'\n")
+        self.assertIn(b"package::main", self.process(VAQC, "build", self.root, good=False).stderr)
+
+    def test_v020_catch_binding_tail_and_function_return(self):
+        self.hosted("""
+            error Failure { Missing, Broken }
+            func read(fail: bool) !i32 {
+                if fail { return Failure.Missing; }
+                5
+            }
+            func fallback(fail: bool) i32 {
+                var ran = false;
+                value := read(fail) catch (reason) {
+                    ran = true;
+                    if reason == Failure.Missing { 40 } else { 90 }
+                };
+                if ran { value + 2 } else { value + 1 }
+            }
+            func early(fail: bool) i32 {
+                value := read(fail) catch (reason) {
+                    if reason == Failure.Missing { return 41; }
+                    13
+                };
+                value + 1
+            }
+            func shadow() i32 {
+                reason := 7;
+                value := read(true) catch (reason) {
+                    if reason == Failure.Missing { 9 } else { 0 }
+                };
+                reason + value
+            }
+            func forward() !i32 {
+                var value = read(true) catch (reason) { return reason; };
+                value + 100
+            }
+            func main() !void {
+                for result in [_]i32{fallback(false), fallback(true), early(false), early(true), shadow()} {
+                    io.println(result)!;
+                }
+                io.println(forward() catch (reason) {
+                    if reason == Failure.Missing { 11 } else { 0 }
+                })!;
+            }
+        """, "6\n42\n6\n41\n16\n11\n")
+
+        source = self.source("catch-leak.vqr", """
+            error Failure { Missing }
+            func read() !i32 { Failure.Missing }
+            func main() i32 {
+                value := read() catch (onlyInHandler) { 0 };
+                if onlyInHandler == Failure.Missing { 1 } else { value }
+            }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"unknown value 'onlyInHandler'", result.stderr)
+
+    def test_v020_if_branches_are_blocks(self):
+        for body, diagnostic in (
+            ("if (true) 7 else 0", "if branch must be a block"),
+            ("if (true) { 7 } else 0", "else branch must be a block"),
+            ("if (true) 7 else { 0 }", "if branch must be a block"),
+        ):
+            with self.subTest(body=body):
+                entry = self.source("removed-if.vqr", f"func main() i32 {{ {body} }}")
+                result = self.process(VAQC, "check", "--syntax-only", entry, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr)
+
+        self.source("helper/values.vqr", "package helper; pub func value() i32 { 4 }")
+        for package_suffix, import_suffix in (("", ";"), (";", ""), ("", "")):
+            with self.subTest(package_suffix=package_suffix, import_suffix=import_suffix):
+                entry = self.source("main.vqr", f"""
+                    package app{package_suffix}
+                    import (helper){import_suffix}
+                    func choose(n: i32) i32 {{
+                        if (n < 0) {{
+                            magnitude := 0 - n;
+                            magnitude + 1
+                        }} else if (n == 0) {{
+                            2
+                        }} else {{
+                            helper.value()
+                        }}
+                    }}
+                    func main() i32 {{ choose(-3) + choose(0) + choose(7) }}
+                """)
+                self.assertEqual(self.process(VAQC, "run", entry, good=False).returncode, 10)
+
+    def test_v020_reference_iteration_tracks_array_and_iteration_scope(self):
+        self.hosted("""
+            func main() !void {
+                values := [_]i32{1, 2, 3};
+                increments := [_]i32{10, 20};
+                outer: for ref mut value in values {
+                    for ref increment in increments {
+                        if increment == 10 { value++; continue; }
+                        if value == 3 { continue outer; }
+                        value += increment;
+                    }
+                }
+                sum := 0;
+                for ref left in values {
+                    for ref right in values { sum += left + right; }
+                }
+                io.println(sum)!;
+                values[0] = 1;
+                io.println(values[0])!;
+
+                var owners = [_]^i32{new i32(6)!};
+                for ref mut box in owners { *box += 1; }
+                io.println(*owners[0])!;
+            }
+        """, "294\n1\n7\n")
+
+        cases = (
+            ("for ref item in [_]i32{1} {}", "named, owned fixed array"),
+            ("for ref item in (0..2) {}", "named, owned fixed array"),
+            ("var view = values[:]; for ref item in view {}", "fixed array without borrowed elements"),
+            ("var views = [_][]i32{values[:]}; for ref item in views {}", "fixed array without borrowed elements"),
+            ("var iter = RawItems(); for ref item in iter {}", "fixed array without borrowed elements"),
+            ("const fixed = [_]i32{1}; for ref mut item in fixed {}", "read-only array"),
+            ("for ref item in values { item++; }", "writable"),
+            ("for ref item in values { values[0]++; }", "conflicts with active borrow"),
+            ("for ref mut item in values { values[0]++; }", "conflicts with active borrow"),
+            ("for ref mut item in values { for ref other in values {} }", "conflicts with active borrow"),
+            ("var saved: ?ref i32 = null; for ref item in values { saved = some(ref item); }",
+             "assignment cannot replace reference storage"),
+            ("for ref item in values { var callback = [ref item](argument: in i32) ref i32 => item; }",
+             "returned reference must borrow from its declared source"),
+        )
+        for code, diagnostic in cases:
+            with self.subTest(code=code):
+                source = self.source("ref-iteration-bad.vqr", f"""
+                    class RawItems {{
+                        pub func init() {{}}
+                        pub func next() ?*i32 {{ null }}
+                    }}
+                    func f() void {{ values := [_]i32{{1, 2}}; {code} }}
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
+
+    def test_v020_reference_iteration_reborrows_owned_array_alias(self):
+        self.hosted("""
+            func main() !void {
+                var owner = [3]i32{1, 2, 3};
+                {
+                    ref mut outer = owner;
+                    ref mut inner = outer;
+                    for ref mut item in inner {
+                        var start = item;
+                        defer { item++; }
+                        if start == 1 { continue; }
+                        if start == 2 { break; }
+                    }
+                }
+                io.println(owner[0] + owner[1] + owner[2])!;
+                {
+                    ref alias = owner;
+                    var total = 0;
+                    for ref item in alias { total += item; }
+                    io.println(total)!;
+                }
+                owner[2] = 5;
+                io.println(owner[2])!;
+            }
+        """, "8\n8\n5\n")
+
+        cases = {
+            "parameter": ("func check(values: mut [2]i32) void { for ref mut item in values {} }",
+                          "requires a proven owned local fixed array"),
+            "readonly": ("func check() void { var values = [2]i32{1, 2}; "
+                         "ref alias = values; for ref mut item in alias {} }", "read-only array"),
+            "alias_access": ("func check() void { var values = [2]i32{1, 2}; "
+                             "ref mut alias = values; for ref mut item in alias { alias[0]++; } }",
+                             "conflicts with active borrow"),
+            "owner_access": ("func check() void { var values = [2]i32{1, 2}; "
+                             "ref mut alias = values; for ref mut item in alias { var n = values[0]; } }",
+                             "conflicts with active borrow"),
+            "callback_escape": ("func check() void { var values = [2]i32{1, 2}; "
+                                "ref alias = values; for ref item in alias { "
+                                "var callback = [ref item](input: in i32) ref i32 => item; } }",
+                                "returned reference must borrow from its declared source"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_iteration_requires_explicit_reference_binding(self):
+        for header in ("for &item in items", "for index, &item in enumerate(items)",
+                       "for &first, second in items"):
+            with self.subTest(header=header):
+                source = self.source("legacy-iteration.vqr",
+                    "func f() void { var items = [2]i32{1, 2}; " + header + " {} }")
+                stderr = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"error[E110]: legacy '&' iteration binding", stderr)
+        self.hosted("""
+            func main() !void {
+                var items = [2]i32{5, 7};
+                for ref mut item in items { item += 1; }
+                for index, value in enumerate(items) {
+                    io.println(value & i32(index + 6)!)!;
+                }
+            }
+        """, "6\n0\n")
+
+    def test_v020_loop_headers_require_canonical_spelling(self):
+        for header, diagnostic in (
+            ("for i < 3", "use while for a condition-only loop"),
+            ("for (i < 3)", "omit parentheses around the for header"),
+            ("for (j in 0..3)", "omit parentheses around the for header"),
+            ("for (i = 0; i < 3; i++)", "omit parentheses around the for header"),
+            ("while (i < 3)", "omit parentheses around the while header"),
+        ):
+            with self.subTest(header=header):
+                source = self.source("removed-loop.vqr", f"func main() void {{ i := 0; {header} {{ break; }} }}")
+                result = self.process(VAQC, "check", "--syntax-only", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr)
+
+        self.hosted("""
+            func main() !void {
+                total := 0;
+                for i in (0..3) { total += i; }
+                for i := (1 + 1); i > 0; i-- { total += i; }
+                outer: while (total + 1) < 10 {
+                    for {
+                        total++;
+                        if total == 8 { continue outer; }
+                        if total == 9 { break outer; }
+                        break;
+                    }
+                }
+                if let some(number) = some(total) { io.println(number)!; }
+            }
+        """, "9\n")
+
+    def test_v020_empty_class_construction_uses_call_syntax(self):
+        self.hosted("""
+            class Marker {}
+            class Explicit {
+                var id: i32;
+                pub func init(a, b: i32) : id(a * 10 + b) {}
+                pub const func value() i32 { id }
+            }
+            func next(counter: mut i32) i32 { counter++; counter }
+            func construct(marker: in Marker) i32 {
+                counter := 0;
+                var value = Explicit(next(counter), next(counter));
+                value.value()
+            }
+            func main() !void {
+                var empty = Marker();
+                io.println(construct(empty))!;
+                var emptyArray = [0]Marker{};
+                var tuple = (emptyArray.len(), 42);
+                io.println(tuple.1)!;
+            }
+        """, "12\n42\n")
+
+        for declaration, call, diagnostic in (
+            ("class Empty {}", "Empty{}", "empty brace construction uses T()"),
+            ("class Empty {}", "Empty(1)", "class has no matching constructor"),
+            ("class Hidden { func init() {} }", "Hidden()", "no accessible overload"),
+            ("class Fielded { pub var id: i32 = 7; }", "Fielded{}", "empty brace construction uses T()"),
+            ("class Fielded { pub var id: i32 = 7; }", "Fielded()", "class has no matching constructor"),
+        ):
+            with self.subTest(call=call):
+                source = self.source("construct.vqr", f"{declaration} func f() void {{ var item = {call}; }}")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
+
+    def test_v020_local_reference_bindings_are_explicit(self):
+        for binding in (
+            "var &loan = raw number;",
+            "var &loan: i32 = raw number;",
+            "&loan := raw number;",
+            "key, &loan := (7, raw number);",
+            "&loan, key := (raw number, 7);",
+        ):
+            with self.subTest(binding=binding):
+                source = self.source("legacy-binding.vqr", f"func f() void {{ number := 4; {binding} }}")
+                result = self.process(VAQC, "check", "--syntax-only", source, good=False)
+                self.assertIn(b"legacy reference binding", result.stderr)
+
+        for body, diagnostic in (
+            ("ref mut loan = *new i32(4)!; loan", "borrow from a temporary cannot escape"),
+            ("owner := new i32(4)!; ref loan = *owner; next := move(owner); loan",
+             "access conflicts with active borrow"),
+        ):
+            source = self.source("bad-borrow.vqr", f"func f() !i32 {{ {body} }}")
+            result = self.process(VAQC, "check", source, good=False)
+            self.assertIn(diagnostic.encode(), result.stderr)
+
+        self.hosted("""
+            func main() !void {
+                key, owner := (7, new i32(34)!);
+                {
+                    ref mut value = *owner;
+                    value++;
+                }
+                ref value = *owner;
+                io.println(key + value)!;
+            }
+        """, "42\n")
+
+    def test_v020_safe_reference_types_use_ref(self):
+        for spelling in ("&i32", "&const i32", "&mut i32", "?&i32", "&&i32"):
+            with self.subTest(spelling=spelling):
+                source = self.source("legacy-type.vqr", f"type Legacy = {spelling};")
+                result = self.process(VAQC, "check", "--syntax-only", source, good=False)
+                self.assertIn(b"legacy reference type; use 'ref T' or 'ref mut T'", result.stderr)
+
+        source = self.source("ref-types.vqr", """
+            func read(value: ref i32) i32 { value }
+            func bump(value: mut i32) void { value++; }
+            func main() i32 {
+                number := 4;
+                {
+                    ref mut cursor = number;
+                    bump(cursor);
+                }
+                var loan: ref i32 = ref number;
+                read(loan) + (7 & 3)
+            }
+        """)
+        self.assertEqual(self.process(VAQC, "run", source, good=False).returncode, 8)
+
+    def test_v020_removed_access_and_borrow_syntax(self):
+        for code, diagnostic in (
+            ("class C { public: func next() i32 { 1 } }", b"use 'pub'"),
+            ("class C { private: var n: i32; }", b"private by default"),
+            ("#return_borrow: x\nfunc f(x: in i32) ref i32 { x }", b"'from name'"),
+            ("type F = func(ref i32) borrow(1) ref i32;", b"'from name'"),
+            ("func f(x: in &const i32) void {}", b"write the data type"),
+            ("func f<T: Copyable & Movable>(x: T) void {}", b"use '+'"),
+        ):
+            with self.subTest(code=code):
+                source = self.source("removed.vqr", code)
+                self.assertIn(diagnostic, self.process(VAQC, "check", "--syntax-only", source, good=False).stderr)
+
+    def test_v020_logical_imports_and_same_package_recursion(self):
+        entry = self.source("src/root.vqr",
+                            "package src; import (src/lib/helpers as h, src/lib/helpers as j) "
                             "func main() i32 { h.answer() + j.answer() }")
-        dep = self.source("src/lib/helper-tools.vqr", "pub func answer() i32 { secret() } func secret() i32 { 3 }")
-        self.process(VAQC, self.root, "-o", "app")
+        dep = self.source("src/lib/helpers/helper-tools.vqr",
+                          "package helpers; pub func answer() i32 { secret() } func secret() i32 { 3 }")
+        self.process(VAQC, "build", self.root, "-o", "app")
         self.assertEqual(self.process("./app", good=False).returncode, 6)
-        entry.write_text('import ("lib/helper-tools.vqr" as h) func main() i32 { h.secret() }')
-        self.assertIn(b"private", self.process(VAQC, entry, good=False).stderr)
-        dep.write_text("package demo pub func secret() i32 { 3 }")
-        self.assertIn(b"logical import", self.process(VAQC, entry, good=False).stderr)
-        dep.write_text('import ("../root.vqr" as root) pub func secret() i32 { 3 }')
-        self.assertIn(b"cyclic", self.process(VAQC, entry, good=False).stderr)
-        entry.write_text("func main() i32 { even(4) }")
-        self.source("src/e.vqr", "func even(n: i32) i32 { if (n == 0) 1 else odd(n-1) }")
-        self.source("src/o.vqr", "func odd(n: i32) i32 { if (n == 0) 0 else even(n-1) }")
-        self.process(VAQC, entry, "-o", "app")
-        self.assertEqual(self.process("./app", good=False).returncode, 1)
+        entry.write_text("package src; import (src/lib/helpers as h) func main() i32 { h.secret() }")
+        self.assertIn(b"private", self.process(VAQC, "check", entry, good=False).stderr)
+        entry.write_text('import ("lib/helpers/helper-tools.vqr" as h) func main() i32 { h.answer() }')
+        for flags in (("check",), ("check", "--syntax-only"), ("fmt", "--check")):
+            result = self.process(VAQC, *flags, entry, good=False)
+            self.assertIn(b"use a logical package import", result.stderr)
+        entry.write_text("package src; import (src/lib/helpers as h) func main() i32 { h.secret() }")
+        dep.write_text("package helpers; import (src) pub func secret() i32 { 3 }")
+        self.assertIn(b"cyclic", self.process(VAQC, "check", entry, good=False).stderr)
+        entry.write_text("package src; func main() i32 { even(4) }")
+        self.source("src/e.vqr", "package src; func even(n: i32) i32 { if n == 0 { 1 } else { odd(n-1) } }")
+        self.source("src/o.vqr", "package src; func odd(n: i32) i32 { if n == 0 { 0 } else { even(n-1) } }")
+        self.assertEqual(self.process(VAQC, "run", entry, good=False).returncode, 1)
 
     def test_module_identity_and_unused_code(self):
         self.source("a/utils/one.vqr", "package utils pub func value() i32 { 1 }")
@@ -1039,23 +2891,17 @@ class Acceptance(CompilerCase):
         self.assertIn(b" T main", self.process("llvm-nm", "native.o").stdout)
         self.assertIn(b"C symbol main", self.process(VAQC, c_entry, good=False).stderr)
         for code, diagnostic in (
-            ("package x; func main() void {}", "semicolon"),
-            ("import (io); func main() void {}", "semicolon"),
             ("func main() void {} func main(x: i32) void {}", "file-private"),
             ("pub func main() void {}", "file-private"),
             ("func main(a: i32) void {}", "no parameters"),
             ("func main() bool { true }", "main must return"),
             ("func f() (i32,i32) { return 1, 2; }", "tuple"),
             ("func f(x: i32) void { x move= x; }", "expected"),
-            ("func f() i32 { if (true) 7 }", "else"),
+            ("func f() i32 { if (true) 7 }", "if branch must be a block"),
             ("func f() never {}", "never"),
-            ("func f() void { var n = 0; var x: &const i32 = &n; var x: &const i32 = &n; }", "duplicate local"),
-            ("func f() void { var n = 0; var x: &const i32 = &n; x = 2; }", "writable"),
-            ("func f() void { var n = 0; &x := &n; y := move(x); }", "cannot be moved"),
-            ("func f() void { var &x: *i32; }", "typed reference"),
-            ("func f(p: ?*i32) void { &x := p; }", "requires a pointer"),
-            ("func f(p: !*i32) void { &x := p; }", "requires a pointer"),
-            ("func f(p: *i32) void { var &x: i32 = p; }", "typed reference"),
+            ("func f() void { var n = 0; var x: ref i32 = raw n; var x: ref i32 = raw n; }", "duplicate local"),
+            ("func f() void { var n = 0; var x: ref i32 = raw n; x = 2; }", "writable"),
+            ("func f() void { var n = 0; ref mut x = n; y := move(x); }", "cannot be moved"),
             ("func f(&x: *i32) void {} func f(p: *i32) void {}", "identifier"),
             ("func f(p: *const ?i32) void { switch *p { some(ref x) => { x++; }, null => {} } }", "writable"),
             ("func f(v: ?i32) void { switch v { some(ref x) => { a := move(v); }, null => {} } }", "active borrow"),
@@ -1068,41 +2914,41 @@ class Acceptance(CompilerCase):
     def test_borrowing_and_control_flow(self):
         self.hosted("""
             enum Event { Link(*i32), Num(i32) }
-            func inc(x: &i32) void { x++; }
+            func inc(x: mut i32) void { x++; }
             func pair(x: i32, p: *i32) (i32, *i32) { return (x, p); }
-            class C { private: pub var n: i32; pub const func value() !i32 { n } }
+            class C { pub var n: i32; pub const func value() !i32 { n } }
             func abort() never { panic("stop") }
             func liveValue(okay: bool) i32 { if okay { 7 } else { abort() } }
             func main() !void {
-                a := 1; b := 8; p := &a;
+                a := 1; b := 8; p := raw a;
                 {
-                    &x := p;
-                    f := (target: &i32) void => { target++; };
-                    p = &b; f(x); inc(x);
+                    ref mut x = a;
+                    f := (target: mut i32) void => { target++; };
+                    p = raw b; f(x); inc(x);
                 }
-                { var slot: &*i32 = &p; slot = &a; }
+                { ref mut slot = p; slot = raw a; }
                 n, address := pair(4, p);
-                *address += n;
-                event := Event.Link(&a);
+                unsafe { *address += n; }
+                event := Event.Link(raw a);
                 switch event {
-                    Event.Link(&v) => { v++; },
-                    Event.Num(ref v) => { v++; },
+                    Event.Link(pointer) => { unsafe { (*pointer)++; } },
+                    Event.Num(ref mut v) => { v++; },
                 }
-                for (&v in [_]*i32{&a, &b}) { v++; }
-                { var readOnly: &const i32 = &a; io.println(readOnly)!; }
+                for pointer in [_]*i32{raw a, raw b} { unsafe { (*pointer)++; } }
+                { var readOnly: ref i32 = ref a; io.println(readOnly)!; }
                 io.println(b)!;
                 c := C{n: 9}; maybe := some(c);
                 var nested: ?!i32 = maybe?.value();
                 io.println(nested.unwrap()!)!;
                 i := 0;
-                for (i < 3) { i++; }
-                io.println(if (i == 3) liveValue(true) else 0)!;
+                while i < 3 { i++; }
+                io.println(if i == 3 { liveValue(true) } else { 0 })!;
             }
         """, "9\n9\n9\n7\n")
 
     def test_optional_propagation(self):
         program = """
-            import (opt, coll)
+            import (opt, coll, core)
             error Lookup { Missing, Broken }
             class Item { pub var id: i32; }
             class Probe {
@@ -1111,24 +2957,24 @@ class Acceptance(CompilerCase):
                 pub func init(value: i32) : id(value) {}
                 func deinit() void { io.println(id) catch {}; }
             }
-            func lookup(mode: i32) !?i32 {
+            func lookup(mode: i32) core.ResultOptional<i32> {
                 if mode < 0 { return Lookup.Broken; }
                 if mode == 0 { return null; }
                 mode
             }
-            func increment(mode: i32) !?i32 { lookup(mode)!? + 1 }
-            func nested(value: ??i32) ??i32 { some(value?) }
-            func peel(value: ??i32) ?i32 { (value?)? }
-            func outside(value: ?!i32) ?!i32 { some(value?) }
+            func increment(mode: i32) core.ResultOptional<i32> { lookup(mode)!? + 1 }
+            func nested(value: core.NestedOptional<i32>) core.NestedOptional<i32> { some(value?) }
+            func peel(value: core.NestedOptional<i32>) ?i32 { (value?)? }
+            func outside(value: core.OptionalResult<i32>) core.OptionalResult<i32> { some(value?) }
             func field(value: ?Item) ?i32 { (value?).id }
-            func owned(value: ?^Probe) ?i32 {
+            func owned(value: move ?^Probe) ?i32 {
                 var outer = Probe(90);
                 var inner = move(value)?;
-                inner.id
+                (*inner).id
             }
             func record(counter: *i32) ?i32 { (*counter)++; null }
             func once(counter: *i32) ?i32 { record(counter)? }
-            func borrowed(value: ?&const i32) !?&const i32 { value? }
+            func borrowed(value: in ?ref i32) core.ResultOptional<ref i32> { value? }
             comptime func atCompileTime(value: ?i32) ?i32 { value? + 1 }
             comptime const answer = atCompileTime(some(40));
             func main() !void {
@@ -1153,25 +2999,32 @@ class Acceptance(CompilerCase):
                 io.println(callback(some(7)) ?? 0)!;
                 io.println(callback(null) ?? 0)!;
                 var counter = 0;
-                io.println(once(&counter) ?? counter)!;
+                io.println(once(raw counter) ?? counter)!;
                 io.println(owned(some(new Probe(7)!)) ?? 0)!;
                 io.println(owned(null) ?? 0)!;
-                var failure = [&counter]() ErrorId => { counter++; Lookup.Missing };
                 var present: ?i32 = some(21);
-                io.println(opt.okOrElse(present, failure)!)!;
+                {
+                    var unused = [ref mut counter]() ErrorId => { counter++; Lookup.Missing };
+                    io.println(opt.okOrElseMut(present, unused)!)!;
+                }
                 var missing: ?i32 = null;
-                io.println(opt.okOrElse(missing, failure) catch (reason) {
-                    if reason != Lookup.Missing { return reason; }
-                    counter
-                })!;
+                {
+                    var failure = [ref mut counter]() ErrorId => { counter++; Lookup.Missing };
+                    opt.okOrElseMut(missing, failure) catch (reason) {
+                        if reason != Lookup.Missing { return reason; }
+                        0
+                    };
+                }
+                io.println(counter)!;
                 var map = coll.i32Map<i32>();
                 map.insert(5, 30)!;
                 {
-                    var r = opt.okOr(map.get(5), Lookup.Missing)!;
+                    var r = map.get(5) ?? { return Lookup.Missing; };
                     io.println(r)!;
                 }
-                switch borrowed(map.get(6))! { null => {}, some(_) => panic("unexpected reference") }
-                var pointer: ?*i32 = some(&counter);
+                var absent = map.get(6);
+                switch borrowed(absent)! { null => {}, some(_) => panic("unexpected reference") }
+                var pointer: ?*i32 = some(raw counter);
                 var unwrapped = (x: ?*i32) ?*i32 => x?;
                 io.println(*unwrapped(pointer).unwrap())!;
                 io.println(answer.unwrap())!;
@@ -1185,16 +3038,40 @@ class Acceptance(CompilerCase):
             ("func f() ?i32 { 2? }", "requires an Optional operand"),
             ("func f(v: ?i32) i32 { v? }", "requires an Optional return channel"),
             ("func f(v: ?i32) !i32 { v? }", "LookupError.NotFound"),
-            ("func f(v: ?i32) !!?i32 { v? }", "requires '?U' or '!?U'"),
-            ("func f(v: ?^i32) ?^i32 { v? }", "move(value)?"),
+            ("type Maybe = ?i32; type StackedError = !!Maybe; func f(v: ?i32) StackedError { v? }", "requires '?U' or '!?U'"),
+            ("func f(v: move ?^i32) ?^i32 { v? }", "move(value)?"),
             ("comptime const n = some(2)?;", "error[E220]"),
-            ("func read(x: in &const i32) ?&const i32 { x } "
+            ("func read(x: in i32) ?ref i32 { x } "
              "func leak() ?i32 { var view = read(5)?; view }", "temporary"),
             ("import (opt) func f(v: ?i32, wrong: func() i32) !i32 { opt.okOrElse(v, wrong) }", "expected 'ErrorId'"),
         ]:
             with self.subTest(code=code):
                 source = self.source("invalid.vqr", code)
                 self.assertIn(message, self.process(VAQC, "check", source, good=False).stderr.decode())
+
+    def test_v020_ok_or_else_mut_lends_reason_without_eager_call(self):
+        self.hosted("""
+            import (opt, result)
+            error Lookup { Missing }
+            func ordinaryReason() ErrorId { Lookup.Missing }
+            func main() !void {
+                var present: ?i32 = some(21);
+                var missing: ?i32 = null;
+                var pointerCase = opt.okOrElse(missing, ordinaryReason);
+                io.println(result.errorOf(raw pointerCase).unwrap() == Lookup.Missing)!;
+                calls := 0;
+                {
+                    reason := [ref mut calls]() ErrorId => { calls++; Lookup.Missing };
+                    var success: !i32 = opt.okOrElseMut(present, reason);
+                    io.println(success!)!;
+                    var failure: !i32 = opt.okOrElseMut(missing, reason);
+                    io.println(result.errorOf(raw failure).unwrap() == Lookup.Missing)!;
+                    io.println(opt.okOrElseMut(present, reason)!)!;
+                }
+                io.println(present.unwrap())!;
+                io.println(calls)!;
+            }
+        """, "true\n21\ntrue\n21\n21\n1\n")
 
     def test_unwrap_trap_diagnostics(self):
         source = self.source("unwrap.vqr", "func main() i32 { var absent: ?i32 = null; absent.unwrap() }\n")
@@ -1220,10 +3097,10 @@ class Acceptance(CompilerCase):
     def test_readonly_reference_joins_pin_all_sources(self):
         self.hosted(r"""
             func choose(a, b: i32, first: bool) !void {
-                var left: &const i32 = &a;
-                var right: &const i32 = &b;
-                var selected: &const i32 = if first { left } else { right };
-                var switched: &const i32 = switch first { true => right, false => selected };
+                var left: ref i32 = raw a;
+                var right: ref i32 = raw b;
+                var selected: ref i32 = if first { left } else { right };
+                var switched: ref i32 = switch first { true => right, false => selected };
                 io.println(selected)!;
                 io.println(switched)!;
             }
@@ -1237,11 +3114,11 @@ class Acceptance(CompilerCase):
                 func invalid(flag: bool) i32 {{
                     var a = 1;
                     var b = 2;
-                    var view: &const i32 = if flag {{
-                        var left: &const i32 = &a;
+                    var view: ref i32 = if flag {{
+                        var left: ref i32 = raw a;
                         left
                     }} else {{
-                        var right: &const i32 = &b;
+                        var right: ref i32 = raw b;
                         right
                     }};
                     {target} = 3;
@@ -1255,25 +3132,25 @@ class Acceptance(CompilerCase):
         self.hosted(r"""
             class View<T> {
                 #borrowed: scoped
-                pub var first: &const T;
-                pub var second: &const T;
+                pub var first: ref T;
+                pub var second: ref T;
                 pub var tag: i32;
             }
-            func pair(value: &const i32) View<i32> {
+            func pair(value: in i32) View<i32> {
                 View<i32>{first: value, second: value, tag: 1}
             }
-            func first(value: View<i32>) &const i32 { value.first }
+            func first(value: in View<i32>) ref i32 { value.first }
             func main() !void {
                 var number = 11;
                 var alternate = 30;
                 {
-                    var both = View<i32>{first: &number, second: &alternate, tag: 99};
+                    var both = View<i32>{first: raw number, second: raw alternate, tag: 99};
                     io.println(*both.first + *both.second + both.tag)!;
                     var included: ?View<i32> = some(both);
-                    switch included?.first { some(&item) => { io.println(item)!; }, null => {} }
+                    switch included?.first { some(item) => { io.println(item)!; }, null => {} }
                 }
                 number++;
-                var borrow: &const i32 = &number;
+                var borrow: ref i32 = raw number;
                 var held = pair(borrow);
                 io.println(*first(held))!;
             }
@@ -1288,45 +3165,45 @@ class Acceptance(CompilerCase):
             }
             class View {
                 #borrowed: scoped
-                pub var owner: &const Owner;
+                pub var owner: ref Owner;
                 pub var tag: i32;
             }
-            func consume(value: Owner) i32 { value.number }
+            func consume(value: move Owner) i32 { value.number }
             func inspect(view: View, tag: i32) i32 { view.tag + tag }
         """
         cases = {
             "move": """func bad() i32 {
                 var x = Owner{number: 1};
-                var saved = View{owner: &x, tag: 3};
+                var saved = View{owner: raw x, tag: 3};
                 consume(move(x))
             }""",
             "temporary": """func bad() i32 {
                 var x = Owner{number: 1};
-                inspect(View{owner: &x, tag: 3}, consume(move(x)))
+                inspect(View{owner: raw x, tag: 3}, consume(move(x)))
             }""",
             "initializer": """func bad() void {
                 var x = Owner{number: 1};
-                var view = View{owner: &x, tag: consume(move(x))};
+                var view = View{owner: raw x, tag: consume(move(x))};
             }""",
             "address": """func bad() void {
                 var x = Owner{number: 1};
-                var view = View{owner: &x, tag: 3};
-                var pointer = &view;
+                var view = View{owner: raw x, tag: 3};
+                var pointer = raw view;
             }""",
-            "escape": """func bad(source: &const Owner) View {
+            "escape": """func bad(source: in Owner) View {
                 var x = Owner{number: 1};
-                View{owner: &x, tag: 3}
+                View{owner: raw x, tag: 3}
             }""",
             "container": "func bad() void { var values = coll.Vec<View>(); }",
             "pointer_type": "type Invalid = *View;",
             "rebind": """func bad() void {
                 var owner = Owner{number: 1};
                 var other = Owner{number: 2};
-                var view = View{owner: &owner, tag: 3};
-                var next: &const Owner = &other;
+                var view = View{owner: raw owner, tag: 3};
+                var next: ref Owner = raw other;
                 view.owner = next;
             }""",
-            "mutable": "class Invalid { #borrowed: scoped; pub var owner: &Owner; }",
+            "mutable": "class Invalid { #borrowed: scoped; pub var owner: ref mut Owner; }",
         }
         for name, body in cases.items():
             with self.subTest(name=name):
@@ -1335,21 +3212,162 @@ class Acceptance(CompilerCase):
                 diagnostic = b"assignment requires a writable location" if name == "rebind" else b"E230"
                 self.assertIn(diagnostic, result.stderr, result.stderr.decode())
 
+    def test_scoped_mut_callable_reborrows_the_environment_without_consuming_it(self):
+        self.hosted("""
+            class Asset {
+                #copy: disabled
+                pub var id: i32;
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func apply<F>(callback: mut F, n: i32) i32 { callback(n) }
+            func forward<F>(callback: mut F, n: i32) i32 {
+                var direct = apply(callback, n);
+                var indirect: func(mut F, i32) i32 = (f: mut F, m: i32) i32 => apply(f, m);
+                var viaPointer = indirect(callback, n);
+                var extra = 0;
+                var lambda = [extra](f: mut F, m: i32) i32 => f(m) + extra;
+                direct + viaPointer + lambda(callback, n)
+            }
+            func main() !void {
+                var value = 1;
+                var readOnly = 10;
+                {
+                    ref mut written = value;
+                    ref observed = readOnly;
+                    var held = Asset{id: 71};
+                    var initial = [ref mut written, ref observed, move(held)](n: i32) i32 => {
+                        if held.id != 71 { panic("borrowed the wrong environment"); }
+                        written += n;
+                        written + observed
+                    };
+                    var callback = move(initial);
+                    io.println(forward(callback, readOnly - 8))!;
+                    io.println(callback(1))!;
+                }
+                io.println(value)!;
+                io.println(readOnly)!;
+            }
+        """, "45\n18\n71\n8\n10\n", "-O2")
+
+    def test_scoped_mut_callable_prohibits_storage_aliasing_and_escape(self):
+        callSetup = """
+            func use<F>(callback: mut F) void { callback(); }
+            func read<F>(callback: mut F, n: i32) void {}
+            func two<F>(first: mut F, second: mut F) void {}
+            func erase<F>(callback: F) void {}
+        """
+        scopes = {
+            "duplicate": ("", "two(callback, callback);", "active borrow"),
+            "later_call": ("", "read(callback, { callback(); 0 });", "active borrow"),
+            "unbound_environment": ("", "use({ callback });", "name its whole local environment"),
+            "deferred_argument": ("", "defer use(callback);", "cannot be saved for a deferred call"),
+            "deferred_block_argument": (
+                "", "defer { use(callback); }", "cannot be borrowed through a deferred block"),
+            "deferred_indirect_argument": (
+                """
+                func outer<F>(f: mut F) void {
+                    var apply: func(mut F) void = (callback: mut F) void => { callback(); };
+                    defer apply(f);
+                }
+                """, "outer(callback);", "cannot be saved for a deferred call"),
+            "deferred_direct": (
+                "func outer<F>(f: mut F) void { defer f(); }",
+                "outer(callback);", "cannot be invoked through defer"),
+            "deferred_block": (
+                "func outer<F>(f: mut F) void { defer { f(); } }",
+                "outer(callback);", "only be invoked or reborrowed"),
+            "copy": (
+                "func outer<F>(f: mut F) void { var value = f; }",
+                "outer(callback);", "only be invoked or reborrowed"),
+            "forward_as_value": (
+                "func outer<F>(f: mut F) void { erase(f); }",
+                "outer(callback);", "only be invoked or reborrowed"),
+            "move": (
+                "func outer<F>(f: mut F) void { move(f)(); }",
+                "outer(callback);", "only be invoked or reborrowed"),
+            "raw": (
+                "func outer<F>(f: mut F) void { var ptr = unsafe { raw f }; }",
+                "outer(callback);", "only be invoked or reborrowed"),
+            "capture": (
+                "func outer<F>(f: mut F) void { var escape = [ref f]() void => { f(); }; }",
+                "outer(callback);", "cannot be captured"),
+            "return": (
+                "func outer<F>(f: mut F) F from f { f }",
+                "outer(callback);", "reference result requires a valid borrow source"),
+            "reference_value": (
+                "func outer<F>(f: mut F) void { var alias: ref mut F = ref mut f; }",
+                "outer(callback);", "indirect storage of a reference-bearing type"),
+        }
+        for name, (support, statement, expected) in scopes.items():
+            with self.subTest(case=name):
+                code = callSetup + support + """
+                    func main() void {
+                        var state = 0;
+                        var callback = [ref mut state]() void => { state++; };
+                """ + statement + "\n}"
+                source = self.source(name + "/main.vqr", code)
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(expected.encode(), diagnostic)
+        for name, source_code, expected in (
+            ("immutable", """
+                func use<F>(f: mut F) i32 { f() }
+                func main() i32 {
+                    var value = 1;
+                    const callback = [ref value]() i32 => value;
+                    use(callback)
+                }
+            """, "cannot borrow a read-only object mutably"),
+            ("later_copy", """
+                func use<F>(f: mut F, n: i32) i32 { f() + n }
+                func main() i32 {
+                    var value = 1;
+                    var callback = [ref value]() i32 => value;
+                    use(callback, { var alias = callback; alias() })
+                }
+            """, "active borrow"),
+            ("consuming", """
+                class Owner { #copy: disabled; pub var label: i32; }
+                func use<F>(f: mut F) i32 { f() }
+                func main() i32 {
+                    var value = 1;
+                    var owned = Owner{label: 2};
+                    var callback = [ref value, move(owned)]() i32 => {
+                        var taken = move(owned);
+                        taken.label + value
+                    };
+                    use(callback)
+                }
+            """, "closure must be consumed with move"),
+            ("foreign", """
+                type Foreign<F> = extern "C" func(mut F) void;
+                func use<F>(f: mut F) void { var foreign: ?Foreign<F> = null; }
+                func main() void {
+                    var value = 1;
+                    var callback = [ref mut value]() void => { value++; };
+                    use(callback);
+                }
+            """, "references and interface views cannot use the C ABI"),
+        ):
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", source_code)
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(expected.encode(), diagnostic)
+
     def test_scoped_closure_captures_pin_referents(self):
         self.hosted(r"""
             class View {
                 #borrowed: scoped
-                pub var item: &const i32;
+                pub var item: ref i32;
             }
-            func forward<T>(value: T) T { value }
+            func forward<T: Copyable>(value: in T) T { value }
             func main() !void {
                 var left = 10;
                 var right = 20;
                 {
-                    var view = View{item: &left};
-                    var other: &const i32 = &right;
+                    var view = View{item: raw left};
+                    var other: ref i32 = raw right;
                     var bias = 3;
-                    var reader = [view, &other, bias]() i32 => *view.item + other + bias;
+                    var reader = [view, ref other, bias]() i32 => *view.item + other + bias;
                     var get = forward(reader);
                     var copy = get;
                     io.println(get() + copy())!;
@@ -1360,9 +3378,16 @@ class Acceptance(CompilerCase):
             }
         """, "66\n32\n")
         cases = {
+            "value_return_source": """func forward<T: Copyable>(value: T) T { value }
+                func bad() void {
+                    var number = 10;
+                    var view = View{item: ref number};
+                    var callback = [view]() i32 => *view.item;
+                    var copied = forward(callback);
+                }""",
             "owner_change": """func bad() i32 {
                 var number = 10;
-                var view = View{item: &number};
+                var view = View{item: raw number};
                 var callback = [view]() i32 => *view.item;
                 number++;
                 callback()
@@ -1370,28 +3395,28 @@ class Acceptance(CompilerCase):
             "escaping_owner": """func bad() void {
                 var callback = {
                     var number = 10;
-                    var loan: &const i32 = &number;
-                    [&loan]() i32 => loan
+                    var loan: ref i32 = raw number;
+                    [ref loan]() i32 => loan
                 };
             }""",
             "captured_return": """func bad() void {
                 var number = 10;
-                var loan: &const i32 = &number;
-                var callback = [&loan](argument: &const i32) &const i32 => loan;
+                var loan: ref i32 = raw number;
+                var callback = [ref loan](argument: in i32) ref i32 => loan;
             }""",
             "mutable_capture": """func bad() void {
                 var number = 10;
-                var loan: &i32 = &number;
-                var callback = [&loan]() i32 => loan;
+                var loan: ref mut i32 = raw number;
+                var callback = [ref loan]() i32 => loan;
+                loan++;
             }""",
             "mixed_capture": """func bad() void {
                 var number = 10;
-                var regular = 7;
-                var loan: &const i32 = &number;
-                var callback = [&loan, &regular]() i32 => loan + regular;
+                var loan: ref i32 = raw number;
+                var callback = [ref loan, ref mut number]() i32 => loan + number;
             }""",
         }
-        view = "class View { #borrowed: scoped; pub var item: &const i32; }\n"
+        view = "class View { #borrowed: scoped; pub var item: ref i32; }\n"
         for name, body in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", view + body)
@@ -1400,17 +3425,17 @@ class Acceptance(CompilerCase):
 
     def test_readonly_reference_tuples(self):
         self.hosted(r"""
-            type Same = (&const i32, &const i32);
-            func twice(value: &const i32) Same { (value, value) }
+            type Same = (ref i32, ref i32);
+            func twice(value: in i32) Same { (value, value) }
             func main() !void {
                 var first = 17;
                 var second = 25;
                 {
-                    var pair: (&const i32, &const i32, i32) = (&first, &second, 1);
+                    var pair: (ref i32, ref i32, i32) = (raw first, raw second, 1);
                     io.println(*pair.0 + *pair.1 + pair.2)!;
                 }
                 first++;
-                var input: &const i32 = &first;
+                var input: ref i32 = raw first;
                 a, b := twice(input);
                 io.println(a + b)!;
             }
@@ -1419,26 +3444,26 @@ class Acceptance(CompilerCase):
             """func bad() i32 {
                 var left = 10;
                 var right = 20;
-                var pair: (&const i32, &const i32) = (&left, &right);
+                var pair: (ref i32, ref i32) = (raw left, raw right);
                 right++;
                 *pair.1
             }""",
             """func bad() void {
                 var first = 1;
                 var second = 2;
-                var pair: (&i32, &i32) = (&first, &second);
+                var pair: (ref mut i32, ref mut i32) = (raw first, raw second);
             }""",
             """func bad() void {
                 var outer = 1;
                 var pair = {
                     var inner = 2;
-                    var value: (&const i32, &const i32) = (&outer, &inner);
+                    var value: (ref i32, ref i32) = (raw outer, raw inner);
                     value
                 };
             }""",
             """func bad() void {
                 var first = 1;
-                var pair: (&const i32, string) = (&first, "owned");
+                var pair: (ref i32, string) = (raw first, "owned");
             }""",
         ]
         for index, source in enumerate(cases):
@@ -1447,61 +3472,101 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", path, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
+    def test_local_reference_tuple_scalar_slot_provenance(self):
+        self.hosted("""
+            func main() !void {
+                var owner = 40;
+                {
+                    var pair = (ref owner, 1, 2);
+                    {
+                        ref mut count = pair.1;
+                        pair.2++;
+                        count++;
+                        io.println(*pair.0 + pair.2 + count)!;
+                    }
+                    var copied = pair;
+                    io.println(copied.1 + copied.2)!;
+                }
+                owner++;
+                io.println(owner)!;
+            }
+        """, "45\n5\n41\n")
+        cases = {
+            "short_lived_tuple_slot": ("var number = 1; var escaped = { "
+                                      "var pair = (ref number, 2); ref pair.1 };",
+                                      "reference would outlive its owner"),
+            "whole_tuple_read": ("var number = 1; var pair = (ref number, 2); "
+                                 "ref mut count = pair.1; var copied = pair;",
+                                 "active borrow of 'pair'"),
+            "whole_tuple_move": ("var number = 1; var pair = (ref number, 2); "
+                                 "ref count = pair.1; var relocated = move(pair);",
+                                 "active borrow of 'pair'"),
+            "whole_tuple_loan": ("var number = 1; var pair = (ref number, 2); "
+                                 "ref whole = pair; pair.1++;",
+                                 "active borrow of 'pair'"),
+            "referent_loan": ("var number = 1; var pair = (ref number, 2); number++;",
+                              "active borrow of 'number'"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", "func f() void { " + body + " }")
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_readonly_reference_arrays_index_and_iterate(self):
         self.hosted(r"""
-            func twice(number: &const i32) [2]&const i32 {
-                [_]&const i32{number, number}
+            func twice(number: in i32) [2]ref i32 {
+                [_]ref i32{number, number}
             }
             func main() !void {
                 var left = 20;
                 var right = 22;
                 {
-                    var items = [_]&const i32{&left, &right};
+                    var items = [_]ref i32{raw left, raw right};
                     var total = 0;
                     for item in items { total += item; }
                     io.println(total)!;
                     io.println(*items[1])!;
                 }
                 left++;
-                var input: &const i32 = &left;
+                var input: ref i32 = raw left;
                 io.println(*twice(input)[0] + *twice(input)[1])!;
             }
         """, "42\n22\n42\n")
         cases = {
             "mutation": """func bad() void {
                 var number = 42;
-                var values = [_]&const i32{&number};
+                var values = [_]ref i32{raw number};
                 number++;
             }""",
             "write_in_loop": """func bad() void {
                 var number = 42;
-                for value in [_]&const i32{&number} { number += value; }
+                for value in [_]ref i32{raw number} { number += value; }
             }""",
             "move_during_loop": """func bad() void {
                 var number = 42;
-                var references = [_]&const i32{&number};
+                var references = [_]ref i32{raw number};
                 for _ in references { move(references); }
             }""",
-            "move_during_index": """func take(items: [1]&const i32) usize { 0 }
+            "move_during_index": """func take(items: [1]ref i32) usize { 0 }
                 func bad() i32 {
                     var number = 42;
-                    var references = [_]&const i32{&number};
+                    var references = [_]ref i32{raw number};
                     *references[take(move(references))]
                 }""",
             "mutable_reference": """func bad() void {
                 var number = 42;
-                var values = [_]&i32{&number};
+                var values = [_]ref mut i32{raw number};
             }""",
             "raw_slice": """func bad() void {
                 var number = 42;
-                var values = [_]&const i32{&number};
+                var values = [_]ref i32{raw number};
                 var slice = values[:];
             }""",
             "index_side_effect": """class Owner { #copy: disabled; pub var number: i32; }
                 func take(value: Owner) usize { 0 }
                 func bad() void {
                     var owner = Owner{number: 42};
-                    ([_]&const Owner{&owner})[take(move(owner))];
+                    ([_]ref Owner{raw owner})[take(move(owner))];
                 }""",
         }
         for name, text in cases.items():
@@ -1515,50 +3580,53 @@ class Acceptance(CompilerCase):
             enum Hit {
                 #borrowed: scoped
                 Empty = 7,
-                Match(&const i32, i32),
+                Match(ref i32, i32),
             }
-            func find(value: &const i32, found: bool) Hit {
+            func find(value: in i32, found: bool) Hit {
                 var empty = Hit.Empty;
                 if found { Hit.Match(value, 3) } else { empty }
             }
-            func fallback(hit: ?Hit) Hit {
+            func fallback(hit: in ?Hit) Hit {
                 var empty = Hit.Empty;
                 hit ?? empty
             }
-            func increment(hit: Hit) Hit {
+            func increment(hit: in Hit) Hit {
                 switch hit {
                     Hit.Empty => Hit.Empty,
-                    Hit.Match(&number, count) => Hit.Match(number, count + 1),
+                    Hit.Match(number, count) => Hit.Match(number, count + 1),
                 }
             }
             func print(hit: Hit) !void {
                 switch hit {
                     Hit.Empty => { io.println("empty")!; },
-                    Hit.Match(&number, count) => { io.println(number + count)!; },
+                    Hit.Match(number, count) => { io.println(number + count)!; },
                 }
             }
             func main() !void {
                 var number = 40;
-                var view: &const i32 = &number;
-                print(increment(find(view, true)))!;
-                print(increment(find(view, false)))!;
-                print(fallback(some(Hit.Match(view, 3))))!;
+                var view: ref i32 = raw number;
+                var match = find(view, true);
+                print(increment(match))!;
+                var empty = find(view, false);
+                print(increment(empty))!;
+                var wrapped = some(Hit.Match(view, 3));
+                print(fallback(wrapped))!;
             }
         """, "44\nempty\n43\n")
         cases = [
-            """enum Hit { #borrowed: scoped; Empty, Match(&const i32), }
+            """enum Hit { #borrowed: scoped; Empty, Match(ref i32), }
                func bad() i32 {
                    var number = 42;
-                   var selected = Hit.Match(&number);
+                   var selected = Hit.Match(raw number);
                    number++;
-                   switch selected { Hit.Empty => 0, Hit.Match(&result) => result, }
+                   switch selected { Hit.Empty => 0, Hit.Match(result) => result, }
                }""",
-            """enum Hit { #borrowed: scoped; Empty, Match(&const i32), }
-               func bad(source: &const i32) Hit {
+            """enum Hit { #borrowed: scoped; Empty, Match(ref i32), }
+               func bad(source: in i32) Hit {
                    var number = 42;
-                   Hit.Match(&number)
+                   Hit.Match(raw number)
                }""",
-            """enum Hit { #borrowed: scoped; Match(&i32), }""",
+            """enum Hit { #borrowed: scoped; Match(ref mut i32), }""",
         ]
         for index, text in enumerate(cases):
             with self.subTest(index=index):
@@ -1568,23 +3636,21 @@ class Acceptance(CompilerCase):
 
     def test_indirect_reference_return_contract(self):
         self.hosted(r"""
-            type Pick = func(&const i32, &const i32) borrow(2) &const i32;
-            #return_borrow: right
-            func pick(left, right: &const i32) &const i32 { right }
-            #return_borrow: right
-            func forward(fn: Pick, left, right: &const i32) &const i32 { fn(left, right) }
+            type Pick = func(left: in i32, right: in i32) ref i32 from right;
+            func pick(left, right: in i32) ref i32 from right { right }
+            func forward(fn: Pick, left, right: in i32) ref i32 from right { fn(left, right) }
             func main() !void {
                 var number = 42;
                 var first = 7;
                 var call: Pick = pick;
-                var left: &const i32 = &first;
-                var right: &const i32 = &number;
-                var checked: &const i32 = forward(call, left, right);
+                var left: ref i32 = raw first;
+                var right: ref i32 = raw number;
+                var checked: ref i32 = forward(call, left, right);
                 io.println(checked)!;
-                var identity = [](value: &const i32) &const i32 => value;
+                var identity = [](value: in i32) ref i32 => value;
                 io.println(*identity(checked))!;
                 var bias = 1;
-                var closure = [bias](value: &const i32) &const i32 => {
+                var closure = [bias](value: in i32) ref i32 => {
                     if bias == 1 { return value; }
                     value
                 };
@@ -1592,18 +3658,17 @@ class Acceptance(CompilerCase):
             }
         """, "42\n" * 3)
         mismatched = self.source("mismatch.vqr", r"""
-            type Pick = func(&const i32, &const i32) borrow(1) &const i32;
-            #return_borrow: right
-            func pick(left, right: &const i32) &const i32 { right }
+            type Pick = func(left: in i32, right: in i32) ref i32 from left;
+            func pick(left, right: in i32) ref i32 from right { right }
             func test() void { var invalid: Pick = pick; }
         """)
         self.process(VAQC, "check", mismatched, good=False)
         escapes = self.source("escapes.vqr", r"""
-            func identity(value: &const i32) &const i32 { value }
-            func invalid(other: &const i32) &const i32 {
-                var call: func(&const i32) &const i32 = identity;
+            func identity(value: in i32) ref i32 { value }
+            func invalid(other: in i32) ref i32 {
+                var call: func(in i32) ref i32 = identity;
                 var value = 42;
-                var loan: &const i32 = &value;
+                var loan: ref i32 = raw value;
                 call(loan)
             }
         """)
@@ -1611,7 +3676,7 @@ class Acceptance(CompilerCase):
         self.assertIn(b"E230", error.stderr)
 
     def test_reference_contracts(self):
-        source = REPOSITORY / "examples/references.vqr"
+        source = REPOSITORY / "examples/language/references.vqr"
         self.process(VAQC, "build", "-g", "-O2", source, "-o", "references")
         self.assertEqual(self.process("./references").stdout.decode(), "11\n24\n*i32\ni32\n42\n10\n21\n11\n12\n31\n")
         self.hosted("""
@@ -1620,28 +3685,25 @@ class Acceptance(CompilerCase):
                 pub var values: [4]i32;
                 pub func init() : values([4]i32{0, 1, 2, 3}) {}
             }
-            func read(value: in &const Large) i32 { value.values[3] }
+            func read(value: in Large) i32 { value.values[3] }
             interface Reader {
-                #return_borrow: self
-                const func get() &const i32;
-                const func read(value: in &const Large) i32;
+                const func get() ref i32 from self;
+                const func read(value: in Large) i32;
             }
             class Impl {
                 #implements: Reader
-                #return_borrow: self
-                pub const func get() &const i32 { var result: &const i32 = id; result }
+                pub const func get() ref i32 from self { var result: ref i32 = id; result }
                 pub var id: i32;
-                pub const func read(value: in &const Large) i32 { value.values[2] }
+                pub const func read(value: in Large) i32 { value.values[2] }
             }
-            #return_borrow: second
-            func second(first, second: &const i32) &const i32 { second }
+            func second(first, second: in i32) ref i32 from second { second }
             func main() !void {
                 var owned = Large();
                 io.println(read(owned) + read(Large()))!;
                 var impl = Impl{id: 7};
-                var reader: *const Reader = &impl;
+                var reader: *const Reader = raw impl;
                 io.println(reader.read(owned))!;
-                var checked: &const Reader = &impl;
+                var checked: ref Reader = raw impl;
                 io.println(checked.read(owned))!;
                 var value = checked.get();
                 io.println(*second(value, value))!;
@@ -1650,7 +3712,6 @@ class Acceptance(CompilerCase):
         self.hosted("""
             import (opt)
             class Items {
-                private:
                 var sent: bool;
                 pub func init() : sent(false) {}
                 pub func next() ?^i32 {
@@ -1660,16 +3721,19 @@ class Acceptance(CompilerCase):
                 }
             }
             func main() !void {
-                for &value in Items() { value++; io.println(value)!; }
-                key, &value := (7, new i32(34)!);
-                value++;
-                io.println(key + value)!;
+                for owner in Items() { (*owner)++; io.println(*owner)!; }
+                key, owner := (7, new i32(34)!);
+                {
+                    ref mut value = *owner;
+                    value++;
+                    io.println(key + value)!;
+                }
                 var item: ?i32 = some(41);
                 {
-                    var slot: &?i32 = &item;
-                    switch opt.asMutRef(slot) { some(&n) => { n++; }, null => {} }
+                    var slot: ref mut ?i32 = raw item;
+                    switch opt.asMutRef(slot) { some(n) => { n++; }, null => {} }
                 }
-                switch opt.asRef(item) { some(&n) => { io.println(n)!; }, null => {} }
+                switch opt.asRef(item) { some(n) => { io.println(n)!; }, null => {} }
             }
         """, "42\n42\n42\n")
         self.hosted("""
@@ -1679,7 +3743,7 @@ class Acceptance(CompilerCase):
                 pub var id: i32;
                 func deinit() void { io.println(id) catch {}; }
             }
-            func use(item: in &const Probe, value: i32) !void { io.println(item.id + value)!; }
+            func use(item: in Probe, value: i32) !void { io.println(item.id + value)!; }
             func stop() !i32 { return Failure.Stop; }
             func attempt() !void { use(Probe{id: 2}, stop()!)!; }
             func main() !void {
@@ -1691,45 +3755,238 @@ class Acceptance(CompilerCase):
             }
         """, "101\n1\n2\n3\n")
         for code, diagnostic in [
-            ("func f(r: &i32) void {} func g() void { var n = 0; f(n); }", "no accessible overload"),
-            ("func f(r: &const i32) void {} func g() void { var n = 0; f(&n); }", "no accessible overload"),
-            ("func f(r: &const i32) void { var p: &i32 = r; }", "read-only"),
-            ("func f() void { var n = 0; var p: &i32 = &n; var q: &i32 = &n; }", "active borrow"),
-            ("func f(x: &const i32) &const i32 { var n = 0; var r: &const i32 = &n; return r; }",
+            ("func f(r: mut i32) void {} func g() void { var n = 0; var r: ref i32 = ref n; f(r); }", "no accessible overload"),
+            ("func f(r: ref i32) void {} func g() void { var n = 0; f(raw n); }", "no accessible overload"),
+            ("func f(r: ref i32) void { var p: ref mut i32 = r; }", "read-only"),
+            ("func f() void { var n = 0; var p: ref mut i32 = raw n; var q: ref mut i32 = raw n; }", "active borrow"),
+            ("func f(x: in i32) ref i32 { var n = 0; var r: ref i32 = raw n; return r; }",
              "declared source"),
-            ("func get(x: in &const i32) &const i32 { x } func f() void { var r = get(7); }", "temporary"),
-            ("func f() !void { var b = new i32(7)!; var r: &const i32 = b; var next = move(b); }",
+            ("func get(x: in i32) ref i32 { x } func f() void { var r = get(7); }", "temporary"),
+            ("func f() !void { var b = new i32(7)!; var r: ref i32 = ref *b; var next = move(b); }",
              "active borrow"),
             ("func f() !void { var v = coll.Vec<i32>(); v.push(7)!; var r = v.get(0); v.push(8)!; }",
              "active borrow"),
             ("func f() !void { var b = new i32(7)!; var b2 = b; }", "cannot copy"),
-            ("func f() void { var r: in &const i32; }", "only permitted in parameter"),
-            ("func f() in &const i32 { return 0; }", "only permitted in parameter"),
-            ("func f(r: in &i32) void {}", "read-only reference parameter"),
-            ("func f(r: &&i32) void {}", "indirect storage"),
-            ("func f(r: &const i32) void {} func f(r: in &const i32) void {}", "duplicate overload"),
-            ("func f(a, b: &i32) void {} func g() void { var n = 0; var r: &i32 = &n; f(r, r); }",
+            ("func f() void { var r: in i32; }", "only permitted in parameter"),
+            ("func f() in i32 { return 0; }", "only permitted in parameter"),
+            ("func f(r: in &i32) void {}", "write the data type"),
+            ("func f(r: ref mut ref mut i32) void {}", "indirect storage"),
+            ("func f(r: i32) void {} func f(r: in i32) void {}", "duplicate overload"),
+            ("func f(a, b: mut i32) void {} func g() void { var n = 0; ref mut r = n; f(r, r); }",
              "active borrow"),
             ("func f(obj: ?i32) void { switch obj { some(&x) => {}, null => {}, } }",
-             "requires a pointer, reference or Box"),
-            ("func f(r: in &const i32) void {} func g() void { var n = 0; var p = &n; var pp = &p; f(pp); }",
+             "legacy indirect pattern"),
+            ("func f(r: in i32) void {} func g() void { var n = 0; var p = raw n; var pp = raw p; f(pp); }",
              "no accessible overload"),
             ("func f() !void { var v = coll.Vec<i32>(); v.push(7)!; var opt = v.getMut(0);"
              " switch opt { some(value) => { value++; }, null => {}, } }", "cannot copy"),
-            ("func f() void { var n = 0; var b = 1; var p = &n; var pp = &p;"
-             " *pp = &b; var r: &i32 = p; }", "source is unproven"),
-            ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = &n;"
-             " var r: &const i32 = p; set(p); }", "active borrow"),
-            ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(&n);"
-             " var address = p ?? &b; var r: &i32 = address; }", "source is unproven"),
+            ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
+             " *pp = raw b; var r: ref mut i32 = p; }", "source is unproven"),
+            ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = raw n;"
+             " var r: ref i32 = p; set(p); }", "active borrow"),
+            ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(raw n);"
+             " var address = p ?? raw b; var r: ref mut i32 = address; }", "source is unproven"),
             ("func f() !void { var box = new i32(1)!; var p = box.asPtr();"
-             " box = new i32(2)!; var r: &const i32 = p; }", "source is unproven"),
-            ("func f() void { var n = 0; var b = 1; var p = &n;"
-             " for i in 0..2 { var r: &const i32 = p; p = &b; } }", "source is unproven"),
+             " box = new i32(2)!; var r: ref i32 = p; }", "source is unproven"),
+            ("func f() void { var n = 0; var b = 1; var p = raw n;"
+             " for i in 0..2 { var r: ref i32 = p; p = raw b; } }", "source is unproven"),
         ]:
             with self.subTest(code=code):
                 bad = self.source("bad-reference.vqr", "import (coll)\n" + code)
                 self.assertIn(diagnostic, self.process(VAQC, "check", bad, good=False).stderr.decode())
+
+    def test_unchecked_storage_replacement_apis_removed(self):
+        for package in ("core", "mem"):
+            with self.subTest(package=package):
+                source = self.source("unchecked-replacement.vqr", f"""
+                    import ({package})
+                    func main() void {{
+                        var slot = 1;
+                        var old = {package}.replace<i32>(raw slot, 2);
+                    }}
+                """)
+                failure = self.process(VAQC, "check", source, good=False)
+                self.assertIn(f"unknown value '{package}'".encode(), failure.stderr)
+
+    def test_core_drop_consumes_the_complete_owner(self):
+        self.hosted("""
+            import (core)
+            class Owned {
+                #copy: disabled
+                pub func init() {}
+                pub func deinit() void { io.println(17) catch {}; }
+            }
+            func main() !void {
+                var owner = Owned();
+                core.drop(move(owner));
+                io.println(core.identity(23))!;
+            }
+        """, "17\n23\n")
+        for line in ("core.drop(owner);", "core.drop(23);"):
+            with self.subTest(line=line):
+                source = self.source("wrong_drop.vqr", """
+                    import (core)
+                    func main() !void {
+                        var owner = new i32(17)!;
+                        """ + line + """
+                    }
+                """)
+                self.process(VAQC, "check", source, good=False)
+
+    def test_optional_transforms_take_only_the_owners_they_need(self):
+        setup = """
+            class Counted {
+                #copy: enable
+                pub var id: i32;
+                pub const func copy() Self {
+                    io.println(100 + id) catch {};
+                    Counted{id: id}
+                }
+                func deinit() void { io.println(200 + id) catch {}; }
+            }
+            class Owned {
+                #copy: disabled
+                pub var id: i32;
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func takeItem(item: move Owned) i32 { item.id }
+        """
+        self.hosted("import (opt)\n" + setup + """
+            func main() !void {
+                {
+                    var offset = 1;
+                    var read = [ref offset](value: i32) i32 => value + offset;
+                    io.println(opt.map<i32, i32>(some(1), read).unwrap())!;
+                }
+                {
+                    var seed = Counted{id: 1};
+                    var callable = [seed](value: i32) i32 => value + seed.id;
+                    var transformed = opt.map<i32, i32>(some(7), callable);
+                    io.println(transformed.unwrap())!;
+                }
+                {
+                    var capture = Owned{id: 2};
+                    var callback = [move(capture)](value: i32) i32 => {
+                        var owned = move(capture);
+                        value + owned.id
+                    };
+                    io.println(opt.Transform<i32>.mapOwned<i32>(some(7), move(callback)).unwrap())!;
+                }
+                {
+                    var capture = Owned{id: 3};
+                    var callback = [move(capture)](value: i32) ?i32 => {
+                        panic("an absent input must not invoke its callback");
+                    };
+                    if opt.Transform<i32>.andThenOwned<i32>(null, move(callback)) != null {
+                        panic("an absent input must stay absent");
+                    }
+                }
+                {
+                    var payload = some(Owned{id: 4});
+                    var transformed = opt.Transform<Owned>.map<i32>(move(payload), takeItem);
+                    io.println(10 + transformed.unwrap())!;
+                }
+                {
+                    var capture = Owned{id: 5};
+                    var callback = [move(capture)](item: move Owned) ?Owned => {
+                        var independent = move(capture);
+                        some(move(item))
+                    };
+                    var payload = some(Owned{id: 6});
+                    var outcome = opt.Transform<Owned>.andThenOwned<Owned>(move(payload), move(callback));
+                    var retained = move(outcome).unwrap();
+                    if retained.id != 6 { panic("the callback lost its result owner"); }
+                    io.println(16)!;
+                }
+            }
+        """, "2\n101\n101\n201\n8\n201\n201\n2\n9\n3\n4\n14\n5\n16\n6\n", "-O2")
+        cases = (
+            ("payload", "opt.Transform<Owned>.map<i32>(payload, takeItem);",
+             b"move parameter requires move(object) or an owning temporary"),
+            ("callback", "opt.Transform<i32>.mapOwned<i32>(1, callback);",
+             b"move parameter requires move(object) or an owning temporary"),
+            ("copy_as_move", "opt.Transform<Owned>.mapOwned<i32>(move(payload), takeItem);",
+             b"requires an owning, movable, non-Copyable type"),
+        )
+        for name, statement, expected in cases:
+            with self.subTest(name=name):
+                entry = self.source(name + "/main.vqr", "import (io, opt)\n" + setup + """
+                    func f() void {
+                        var capture = Owned{id: 1};
+                        var callback = [move(capture)](value: i32) i32 => value + capture.id;
+                        var payload = some(Owned{id: 2});
+                """ + statement + "\n}")
+                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                self.assertIn(expected, diagnostic)
+
+    def test_optional_inspect_reborrows_scoped_observers_and_keeps_function_values(self):
+        self.hosted("""
+            import (opt)
+            class Resource {
+                #copy: disabled
+                pub var label: i32;
+                func deinit() void { io.println(label) catch {}; }
+            }
+            func expectFour(value: *const i32) void {
+                if unsafe { *value } != 4 { panic("inspection passed the wrong payload"); }
+            }
+            func expectFourBorrowed(value: in i32) void {
+                if value != 4 { panic("inspection passed the wrong borrowed payload"); }
+            }
+            func main() !void {
+                var seen = 0;
+                var present: ?i32 = some(4);
+                {
+                    var held = Resource{label: 71};
+                    var observer = [ref mut seen, move(held)](value: in i32) void => {
+                        if held.label != 71 { panic("inspection consumed the observer"); }
+                        seen += value;
+                    };
+                    if opt.inspectMut<i32>(null, observer) != null { panic("absence changed"); }
+                    var copy = opt.inspectMut(present, observer);
+                    if copy.unwrap() != 4 || present.unwrap() != 4 {
+                        panic("inspection changed a Copyable payload");
+                    }
+                    if opt.inspectMut<i32>(some(5), observer).unwrap() != 5 {
+                        panic("inspection lost the copied payload");
+                    }
+                }
+                io.println(seen)!;
+                var plain = opt.inspect(present, expectFour);
+                var indirect: func(*const i32) void = expectFour;
+                var viaPointer = opt.inspect(present, indirect);
+                var borrowed: func(in i32) void = expectFourBorrowed;
+                var viaBorrow = opt.inspectMut(present, borrowed);
+                var lambda = opt.inspect<i32>(present, (value: *const i32) void => expectFour(value));
+                if plain.unwrap() != 4 || viaPointer.unwrap() != 4 ||
+                   viaBorrow.unwrap() != 4 || lambda.unwrap() != 4 {
+                    panic("routine callback inspection changed its payload");
+                }
+            }
+        """, "71\n9\n", "-O2")
+        source = self.source("observer/main.vqr", """
+            import (opt)
+            func f() void {
+                var state = 0;
+                var observer = [ref mut state](value: in i32) void => { state += value; };
+                opt.inspectMut<i32>(1, move(observer));
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"name its whole local environment", diagnostic)
+        escape = self.source("escape/main.vqr", """
+            import (opt)
+            func f() void {
+                var observed = 0;
+                var observer = [ref mut observed](value: in i32) void => {
+                    var retained = new ref i32(ref value) catch { panic("allocation failed"); };
+                    observed = value;
+                };
+                opt.inspectMut<i32>(1, observer);
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", escape, good=False).stderr
+        self.assertIn(b"references cannot be stored in Box allocations", diagnostic)
 
     def test_optional_core_and_iterator_contracts(self):
         self.hosted("""
@@ -1742,28 +3999,29 @@ class Acceptance(CompilerCase):
             func wouldTrap() i32 { unsafe { core.unreachableUnchecked() } }
             func main() !void {
                 a := 18; b := 2;
-                core.swap(&a, &b); core.swap(&a, &a);
-                io.println(core.replace(&b, core.identity(a)))!;
-                core.drop(b);
+                core.swap(raw a, raw b); core.swap(raw a, raw a);
+                io.println(core.Exchange<i32>.replace(b, core.identity(a)))!;
                 var o: ?i32 = null;
-                io.println(opt.isNone(&o))!;
-                var value = opt.getOrInsert(&o, 3);
+                io.println(opt.isNone(raw o))!;
+                var value = opt.getOrInsert(raw o, 3);
                 *value += 2;
-                opt.getOrInsertWith(&o, seven);
-                io.println(*opt.asPtr(&o).unwrap())!;
-                io.println(opt.replace(&o, 8).unwrap())!;
-                io.println(opt.take(&o).unwrap())!;
-                io.println(opt.isNone(&o))!;
-                var newValue = opt.insert(&o, 9);
+                opt.getOrInsertWith(raw o, seven);
+                io.println(*opt.asPtr(raw o).unwrap())!;
+                io.println(opt.Storage<i32>.replace(o, 8).unwrap())!;
+                io.println(opt.take(o).unwrap())!;
+                io.println(opt.isNone(raw o))!;
+                var newValue = opt.insert(raw o, 9);
                 (*newValue)--;
-                io.println(opt.contains(&o, newValue))!;
+                io.println(opt.contains(raw o, newValue))!;
                 seed := 3;
-                transform := [seed](n: i32) ?i32 => { if (n > seed) some(n) else null };
+                transform := [seed](n: i32) ?i32 => { if n > seed { some(n) } else { null } };
                 io.println(opt.andThen<i32, i32>(o, move(transform)).unwrap())!;
                 filtered := opt.filter(o, bumped);
                 seen := 0;
-                observe := [&seen](p: *const i32) void => { seen = *p; };
-                opt.inspect(filtered, move(observe));
+                {
+                    observe := [ref mut seen](item: in i32) void => { seen = item; };
+                    opt.inspectMut(filtered, observe);
+                }
                 io.println(seen)!;
                 x, y := opt.unzip<i32, i32>(opt.zip<i32, i32>(o, some(4)));
                 io.println(opt.zipWith<i32, i32, i32>(x, y, sum).unwrap())!;
@@ -1774,27 +4032,83 @@ class Acceptance(CompilerCase):
                 io.println((opt.transpose(bad) catch some(23)) ?? 0)!;
                 var nested: ?!i32 = some(ok(11));
                 io.println(opt.transpose(nested)!.unwrap())!;
-                var items = opt.toVec(o)!;
+                var items = opt.Collection<i32>.toVec(o)!;
                 items.push(9)!; items.push(10)!;
-                for (index, &item in enumerate(items.iterMut())) {
+                for index in 0..items.len() {
+                    var item = items.getMut(index).unwrap();
                     item += i32(index)!;
                 }
                 var cursor = items.iterRef();
                 io.println(*cursor.nextBack().unwrap())!;
                 io.println(cursor.remaining())!;
                 io.println(*cursor.next().unwrap())!;
-                var once = opt.intoIter<i32>(opt.take(&o));
+                var once = opt.Collection<i32>.intoIter(opt.take(o));
                 io.println(once.next().unwrap())!;
-                var exhausted = once.next(); io.println(opt.isNone(&exhausted))!;
+                var exhausted = once.next(); io.println(opt.isNone(raw exhausted))!;
                 var listed = iter.iter(items.asConstSlice());
                 io.println(listed.sizeHint().lower)!;
-                for index, &count in iter.enumerate<iter.SliceIterMut<i32>, *i32>(items.iterMut()) {
-                    count += i32(index)!;
+                for index, pointer in iter.enumerate<iter.SliceIterMut<i32>, *i32>(items.iterMut()) {
+                    (*pointer) += i32(index)!;
                 }
                 io.println(*items.last().unwrap())!;
-                io.println(core.isNone(&o))!;
+                io.println(core.isNone(raw o))!;
             }
         """, "18\ntrue\n5\n5\n8\ntrue\ntrue\n8\n8\n12\n8\n2\n8\n23\n11\n12\n2\n8\n8\ntrue\n3\n14\ntrue\n")
+
+    def test_v020_single_item_collections_copy_or_transfer_and_drop_once(self):
+        cases = """
+            import (iter, opt)
+            class Owner {
+                #copy: disabled
+                var drops: *i32;
+                var number: i32;
+                pub func init(drops: *i32, value: i32) : drops(drops), number(value) {}
+                pub func deinit() void { unsafe { (*drops)++; } }
+                pub const func value() i32 { number }
+            }
+        """
+        valid = self.source("owned/main.vqr", cases + """
+            func main() !i32 {
+                var drops = 0;
+                var number = 3;
+                var copy = iter.OnceIter<i32>(number);
+                if copy.next().unwrap() != 3 || number != 3 || copy.next() != null { return 1; }
+                var original: ?i32 = some(4);
+                var copied = opt.Collection<i32>.toVec(original)!;
+                if copied[0] != 4 || original.unwrap() != 4 { return 2; }
+                {
+                    var owner = Owner(raw drops, 11);
+                    var single = iter.OnceIter<Owner>(move(owner));
+                    var lifted = single.next().unwrap();
+                    if lifted.value() != 11 || single.next() != null || drops != 0 { return 3; }
+                }
+                {
+                    var source: ?Owner = some(Owner(raw drops, 22));
+                    var iterated = opt.Collection<Owner>.intoIter(move(source));
+                    if drops != 1 { return 4; }
+                }
+                {
+                    var collected = opt.Collection<Owner>.toVec(some(Owner(raw drops, 33)))!;
+                    if collected[0].value() != 33 || drops != 2 { return 5; }
+                }
+                var empty = opt.Collection<Owner>.toVec(null)!;
+                if empty.len() != 0 || drops != 3 { return 6; }
+                0
+            }
+        """)
+        self.process(VAQC, "build", "-O2", valid, "-o", "once-run")
+        self.process("./once-run")
+        for name, code in {
+            "once": "var x = Owner(raw drops, 1); iter.OnceIter<Owner>(x);",
+            "optional": "var x: ?Owner = some(Owner(raw drops, 1)); iter.OnceOptional<Owner>(x);",
+            "collect": "var x: ?Owner = some(Owner(raw drops, 1)); opt.Collection<Owner>.toVec(x)!;",
+            "into_iter": "var x: ?Owner = some(Owner(raw drops, 1)); opt.Collection<Owner>.intoIter(x);",
+        }.items():
+            with self.subTest(api=name):
+                source = self.source(name + "/main.vqr", cases +
+                                     "func main() !void { var drops = 0; " + code + " }")
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", error)
 
     def test_result_contracts(self):
         self.hosted("""
@@ -1802,15 +4116,15 @@ class Acceptance(CompilerCase):
             error Problem { Missing }
             func plus(x: i32) i32 { x + 1 }
             func twice(x: i32) !i32 { x * 2 }
-            func recover(e: ErrorId) !i32 { if (e == Problem.Missing) 10 else 0 }
-            func recoverValue(e: ErrorId) i32 { if (e == Problem.Missing) 11 else 0 }
+            func recover(e: ErrorId) !i32 { if e == Problem.Missing { 10 } else { 0 } }
+            func recoverValue(e: ErrorId) i32 { if e == Problem.Missing { 11 } else { 0 } }
             func main() !void {
                 var original: !i32 = 2;
                 var failed: !i32 = Problem.Missing;
-                io.println(result.isOk(&original))!;
-                io.println(result.isErr(&failed))!;
-                io.println(result.errorOf(&failed).unwrap() == Problem.Missing)!;
-                io.println(*result.okValue(&original).unwrap())!;
+                io.println(result.isOk(raw original))!;
+                io.println(result.isErr(raw failed))!;
+                io.println(result.errorOf(raw failed).unwrap() == Problem.Missing)!;
+                io.println(*result.okValue(raw original).unwrap())!;
                 io.println(result.map<i32, i32>(original, plus)!)!;
                 io.println(result.andThen<i32, i32>(original, twice)!)!;
                 io.println(result.orElse(failed, recover)!)!;
@@ -1818,15 +4132,19 @@ class Acceptance(CompilerCase):
                 io.println(result.unwrapOrElse(failed, recoverValue))!;
                 io.println(result.expect(original, "failed"))!;
                 seen := 0;
-                observe := [&seen](p: *const i32) void => { seen += *p; };
-                onError := [&seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
-                result.inspect(original, move(observe))!;
-                var checked = result.inspectErr(failed, move(onError));
-                io.println(result.isErr(&checked))!;
+                {
+                    observe := [ref mut seen](item: in i32) void => { seen += item; };
+                    result.inspectMut(original, observe)!;
+                }
+                {
+                    onError := [ref mut seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
+                    var checked = result.inspectErrMut(failed, onError);
+                    io.println(result.isErr(raw checked))!;
+                }
                 io.println(seen)!;
                 var missing: !?i32 = null;
                 var absent = result.transpose(missing);
-                io.println(core.isNone(&absent))!;
+                io.println(core.isNone(raw absent))!;
                 var present: !?i32 = some(9);
                 io.println(result.transpose(present).unwrap()!)!;
                 var rejected: !?i32 = Problem.Missing;
@@ -1837,6 +4155,112 @@ class Acceptance(CompilerCase):
                 io.println(collected[0] + collected[1])!;
             }
         """, "true\ntrue\ntrue\n2\n3\n4\n10\n6\n11\n2\ntrue\n9\ntrue\n9\n13\n9\n")
+
+    def test_v020_result_inspect_scoped_callbacks_preserve_value_and_error(self):
+        self.hosted("""
+            import (result)
+            error Problem { Missing }
+            func rawObserver(value: *const i32) void {
+                if *value != 5 { panic("wrong raw observer payload"); }
+            }
+            func main() !void {
+                var original: !i32 = 5;
+                var failed: !i32 = Problem.Missing;
+                io.println(result.inspect(original, rawObserver)!)!;
+                seen := 0;
+                {
+                    observe := [ref mut seen](item: in i32) void => { seen += item; };
+                    io.println(result.inspectMut(original, observe)!)!;
+                    var errorAgain = result.inspectMut(failed, observe);
+                    io.println(result.errorOf(raw errorAgain).unwrap() == Problem.Missing)!;
+                }
+                {
+                    onError := [ref mut seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
+                    io.println(result.inspectErrMut(original, onError)!)!;
+                    var errorAgain = result.inspectErrMut(failed, onError);
+                    io.println(result.errorOf(raw errorAgain).unwrap() == Problem.Missing)!;
+                }
+                io.println(seen)!;
+            }
+        """, "5\n5\ntrue\n5\ntrue\n12\n")
+
+    def test_v020_grpc_typed_response_selects_payload_ownership(self):
+        self.hosted("""
+            import (coll, grpc)
+            func main() !void {
+                var scalar = 21;
+                var copied = grpc.typedResponse(scalar);
+                io.println(scalar)!;
+                io.println(copied.message.unwrap())!;
+
+                var bytes = coll.Vec<i32>();
+                bytes.push(37)!;
+                var owned = grpc.typedResponseOwned(move(bytes));
+                switch owned.message {
+                    some(ref numbers) => { io.println(numbers[0])!; },
+                    null => panic("response lost its owned payload"),
+                }
+
+                var errorStatus = grpc.status(grpc.StatusCode.Aborted, "not sent");
+                var failure = grpc.typedError<i32>(move(errorStatus));
+                io.println(failure.status.code == grpc.StatusCode.Aborted)!;
+                io.println(failure.message == null)!;
+            }
+        """, "21\n21\n37\ntrue\ntrue\n")
+        bad = self.source("invalid/main.vqr", """
+            import (coll, grpc)
+            func main() void {
+                var payload = coll.Vec<i32>();
+                var response = grpc.typedResponseOwned(payload);
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", bad, good=False).stderr
+        self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+
+    def test_v020_ordering_helpers_borrow_operands(self):
+        self.hosted("""
+            import (cmp)
+            func main() !void {
+                var low: i32 = 2;
+                var high: i32 = 9;
+                {
+                    var borrowed = ref low;
+                    io.println(cmp.compare(borrowed, high) == cmp.Ordering.Less)!;
+                    io.println(cmp.between(5, borrowed, high))!;
+                    io.println(cmp.between(10, borrowed, high))!;
+                    io.println(cmp.partialCmp(low, low).unwrap() == cmp.Ordering.Equal)!;
+                }
+                low = high;
+                io.println(cmp.compare(low, high) == cmp.Ordering.Equal)!;
+            }
+        """, "true\ntrue\nfalse\ntrue\ntrue\n")
+        invalid = self.source("pointers.vqr", """
+            package main
+            import (cmp)
+            func main() void {
+                var number: i32 = 2;
+                var address = raw number;
+                var order = cmp.compare<i32>(address, number);
+            }
+        """)
+        result = self.process(VAQC, "check", invalid, good=False)
+        self.assertIn(b"error[E202]: no accessible overload matches", result.stderr)
+        self.assertIn(b"candidate compare(a: in, b: in)", result.stderr)
+
+    def test_v020_reference_type_names_use_canonical_source_spelling(self):
+        self.hosted("""
+            import (meta)
+            const shared = meta.typeName<ref i32>();
+            const exclusive = meta.typeName<ref mut i32>();
+            const maybe = meta.typeName<?ref i32>();
+            const rawReadonly = meta.typeName<*const i32>();
+            func main() !void {
+                io.println(shared)!;
+                io.println(exclusive)!;
+                io.println(maybe)!;
+                io.println(rawReadonly)!;
+            }
+        """, "ref i32\nref mut i32\n?ref i32\n*const i32\n")
 
     def test_layout_ordering_and_vec_contracts(self):
         self.hosted("""
@@ -1853,15 +4277,15 @@ class Acceptance(CompilerCase):
                 io.println(meta.isMovable<coll.Vec<i32>>())!;
                 io.println(meta.isZeroSized<[0]u8>())!;
                 a := -0.0f64; b := 0.0f64;
-                io.println(cmp.totalCmp(&a, &b) == cmp.Ordering.Less)!;
+                io.println(cmp.totalCmp(a, b) == cmp.Ordering.Less)!;
                 c := bitCast<f64>(0x7ff8000000000001u64);
-                var unordered = cmp.partialCmp(&b, &c);
-                io.println(core.isNone(&unordered))!;
-                io.println(cmp.totalCmp(&b, &c) == cmp.Ordering.Less)!;
+                var unordered = cmp.partialCmp(b, c);
+                io.println(core.isNone(raw unordered))!;
+                io.println(cmp.totalCmp(b, c) == cmp.Ordering.Less)!;
                 io.println(cmp.minBy(3, 2, shorter))!;
                 io.println(cmp.clamp(8, 2, 5))!;
                 var input = [_]i32{1, 2, 3};
-                io.println(meta.arrayLen(&input))!;
+                io.println(meta.arrayLen(raw input))!;
                 var v = coll.Vec<i32>.fromSlice(input[:])!;
                 v.reserveAdditional(5)!;
                 v.insert(1, 9)!;
@@ -1885,6 +4309,31 @@ class Acceptance(CompilerCase):
             }
         """, "24\n12\ni64\n4\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\ntrue\n2\n5\n3\n9\n1\n3\n8\n2\n0\n15\n2\n")
 
+    def test_cmp_copies_ordered_values_and_comparators(self):
+        source = self.source("main.vqr", """
+            package main
+            import (std/cmp)
+            func less(a: *const i32, b: *const i32) bool { unsafe { *a < *b } }
+            func exercise<T: Movable + Copyable, F: Movable + Copyable>(a: T, b: T, pred: F) !void {
+                if cmp.min(a, b) != b || cmp.max(a, b) != a ||
+                   cmp.minBy(a, b, pred) != b || cmp.maxBy(a, b, pred) != a ||
+                   cmp.clamp(a, b, b) != b { panic("order changed"); }
+            }
+            func main() !void {
+                var first: i32 = 3;
+                var second: i32 = -7;
+                exercise(first, second, less)!;
+                var reverse = true;
+                var capture = [reverse](a: *const i32, b: *const i32) bool =>
+                    unsafe { if reverse { *a > *b } else { *a < *b } };
+                if cmp.minBy(first, second, capture) != first ||
+                   cmp.maxBy(first, second, capture) != second ||
+                   first != 3 || second != -7 { panic("copy or comparator changed"); }
+            }
+        """)
+        self.process(VAQC, "build", source, "-o", "cmp-probe")
+        self.process("./cmp-probe")
+
     def test_bits_and_compile_time_word_size(self):
         self.hosted("""
             import (bits, core)
@@ -1903,7 +4352,7 @@ class Acceptance(CompilerCase):
                 io.println(bits.firstSet(128u8).unwrap())!;
                 io.println(bits.lastSet(130u8).unwrap())!;
                 var empty = bits.firstSet(0u8);
-                io.println(core.isNone(&empty))!;
+                io.println(core.isNone(raw empty))!;
                 io.println(bits.clearBit(128u8, 7))!;
                 io.println(bits.toggleBit(0u8, 7))!;
                 io.println(bits.testBit(128u8, 7))!;
@@ -1920,7 +4369,7 @@ class Acceptance(CompilerCase):
                 var writer = bits.BitWriter(data[:], bits.BitOrder.MsbFirst);
                 writer.writeBits(5, 3)!;
                 var failed = writer.writeBits(0, 14);
-                io.println(core.isErr(&failed))!;
+                io.println(core.isErr(raw failed))!;
                 writer.alignByte(true)!;
                 writer.writeBits(1, 8)!;
                 io.println(writer.writtenBytes())!;
@@ -1932,11 +4381,39 @@ class Acceptance(CompilerCase):
                 reader.alignByte();
                 io.println(reader.readBits(8)!.unwrap())!;
                 var eof = reader.readBits(1)!;
-                io.println(core.isNone(&eof))!;
+                io.println(core.isNone(raw eof))!;
                 var little = bits.BitReader(data[:], bits.BitOrder.LsbFirst);
                 io.println(little.readBits(3)!.unwrap())!;
             }
         """, "11\n15\n64\n3\n7\n6\n5649426\n13330\n64\n7\n7\ntrue\n0\n128\ntrue\n16777215\n2\n0\n498\n4\n8\n22\n32\n16\ntrue\n2\n191\n5\n0\n5\n1\ntrue\n7\n")
+
+    def test_bits_copyable_value_words_are_forwardable(self):
+        self.hosted("""
+            import (bits)
+            type Word = u24;
+            func replaceAndCount<T: Copyable>(value: T, field: T) usize {
+                var replaced = bits.insertBits<T>(value, field, 3, 4);
+                bits.countZeros(replaced) + bits.countOnes(value)
+            }
+            const mask = bits.maskLow<Word>(4);
+            const count = replaceAndCount<Word>(0x103u24, mask);
+            func main() !void {
+                var value: i7 = 5;
+                var field: i7 = 2;
+                io.println(replaceAndCount(value, field))!;
+                io.println(value)!;
+                io.println(field)!;
+                io.println(count)!;
+            }
+        """, "6\n5\n2\n20\n")
+
+        invalid = self.source("bits_float.vqr", """
+            package main
+            import (bits)
+            func main() void { bits.countZeros(2.0f32); }
+        """)
+        diagnostic = self.process(VAQC, "check", invalid, good=False).stderr
+        self.assertIn(b"bit operations require integer types", diagnostic)
 
     def test_slice_search_and_heap(self):
         self.hosted("""
@@ -1951,12 +4428,12 @@ class Acceptance(CompilerCase):
                 io.println(algo.anyOf(values[:], positive))!;
                 io.println(algo.noneOf(values[:], positive))!;
                 io.println(algo.countIf(values[:], positive))!;
-                io.println(algo.count(values[:], &key))!;
-                io.println(algo.find(values[:], &key).unwrap())!;
-                io.println(algo.findLast(values[:], &key).unwrap())!;
+                io.println(algo.count(values[:], raw key))!;
+                io.println(algo.find(values[:], raw key).unwrap())!;
+                io.println(algo.findLast(values[:], raw key).unwrap())!;
                 io.println(algo.findIf(values[:], positive).unwrap())!;
                 var missing = algo.findIfNot(values[:], positive);
-                io.println(core.isNone(&missing))!;
+                io.println(core.isNone(raw missing))!;
                 algo.heapify(values[:], less);
                 io.println(algo.isHeap(values[:], less))!;
                 algo.popHeap(values[:], less);
@@ -1965,11 +4442,11 @@ class Acceptance(CompilerCase):
                 io.println(values[0])!;
                 algo.sortHeap(values[:], less);
                 io.println(algo.isSorted(values[:], less))!;
-                lo, hi := algo.equalRange(values[:], &key, less);
+                lo, hi := algo.equalRange(values[:], raw key, less);
                 io.println(lo)!; io.println(hi)!;
-                io.println(algo.lowerBound(values[:], &key, less))!;
-                io.println(algo.upperBound(values[:], &key, less))!;
-                io.println(algo.binarySearch(values[:], &key, less).unwrap())!;
+                io.println(algo.lowerBound(values[:], raw key, less))!;
+                io.println(algo.upperBound(values[:], raw key, less))!;
+                io.println(algo.binarySearch(values[:], raw key, less).unwrap())!;
                 io.println(algo.adjacentFind(values[:], equal).unwrap())!;
                 algo.rotate(values[:], 2);
                 io.println(values[4])!;
@@ -1997,6 +4474,8 @@ class Acceptance(CompilerCase):
                 io.println(exchanged.old)!; io.println(exchanged.exchanged)!;
                 var rejected = value.compareExchange(3, 8);
                 io.println(rejected.old)!; io.println(rejected.exchanged)!;
+                var weakRejected = value.compareExchangeWeak(3, 8);
+                io.println(weakRejected.old)!; io.println(weakRejected.exchanged)!;
                 io.println(value.fetchSub(1))!;
                 io.println(value.fetchOr(8))!;
                 io.println(value.fetchAnd(11))!;
@@ -2004,6 +4483,7 @@ class Acceptance(CompilerCase):
                 io.println(value.fetchMax(-5))!;
                 io.println(value.fetchMin(-4))!;
                 io.println(value.load())!;
+                io.println(atomic.Atomic<i32>.intoInner(move(value)))!;
                 var flag = atomic.AtomicFlag(false);
                 io.println(flag.testAndSet())!;
                 io.println(flag.test())!;
@@ -2011,11 +4491,13 @@ class Acceptance(CompilerCase):
                 io.println(flag.test(atomic.Order.Acquire))!;
                 n := 19;
                 var slot = atomic.AtomicPtr<i32>.new(null);
-                var empty = slot.swap(&n);
-                io.println(core.isNone(&empty))!;
+                var empty = slot.swap(raw n);
+                io.println(core.isNone(raw empty))!;
                 io.println(*slot.load().unwrap())!;
-                var removed = slot.compareExchange(&n, null);
+                var removed = slot.compareExchange(raw n, null);
                 io.println(*removed.old.unwrap())!; io.println(removed.exchanged)!;
+                var stillEmpty = slot.compareExchange(raw n, raw n);
+                io.println(stillEmpty.old == null)!; io.println(stillEmpty.exchanged)!;
                 atomic.compilerFence(atomic.Order.Acquire);
                 atomic.fence(atomic.Order.SeqCst);
                 io.println(atomic.supportedWidths().len())!;
@@ -2023,7 +4505,7 @@ class Acceptance(CompilerCase):
         """)
         self.process(VAQC, source, "-o", "atomic-test")
         self.assertEqual(self.process("./atomic-test").stdout.decode(),
-                         "true\n1\n3\n3\ntrue\n7\nfalse\n7\n6\n14\n10\n11\n11\n-4\nfalse\ntrue\nfalse\ntrue\n19\n19\ntrue\n4\n")
+                         "true\n1\n3\n3\ntrue\n7\nfalse\n7\nfalse\n7\n6\n14\n10\n11\n11\n-4\n-4\nfalse\ntrue\nfalse\ntrue\n19\n19\ntrue\ntrue\nfalse\n4\n")
         bare = self.source("bare.vqr", """
             import (atomic)
             export "C" func update(p: *atomic.Atomic<u32>) u32 {
@@ -2045,6 +4527,42 @@ class Acceptance(CompilerCase):
         """)
         self.process(VAQC, invalid, "-o", "invalid")
         self.assertLess(self.process("./invalid", good=False).returncode, 0)
+
+    def test_atomic_value_parameters_require_copyable_payload(self):
+        definitions = """
+            import (atomic)
+            class Owner {
+                #copy: disabled
+                var value: i32;
+                pub func init(value: i32) : value(value) {}
+            }
+        """
+        for ctor in ("atomic.Atomic<Owner>(Owner(1))",
+                     "atomic.CompareExchange<Owner>(Owner(1), false)"):
+            with self.subTest(ctor=ctor):
+                source = self.source("noncopy.vqr", definitions +
+                                     f"func main() void {{ value := {ctor}; }}")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"does not satisfy Copyable", result.stderr)
+
+        source = self.source("no-move.vqr", definitions + """
+            func main() i32 {
+                var value = atomic.Atomic<i32>(42);
+                atomic.Atomic<i32>.intoInner(value)
+            }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"move parameter requires move(object)", result.stderr)
+
+        self.hosted(definitions + """
+            func main() !void {
+                var owner = Owner(1);
+                var slot = atomic.AtomicPtr<Owner>.new(null);
+                slot.store(raw owner);
+                var result = slot.compareExchange(raw owner, null);
+                io.println(result.exchanged && result.old != null && slot.load() == null)!;
+            }
+        """, "true\n")
 
     def test_binary_endianness_and_cursor(self):
         self.hosted("""
@@ -2069,21 +4587,21 @@ class Acceptance(CompilerCase):
                 io.println(reader.readVarUint()!)!;
                 io.println(reader.readVarInt()!)!;
                 var rejected = reader.readLengthPrefixed(2);
-                io.println(core.isErr(&rejected))!;
+                io.println(core.isErr(raw rejected))!;
                 io.println(reader.position())!;
                 var payloadRead = reader.readLengthPrefixed(3)!;
                 io.println(payloadRead[2])!;
                 var end = reader.readU8();
-                io.println(core.isErr(&end))!;
+                io.println(core.isErr(raw end))!;
                 reader.seek(0)!;
                 io.println(reader.readI8()!)!;
                 var small = [_]u8{8};
                 var failedWrite = binary.writeVarUint(300, small[:]);
-                io.println(core.isErr(&failedWrite))!;
+                io.println(core.isErr(raw failedWrite))!;
                 io.println(small[0])!;
                 var invalid = [_]u8{128, 0};
                 var bad = binary.readVarUint(invalid[:]);
-                io.println(core.isErr(&bad))!;
+                io.println(core.isErr(raw bad))!;
                 var value = binary.u32ToBytes(0x01020304u32, binary.Endian.Little);
                 io.println(value[0])!;
                 io.println(binary.readU32(value[:], binary.Endian.Little)!)!;
@@ -2099,16 +4617,15 @@ class Acceptance(CompilerCase):
             comptime const size: usize = 3;
             type Buffer<T, comptime N: usize> = [N]T;
             class Sized<T, comptime N: usize> {
-            public:
-                var data: Buffer<T, N>;
-                func init(data: Buffer<T, N>) : data(move(data)) {}
-                const func len() usize { N }
-                const func tail() [1]T { [1]T{data[N - 1]} }
+                pub var data: Buffer<T, N>;
+                pub func init(data: Buffer<T, N>) : data(move(data)) {}
+                pub const func len() usize { N }
+                pub const func tail() [1]T { [1]T{data[N - 1]} }
                 comptime if N == 3 {
-                    const func marker() i32 { 3 }
+                    pub const func marker() i32 { 3 }
                 } else {
-                    const func marker() i32 { 1 }
-                    var different: MissingType = invalid;
+                    pub const func marker() i32 { 1 }
+                    pub var different: MissingType = invalid;
                 }
             }
             class Selection<comptime Enabled: bool> {
@@ -2127,7 +4644,7 @@ class Acceptance(CompilerCase):
                 var one = Sized<i32, size>([_]i32{1, 2, 3});
                 var two = Sized<i32, (1 + 2)>([_]i32{6, 7, 8});
                 one = move(two);
-                io.println(length(&one))!;
+                io.println(length(raw one))!;
                 io.println(one.len())!;
                 io.println(one.marker())!;
                 io.println(one.tail()[0])!;
@@ -2135,8 +4652,8 @@ class Acceptance(CompilerCase):
                 io.println(Selection<false>.selected())!;
                 var code = Code<4>.fromInt(5);
                 var missing = Code<4>.fromInt(6);
-                io.println(core.isSome(&code))!;
-                io.println(core.isNone(&missing))!;
+                io.println(core.isSome(raw code))!;
+                io.println(core.isNone(raw missing))!;
             }
         """, "3\n3\n3\n8\n10\n20\ntrue\ntrue\n")
 
@@ -2145,10 +4662,9 @@ class Acceptance(CompilerCase):
             import (coll, core, mem, meta)
             class Probe {
                 var number: i32;
-            public:
-                func init(number: i32) : number(number) {}
-                const func id() i32 { number }
-                func deinit() void { io.println(number) catch {}; }
+                pub func init(number: i32) : number(number) {}
+                pub const func id() i32 { number }
+                pub func deinit() void { io.println(number) catch {}; }
             }
             func even(n: *const i32) bool { *n % 2 == 0 }
             func cleanup<F: Movable>(callback: F) mem.ScopeGuard<F> {
@@ -2175,7 +4691,7 @@ class Acceptance(CompilerCase):
                 io.println(cursor.next().unwrap())!;
                 io.println(cursor.next().unwrap())!;
                 var end = cursor.next();
-                io.println(core.isNone(&end))!;
+                io.println(core.isNone(raw end))!;
                 {
                     var probes = coll.FixedVec<Probe, 2>();
                     probes.push(Probe(11)); probes.push(Probe(12));
@@ -2190,15 +4706,14 @@ class Acceptance(CompilerCase):
                 unsafe { slot.write(Probe(21)); slot.assumeInitDrop(); }
                 var manually = mem.ManuallyDrop<Probe>.new(Probe(22));
                 core.drop<Probe>(mem.ManuallyDrop<Probe>.intoInner(move(manually)));
-                var ran = 0;
                 {
-                    var callback = [&ran]() void => { ran++; };
+                    var ran = 0;
+                    var callback = [ran]() void => { io.println(ran + 1) catch {}; };
                     var guard = cleanup(move(callback));
                     io.println(guard.isArmed())!;
                     guard.runNow();
                     guard.dismiss();
                 }
-                io.println(ran)!;
             }
         """, "true\ntrue\n3\n3\n6\n8\n2\n6\ntrue\n13\n13\n11\n11\n12\n21\n22\ntrue\n1\n")
 
@@ -2208,7 +4723,7 @@ class Acceptance(CompilerCase):
             class Node {
                 var next: ?^Node;
             }
-            func inspect<T: Sendable & Shareable>(value: T) bool { true }
+            func inspect<T: Sendable + Shareable>(value: T) bool { true }
             func main() !void {
                 var byte = mem.Layout.fromSizeAlign(1, 1)!;
                 var wordLayout = mem.layout<u32>();
@@ -2218,9 +4733,9 @@ class Acceptance(CompilerCase):
                 var empty = mem.Layout.array<u64>(0)!;
                 io.println(empty.size())!;
                 var wrong = mem.Layout.fromSizeAlign(6, 3);
-                io.println(core.isErr(&wrong))!;
+                io.println(core.isErr(raw wrong))!;
                 var overflow = mem.Layout.array<u64>(~usize(0));
-                io.println(core.isErr(&overflow))!;
+                io.println(core.isErr(raw overflow))!;
                 var bytes = [_]u8{1, 2, 3, 4, 5, 6};
                 mem.moveBytes(bytes[0..4], bytes[1..5])!;
                 io.println(bytes[1])!;
@@ -2237,15 +4752,15 @@ class Acceptance(CompilerCase):
                 io.println(meta.isSendable<coll.Vec<*i32>>())!;
                 io.println(meta.isShareable<str>())!;
                 var word: u32 = 3;
-                var lhs = mmio.MmioRegion.new(mmio.addressOf(&word), 4);
+                var lhs = mmio.MmioRegion.new(mmio.addressOf(raw word), 4);
                 unsafe {
                     var reg = lhs.registerAt<u32>(0)!;
                     reg.setBits(4);
                     reg.clearBits(2);
                     io.println(reg.read())!;
                     var invalid = lhs.registerAt<u32>(1);
-                    io.println(core.isErr(&invalid))!;
-                    var flag = mmio.Volatile<u32>.new(&word);
+                    io.println(core.isErr(raw invalid))!;
+                    var flag = mmio.Volatile<u32>.new(raw word);
                     flag.store(9);
                     io.println(flag.load())!;
                 }
@@ -2267,17 +4782,18 @@ class Acceptance(CompilerCase):
         self.assertRegex(assembly, r"\bisb\b")
 
     def test_nested_explicit_generic_results_drive_outer_inference(self):
-        self.source("types.vqr", """
+        self.source("types/helpers.vqr", """
+            package types
             pub func identity<T>(value: T) T { value }
             pub class Passthrough {
                 pub const func call<T>(value: T) T { value }
             }
         """)
         self.hosted(r"""
-            import ("types.vqr" as source)
+            import (types as source)
             func wrap<T>(value: T) T { value }
             func check<T>(value: T) T {
-                var instance = source.Passthrough{};
+                var instance = source.Passthrough();
                 wrap(instance.call<T>(value) - source.identity<T>(T(1)))
             }
             func main() !void {
@@ -2289,13 +4805,13 @@ class Acceptance(CompilerCase):
     def test_generic_interface_methods(self):
         self.hosted(r"""
             interface Transformer<C> {
-                const func apply<T: Movable & Copyable>(value: T, fallback: C) T;
+                const func apply<T: Movable + Copyable>(value: T, fallback: C) T;
                 const func block<comptime N: usize>(value: [N]u8) [N]u8;
                 const func number() i32;
             }
             class Identity {
                 #implements: Transformer<i32>
-                pub const func apply<U: Copyable & Movable>(value: U, unused: i32) U { value }
+                pub const func apply<U: Copyable + Movable>(value: U, unused: i32) U { value }
                 pub const func block<comptime Count: usize>(value: [Count]u8) [Count]u8 { value }
                 pub const func number() i32 { 1 }
             }
@@ -2312,20 +4828,37 @@ class Acceptance(CompilerCase):
                 io.println(value.number())!;
             }
             func main() !void {
-                var direct = Identity{};
-                var embedded = Forward{inner: Identity{}};
-                use(&direct)!;
-                use(&embedded)!;
+                var direct = Identity();
+                var embedded = Forward{inner: Identity()};
+                use(raw direct)!;
+                use(raw embedded)!;
             }
         """, "13\ntrue\n5\n1\n13\ntrue\n5\n2\n")
         invalid = self.source("bad-generic-interface.vqr", """
             interface Transform { const func apply<T: Movable>(x: T) T; }
             class Bad {
                 #implements: Transform
-                pub const func apply<U: Copyable & Movable>(x: U) U { x }
+                pub const func apply<U: Copyable + Movable>(x: U) U { x }
             }
         """)
         failure = self.process(VAQC, "check", invalid, good=False)
+        self.assertIn(b"one public implementation", failure.stderr)
+
+    def test_generic_interface_preserves_nested_function_move_modes(self):
+        source = """
+            interface Runner {
+                const func run<T: Copyable>(callback: func(move ^i32, T) i32, value: T) i32;
+            }
+            class Implementation {
+                #implements: Runner
+                pub const func run<U: Copyable>(callback: func(MODE ^i32, U) i32, value: U) i32 { 0 }
+            }
+            func main() void { var implementation = Implementation(); }
+        """
+        self.process(VAQC, "check", self.source("matching.vqr", source.replace("MODE", "move")))
+        failure = self.process(
+            VAQC, "check", self.source("mismatched.vqr", source.replace("MODE", "")), good=False,
+        )
         self.assertIn(b"one public implementation", failure.stderr)
 
     def test_interfaces_and_embedded_receivers(self):
@@ -2337,57 +4870,53 @@ class Acceptance(CompilerCase):
             class Cell {
                 #implements: Readable<i32>, Writable, Comparable
                 var number: i32;
-            public:
-                func init(number: i32) : number(number) {}
-                const func read() i32 { number }
-                func write(value: i32) void { number = value; }
-                const func same(other: *const Self) bool { number == other.number }
+                pub func init(number: i32) : number(number) {}
+                pub const func read() i32 { number }
+                pub func write(value: i32) void { number = value; }
+                pub const func same(other: *const Self) bool { number == other.number }
             }
             class Wrapper {
                 #implements: Readable<i32>, Writable
-            public:
-                embed cell: Cell;
-                func init(n: i32) : cell(Cell(n)) {}
-                const func read() i32 { cell.read() + 1 }
-                func write(flag: bool) void { cell.write(if (flag) 1 else 0); }
+                pub embed cell: Cell;
+                pub func init(n: i32) : cell(Cell(n)) {}
+                pub const func read() i32 { cell.read() + 1 }
+                pub func write(flag: bool) void { cell.write(if flag { 1 } else { 0 }); }
             }
             class Outer {
                 #implements: Readable<i32>
-            public:
-                embed Wrapper;
-                func init(n: i32) : Wrapper(Wrapper(n)) {}
+                pub embed Wrapper;
+                pub func init(n: i32) : Wrapper(Wrapper(n)) {}
             }
             class Private {
                 embed cell: Cell;
-            public:
-                func init(n: i32) : cell(Cell(n)) {}
-                const func inside() i32 { read() }
+                pub func init(n: i32) : cell(Cell(n)) {}
+                pub const func inside() i32 { read() }
             }
-            func statically<T: Readable<i32> & Copyable>(target: *const T) i32 { target.read() }
+            func statically<T: Readable<i32> + Copyable>(target: *const T) i32 { target.read() }
             func dynamically(target: *const Readable<i32>) i32 {
                 var restored = target;
                 var call = [target]() i32 => target.read();
-                if (target == restored) call() else 0
+                if target == restored { call() } else { 0 }
             }
             func mutate(target: *Writable) void { target.write(88); }
             func main() !void {
                 var wrapper = Wrapper(11);
-                io.println(statically(&wrapper))!;
-                io.println(dynamically(&wrapper))!;
+                io.println(statically(raw wrapper))!;
+                io.println(dynamically(raw wrapper))!;
                 wrapper.write(44);
                 io.println(wrapper.cell.read())!;
                 wrapper.write(false);
                 io.println(wrapper.read())!;
-                mutate(&wrapper);
+                mutate(raw wrapper);
                 io.println(wrapper.read())!;
                 var outer = Outer(31);
                 io.println(outer.read())!;
-                io.println(dynamically(&outer))!;
+                io.println(dynamically(raw outer))!;
                 var secret = Private(9);
                 io.println(secret.inside())!;
                 var a = Cell(5);
                 var b = Cell(5);
-                io.println(a.same(&b))!;
+                io.println(a.same(raw b))!;
                 io.println(meta.hasInterface<Outer, Readable<i32>>())!;
                 io.println(meta.hasInterface<Private, Readable<i32>>())!;
             }
@@ -2414,6 +4943,76 @@ class Acceptance(CompilerCase):
                 src = self.source("bad.vqr", program)
                 self.assertIn(error.encode(), self.process(VAQC, "check", src, good=False).stderr)
 
+    def test_custom_allocator_requires_explicit_admission(self):
+        positive = self.source("live/main.vqr", """
+            package main
+            import (coll, mem)
+            func main() !i32 {
+                var allocator = mem.GlobalAllocator();
+                {
+                    var holder = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
+                    var values = coll.Vec<i32>.withAllocator(holder);
+                    values.push(17)!;
+                    if values[0] != 17 { return 1; }
+                }
+                0
+            }
+        """)
+        for optimization in ("-O0", "-O2"):
+            self.process(VAQC, "build", optimization, positive, "-o", "allocator-client")
+            self.process("./allocator-client")
+        for name, statement, expected in (
+            ("admit", "var capability = mem.AllocatorRef.fromRaw(raw allocator);", b"E240"),
+            ("construct", "var capability = mem.AllocatorRef(raw allocator);", b"E202"),
+            ("empty_constructor", "var capability = mem.AllocatorRef();", b"E202"),
+            ("field_constructor", "var capability = mem.AllocatorRef{address: raw allocator};", b"E200"),
+            ("uninitialized", """
+                var capability: mem.AllocatorRef;
+                var copy = capability;
+            """, b"E230"),
+            ("private_field", """
+                var capability = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
+                var address = capability.address;
+            """, b"E200"),
+            ("raw_address", """
+                var capability = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
+                var address = capability.rawAddress();
+            """, b"E240"),
+            ("pass_raw", "var values = coll.Vec<i32>.withAllocator(raw allocator);", b"E202"),
+            ("free", """
+                var capability = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
+                var layout = mem.Layout.fromSizeAlign(16, 8) catch { return; };
+                var bytes = capability.alloc(layout) catch { return; };
+                switch bytes {
+                    null => {},
+                    some(address) => { capability.free(address, layout); },
+                }
+            """, b"E240"),
+        ):
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", """
+                    package main
+                    import (coll, mem)
+                    func main() void {
+                        var allocator = mem.GlobalAllocator();
+                """ + statement + "}")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"error[" + expected + b"]", result.stderr)
+
+        returned = self.source("returned/main.vqr", """
+            package main
+            import (mem)
+            func reject(address: *mem.Allocator) mem.AllocatorRef {
+                mem.AllocatorRef(address)
+            }
+            func main() void {
+                var allocator = mem.GlobalAllocator();
+                var capability = reject(raw allocator);
+            }
+        """)
+        result = self.process(VAQC, "check", returned, good=False)
+        self.assertIn(b"error[E202]: no accessible overload matches", result.stderr)
+
     def test_custom_box_allocator_and_raw_parts(self):
         self.hosted("""
             import (core, mem)
@@ -2421,49 +5020,55 @@ class Acceptance(CompilerCase):
             class Tracker {
                 #implements: mem.Allocator
                 var defaultAllocator: mem.GlobalAllocator;
-            public:
-                var releases: i32;
-                var refuse: bool;
-                func init() : defaultAllocator(mem.GlobalAllocator()), releases(0), refuse(false) {}
-                func alloc(layout: mem.Layout) !?*u8 {
+                pub var releases: i32;
+                pub var refuse: bool;
+                pub func init() : defaultAllocator(mem.GlobalAllocator()), releases(0), refuse(false) {}
+                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if refuse { return Trouble.Refused; }
                     defaultAllocator.alloc(layout)
                 }
-                func free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe func free(ptr: *u8, layout: mem.Layout) void {
                     releases++;
-                    defaultAllocator.free(ptr, layout);
+                    unsafe { defaultAllocator.free(ptr, layout); }
                 }
             }
             class Guarded {
                 var number: i32;
-            public:
-                func init(value: i32) !void : number(value) {
+                pub func init(value: i32) !void : number(value) {
                     if value < 0 { return Trouble.Constructor; }
                 }
-                const func get() i32 { number }
-                func deinit() void { io.println(number) catch {}; }
+                pub const func get() i32 { number }
+                pub func deinit() void { io.println(number) catch {}; }
             }
             func check(ref: mem.AllocatorRef) !i32 {
-                var value = new(ref) i32(33)!;
-                *value.asPtr()
+                var value = unsafe { new(*ref.rawAddress()) i32(33) }!;
+                *value
             }
             func main() !void {
                 var heap = Tracker();
                 {
-                    var first = new(heap) Guarded(19)!;
+                    var first = unsafe { new(heap) Guarded(19) }!;
                     ptr, context := Box.intoRawParts(move(first));
                     var restored = unsafe { Box<Guarded>.fromRawParts(ptr, move(context)) };
-                    io.println(restored.asPtr().get())!;
+                    io.println((*restored).get())!;
                     io.println(heap.releases)!;
                 }
                 io.println(heap.releases)!;
-                var failed = new(&heap) Guarded(-1);
-                io.println(core.isErr(&failed))!;
+                var address = raw heap;
+                var failed = unsafe { new(*address) Guarded(-1) };
+                io.println(core.isErr(raw failed))!;
                 io.println(heap.releases)!;
-                io.println(check(&heap)!)!;
+                io.println(check(unsafe { mem.AllocatorRef.fromRaw(raw heap) })!)!;
+                io.println(heap.releases)!;
+                {
+                    var boxed = unsafe { new(heap) Guarded(41) }!;
+                    var taken = boxed.intoInner();
+                    io.println(heap.releases)!;
+                    io.println(taken.get())!;
+                }
                 io.println(heap.releases)!;
                 heap.refuse = true;
-                var disabled = new(heap) i32(4);
+                var disabled = unsafe { new(heap) i32(4) };
                 var refused = move(disabled) catch (e) {
                     io.println(e == Trouble.Refused)!;
                     return;
@@ -2471,18 +5076,44 @@ class Acceptance(CompilerCase):
                 panic("allocator unexpectedly succeeded");
             }
         """,
-                    "19\n0\n19\n1\ntrue\n2\n33\n3\ntrue\n")
+                    "19\n0\n19\n1\ntrue\n2\n33\n3\n4\n41\n41\n4\ntrue\n")
         bare = self.source("fixed.vqr", """
             import (mem)
             export "C" func allocate(buffer: *[64]u8) c_int {
-                var arena = mem.FixedBufferAllocator((*buffer)[:]);
-                var value = new(arena) i32(97) catch { return -1; };
-                *value.asPtr()
+                var arena = mem.FixedBufferAllocator(unsafe { (*buffer)[:] });
+                var value = unsafe { new(arena) i32(97) } catch { return -1; };
+                *value
             }
         """)
         flags = ("--target", "thumbv7m-none-eabi", "--cpu", "cortex-m3", "--profile", "freestanding")
         self.process(VAQC, bare, *flags, "--emit=obj", "-O2", "-o", "fixed.o")
         self.assertEqual(self.process("llvm-nm", "-u", "fixed.o").stdout, b"")
+
+    def test_custom_box_requires_explicit_allocator_contract(self):
+        for name, allocator in (("owner", "allocator"), ("pointer", "raw allocator")):
+            with self.subTest(allocator=name):
+                source = self.source(name + "/main.vqr", """
+                    package main
+                    import (mem)
+                    func main() !void {
+                        var allocator = mem.GlobalAllocator();
+                        var item = new(""" + allocator + """) i32(17)!;
+                    }
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"error[E240]: custom Box allocator requires unsafe", result.stderr)
+
+        implicit = self.source("implicit/main.vqr", """
+            package main
+            import (mem)
+            func main() !void {
+                var allocator = mem.GlobalAllocator();
+                var address = raw allocator;
+                var item = unsafe { new(address) i32(17) }!;
+            }
+        """)
+        result = self.process(VAQC, "check", implicit, good=False)
+        self.assertIn(b"error[E230]: using a raw pointer allocator requires explicit dereference", result.stderr)
 
     def test_simd_scalar_lanes(self):
         self.hosted("""
@@ -2514,19 +5145,56 @@ class Acceptance(CompilerCase):
                 io.println(gathered.extract(1))!;
                 var badIndices = [4]usize{1, 0, 2, 4};
                 var rejected = simd.scatter(input[:], badIndices, gathered);
-                io.println(core.isErr(&rejected))!;
+                io.println(core.isErr(raw rejected))!;
                 io.println(input[1])!;
                 simd.store(input[:], gathered)!;
                 io.println(input[0])!;
                 io.println(simd.horizontalSum(input[:]))!;
                 var bytes = [_]u8{0, 0, 0, 0, 0};
                 unsafe {
-                    var address = ptrCast<*u16>(&bytes[1]);
+                    var address = ptrCast<*u16>(raw bytes[1]);
                     simd.storeUnaligned<u16, 2>(address, simd.Simd<u16, 2>.splat(1000));
                     io.println(simd.loadUnaligned<u16, 2>(address).reduceAdd())!;
                 }
             }
         """, "2\ntrue\nfalse\ntrue\ntrue\n4\n9\n18\n1\n3\n4\n9\n13\n2\n11\n3\ntrue\n4\n2\n10\n2000\n")
+
+    def test_into_bytes_consumes_memory_writer_and_buffer(self):
+        self.hosted("""
+            import (bytes)
+            func main() !void {
+                var writer = io.MemoryWriter();
+                writer.write("owned".asBytes())!;
+                var data = io.MemoryWriter.intoBytes(move(writer));
+                writer = io.MemoryWriter();
+                io.println(bytes.equal(data.asConstSlice(), "owned".asBytes()) &&
+                    writer.asSlice().len() == 0)!;
+                var empty = io.MemoryWriter.intoBytes(io.MemoryWriter());
+                io.println(empty.isEmpty())!;
+
+                var buffer = bytes.Buffer();
+                buffer.write("prefix".asBytes())!;
+                buffer.advance(2)!;
+                var all = bytes.Buffer.intoVec(move(buffer));
+                io.println(bytes.equal(all.asConstSlice(), "prefix".asBytes()))!;
+            }
+        """, "true\n" * 3)
+
+        for case, statement, expected in (
+            ("writer", "var bytes = io.MemoryWriter.intoBytes(writer);", b"move parameter requires move(object)"),
+            ("buffer", "var data = bytes.Buffer.intoVec(buffer);", b"move parameter requires move(object)"),
+            ("reuse", "var data = io.MemoryWriter.intoBytes(move(writer)); writer.flush()!;", b"not initialized"),
+        ):
+            with self.subTest(case=case):
+                source = self.source(case + "/main.vqr", """
+                    package main
+                    import (bytes, io)
+                    func main() !void {
+                        var writer = io.MemoryWriter();
+                        var buffer = bytes.Buffer();
+                """ + statement + "}")
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(expected, result.stderr)
 
     def test_stream_protocols_and_partial_io(self):
         self.hosted("""
@@ -2534,9 +5202,8 @@ class Acceptance(CompilerCase):
             class ShortReader {
                 #implements: io.Reader
                 var remaining: usize;
-            public:
-                func init() : remaining(2) {}
-                func read(dst: []u8) !usize {
+                pub func init() : remaining(2) {}
+                pub func read(dst: []u8) !usize {
                     if dst.len() == 0 { return 0; }
                     if remaining == 0 { return io.IoError.WouldBlock; }
                     dst[0] = 55;
@@ -2547,66 +5214,103 @@ class Acceptance(CompilerCase):
             class ShortWriter {
                 #implements: io.Writer
                 var remaining: usize;
-            public:
-                func init() : remaining(3) {}
-                func write(src: []const u8) !usize {
+                pub func init() : remaining(3) {}
+                pub func write(src: []const u8) !usize {
                     if src.len() == 0 { return 0; }
                     if remaining == 0 { return io.IoError.Interrupted; }
                     remaining--;
                     1
                 }
-                func flush() !void {}
+                pub func flush() !void {}
             }
             func main() !void {
                 var source = [_]u8{2, 4, 6, 9};
                 var scratch = [_]u8{0, 0, 0, 0};
                 var reader = io.MemoryReader(source[:]);
                 io.println(reader.seek(-2, io.SeekOrigin.End)!)!;
-                var progress = io.readExactProgress(&reader, scratch[:])!;
+                var progress = io.readExactProgress(raw reader, scratch[:])!;
                 io.println(progress.processed)!;
                 io.println(progress.status == io.ReadStatus.Eof)!;
                 io.println(scratch[1])!;
                 reader.seek(0, io.SeekOrigin.Start)!;
-                var limited = io.limit(&reader, 3);
-                var counted = io.CountingReader(&limited);
-                io.println(io.readAtLeast(&counted, scratch[:], 2)!)!;
+                var limited = io.limit(raw reader, 3);
+                var counted = io.CountingReader(raw limited);
+                io.println(io.readAtLeast(raw counted, scratch[:], 2)!)!;
                 io.println(counted.count())!;
                 io.println(limited.remaining())!;
-                io.println(io.read(&limited, scratch[:])!)!;
+                io.println(io.read(raw limited, scratch[:])!)!;
                 var fixed = io.FixedWriter(scratch[0..2]);
-                io.println(io.write(&fixed, source[:])!)!;
-                var full = io.write(&fixed, source[:]);
-                io.println(core.isErr(&full))!;
+                io.println(io.write(raw fixed, source[:])!)!;
+                var full = io.write(raw fixed, source[:]);
+                io.println(core.isErr(raw full))!;
                 io.println(fixed.written()[1])!;
                 var short = ShortReader();
-                var partial = io.readExactProgress(&short, scratch[:])!;
+                var partial = io.readExactProgress(raw short, scratch[:])!;
                 io.println(partial.processed)!;
                 io.println(partial.status == io.ReadStatus.WouldBlock)!;
                 var narrow = ShortWriter();
-                var interrupted = io.writeAllProgress(&narrow, source[:])!;
+                var interrupted = io.writeAllProgress(raw narrow, source[:])!;
                 io.println(interrupted.processed)!;
                 io.println(interrupted.status == io.ReadStatus.Interrupted)!;
                 var first = io.MemoryReader(source[0..2]);
                 var second = io.MemoryReader(source[2..4]);
-                var readers = [2]*io.Reader{&first, &second};
+                var readers = [2]*io.Reader{raw first, raw second};
                 var multi = io.MultiReader(readers[:]);
                 var output = io.MemoryWriter();
-                var writer = io.CountingWriter(&output);
-                io.println(io.copyAll(&multi, &writer)!)!;
+                var writer = io.CountingWriter(raw output);
+                io.println(io.copyAll(raw multi, raw writer)!)!;
                 io.println(writer.count())!;
-                io.writeAll(&output, output.asSlice())!;
+                io.writeAll(raw output, output.asSlice())!;
                 var list = io.MemoryWriter.intoBytes(move(output));
                 io.println(list.len())!;
                 io.println(list[7])!;
                 var tiny = io.MemoryReader(source[:]);
-                var oversize = io.readToEnd(&tiny, 3);
-                io.println(core.isErr(&oversize))!;
+                var oversize = io.readToEnd(raw tiny, 3);
+                io.println(core.isErr(raw oversize))!;
                 var chars = "中文".asBytes();
                 var text = io.MemoryReader(chars);
-                var decoded = io.readToString(&text, 6)!;
+                var decoded = io.readToString(raw text, 6)!;
                 io.println(decoded)!;
             }
         """, "2\n2\ntrue\n9\n3\n3\n0\n0\n2\ntrue\n4\n2\ntrue\n3\ntrue\n4\n4\n8\n9\ntrue\n中文\n")
+
+    def test_conversion_facade_declares_only_copyable_sources(self):
+        source = self.source("main.vqr", """
+            package main
+            import (std/convert, std/core)
+            type Narrow = u24;
+            type Single = f32;
+            func exercise<F: Copyable, U: Copyable>(fraction: F, value: U) !void {
+                if convert.truncToInt<i32>(fraction)! != -2 ||
+                   convert.floorToInt<i32>(fraction)! != -3 ||
+                   convert.ceilToInt<i32>(fraction)! != -2 ||
+                   convert.roundToInt<i32>(fraction)! != -2 {
+                    panic("float-to-integer rounding changed");
+                }
+                if convert.narrow<u8>(value)! != 42 || convert.widen<u64>(value) != 42u64 ||
+                   convert.truncBits<u8>(value) != 42 || convert.toFloat<f32>(value) != 42.0f32 {
+                    panic("integer conversion changed");
+                }
+            }
+            func replay<T, U: Copyable>(source: U) !T {
+                convert.checkedCast<T, U>(source)!.unwrap()
+            }
+            func main() !void {
+                var word: Narrow = 42;
+                var fraction: Single = -2.25f32;
+                exercise<Single, Narrow>(fraction, word)!;
+                exercise<f64, u64>(-2.25f64, 42u64)!;
+                if word != 42 || fraction != -2.25f32 { panic("source was changed"); }
+                if convert.bitCast<u32>(1.0f32) != 0x3f800000u32 ||
+                   convert.bitCast<f64>(0x3ff0000000000000u64) != 1.0 ||
+                   replay<i16, i8>(-7i8)! != -7 { panic("representation changed"); }
+                var tooWide: u32 = 256;
+                var absent = convert.checkedCast<u8>(tooWide)!;
+                if !core.isNone(raw absent) || tooWide != 256 { panic("checked failure changed"); }
+            }
+        """)
+        self.process(VAQC, "build", source, "-o", "convert-probe")
+        self.process("./convert-probe")
 
     def test_numeric_conversion_facade(self):
         self.hosted("""
@@ -2625,22 +5329,50 @@ class Acceptance(CompilerCase):
                 io.println(convert.roundToInt<i32>(half + 1.0)!)!;
                 var nan = convert.bitCast<f64>(0x7ff8000000000001u64);
                 var rejected = convert.floorToInt<i32>(nan);
-                io.println(core.isErr(&rejected))!;
+                io.println(core.isErr(raw rejected))!;
                 var max = 255u32;
                 io.println(convert.narrow<u8>(max)!)!;
                 io.println(convert.widen<u32>(17u8))!;
                 var missing = convert.checkedCast<u8>(max + 1)!;
-                io.println(core.isNone(&missing))!;
+                io.println(core.isNone(raw missing))!;
                 io.println(convert.toFloat<f64>(max) == 255.0)!;
                 io.println(convert.fromChar('中'))!;
                 io.println(convert.toChar(20013)! == '中')!;
                 var surrogate = convert.toChar(0xd800);
-                io.println(core.isErr(&surrogate))!;
+                io.println(core.isErr(raw surrogate))!;
                 io.println(convert.toBool(1)!)!;
                 var invalidBool = convert.toBool(2);
-                io.println(core.isErr(&invalidBool))!;
+                io.println(core.isErr(raw invalidBool))!;
             }
         """, "-6\n-5\n5\n-6\n6\n2\n4\ntrue\n255\n17\ntrue\ntrue\n20013\ntrue\ntrue\ntrue\ntrue\n")
+
+    def test_checked_cast_copies_its_source_and_keeps_float_ingress(self):
+        self.hosted("""
+            import (convert, math)
+            type Single = f32;
+            type Double = f64;
+            type Narrow = i24;
+            func castFrom<U: Copyable, T>(value: U) !T {
+                convert.checkedCast<T, U>(value)!.unwrap()
+            }
+            func main() !void {
+                var negative: Narrow = -7;
+                var positive: u64 = 9;
+                var single: Single = -8.5f32;
+                var double: Double = 9.25f64;
+                io.println(castFrom<Narrow, Single>(negative)! == -7.0f32)!;
+                io.println(convert.checkedCast<f64>(positive)!.unwrap() == 9.0f64)!;
+                io.println(castFrom<Single, Double>(single)! == -8.5f64)!;
+                io.println(castFrom<Double, Single>(double)! == 9.25f32)!;
+                io.println(math.signbit(negative) && !math.signbit(positive))!;
+                io.println(math.isFinite(-8i32) && math.signbit(single) && math.isFinite(double))!;
+                var letter = '中';
+                var flag = true;
+                io.println(castFrom<char, char>(letter)! == letter && convert.fromChar(letter) == 20013)!;
+                io.println(castFrom<bool, bool>(flag)! && flag && convert.toBool(1)!)!;
+                io.println(negative == -7 && positive == 9 && single == -8.5f32 && double == 9.25f64)!;
+            }
+        """, "true\n" * 9)
 
     def test_byte_slices_patterns_and_buffer(self):
         self.hosted("""
@@ -2701,16 +5433,16 @@ class Acceptance(CompilerCase):
                 var decoded = encoding.hexDecode("00Ffff")!;
                 io.println(decoded[1])!;
                 var odd = encoding.hexDecode("aba");
-                io.println(core.isErr(&odd))!;
+                io.println(core.isErr(raw odd))!;
                 var malformed = encoding.hexDecode("0g");
-                io.println(core.isErr(&malformed))!;
+                io.println(core.isErr(raw malformed))!;
                 io.println(encoding.percentEncode("a+/ 😀".asBytes(), "/".asBytes())!)!;
                 var unescaped = encoding.percentDecode("%E4%B8%AD+%2F")!;
                 io.println(text.fromBytes(unescaped.asConstSlice())!)!;
                 var high = [_]u8{0xe9};
                 io.println(encoding.latin1Decode(high[:])!)!;
                 var wrongAscii = encoding.asciiDecode(high[:]);
-                io.println(core.isErr(&wrongAscii))!;
+                io.println(core.isErr(raw wrongAscii))!;
                 var latin = encoding.latin1Encode("é")!;
                 io.println(latin[0])!;
                 var utf16 = encoding.utf16Encode("中😀", meta.Endian.Little)!;
@@ -2722,12 +5454,11 @@ class Acceptance(CompilerCase):
                 io.println(encoding.utf16Decode(big.asConstSlice(), meta.Endian.Big)!)!;
                 var broken = [_]u8{0xd8, 0x00};
                 var rejected = encoding.utf16Decode(broken[:], meta.Endian.Big);
-                io.println(core.isErr(&rejected))!;
+                io.println(core.isErr(raw rejected))!;
                 var overlong = [_]u8{0xc0, 0x80};
                 var invalid = encoding.utf8Validate(overlong[:]);
-                io.println(core.isErr(&invalid))!;
-                var opts = encoding.Base64Options{alphabet: encoding.Base64Alphabet.Standard,
-                    padding: true, lineWidth: 0, ignoreWhitespace: false};
+                io.println(core.isErr(raw invalid))!;
+                var opts = encoding.Base64Options(encoding.Base64Alphabet.Standard, true, 0, false);
                 io.println(encoding.base64EncodedLen(4)!)!;
                 io.println(encoding.base64Encode("f".asBytes(), opts)!)!;
                 io.println(encoding.base64Encode("fo".asBytes(), opts)!)!;
@@ -2735,7 +5466,7 @@ class Acceptance(CompilerCase):
                 var base = encoding.base64Decode("Zm9v", opts)!;
                 io.println(text.fromBytes(base.asConstSlice())!)!;
                 var noncanonical = encoding.base64Decode("Zh==", opts);
-                io.println(core.isErr(&noncanonical))!;
+                io.println(core.isErr(raw noncanonical))!;
                 opts.alphabet = encoding.Base64Alphabet.UrlSafe;
                 opts.padding = false;
                 opts.lineWidth = 0;
@@ -2748,7 +5479,7 @@ class Acceptance(CompilerCase):
                 var suffix = [_]u8{0xb8, 0xad};
                 streaming.push(leading[:])!;
                 var unfinished = streaming.finish();
-                io.println(core.isErr(&unfinished))!;
+                io.println(core.isErr(raw unfinished))!;
                 streaming.push(suffix[:])!;
                 streaming.finish()!;
                 io.println(streaming.offset())!;
@@ -2820,6 +5551,32 @@ class Acceptance(CompilerCase):
                      "--profile", "freestanding", "--emit=obj", "-O2", "-o", "bare.o")
         self.assertEqual(self.process("llvm-nm", "-u", "bare.o").stdout, b"")
 
+    def test_ref_cell_moves_owned_replacements_and_contents(self):
+        self.hosted("""
+            import (cell)
+            func main() !void {
+                var first = new i32(7)!;
+                var storage = cell.RefCell<^i32>.new(move(first));
+                var old = storage.replace(new i32(8)!)!;
+                io.println(*old)!;
+                var final = cell.RefCell<^i32>.intoInner(move(storage));
+                io.println(*final)!;
+            }
+        """, "7\n8\n")
+        for line in ("cell.RefCell<^i32>.new(owner);",
+                     "storage.replace(owner)!;",
+                     "cell.RefCell<^i32>.intoInner(storage);"):
+            with self.subTest(line=line):
+                source = self.source("implicit_ref_cell_move.vqr", """
+                    import (cell)
+                    func main() !void {
+                        var owner = new i32(2)!;
+                        var storage = cell.RefCell<^i32>.new(new i32(17)!);
+                        """ + line + """
+                    }
+                """)
+                self.process(VAQC, "check", source, good=False)
+
     def test_cells_and_borrow_guards(self):
         self.hosted("""
             import (cell, core, meta)
@@ -2828,8 +5585,8 @@ class Acceptance(CompilerCase):
                 pub var number: i32;
                 pub var marker: i32;
             }
-            func view(ptr: *const Pair) *const i32 { &ptr.number }
-            func edit(ptr: *Pair) *i32 { &ptr.number }
+            func view(ptr: *const Pair) *const i32 { raw ptr.number }
+            func edit(ptr: *Pair) *i32 { raw ptr.number }
             func twelve() i32 { 12 }
             func makeLazy<F: Movable>(callback: F) cell.Lazy<i32, F> { cell.Lazy<i32, F>(move(callback)) }
             func main() !void {
@@ -2844,7 +5601,7 @@ class Acceptance(CompilerCase):
                     var leaf = borrowed.map<i32>(view);
                     io.println(*leaf.get())!;
                     var conflict = storage.borrowMut();
-                    io.println(core.isErr(&conflict))!;
+                    io.println(core.isErr(raw conflict))!;
                 }
                 {
                     var borrowed = storage.borrowMut()!;
@@ -2852,7 +5609,7 @@ class Acceptance(CompilerCase):
                     var x = leaf.get();
                     *x = 20;
                     var conflict = storage.tryBorrow();
-                    io.println(core.isNone(&conflict))!;
+                    io.println(core.isNone(raw conflict))!;
                 }
                 var pair = cell.RefCell<Pair>.intoInner(move(storage));
                 io.println(pair.number)!;
@@ -2861,22 +5618,29 @@ class Acceptance(CompilerCase):
                 io.println(once.set(17).unwrap())!;
                 io.println(once.take().unwrap())!;
                 var tried = 0;
-                var callback = [&tried]() !i32 => {
+                {
+                    var fail = [ref mut tried]() !i32 => { tried++; Failure.Once };
+                    var failed = once.getOrTryInitMut(fail);
+                    io.println(core.isErr(raw failed))!;
+                }
+                {
+                    var succeed = [ref mut tried]() !i32 => { tried++; 21 };
+                    io.println(*once.getOrTryInitMut(succeed)!)!;
+                }
+                if tried != 2 { panic("once retry did not call the factory"); }
+                var callback = [tried]() !i32 => {
                     tried++;
-                    if tried == 1 { return Failure.Once; }
+                    if tried != 3 { panic("lazy callback ran more than once"); }
                     21
                 };
-                var failed = once.getOrTryInit(callback);
-                io.println(core.isErr(&failed))!;
-                io.println(*once.getOrTryInit(callback)!)!;
                 var lazy = makeLazy(move(callback));
                 io.println(*lazy.force()!)!;
                 io.println(*lazy.force()!)!;
-                io.println(tried)!;
+                io.println(tried + 1)!;
                 var locked = cell.OnceLock<i32>.new();
                 var callbackFail = () !i32 => Failure.Once;
                 var lockFailure = locked.getOrTryInit(callbackFail);
-                io.println(core.isErr(&lockFailure))!;
+                io.println(core.isErr(raw lockFailure))!;
                 io.println(*locked.getOrInit(twelve))!;
                 io.println(locked.set(4).unwrap())!;
                 io.println(*locked.get().unwrap())!;
@@ -2887,6 +5651,87 @@ class Acceptance(CompilerCase):
             }
         """,
                     "6\n4\n7\ntrue\ntrue\n20\n12\n17\n12\ntrue\n21\n21\n21\n3\ntrue\n12\n4\n12\ntrue\nfalse\n11\n")
+
+    def test_once_cell_borrows_factory_for_retry_and_skips_published_value(self):
+        self.hosted("""
+            import (cell, result)
+            error Failure { Retry }
+            class Resource {
+                #copy: disabled
+                pub var label: i32;
+                func deinit() void { io.println(label) catch {}; }
+            }
+            func reject() !i32 { Failure.Retry }
+            func accept() !i32 { 27 }
+            func main() !void {
+                var storage = cell.OnceCell<i32>.new();
+                var calls = 0;
+                {
+                    var held = Resource{label: 71};
+                    var make = [ref mut calls, move(held)]() !i32 => {
+                        if held.label != 71 { panic("initializer was consumed"); }
+                        calls++;
+                        if calls == 1 { return Failure.Retry; }
+                        41
+                    };
+                    var failed = storage.getOrTryInitMut(make);
+                    if result.errorOf(raw failed).unwrap() != Failure.Retry || storage.get() != null {
+                        panic("failed initializer was published");
+                    }
+                    var first = storage.getOrTryInitMut(make)!;
+                    var again = storage.getOrTryInitMut(make)!;
+                    if first != again || unsafe { *again } != 41 {
+                        panic("the initialized value changed");
+                    }
+                }
+                io.println(calls)!;
+
+                var legacy = cell.OnceCell<i32>.new();
+                var legacyFailure = legacy.getOrTryInit(reject);
+                if result.errorOf(raw legacyFailure).unwrap() != Failure.Retry { panic("legacy retry"); }
+                var legacyFirst = legacy.getOrTryInit(accept)!;
+                if legacy.getOrTryInit(reject)! != legacyFirst || unsafe { *legacyFirst } != 27 {
+                    panic("legacy factory should not run when ready");
+                }
+
+                var reentrant = cell.OnceCell<i32>.new();
+                var address = raw reentrant;
+                var make = [address]() !i32 => {
+                    // Deliberately re-enter this local cell through a raw alias.
+                    // The inner callback must never run while initialization is active.
+                    var forbidden = () !i32 => { panic("ran a recursive initializer"); };
+                    var rejected = unsafe { (*address).getOrTryInitMut(forbidden) };
+                    if result.errorOf(raw rejected).unwrap() != cell.CellError.RecursiveInitialization {
+                        panic("missed recursive initialization");
+                    }
+                    if unsafe { (*address).set(7) }.unwrap() != 7 ||
+                       unsafe { (*address).take() } != null {
+                        panic("an operation bypassed the initialization guard");
+                    }
+                    23
+                };
+                var published = reentrant.getOrTryInitMut(make)!;
+                io.println(unsafe { *published })!;
+
+                {
+                    var owned = cell.OnceCell<Resource>.new();
+                    var make = () !Resource => Resource{label: 17};
+                    var published = owned.getOrTryInitMut(make)!;
+                    if unsafe { (*published).label } != 17 { panic("lost the published owner"); }
+                }
+            }
+        """, "71\n2\n23\n17\n", "-O2")
+        source = self.source("moved_factory/main.vqr", """
+            import (cell)
+            func f() !void {
+                var seen = 0;
+                var stored = cell.OnceCell<i32>.new();
+                var make = [ref mut seen]() !i32 => { seen++; seen };
+                stored.getOrTryInitMut(move(make))!;
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"name its whole local environment", diagnostic)
 
     def test_once_lock_publishes_once_across_native_threads(self):
         source = self.source("once.vqr", '''
@@ -2959,7 +5804,7 @@ class Acceptance(CompilerCase):
                 var mainId = thread.currentId().value;
                 var worker = [mainId]() !i32 => {
                     if thread.currentId().value == mainId { return WorkError.Rejected; }
-                    for !thread.stopRequested() { thread.yieldNow(); }
+                    while !thread.stopRequested() { thread.yieldNow(); }
                     42
                 };
                 var job = thread.Thread<i32>.spawn(move(worker))!;
@@ -2970,7 +5815,7 @@ class Acceptance(CompilerCase):
                 io.println(job.join() catch i32(-2))!;
                 var transfer = Record{value: 17};
                 var owner = [move(transfer)]() Record => move(transfer);
-                var ownership = thread.Thread<Record>.spawn(move(owner))!;
+                var ownership = thread.Thread<Record>.spawnOwned(move(owner))!;
                 var result = ownership.join()!;
                 io.println(result.value)!;
                 var fail = () !i32 => WorkError.Rejected;
@@ -2992,12 +5837,22 @@ class Acceptance(CompilerCase):
             import (thread)
             func launch() !void {
                 var counter = 0;
-                var callback = [&counter]() i32 => counter;
+                var callback = [ref counter]() i32 => counter;
                 var worker = thread.Thread<i32>.spawn(move(callback))!;
             }
         ''')
         result = self.process(VAQC, "check", source, good=False)
         self.assertIn(b"error[E202]: no accessible overload", result.stderr)
+        source = self.source("thread-named-owner.vqr", """
+            import (thread)
+            func launch() !void {
+                var state = new i32(1)!;
+                var callback = [move(state)]() i32 => state.intoInner();
+                var worker = thread.Thread<i32>.spawnOwned(callback)!;
+            }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"candidate spawnOwned(callback: move)", result.stderr)
         source = self.source("no-host.vqr", '''
             import (thread)
             func run() void { thread.yieldNow(); }
@@ -3021,7 +5876,7 @@ class Acceptance(CompilerCase):
                     unsafe { await_permission(); }
                     move(resource)
                 };
-                var threadHandle = thread.Thread<Probe>.spawn(move(callback)) catch (reason) {
+                var threadHandle = thread.Thread<Probe>.spawnOwned(move(callback)) catch (reason) {
                     if reason == thread.ThreadError.StartFailed { return 1; }
                     return 2;
                 };
@@ -3073,7 +5928,7 @@ class Acceptance(CompilerCase):
             export "C" func exercise() c_int {
                 var probe = Probe{};
                 var callback = [move(probe)]() i32 => 23;
-                var worker = thread.Thread<i32>.spawn(move(callback)) catch { return 1; };
+                var worker = thread.Thread<i32>.spawnOwned(move(callback)) catch { return 1; };
                 unsafe { await_cleanup(); }
                 var premature = worker.isFinished();
                 unsafe { allow_cleanup(); }
@@ -3099,6 +5954,68 @@ class Acceptance(CompilerCase):
         self.process(VAQC, source, "--emit=obj", "-O2", "-o", "completion.o")
         self.process("cc", client, "completion.o", "-pthread", "-o", "completion")
         self.process("./completion")
+    def test_mutex_payload_and_timed_guard_transfer_are_explicit(self):
+        self.hosted("""
+            import (sync, time)
+            class Counted {
+                #copy: enable
+                pub var id: i32;
+                pub const func copy() Self {
+                    io.println(100 + id) catch {};
+                    Counted{id: id}
+                }
+                func deinit() void { io.println(200 + id) catch {}; }
+            }
+            class Owned {
+                #copy: disabled
+                pub var id: i32;
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func main() !void {
+                {
+                    var source = Counted{id: 1};
+                    var lock = sync.Mutex<Counted>.new(source);
+                    if source.id != 1 { panic("mutex consumed a copy source"); }
+                    var signal = sync.CondVar.new();
+                    {
+                        var acquired = lock.lock()!;
+                        held, timedOut := signal.waitTimeout(move(acquired), time.Duration.fromMillis(5))!;
+                        if !timedOut || lock.tryLock() != null || unsafe { (*held.get()).id } != 1 {
+                            panic("timed wait did not return exactly one locked guard");
+                        }
+                    }
+                    {
+                        var again = lock.tryLock();
+                        if again == null { panic("the returned guard did not release the mutex"); }
+                    }
+                    var result = sync.Mutex<Counted>.intoInner(move(lock));
+                    io.println(result.id)!;
+                }
+                {
+                    var source = Owned{id: 2};
+                    var lock = sync.Mutex<Owned>.new(move(source));
+                    var result = sync.Mutex<Owned>.intoInner(move(lock));
+                    if result.id != 2 { panic("mutex lost the transferred owner"); }
+                }
+            }
+        """, "101\n1\n201\n201\n2\n", "-O2")
+        for name, statement in (
+            ("new", "var other = sync.Mutex<Owned>.new(owner);"),
+            ("wait", "var again = signal.waitTimeout(guard, time.Duration.fromMillis(1))!;"),
+            ("into_inner", "var extracted = sync.Mutex<i32>.intoInner(lock);"),
+        ):
+            with self.subTest(operation=name):
+                entry = self.source(name + "/main.vqr", """
+                    import (sync, time)
+                    class Owned { #copy: disabled; pub var id: i32; }
+                    func f() !void {
+                        var owner = Owned{id: 2};
+                        var lock = sync.Mutex<i32>.new(3);
+                        var guard = lock.lock()!;
+                        var signal = sync.CondVar.new();
+                """ + statement + "\n}")
+                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
 
     def test_mutex_guards_and_once(self):
         self.hosted('''
@@ -3109,36 +6026,34 @@ class Acceptance(CompilerCase):
                 pub var value: i32;
                 pub var other: i32;
             }
-            func choose(pair: *Pair) *i32 { &pair.other }
+            func choose(pair: *Pair) *i32 { raw pair.other }
             func main() !void {
                 var lock = sync.Mutex<Pair>.new(Pair{value: 13, other: 2});
                 {
                     var first = lock.lock()!;
                     var unavailable = lock.tryLock();
-                    io.println(core.isNone(&unavailable))!;
+                    io.println(core.isNone(raw unavailable))!;
                     var entry = sync.MutexGuard<Pair>.map<i32>(move(first), choose);
                     var number = entry.get();
                     *number *= 4;
                     entry.unlock();
                 }
                 var observe = (pair: *Pair) !void => io.println(pair.other);
-                sync.withLock(&lock, observe)!;
+                sync.withLock(raw lock, observe)!;
                 var value = sync.Mutex<Pair>.intoInner(move(lock));
                 io.println(value.value)!;
                 io.println(meta.isShareable<sync.Mutex<cell.Cell<i32>>>())!;
                 io.println(meta.isSendable<sync.MutexGuard<Pair>>())!;
                 var once = sync.Once.new();
-                var retries = 0;
-                var fail = [&retries]() !void => { retries++; Failure.Retry };
+                var fail = () !void => { io.println(1)!; Failure.Retry };
                 once.callOnce(fail) catch {};
                 io.println(once.isDone())!;
-                var finish = [&retries]() void => { retries++; };
+                var finish = () !void => io.println(2);
                 once.callOnce(finish)!;
                 once.callOnce(finish)!;
                 io.println(once.isDone())!;
-                io.println(retries)!;
             }
-        ''', 'true\n8\n13\ntrue\nfalse\nfalse\ntrue\n2\n')
+        ''', 'true\n8\n13\ntrue\nfalse\n1\nfalse\n2\ntrue\n')
 
     def test_mutex_condition_and_wait_group_across_threads(self):
         source = self.source("synchronization.vqr", '''
@@ -3151,8 +6066,7 @@ class Acceptance(CompilerCase):
                 pub var counter: sync.Mutex<Counter>;
                 pub var pending: sync.WaitGroup;
                 pub var condition: sync.CondVar;
-            public:
-                func init() : counter(sync.Mutex<Counter>.new(Counter{value: 0, waiting: false})),
+                pub func init() : counter(sync.Mutex<Counter>.new(Counter{value: 0, waiting: false})),
                               pending(sync.WaitGroup.new()), condition(sync.CondVar.new()) {}
             }
             export "C" func make_state() *State {
@@ -3173,7 +6087,7 @@ class Acceptance(CompilerCase):
                 var guard = state.counter.lock() catch { panic("lock failed"); };
                 guard.get().waiting = true;
                 var threshold = (value: *Counter) bool => value.value == 12000;
-                var final = sync.waitUntil(&state.condition, move(guard), threshold)
+                var final = sync.waitUntil(raw state.condition, move(guard), threshold)
                             catch { panic("condition failed"); };
             }
             export "C" func is_waiting(state: *const State) c_int {
@@ -3246,6 +6160,120 @@ class Acceptance(CompilerCase):
             }
         ''', "true\n23\n")
 
+    def test_shared_creation_copies_once_and_reclaims_failed_allocation(self):
+        source = self.source("shared.vqr", """
+            import (mem, result)
+            extern "C" func fail_next() void;
+            extern "C" func copied() void;
+            extern "C" func dropped(id: c_int) void;
+
+            class Counted {
+                #copy: enable
+                pub var id: c_int;
+                pub const func copy() Self {
+                    unsafe { copied(); }
+                    Counted{id: id}
+                }
+                func deinit() void { unsafe { dropped(id); } }
+            }
+
+            class Owned {
+                #copy: disabled
+                pub var id: c_int;
+                func deinit() void { unsafe { dropped(id); } }
+            }
+
+            func run() !i32 {
+                var scalar: u32 = 42;
+                {
+                    var share = mem.Shared<u32>.new(scalar)!;
+                    var copy = share;
+                    var weak = copy.downgrade();
+                    var upgraded = weak.upgrade().unwrap();
+                    if unsafe { *upgraded.asPtr() } != scalar || share.strongCount() != 3 {
+                        return 1;
+                    }
+                }
+                var seed = Counted{id: 1};
+                {
+                    var shared = mem.Shared<Counted>.new(seed)!;
+                    if unsafe { (*shared.asPtr()).id } != 1 || seed.id != 1 || shared.strongCount() != 1 {
+                        return 2;
+                    }
+                }
+                {
+                    var resource = Owned{id: 2};
+                    var shared = mem.Shared<Owned>.new(move(resource))!;
+                    var weak = shared.downgrade();
+                    var extracted = mem.Shared<Owned>.tryUnwrap(move(shared))!;
+                    if extracted.id != 2 || weak.upgrade() != null { return 3; }
+                }
+                unsafe { fail_next(); }
+                var rejectedCopy = mem.Shared<Counted>.new(seed);
+                if result.errorOf(raw rejectedCopy).unwrap() != mem.AllocationError.OutOfMemory ||
+                   seed.id != 1 { return 4; }
+
+                var resource = Owned{id: 3};
+                unsafe { fail_next(); }
+                var rejectedMove = mem.Shared<Owned>.new(move(resource));
+                if result.errorOf(raw rejectedMove).unwrap() != mem.AllocationError.OutOfMemory {
+                    return 5;
+                }
+                0
+            }
+            export "C" func exercise() c_int { run() catch 6 }
+        """)
+        consumer = self.source("shared.c", """
+            #include <stddef.h>
+            void *__real_malloc(size_t);
+            void *__real_aligned_alloc(size_t, size_t);
+            void __real_free(void *);
+            extern int exercise(void);
+            static int fail, rejections, copies, drops[4], live, allocs;
+            void fail_next(void) { fail = 1; }
+            void copied(void) { ++copies; }
+            void dropped(int id) { ++drops[id]; }
+            static int reject(void) {
+                if (!fail) return 0;
+                fail = 0;
+                ++rejections;
+                return 1;
+            }
+            static void *track(void *address) {
+                if (address) { ++live; ++allocs; }
+                return address;
+            }
+            void *__wrap_malloc(size_t size) {
+                return reject() ? NULL : track(__real_malloc(size));
+            }
+            void *__wrap_aligned_alloc(size_t align, size_t size) {
+                return reject() ? NULL : track(__real_aligned_alloc(align, size));
+            }
+            void __wrap_free(void *address) {
+                if (address) --live;
+                __real_free(address);
+            }
+            int main(void) {
+                int status = exercise();
+                if (status) return status;
+                return allocs == 3 && live == 0 && rejections == 2 && copies == 2 &&
+                       drops[1] == 3 && drops[2] == 1 && drops[3] == 1 ? 0 : 7;
+            }
+        """)
+        self.process(VAQC, source, "--emit=obj", "-O2", "-o", "shared.o")
+        self.process("cc", consumer, "shared.o", "-Wl,--wrap=malloc,--wrap=aligned_alloc,--wrap=free",
+                     "-o", "shared")
+        self.process("./shared")
+        missing_move = self.source("no_move/main.vqr", """
+            import (atomic, mem)
+            func f() !void {
+                var state = atomic.Atomic<u8>(0);
+                var shared = mem.Shared<atomic.Atomic<u8>>.new(state)!;
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", missing_move, good=False).stderr
+        self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+
     def test_shared_weak_ownership_and_native_transfer(self):
         self.hosted('''
             import (cell, core, mem, meta, sync, thread)
@@ -3260,24 +6288,24 @@ class Acceptance(CompilerCase):
                 unique.number = 7;
                 var observer = original.downgrade();
                 var aliased = original.getMut();
-                io.println(core.isNone<*Probe>(&aliased))!;
+                io.println(core.isNone<*Probe>(raw aliased))!;
                 {
                     var duplicate = original;
                     var weakCopy = observer;
-                    io.println(observer.ptrEq(&weakCopy))!;
-                    io.println(duplicate.ptrEq(&original))!;
+                    io.println(observer.ptrEq(raw weakCopy))!;
+                    io.println(duplicate.ptrEq(raw original))!;
                     io.println(duplicate.strongCount())!;
                     io.println(duplicate.weakCount())!;
                     var upgraded = observer.upgrade();
                     io.println(original.strongCount())!;
                     var failure = mem.Shared<Probe>.tryUnwrap(move(duplicate));
-                    io.println(core.isErr<Probe>(&failure))!;
+                    io.println(core.isErr<Probe>(raw failure))!;
                 }
                 {
                     var final = mem.Shared<Probe>.tryUnwrap(move(original))!;
                     io.println(final.number)!;
                     var dead = observer.upgrade();
-                    io.println(core.isNone<mem.Shared<Probe>>(&dead))!;
+                    io.println(core.isNone<mem.Shared<Probe>>(raw dead))!;
                     io.println(observer.weakCount())!;
                 }
                 var common = mem.Shared<sync.Mutex<u32>>.new(sync.Mutex<u32>.new(5))!;
@@ -3313,9 +6341,9 @@ class Acceptance(CompilerCase):
                 io.println(negative.mul(-3)!.div(2)!.toNanos()!)!;
                 var large = time.Duration.fromSeconds(9223372036854775807i64);
                 var overflow = large.mul(2);
-                io.println(core.isErr<time.Duration>(&overflow))!;
+                io.println(core.isErr<time.Duration>(raw overflow))!;
                 var underflow = time.Duration.fromSeconds(-9223372036854775807i64 - 1).abs();
-                io.println(core.isErr<time.Duration>(&underflow))!;
+                io.println(core.isErr<time.Duration>(raw underflow))!;
                 io.println(time.Duration.fromDays(9223372036854775807i64).seconds())!;
 
                 var epoch = time.Date.new(1970, 1, 1)!;
@@ -3329,12 +6357,12 @@ class Acceptance(CompilerCase):
                 io.println(leap.dayOfYear())!;
                 io.println(leap.isLeapYear())!;
                 var skippedLeap = time.Date.new(1900, 2, 29);
-                io.println(core.isErr<time.Date>(&skippedLeap))!;
+                io.println(core.isErr<time.Date>(raw skippedLeap))!;
                 var early = time.Date.new(-400, 2, 29)!;
                 io.println(time.Date.fromOrdinal(early.toOrdinal())!.year())!;
                 var extreme = time.Date.new(2147483647, 12, 31)!;
                 var impossible = extreme.addDays(1);
-                io.println(core.isErr<time.Date>(&impossible))!;
+                io.println(core.isErr<time.Date>(raw impossible))!;
                 var end = time.Date.new(2023, 1, 31)!;
                 io.println(end.addMonths(1, time.MonthPolicy.Clamp)!.day())!;
                 io.println(end.addMonths(1, time.MonthPolicy.Carry)!.month())!;
@@ -3363,7 +6391,7 @@ class Acceptance(CompilerCase):
                 var timer = time.Timer.after(time.Duration.zero())!;
                 timer.cancel();
                 var cancelled = timer.wait();
-                io.println(core.isErr<void>(&cancelled))!;
+                io.println(core.isErr<void>(raw cancelled))!;
                 timer.reset(time.Duration.zero())!;
                 timer.wait()!;
                 var ticker = time.Ticker.every(time.Duration.fromMillis(1))!;
@@ -3374,6 +6402,101 @@ class Acceptance(CompilerCase):
         ''', '-1\n-501000000\ntrue\n1501\n2251500000\ntrue\ntrue\n9223372036854775807\n0\ntrue\n'
              '1969\n12\n31\n60\ntrue\ntrue\n-400\ntrue\n28\n3\n3\n23\n59\n59\n-1\n0\n0\n999999999\n'
              'true\ntrue\ntrue\ntrue\ntrue\n1000000\n')
+
+    def test_channel_send_modes_copy_once_and_preserve_refused_owners(self):
+        self.hosted("""
+            import (channel, time)
+            class Counted {
+                #copy: enable
+                pub var id: i32;
+                pub const func copy() Self {
+                    io.println(100 + id) catch {};
+                    Counted{id: id}
+                }
+                func deinit() void { io.println(200 + id) catch {}; }
+            }
+            class Owned {
+                #copy: disabled
+                pub var id: i32;
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func main() !void {
+                {
+                    tx, rx := channel.bounded<Counted>(1)!;
+                    var value = Counted{id: 1};
+                    tx.send(value)!;
+                    switch tx.trySend(value) {
+                        channel.TrySendResult.Full(item) => {
+                            if item.id != 1 { panic("trySend returned the wrong copy"); }
+                        },
+                        _ => panic("channel should be full"),
+                    }
+                    switch tx.sendTimeout(value, time.Duration.zero()) {
+                        channel.SendResult.Cancelled(item) => {
+                            if item.id != 1 { panic("sendTimeout returned the wrong copy"); }
+                        },
+                        _ => panic("full channel should time out"),
+                    }
+                    {
+                        var item = rx.recv()!.unwrap();
+                        io.println(item.id)!;
+                    }
+                    tx.close();
+                    switch tx.sendPreserving(value) {
+                        channel.SendResult.Closed(item) => {
+                            if item.id != 1 { panic("closed lane lost its copy"); }
+                        },
+                        _ => panic("closed channel should refuse a preserving send"),
+                    }
+                    tx.send(value) catch (reason) {
+                        if reason != channel.ChannelError.Closed { return reason; }
+                        io.println(9)!;
+                    };
+                    if value.id != 1 { panic("send consumed the original Copyable value"); }
+                }
+                {
+                    tx, rx := channel.bounded<Owned>(1)!;
+                    var owned = Owned{id: 2};
+                    tx.send(move(owned))!;
+                    switch tx.trySend(Owned{id: 3}) {
+                        channel.TrySendResult.Full(item) => {
+                            if item.id != 3 { panic("trySend did not return its original owner"); }
+                        },
+                        _ => panic("channel should be full"),
+                    }
+                    var late = Owned{id: 4};
+                    switch tx.sendTimeout(move(late), time.Duration.zero()) {
+                        channel.SendResult.Cancelled(item) => {
+                            if item.id != 4 { panic("timeout did not return its original owner"); }
+                        },
+                        _ => panic("full channel should time out"),
+                    }
+                    {
+                        var item = rx.recv()!.unwrap();
+                        if item.id != 2 { panic("channel lost its buffered owner"); }
+                    }
+                    tx.close();
+                    switch tx.sendPreserving(Owned{id: 5}) {
+                        channel.SendResult.Closed(item) => {
+                            if item.id != 5 { panic("closed channel returned another owner"); }
+                        },
+                        _ => panic("closed channel should refuse a preserving send"),
+                    }
+                }
+            }
+        """, "101\n101\n201\n101\n201\n1\n201\n101\n201\n101\n201\n9\n201\n3\n4\n2\n5\n", "-O2")
+        for operation in ("send(item)!", "trySend(item)", "sendPreserving(item)",
+                          "sendTimeout(item, time.Duration.zero())"):
+            with self.subTest(operation=operation):
+                entry = self.source(operation.split("(")[0] + "/main.vqr", """
+                    import (channel, time)
+                    class Owned { #copy: disabled; pub var id: i32; }
+                    func f() !void {
+                        tx, rx := channel.bounded<Owned>(1)!;
+                        var item = Owned{id: 2};
+                """ + "tx." + operation + ";\n}")
+                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
 
     def test_channel_buffered_ownership_close_and_optional_values(self):
         self.hosted('''
@@ -3398,26 +6521,26 @@ class Acceptance(CompilerCase):
                 }
                 for item in rx.drain() { io.println(item.marker)!; }
                 var empty = rx.recv()!;
-                io.println(core.isNone<Probe>(&empty))!;
+                io.println(core.isNone<Probe>(raw empty))!;
 
                 inner, outer := channel.Channel<?i32>.bounded(1)!;
                 inner.send(null)!;
                 inner.close();
                 var nested = outer.recv()!;
                 var payload = nested.unwrap();
-                io.println(core.isSome<?i32>(&nested))!;
-                io.println(core.isNone<i32>(&payload))!;
+                io.println(core.isSome<?i32>(raw nested))!;
+                io.println(core.isNone<i32>(raw payload))!;
                 var terminal = outer.recv()!;
-                io.println(core.isNone<?i32>(&terminal))!;
+                io.println(core.isNone<?i32>(raw terminal))!;
 
                 fast, slow := channel.unbounded<i32>()!;
                 for n in 0..4 { fast.send(n)!; }
                 for n in 0..2 { if slow.recv()!.unwrap() != n { panic("initial order"); } }
                 for n in 4..100 { fast.send(n)!; }
-                core.drop<channel.Sender<i32>>(move(fast));
+                { var released = move(fast); }
                 for n in 2..100 { if slow.recv()!.unwrap() != n { panic("growing queue order"); } }
                 var end = slow.recv()!;
-                io.println(core.isNone<i32>(&end))!;
+                io.println(core.isNone<i32>(raw end))!;
                 io.println(meta.isSendable<channel.Receiver<i32>>())!;
                 io.println(meta.isShareable<channel.Receiver<i32>>())!;
             }
@@ -3443,19 +6566,19 @@ class Acceptance(CompilerCase):
                 }
                 var producer = [move(tx)]() !i32 => { tx.send(15)!; 17 };
                 var worker = thread.Thread<i32>.spawn(move(producer))!;
-                io.println(receiveReady(&rx))!;
+                io.println(receiveReady(raw rx))!;
                 io.println(worker.join()!)!;
                 var finished = rx.recv()!;
-                io.println(core.isNone<i32>(&finished))!;
+                io.println(core.isNone<i32>(raw finished))!;
 
                 out, incoming := channel.bounded<i32>(0)!;
                 var consumer = [move(incoming)]() !i32 => {
                     var reader = move(incoming);
                     reader.recv()!.unwrap()
                 };
-                var partner = thread.Thread<i32>.spawn(move(consumer))!;
+                var partner = thread.Thread<i32>.spawnOwned(move(consumer))!;
                 var sent = false;
-                for !sent {
+                while !sent {
                     switch out.trySend(28) {
                         channel.TrySendResult.Sent => { sent = true; },
                         channel.TrySendResult.Full(item) => { thread.yieldNow(); },
@@ -3553,13 +6676,19 @@ class Acceptance(CompilerCase):
                     channel.SendResult.OutOfMemory(item) => move(item),
                     _ => { return 1; },
                 };
-                switch rx.tryRecv() { channel.TryRecv.Empty => {}, _ => { return 2; }, }
+                unsafe { fail_next(); }
+                var fromTrySend = switch tx.trySend(Probe{marker: 31}) {
+                    channel.TrySendResult.OutOfMemory(item) => move(item),
+                    _ => { return 2; },
+                };
+                switch rx.tryRecv() { channel.TryRecv.Empty => {}, _ => { return 3; }, }
                 tx.send(move(recovered))!;
-                var received = rx.recv()!;
-                var value = move(received).unwrap();
-                if value.marker == 29 { 0 } else { 3 }
+                tx.send(move(fromTrySend))!;
+                var first = rx.recv()!.unwrap();
+                var second = rx.recv()!.unwrap();
+                if first.marker == 29 && second.marker == 31 { 0 } else { 4 }
             }
-            export "C" func exercise() c_int { run() catch 4 }
+            export "C" func exercise() c_int { run() catch 5 }
         ''')
         client = self.source("allocation.c", '''
             #include <stddef.h>
@@ -3660,7 +6789,7 @@ class Acceptance(CompilerCase):
                     (select { item := reader.recv() => item.unwrap() })!
                 };
                 var a = group.spawn<i32>(move(sending))!;
-                var b = group.spawn<i32>(move(listening))!;
+                var b = group.spawnOwned<i32>(move(listening))!;
                 io.println(a.join()! + b.join()!)!;
 
                 ordinaryTx, selectedRx := channel.bounded<i32>(0)!;
@@ -3668,7 +6797,7 @@ class Acceptance(CompilerCase):
                     var reader = move(selectedRx);
                     (select { item := reader.recv() => item.unwrap() })!
                 };
-                var observe = group.spawn<i32>(move(received))!;
+                var observe = group.spawnOwned<i32>(move(received))!;
                 ordinaryTx.send(52)!;
                 io.println(observe.join()!)!;
 
@@ -3689,13 +6818,13 @@ class Acceptance(CompilerCase):
                         got := reader.recv() => 3,
                     })!
                 };
-                var waiting = group.spawn<i32>(move(both))!;
+                var waiting = group.spawnOwned<i32>(move(both))!;
                 var checkpoint = () !void => {};
                 var fence = group.spawn<void>(move(checkpoint))!;
                 fence.join()!;
                 waiting.cancel();
                 var outcome = waiting.join();
-                io.println(result.errorOf(&outcome).unwrap() == channel.ChannelError.Cancelled)!;
+                io.println(result.errorOf(raw outcome).unwrap() == channel.ChannelError.Cancelled)!;
             }
         """, "48\n52\n63\ntrue\n")
 
@@ -3718,13 +6847,13 @@ class Acceptance(CompilerCase):
                     first + next
                 };
                 if receiveFirst {
-                    var reader = group.spawn<i32>(move(get))!;
+                    var reader = group.spawnOwned<i32>(move(get))!;
                     var writer = group.spawn<void>(move(put))!;
                     io.println(reader.join()!)!;
                     writer.join()!;
                 } else {
                     var writer = group.spawn<void>(move(put))!;
-                    var reader = group.spawn<i32>(move(get))!;
+                    var reader = group.spawnOwned<i32>(move(get))!;
                     io.println(reader.join()!)!;
                     writer.join()!;
                 }
@@ -3742,7 +6871,7 @@ class Acceptance(CompilerCase):
                     reader.recv() catch (reason) { return reason == channel.ChannelError.Cancelled; };
                     false
                 };
-                var receiver = group.spawn<bool>(move(waitReceiver))!;
+                var receiver = group.spawnOwned<bool>(move(waitReceiver))!;
                 var marker = () bool => true;
                 var parked = group.spawn<bool>(marker)!;
                 if !parked.join()! { panic("worker did not make progress"); }
@@ -3774,7 +6903,7 @@ class Acceptance(CompilerCase):
                     };
                     false
                 };
-                var timer = group.spawn<bool>(move(timeout))!;
+                var timer = group.spawnOwned<bool>(move(timeout))!;
                 io.println(timer.join()!)!;
 
                 timedTx, timedRx := channel.bounded<i32>(1)!;
@@ -3805,20 +6934,11 @@ class Acceptance(CompilerCase):
             self.process(VAQC, "build", source, "-o", "standalone")
             self.assertEqual(self.process("./standalone").stdout.decode().strip(), expected)
 
-        section = spec.split("## 附录 D", 1)[1].split("## 附录 E", 1)[0]
-        helper, hello, sort = blocks(section)
-        self.source("scratch/helpers.vqr", helper)
-        hello_file = self.source("scratch/hello.vqr", hello)
-        self.source("scratch/sort.vqr", sort)
-        self.process(VAQC, "build", hello_file, "-o", "example")
+        # The v0.1.5 appendix illustrates legacy anonymous/file-path project syntax.
+        # Exercise the migrated shipped package layout instead.
+        project = REPOSITORY / "examples/projects/local_import"
+        self.process(VAQC, "build", project, "-o", "example")
         self.assertEqual(self.process("./example").stdout, b"42\n")
-        self.assertIn(b"multiple entry files", self.process(VAQC, "build", "scratch", good=False).stderr)
-        manifest, = re.findall(r"```toml\n(.*?)```", section, flags=re.S)
-        self.source("scratch/package.toml", manifest)
-        self.process(VAQC, "build", "scratch", "-o", "example")
-        self.assertEqual(self.process("./example").stdout, b"42\n")
-        self.process(VAQC, "build", "scratch", "--entry", "sort.vqr", "-o", "example")
-        self.assertEqual(self.process("./example").stdout, b"sort demo\n")
 
     def test_spec_task_example(self):
         spec = (REPOSITORY / "docs/language-spec-v0.1.5.md").read_text(encoding="utf-8")
@@ -3828,6 +6948,95 @@ class Acceptance(CompilerCase):
         source = self.source("spec.vqr", example)
         self.process(VAQC, "build", source, "-o", "spec")
         self.assertEqual(self.process("./spec").stdout.decode(), "".join(f"{i*i}\n" for i in range(10)))
+
+    def test_task_submission_copies_only_copyable_and_reclaims_rejected_owners(self):
+        self.hosted("""
+            import (task, time)
+            class Counted {
+                #copy: enable
+                pub var id: i32;
+                pub const func copy() Self {
+                    io.println(100 + id) catch {};
+                    Counted{id: id}
+                }
+                func deinit() void { io.println(200 + id) catch {}; }
+            }
+            class Owned {
+                #copy: disabled
+                pub var id: i32;
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func typed() i32 { 5 }
+            func main() !void {
+                var group = task.TaskGroup.withWorkers(1)!;
+                var ordinary = task.spawn<i32, func() i32>(group, typed)!;
+                io.println(ordinary.join()!)!;
+                {
+                    var seed = Counted{id: 3};
+                    var callback = [seed]() i32 => seed.id;
+                    io.println(8)!;
+                    var copied = group.spawn<i32>(callback)!;
+                    io.println(copied.join()!)!;
+                    var forwarded = task.spawn<i32>(group, callback)!;
+                    io.println(forwarded.join()!)!;
+                    io.println(callback())!;
+                }
+                {
+                    var owned = Owned{id: 31};
+                    var callback = [move(owned)]() i32 => owned.id;
+                    var submitted = group.spawnOwned<i32>(move(callback))!;
+                    io.println(submitted.join()!)!;
+                }
+                {
+                    var owned = Owned{id: 32};
+                    var callback = [move(owned)]() i32 => owned.id;
+                    var submitted = group.spawnOwned<i32>({ move(callback) })!;
+                    io.println(submitted.join()!)!;
+                }
+                {
+                    var owned = Owned{id: 33};
+                    var callback = [move(owned)]() !i32 => {
+                        task.sleep(time.Duration.fromSeconds(30))!;
+                        owned.id
+                    };
+                    var sleeper = group.spawnOwned<i32>(move(callback))!;
+                    sleeper.cancel();
+                    io.println(sleeper.join() catch (reason) {
+                        if reason != task.TaskError.Cancelled { return reason; }
+                        34
+                    })!;
+                }
+                group.close()!;
+                var owned = Owned{id: 41};
+                var callback = [move(owned)]() void => { io.println(999) catch {}; };
+                group.spawnOwned<void>(move(callback)) catch (reason) {
+                    if reason != task.TaskError.GroupClosed { return reason; }
+                    io.println(51)!;
+                    return;
+                };
+                panic("a closed group accepted work");
+            }
+        """, "5\n103\n8\n103\n203\n3\n103\n203\n3\n3\n203\n203\n31\n31\n32\n32\n33\n34\n41\n51\n", "-O2")
+        for name, body, expected in (
+            ("named_owner", "group.spawnOwned<i32>(callback);", b"move parameter requires move(object)"),
+            ("value_owner", "group.spawn<i32>(move(callback));", b"no accessible overload"),
+            ("value_as_move", "group.spawnOwned<i32>(plain);", b"requires an owning, movable, non-Copyable type"),
+        ):
+            with self.subTest(name=name):
+                source = self.source(name + "/main.vqr", """
+                    import (task)
+                    class Transfer {
+                        #copy: disabled
+                        pub var id: i32;
+                    }
+                    func plain() i32 { 5 }
+                    func f() !void {
+                        var group = task.TaskGroup();
+                        var owner = Transfer{id: 6};
+                        var callback = [move(owner)]() i32 => owner.id;
+                """ + body + "\n}")
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(expected, diagnostic)
 
     def test_lightweight_tasks_yield_sleep_cancel_and_join(self):
         self.hosted('''
@@ -3843,8 +7052,8 @@ class Acceptance(CompilerCase):
                 var other = definite.clone();
                 var waitForOther = [move(other)]() !i32 => {
                     var id = task.currentId();
-                    if core.isNone<task.TaskId>(&id) { panic("missing task ID"); }
-                    for other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
+                    if core.isNone<task.TaskId>(raw id) { panic("missing task ID"); }
+                    while other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
                     44
                 };
                 var first = group.spawn<i32>(move(waitForOther))!;
@@ -3864,7 +7073,7 @@ class Acceptance(CompilerCase):
                 var waiting = () !i32 => { task.sleep(time.Duration.fromSeconds(30))!; 0 };
                 var sleeper = group.spawn<i32>(waiting)!;
                 var available = sleeper.tryJoin()!;
-                io.println(core.isNone<i32>(&available))!;
+                io.println(core.isNone<i32>(raw available))!;
                 sleeper.cancel();
                 io.println(sleeper.join() catch (reason) {
                     if reason == task.TaskError.Cancelled { 2 } else { -2 }
@@ -3874,7 +7083,7 @@ class Acceptance(CompilerCase):
                 io.println(tick.join()!)!;
                 var carried = Resource{code: 71};
                 var make = [move(carried)]() Resource => move(carried);
-                var unclaimed = group.spawn<Resource>(move(make))!;
+                var unclaimed = group.spawnOwned<Resource>(move(make))!;
                 group.joinAll()!;
                 io.println(group.activeCount())!;
                 group.close()!;

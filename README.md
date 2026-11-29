@@ -21,7 +21,7 @@ build/host/vaqc build examples/hello.vqr -o build/hello
 | --- | --- |
 | [compiler/](compiler/) | C++20 编译器、CMake 构建、测试和 Unicode 表生成工具 |
 | [stdlib/](stdlib/) | 用 Vaqrin 编写的标准包 |
-| [examples/](examples/) | 可直接运行的 Vaqrin 示例 |
+| [examples/](examples/README.md) | 从语法入门到标准库和多文件项目的示例路线 |
 | [boards/](boards/) | Cortex-M3 板级启动和链接文件 |
 | [docs/](docs/) | 语言规范、实现设计和使用文档索引 |
 
@@ -31,10 +31,11 @@ build/host/vaqc build examples/hello.vqr -o build/hello
 ### 项目依赖
 
 在项目目录的 `package.toml` 中声明依赖。依赖目录须含声明了对应包名的 `.vqr` 源文件，也可在自己的 `package.toml` 中声明传递依赖。
+下例的入口源文件声明 `package app`；依赖通过 `import (models)` 导入。
 
 ```toml
 [build]
-entry = "main.vqr"
+entry = "app::main"
 
 [dependencies]
 models = { path = "../shared/models" }

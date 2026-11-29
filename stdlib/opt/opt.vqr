@@ -1,21 +1,92 @@
 package opt
-import (core, coll, iter as iterator)
+import (core, coll, iter as iterator, meta)
 
-pub func flatten<T: Movable>(value: ??T) ?T {
+pub func flatten<T: Movable>(value: core.NestedOptional<T>) ?T {
     switch move(value) {
         null => null,
         some(inner) => move(inner),
     }
 }
 
-pub func map<T: Movable, U: Movable, F: Movable>(value: ?T, transform: F) ?U {
+// The class selects the payload mode. The explicit Owned methods also
+// consume an owning non-Copyable callable; neither path borrows a callback
+// across the branch or invokes it for an absent optional.
+pub class Transform<T: Movable> {
+    comptime if meta.isCopyable<T>() {
+        pub static func map<U: Movable, F: Copyable + Movable>(
+                value: ?T, transform: F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => some(transform(move(item))),
+            }
+        }
+
+        pub static func mapOwned<U: Movable, F: Movable>(
+                value: ?T, transform: move F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => some(move(transform)(move(item))),
+            }
+        }
+
+        pub static func andThen<U: Movable, F: Copyable + Movable>(
+                value: ?T, transform: F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => transform(move(item)),
+            }
+        }
+
+        pub static func andThenOwned<U: Movable, F: Movable>(
+                value: ?T, transform: move F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => move(transform)(move(item)),
+            }
+        }
+    } else {
+        pub static func map<U: Movable, F: Copyable + Movable>(
+                value: move ?T, transform: F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => some(transform(move(item))),
+            }
+        }
+
+        pub static func mapOwned<U: Movable, F: Movable>(
+                value: move ?T, transform: move F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => some(move(transform)(move(item))),
+            }
+        }
+
+        pub static func andThen<U: Movable, F: Copyable + Movable>(
+                value: move ?T, transform: F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => transform(move(item)),
+            }
+        }
+
+        pub static func andThenOwned<U: Movable, F: Movable>(
+                value: move ?T, transform: move F) ?U {
+            switch move(value) {
+                null => null,
+                some(item) => move(transform)(move(item)),
+            }
+        }
+    }
+}
+
+pub func map<T: Copyable + Movable, U: Movable, F: Copyable + Movable>(value: ?T, transform: F) ?U {
     switch move(value) {
         null => null,
         some(item) => some(transform(move(item))),
     }
 }
 
-pub func andThen<T: Movable, U: Movable, F: Movable>(value: ?T, transform: F) ?U {
+pub func andThen<T: Copyable + Movable, U: Movable, F: Copyable + Movable>(value: ?T, transform: F) ?U {
     switch move(value) {
         null => null,
         some(item) => transform(move(item)),
@@ -27,24 +98,24 @@ pub func isNone<T>(value: *const ?T) bool { core.isNone(value) }
 pub func asPtr<T>(value: *const ?T) ?*const T { __vqr_optional_pointer(value) }
 pub func asMutPtr<T>(value: *?T) ?*T { __vqr_optional_pointer(value) }
 
-pub func asRef<T>(value: in &const ?T) ?&const T {
+pub func asRef<T>(value: in ?T) ?ref T {
     switch value {
         null => { return null; },
         some(ref item) => { return item; },
     }
 }
 
-pub func asMutRef<T>(value: &?T) ?&T {
+pub func asMutRef<T>(value: mut ?T) ?ref mut T {
     switch value {
         null => { return null; },
-        some(ref item) => { return item; },
+        some(ref mut item) => { return item; },
     }
 }
 
 pub func filter<T: Movable, F: Movable>(value: ?T, pred: F) ?T {
     switch move(value) {
         null => null,
-        some(item) => if (pred(&item)) some(move(item)) else null,
+        some(item) => if pred(raw item) { some(move(item)) } else { null },
     }
 }
 
@@ -52,7 +123,18 @@ pub func inspect<T: Movable, F: Movable>(value: ?T, observer: F) ?T {
     switch move(value) {
         null => null,
         some(item) => {
-            observer(&item);
+            observer(raw item);
+            some(move(item))
+        },
+    }
+}
+
+// The observer is only invoked here; its environment stays with the caller.
+pub func inspectMut<T: Copyable + Movable, F>(value: ?T, observer: mut F) ?T {
+    switch move(value) {
+        null => null,
+        some(item) => {
+            observer(ref item);
             some(move(item))
         },
     }
@@ -86,8 +168,8 @@ pub func unzip<A: Movable, B: Movable>(value: ?(A, B)) (?A, ?B) {
 }
 
 pub func xor<T: Movable>(a: ?T, b: ?T) ?T {
-    if isSome(&a) == isSome(&b) { return null; }
-    if isSome(&a) { move(a) } else { move(b) }
+    if isSome(raw a) == isSome(raw b) { return null; }
+    if isSome(raw a) { move(a) } else { move(b) }
 }
 
 pub func unwrapOr<T: Movable>(value: ?T, fallback: T) T { move(value) ?? move(fallback) }
@@ -105,12 +187,41 @@ pub func okOrElse<T: Movable, F: Movable>(value: ?T, reason: F) !T {
     })
 }
 
+// Borrow a scoped callback only for this conversion. Some does not call it.
+pub func okOrElseMut<T: Copyable + Movable, F>(value: ?T, reason: mut F) !T {
+    ok(move(value) ?? {
+        var failure: ErrorId = reason();
+        return failure;
+    })
+}
+
 pub func contains<T>(value: *const ?T, needle: *const T) bool {
     switch asPtr(value) { null => false, some(ptr) => *ptr == *needle }
 }
 
-pub func take<T: Movable>(value: *?T) ?T { core.replace<?T>(value, null) }
-pub func replace<T: Movable>(slot: *?T, value: T) ?T { core.replace<?T>(slot, some(move(value))) }
+pub func take<T: Movable>(slot: mut ?T) ?T { core.Exchange<?T>.replace(slot, null) }
+
+// slot must address a live, aligned and initialized optional with exclusive
+// read/write access for this call. Used at lock/join boundaries.
+pub unsafe func takeRaw<T: Movable>(slot: *?T) ?T {
+    unsafe {
+        var previous = __vqr_slot_take<?T>(slot);
+        __vqr_slot_write<?T>(slot, null);
+        move(previous)
+    }
+}
+
+pub class Storage<T: Movable> {
+    comptime if meta.isCopyable<T>() {
+        pub static func replace(slot: mut ?T, value: T) ?T {
+            core.Exchange<?T>.replace(slot, some(move(value)))
+        }
+    } else {
+        pub static func replace(slot: mut ?T, value: move T) ?T {
+            core.Exchange<?T>.replace(slot, some(move(value)))
+        }
+    }
+}
 
 pub func insert<T: Movable>(slot: *?T, value: T) *T {
     *slot = some(move(value));
@@ -125,20 +236,38 @@ pub func getOrInsertWith<T: Movable, F: Movable>(slot: *?T, factory: F) *T {
     asMutPtr(slot) ?? insert(slot, factory())
 }
 
-pub func toVec<T: Movable>(value: ?T) !coll.Vec<T> {
-    var out = coll.Vec<T>();
-    switch move(value) {
-        null => {},
-        some(item) => { out.push(move(item))!; },
+// Lift an optional into an owning collection. For non-Copyable payloads,
+// the source optional must be a temporary or an explicitly moved owner.
+pub class Collection<T: Movable> {
+    static func collect(source: mut iterator.OnceOptional<T>) !coll.Vec<T> {
+        var out = coll.Vec<T>();
+        switch source.next() {
+            null => {},
+            some(item) => { out.push(move(item))!; },
+        }
+        move(out)
     }
-    move(out)
+
+    comptime if meta.isCopyable<T>() {
+        pub static func toVec(value: ?T) !coll.Vec<T> {
+            var source = iterator.OnceOptional<T>(move(value));
+            Self.collect(source)
+        }
+        pub static func intoIter(value: ?T) iterator.OnceOptional<T> {
+            iterator.OnceOptional<T>(move(value))
+        }
+    } else {
+        pub static func toVec(value: move ?T) !coll.Vec<T> {
+            var source = iterator.OnceOptional<T>(move(value));
+            Self.collect(source)
+        }
+        pub static func intoIter(value: move ?T) iterator.OnceOptional<T> {
+            iterator.OnceOptional<T>(move(value))
+        }
+    }
 }
 
-pub func intoIter<T: Movable>(value: ?T) iterator.OnceOptional<T> {
-    iterator.OnceOptional<T>(move(value))
-}
-
-pub func transpose<T: Movable>(value: ?!T) !?T {
+pub func transpose<T: Movable>(value: core.OptionalResult<T>) core.ResultOptional<T> {
     switch move(value) {
         null => null,
         some(inner) => some(move(inner)!),

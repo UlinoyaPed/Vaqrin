@@ -1,34 +1,34 @@
 package channel
-import (coll, core, opt)
+import (coll, core, num, opt)
 
 class Queue<T: Movable> {
     var slots: coll.Vec<?T>;
     var head: usize;
     var used: usize;
     var limit: ?usize;
-public:
-    func init(capacity: ?usize) !void : slots(coll.Vec<?T>()), head(0), used(0), limit(capacity) {
+    pub func init(capacity: ?usize) !void : slots(coll.Vec<?T>()), head(0), used(0), limit(capacity) {
         var size = capacity ?? 0;
         slots.reserve(size)!;
         for index in usize(0)..size { slots.push(null)!; }
     }
 
-    const func len() usize { used }
-    const func capacity() ?usize { limit }
-    const func isRendezvous() bool { (limit ?? 1) == 0 }
-    const func isFull() bool {
+    pub const func len() usize { used }
+    pub const func capacity() ?usize { limit }
+    pub const func isRendezvous() bool { (limit ?? 1) == 0 }
+    pub const func isFull() bool {
         switch limit {
             some(maximum) => used == maximum,
             null => false,
         }
     }
 
-    func prepare() !void {
+    pub func prepare() !void {
         if used < slots.len() { return; }
-        var size = if used == 0 { usize(4) } else { used *| 2 };
+        var size = if used == 0 { usize(4) } else { num.saturatingMul<usize>(used, usize(2)) };
         var expanded = coll.Vec<?T>.withCapacity(size)!;
         for position in usize(0)..used {
-            var item = opt.take<T>(&slots[index(position)]);
+            var offset = index(position);
+            var item = opt.take<T>(slots.getMut(offset).unwrap());
             expanded.push(move(item)) catch { panic("reserved channel buffer could not accept an item"); };
         }
         for position in used..size {
@@ -38,26 +38,26 @@ public:
         head = 0;
     }
 
-    func push(value: T) void {
-        slots[index(used)] = some(move(value));
+    // The caller has checked capacity and owns the populated pending slot.
+    pub func push(pending: mut ?T) void {
+        slots[index(used)] = some(opt.take<T>(pending).unwrap());
         used++;
     }
 
-    func pop() ?T {
+    pub func pop() ?T {
         if used == 0 { return null; }
-        var item = opt.take<T>(&slots[head]);
+        var item = opt.take<T>(slots.getMut(head).unwrap());
         head++;
         if head == slots.len() { head = 0; }
         used--;
         move(item)
     }
 
-    func takeBuffer() coll.Vec<?T> {
+    pub func takeBuffer() coll.Vec<?T> {
         used = 0;
         head = 0;
-        core.replace<coll.Vec<?T>>(&slots, coll.Vec<?T>())
+        core.Exchange<coll.Vec<?T>>.replace(slots, coll.Vec<?T>())
     }
-private:
     const func index(offset: usize) usize {
         var beforeWrap = slots.len() - head;
         if offset < beforeWrap { head + offset } else { offset - beforeWrap }

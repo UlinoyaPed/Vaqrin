@@ -5,12 +5,18 @@ pub class Thread {
     pub var state: i32;
     pub var startByte: usize;
     pub var history: i32;
+
+    pub func init(state: i32, startByte: usize, history: i32)
+        : state(state), startByte(startByte), history(history) {}
 }
 
 pub class CaptureHistory {
     pub var previous: i32;
     pub var slot: usize;
     pub var offset: usize;
+
+    pub func init(previous: i32, slot, offset: usize)
+        : previous(previous), slot(slot), offset(offset) {}
 }
 
 pub class SearchResult {
@@ -54,7 +60,7 @@ func assertEnd(regex: *const Regex, input: str, position: usize) bool {
 func appendHistory(history: *coll.Vec<CaptureHistory>, previous: i32,
                    slot: usize, offset: usize) !i32 {
     if history.len() >= 4 * 1024 * 1024 { return RegexError.StepLimitExceeded; }
-    history.push(CaptureHistory{previous: previous, slot: slot, offset: offset})!;
+    history.push(CaptureHistory(previous, slot, offset))!;
     i32(history.len() - 1)!
 }
 
@@ -66,7 +72,7 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
         stack.clear();
         stack.push(seed)!;
         var draining = true;
-        for draining {
+        while draining {
             var popped = stack.pop();
             switch popped {
                 null => { draining = false; },
@@ -224,7 +230,7 @@ func accepts(regex: *const Regex, state: State, cp: u32) bool {
 
 func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
                        history: *coll.Vec<CaptureHistory>, captureCount: usize,
-                       captureOutput: bool) !?SearchResult {
+                       captureOutput: bool) core.ResultOptional<SearchResult> {
     switch candidate {
         null => null,
         some(thread) => {
@@ -237,7 +243,7 @@ func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
                 slots[0] = some(thread.startByte);
                 slots[1] = some(endByte);
                 var head = thread.history;
-                for head >= 0 {
+                while head >= 0 {
                     var item = history.asConstSlice()[usize(head)!];
                     if item.slot < slots.len() && slots[item.slot] == null {
                         slots[item.slot] = some(item.offset);
@@ -266,7 +272,7 @@ func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
     }
 }
 
-func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) !?SearchResult {
+func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) core.ResultOptional<SearchResult> {
     if input.byteLen() > regex.inputLimit() { return RegexError.InputTooLarge; }
     if start > input.byteLen() { return RegexError.InvalidOffset; }
     if start < input.byteLen() && (input.asBytes()[start] & 0xc0) == 0x80 {
@@ -287,18 +293,18 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
     var position = start;
     var budget = regex.workLimit();
 
-    for position <= input.byteLen() {
+    while position <= input.byteLen() {
         seeds.clear();
         for thread in current.asSlice() { seeds.push(thread)!; }
 
         if candidate == null {
-            seeds.push(Thread{state: regex.entryState(), startByte: position, history: -1})!;
+            seeds.push(Thread(regex.entryState(), position, -1))!;
         }
 
         active.clear();
         generation++;
-        epsilonClosure(regex, seeds.asConstSlice(), &active, &history,
-                       &seen, generation, &stack, input, position, captureOutput, &budget)!;
+        epsilonClosure(regex, seeds.asConstSlice(), raw active, raw history,
+                       raw seen, generation, raw stack, input, position, captureOutput, raw budget)!;
 
         var matchIndex: ?usize = null;
         for i in usize(0)..active.len() {
@@ -318,11 +324,11 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
 
         if active.isEmpty() {
             if candidate != null || position == input.byteLen() {
-                return buildSearchResult(candidate, candidateEnd, input, &history, regex.captureGroupCount(), captureOutput);
+                return buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput);
             }
         }
         if position == input.byteLen() {
-            return buildSearchResult(candidate, candidateEnd, input, &history, regex.captureGroupCount(), captureOutput);
+            return buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput);
         }
 
         var decoded = unicode.decodeUtf8(input.asBytes()[position..input.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
@@ -337,16 +343,14 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
             var state = regex.stateAt(usize(thread.state)!);
             if accepts(regex, state, cp) {
                 if state.out < 0 { return RegexError.InvalidCapture; }
-                nextSeeds.push(Thread{
-                    state: state.out, startByte: thread.startByte, history: thread.history
-                })!;
+                nextSeeds.push(Thread(state.out, thread.startByte, thread.history))!;
                 if budget == 0 { return RegexError.StepLimitExceeded; }
                 budget--;
             }
         }
         if nextSeeds.isEmpty() {
             if candidate != null {
-                return buildSearchResult(candidate, candidateEnd, input, &history, regex.captureGroupCount(), captureOutput);
+                return buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput);
             }
             position += decoded.1;
             current.clear();
@@ -357,5 +361,5 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
         for thread in nextSeeds.asSlice() { current.push(thread)!; }
         position += decoded.1;
     }
-    buildSearchResult(candidate, candidateEnd, input, &history, regex.captureGroupCount(), captureOutput)
+    buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput)
 }

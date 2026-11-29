@@ -1,5 +1,5 @@
 package log
-import (iter as iterator, coll, io, text, time)
+import (coll, io, text, time)
 
 pub enum Level { Trace, Debug, Info, Warn, Error, Fatal }
 
@@ -67,46 +67,78 @@ pub class Attr {
         : keyValue(text.fromBytes(key.asBytes())!), kindValue(kind),
           stringValue(text.fromBytes(stringValue.asBytes())!), intValue(intValue),
           boolValue(boolValue), errorValue(errorValue), children(coll.Vec<Attr>()) {
-        for &attr in iterator.SliceIterRef<Attr>(values) { children.push(attr.clone()!)!; }
+        for index in usize(0)..values.len() { children.push(values[index].clone()!)!; }
     }
-public:
-    static func string(key: str, value: str) !Self {
+    pub static func string(key: str, value: str) !Self {
         var empty = [0]Attr{};
         Attr(key, AttrKind.String, value, 0, false, null, empty[:])!
     }
-    static func int(key: str, value: i64) !Self {
+    pub static func int(key: str, value: i64) !Self {
         var empty = [0]Attr{};
         Attr(key, AttrKind.Int, "", value, false, null, empty[:])!
     }
-    static func bool(key: str, value: bool) !Self {
+    pub static func bool(key: str, value: bool) !Self {
         var empty = [0]Attr{};
         Attr(key, AttrKind.Bool, "", 0, value, null, empty[:])!
     }
-    static func errorId(key: str, value: ErrorId) !Self {
+    pub static func errorId(key: str, value: ErrorId) !Self {
         var empty = [0]Attr{};
         Attr(key, AttrKind.Error, "", 0, false, some(value), empty[:])!
     }
-    static func group(name: str, values: []const Attr) !Self {
+    pub static func group(name: str, values: []const Attr) !Self {
         Attr(name, AttrKind.Group, "", 0, false, null, values)!
     }
-    const func key() str { keyValue }
-    const func kind() AttrKind { kindValue }
-    const func asString() ?str {
+    pub const func key() str { keyValue }
+    pub const func kind() AttrKind { kindValue }
+    pub const func asString() ?str {
         if kindValue == AttrKind.String { some(stringValue) } else { null }
     }
-    const func asInt() ?i64 {
+    pub const func asInt() ?i64 {
         if kindValue == AttrKind.Int { some(intValue) } else { null }
     }
-    const func asBool() ?bool {
+    pub const func asBool() ?bool {
         if kindValue == AttrKind.Bool { some(boolValue) } else { null }
     }
-    const func asError() ?ErrorId {
+    pub const func asError() ?ErrorId {
         if kindValue == AttrKind.Error { errorValue } else { null }
     }
-    const func asGroup() []const Attr { children.asConstSlice() }
-    const func clone() !Self {
+    pub const func asGroup() []const Attr { children.asConstSlice() }
+    pub const func clone() !Self {
         Attr(keyValue, kindValue, stringValue, intValue, boolValue, errorValue,
             children.asConstSlice())!
+    }
+
+    pub const func writeText(writer: *io.Writer, prefix: str) !void {
+        var builder = text.StringBuilder();
+        if prefix.byteLen() != 0 {
+            builder.append(prefix)!;
+            builder.append(".")!;
+        }
+        builder.append(key())!;
+        var name = builder.build()!;
+        if kind() == AttrKind.Group {
+            for index in usize(0)..children.len() { children[index].writeText(writer, name)!; }
+            return;
+        }
+        io.writeString(writer, " ")!;
+        writeQuoted(writer, name)!;
+        io.writeString(writer, "=")!;
+        switch kind() {
+            AttrKind.String => writeQuoted(writer, asString().unwrap())!,
+            AttrKind.Int => { var number = formatInt(asInt().unwrap())!; io.writeString(writer, number)!; },
+            AttrKind.Bool => io.writeString(writer, if asBool().unwrap() { "true" } else { "false" })!,
+            AttrKind.Error => io.writeString(writer, "ErrorId")!,
+            AttrKind.Group => {},
+        }
+    }
+
+    pub const func format() !string {
+        var writer = io.MemoryWriter();
+        writeText(raw writer, "")!;
+        var bytes = io.MemoryWriter.intoBytes(move(writer));
+        var data = bytes.asConstSlice();
+        if data.len() == 0 { return text.fromBytes(data); }
+        text.fromBytes(data[1..data.len()])
     }
 }
 
@@ -119,21 +151,20 @@ pub class Record {
         : levelValue(level), timestampValue(null),
           messageValue(text.fromBytes(message.asBytes())!),
           attrsValue(coll.Vec<Attr>()) {
-        for &attr in iterator.SliceIterRef<Attr>(attrs) { attrsValue.push(attr.clone()!)!; }
+        for index in usize(0)..attrs.len() { attrsValue.push(attrs[index].clone()!)!; }
     }
-public:
-    const func level() Level { levelValue }
-    const func timestamp() ?time.Instant { timestampValue }
-    const func message() str { messageValue }
-    const func attrs() []const Attr { attrsValue.asConstSlice() }
-    static func fromOwned(level: Level, message: str, attrs: coll.Vec<Attr>) !Self {
+    pub const func level() Level { levelValue }
+    pub const func timestamp() ?time.Instant { timestampValue }
+    pub const func message() str { messageValue }
+    pub const func attrs() []const Attr { attrsValue.asConstSlice() }
+    pub static func fromOwned(level: Level, message: str, attrs: move coll.Vec<Attr>) !Self {
         var empty = [0]Attr{};
         var record = Record(level, message, empty[:])!;
         record.attrsValue = move(attrs);
         move(record)
     }
-    func setTimestamp(value: ?time.Instant) void { timestampValue = move(value); }
-    const func clone() !Self {
+    pub func setTimestamp(value: ?time.Instant) void { timestampValue = move(value); }
+    pub const func clone() !Self {
         var result = Record(levelValue, messageValue, attrsValue.asConstSlice())!;
         result.timestampValue = timestampValue;
         move(result)
@@ -147,16 +178,16 @@ pub interface Handler {
 }
 
 func emitRecord(handler: *Handler, level: Level, message: str,
-    attrs: coll.Vec<Attr>, clock: ?*time.Clock) !void {
+    attrs: move coll.Vec<Attr>, clock: ?*time.Clock) !void {
     var record = Record.fromOwned(level, message, move(attrs))!;
     switch clock {
         some(source) => {
-            var timestamp: ?time.Instant = some(source.monotonicNow() catch { return handler.handle(&record); });
+            var timestamp: ?time.Instant = some(source.monotonicNow() catch { return handler.handle(raw record); });
             record.setTimestamp(timestamp);
         },
         null => {},
     }
-    handler.handle(&record)
+    handler.handle(raw record)
 }
 
 pub class Logger {
@@ -169,24 +200,23 @@ pub class Logger {
         clock: ?*time.Clock) !void
         : target(handler), minimum(level), fixed(coll.Vec<Attr>()),
           groupValue(text.fromBytes(group.asBytes())!), clock(clock) {
-        for &attr in iterator.SliceIterRef<Attr>(attrs) { fixed.push(attr.clone()!)!; }
+        for index in usize(0)..attrs.len() { fixed.push(attrs[index].clone()!)!; }
     }
-public:
-    static func new(handler: *Handler) !Self {
+    pub static func new(handler: *Handler) !Self {
         var empty = [0]Attr{};
         Logger(handler, Level.Trace, empty[:], "", null)!
     }
-    const func enabled(level: Level) bool {
+    pub const func enabled(level: Level) bool {
         levelRank(level) >= levelRank(minimum) && target.enabled(level)
     }
-    func setLevel(level: Level) void { minimum = level; }
-    func setClock(value: ?*time.Clock) void { clock = value; }
-    func log(level: Level, message: str, attrs: []const Attr) !void {
+    pub func setLevel(level: Level) void { minimum = level; }
+    pub func setClock(value: ?*time.Clock) void { clock = value; }
+    pub func log(level: Level, message: str, attrs: []const Attr) !void {
         if !enabled(level) { return; }
         if attrs.len() > ~usize(0) - fixed.len() { return LogError.Overflow; }
         var all = coll.Vec<Attr>.withCapacity(fixed.len() + attrs.len())!;
-        for &item in iterator.SliceIterRef<Attr>(fixed.asConstSlice()) { all.push(item.clone()!)!; }
-        for &item in iterator.SliceIterRef<Attr>(attrs) { all.push(item.clone()!)!; }
+        for index in usize(0)..fixed.len() { all.push(fixed[index].clone()!)!; }
+        for index in usize(0)..attrs.len() { all.push(attrs[index].clone()!)!; }
         if groupValue.byteLen() == 0 {
             emitRecord(target, level, message, move(all), clock)
         } else {
@@ -196,14 +226,14 @@ public:
             emitRecord(target, level, message, move(output), clock)
         }
     }
-    func with(attrs: []const Attr) !Self {
+    pub func with(attrs: []const Attr) !Self {
         if attrs.len() > ~usize(0) - fixed.len() { return LogError.Overflow; }
         var all = coll.Vec<Attr>.withCapacity(fixed.len() + attrs.len())!;
-        for &item in iterator.SliceIterRef<Attr>(fixed.asConstSlice()) { all.push(item.clone()!)!; }
-        for &item in iterator.SliceIterRef<Attr>(attrs) { all.push(item.clone()!)!; }
+        for index in usize(0)..fixed.len() { all.push(fixed[index].clone()!)!; }
+        for index in usize(0)..attrs.len() { all.push(attrs[index].clone()!)!; }
         Logger(target, minimum, all.asConstSlice(), groupValue, clock)!
     }
-    func withGroup(name: str) !Self {
+    pub func withGroup(name: str) !Self {
         var builder = text.StringBuilder();
         if groupValue.byteLen() != 0 {
             builder.append(groupValue)!;
@@ -213,15 +243,15 @@ public:
         var group = builder.build()!;
         Logger(target, minimum, fixed.asConstSlice(), group, clock)!
     }
-    func flush() !void { target.flush() }
+    pub func flush() !void { target.flush() }
 }
 
 func writeHexByte(writer: *io.Writer, value: u8) !void {
     var digits = "0123456789ABCDEF".asBytes();
     io.writeString(writer, "\\x")!;
-    var high = usize(value >> 4)!;
+    var high = usize(value >> 4);
     io.writeAll(writer, digits[high..high + 1])!;
-    var low = usize(value & 15)!;
+    var low = usize(value & 15);
     io.writeAll(writer, digits[low..low + 1])!;
 }
 
@@ -245,85 +275,52 @@ func writeQuoted(writer: *io.Writer, value: str) !void {
     io.writeString(writer, "\"")
 }
 
-func writeAttribute(writer: *io.Writer, attr: *const Attr, prefix: str) !void {
-    var builder = text.StringBuilder();
-    if prefix.byteLen() != 0 {
-        builder.append(prefix)!;
-        builder.append(".")!;
-    }
-    builder.append(attr.key())!;
-    var name = builder.build()!;
-    if attr.kind() == AttrKind.Group {
-        for &child in iterator.SliceIterRef<Attr>(attr.asGroup()) { writeAttribute(writer, &child, name)!; }
-        return;
-    }
-    io.writeString(writer, " ")!;
-    writeQuoted(writer, name)!;
-    io.writeString(writer, "=")!;
-    switch attr.kind() {
-        AttrKind.String => writeQuoted(writer, attr.asString().unwrap())!,
-        AttrKind.Int => { var number = formatInt(attr.asInt().unwrap())!; io.writeString(writer, number)!; },
-        AttrKind.Bool => io.writeString(writer, if attr.asBool().unwrap() { "true" } else { "false" })!,
-        AttrKind.Error => io.writeString(writer, "ErrorId")!,
-        AttrKind.Group => {},
-    }
-}
-
-pub func formatAttr(value: *const Attr) !string {
-    var writer = io.MemoryWriter();
-    writeAttribute(&writer, value, "")!;
-    var bytes = io.MemoryWriter.intoBytes(move(writer));
-    var data = bytes.asConstSlice();
-    if data.len() == 0 { return text.fromBytes(data); }
-    text.fromBytes(data[1..data.len()])
-}
+pub func formatAttr(value: *const Attr) !string { value.format() }
 
 pub class TextHandler {
     #implements: Handler
     var writer: *io.Writer;
     func init(writer: *io.Writer) : writer(writer) {}
-public:
-    static func new(writer: *io.Writer) Self { TextHandler(writer) }
-    const func enabled(level: Level) bool { true }
-    func handle(record: *const Record) !void {
+    pub static func new(writer: *io.Writer) Self { TextHandler(writer) }
+    pub const func enabled(level: Level) bool { true }
+    pub func handle(record: *const Record) !void {
         io.writeString(writer, levelText(record.level()))!;
         io.writeString(writer, " ")!;
         writeQuoted(writer, record.message())!;
-        for &attr in iterator.SliceIterRef<Attr>(record.attrs()) { writeAttribute(writer, &attr, "")!; }
+        var attributes = record.attrs();
+        for index in usize(0)..attributes.len() { attributes[index].writeText(writer, "")!; }
         io.writeString(writer, "\n")
     }
-    func flush() !void { writer.flush() }
+    pub func flush() !void { writer.flush() }
 }
 
 pub class BufferHandler {
     #implements: Handler
     var stored: coll.Vec<Record>;
     pub func init() : stored(coll.Vec<Record>()) {}
-public:
-    const func enabled(level: Level) bool { true }
-    func handle(record: *const Record) !void { stored.push(record.clone()!) }
-    func flush() !void {}
-    const func len() usize { stored.len() }
-    const func records() []const Record { stored.asConstSlice() }
-    func clear() void { stored.clear(); }
+    pub const func enabled(level: Level) bool { true }
+    pub func handle(record: *const Record) !void { stored.push(record.clone()!) }
+    pub func flush() !void {}
+    pub const func len() usize { stored.len() }
+    pub const func records() []const Record { stored.asConstSlice() }
+    pub func clear() void { stored.clear(); }
 }
 
 pub class MultiHandler {
     #implements: Handler
     var handlers: []const *Handler;
     func init(handlers: []const *Handler) : handlers(handlers) {}
-public:
-    static func new(handlers: []const *Handler) Self { MultiHandler(handlers) }
-    const func enabled(level: Level) bool {
+    pub static func new(handlers: []const *Handler) Self { MultiHandler(handlers) }
+    pub const func enabled(level: Level) bool {
         for handler in handlers { if handler.enabled(level) { return true; } }
         false
     }
-    func handle(record: *const Record) !void {
+    pub func handle(record: *const Record) !void {
         for handler in handlers {
             if handler.enabled(record.level()) { handler.handle(record)!; }
         }
     }
-    func flush() !void { for handler in handlers { handler.flush()!; } }
+    pub func flush() !void { for handler in handlers { handler.flush()!; } }
 }
 
 func formatU64(value: u64) !string {
@@ -331,13 +328,13 @@ func formatU64(value: u64) !string {
     var digits = [20]u8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
     var count: usize = 0;
     var number = value;
-    for number > 0 {
+    while number > 0 {
         digits[count] = u8(48 + number % 10)!;
         count++;
         number /= 10;
     }
     if count == 0 { builder.append("0")!; }
-    for count > 0 {
+    while count > 0 {
         count--;
         var one = [1]u8{digits[count]};
         var digit = text.fromBytes(one[:])!;

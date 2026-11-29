@@ -108,9 +108,9 @@ func validateIpv6(value: []const u8) !void {
         compressed = true;
         i = 2;
     }
-    for i < value.len() {
+    while i < value.len() {
         var start = i;
-        for i < value.len() && value[i] != 58 { i++; }
+        while i < value.len() && value[i] != 58 { i++; }
         if start == i { return UrlError.InvalidIpv6; }
         var hasDot = false;
         for j := start; j < i; j++ { if value[j] == 46 { hasDot = true; } }
@@ -176,7 +176,7 @@ func lowerAscii(value: str) !string {
     var data = value.asBytes();
     var out = coll.Vec<u8>.withCapacity(data.len())!;
     for byte in data {
-        if 65 <= byte && byte <= 90 { out.push(u8(byte + 32)!)!; }
+        if 65 <= byte && byte <= 90 { out.push(byte + 32)!; }
         else { out.push(byte)!; }
     }
     text.fromBytes(out.asConstSlice())
@@ -186,15 +186,15 @@ func normalizePercent(value: str) !string {
     var out = text.StringBuilder();
     for i := usize(0); i < data.len(); i++ {
         if data[i] != 37 {
-            appendAscii(&out, data[i])!;
+            appendAscii(raw out, data[i])!;
         } else {
-            var decoded = u8((hexValue(data[i + 1]) << 4) | hexValue(data[i + 2]))!;
+            var decoded = (hexValue(data[i + 1]) << 4) | hexValue(data[i + 2]);
             if isUnreserved(decoded) {
-                appendAscii(&out, decoded)!;
+                appendAscii(raw out, decoded)!;
             } else {
-                appendAscii(&out, 37)!;
-                appendAscii(&out, hexDigit(hexValue(data[i + 1])))!;
-                appendAscii(&out, hexDigit(hexValue(data[i + 2])))!;
+                appendAscii(raw out, 37)!;
+                appendAscii(raw out, hexDigit(hexValue(data[i + 1])))!;
+                appendAscii(raw out, hexDigit(hexValue(data[i + 2])))!;
             }
             i += 2;
         }
@@ -202,7 +202,7 @@ func normalizePercent(value: str) !string {
     out.build()
 }
 func removeLastSegment(output: *coll.Vec<u8>) void {
-    for output.len() > 0 {
+    while output.len() > 0 {
         if output.asSlice()[output.len() - 1] == 47 { break; }
         var ignored = output.pop();
     }
@@ -214,7 +214,7 @@ func removeDotSegments(path: str) !string {
     var input = path.asBytes();
     var output = coll.Vec<u8>();
     var i: usize = 0;
-    for i < input.len() {
+    while i < input.len() {
         if startsWithAt(input, i, "../") { i += 3; continue; }
         if startsWithAt(input, i, "./") { i += 2; continue; }
         if startsWithAt(input, i, "/./") { i += 2; continue; }
@@ -225,12 +225,12 @@ func removeDotSegments(path: str) !string {
         }
         if startsWithAt(input, i, "/../") {
             i += 3;
-            removeLastSegment(&output);
+            removeLastSegment(raw output);
             continue;
         }
         if i + 3 == input.len() && startsWithAt(input, i, "/..") {
             i = input.len();
-            removeLastSegment(&output);
+            removeLastSegment(raw output);
             output.push(47)!;
             continue;
         }
@@ -238,7 +238,7 @@ func removeDotSegments(path: str) !string {
         if startsWithAt(input, i, "..") && i + 2 == input.len() { i += 2; continue; }
         var start = i;
         if input[i] == 47 { i++; }
-        for i < input.len() && input[i] != 47 { i++; }
+        while i < input.len() && input[i] != 47 { i++; }
         for j := start; j < i; j++ { output.push(input[j])!; }
     }
     text.fromBytes(output.asConstSlice())
@@ -284,8 +284,7 @@ pub class Url {
           hostLiteral(false), hasPort(false), portEmpty(false), portValue(0), pathValue(""),
           hasQuery(false), queryValue(""), hasFragment(false), fragmentValue("") {}
 
-public:
-    static func parse(value: str) !Self {
+    pub static func parse(value: str) !Self {
         var source = value.asBytes();
         var result = Url();
         var end = source.len();
@@ -357,27 +356,27 @@ public:
         move(result)
     }
 
-    const func scheme() str { schemeValue }
-    const func host() ?str {
+    pub const func scheme() str { schemeValue }
+    pub const func host() ?str {
         if hasHost { some(hostValue) } else { null }
     }
-    const func port() ?u16 {
+    pub const func port() ?u16 {
         if hasPort && !portEmpty { some(portValue) } else { null }
     }
-    const func userInfo() ?str {
+    pub const func userInfo() ?str {
         if hasUserInfo { some(userInfoValue) } else { null }
     }
-    const func path() str { pathValue }
-    const func query() ?str {
+    pub const func path() str { pathValue }
+    pub const func query() ?str {
         if hasQuery { some(queryValue) } else { null }
     }
-    const func fragment() ?str {
+    pub const func fragment() ?str {
         if hasFragment { some(fragmentValue) } else { null }
     }
-    const func hasAuthorityComponent() bool { hasAuthority }
-    const func isAbsolute() bool { hasScheme }
+    pub const func hasAuthorityComponent() bool { hasAuthority }
+    pub const func isAbsolute() bool { hasScheme }
 
-    func resolve(reference: str) !Self {
+    pub func resolve(reference: str) !Self {
         var ref = Url.parse(reference)!;
         if ref.hasScheme { return ref.normalize(); }
         if !hasScheme { return UrlError.InvalidBase; }
@@ -422,7 +421,7 @@ public:
         move(target)
     }
 
-    const func normalize() !Self {
+    pub const func normalize() !Self {
         var result = Url();
         result.hasScheme = hasScheme;
         result.schemeValue = schemeValue;
@@ -453,7 +452,7 @@ public:
         move(result)
     }
 
-    const func toString() !string {
+    pub const func toString() !string {
         var output = text.StringBuilder();
         if hasScheme {
             output.append(schemeValue)!;
@@ -472,7 +471,7 @@ public:
             }
             if hasPort {
                 output.append(":")!;
-                if !portEmpty { appendU16(&output, portValue)!; }
+                if !portEmpty { appendU16(raw output, portValue)!; }
             }
         }
         output.append(pathValue)!;
@@ -487,7 +486,6 @@ public:
         output.build()
     }
 
-private:
     func parseAuthority(value: []const u8) !void {
         var at = findByte(value, 64);
         switch at {
@@ -557,13 +555,13 @@ func appendU16(builder: *text.StringBuilder, value: u16) !void {
     var digits = [5]u8{0, 0, 0, 0, 0};
     var count: usize = 0;
     var number = u32(value);
-    for number > 0 {
+    while number > 0 {
         digits[count] = u8(48 + number % 10)!;
         number /= 10;
         count++;
     }
     if count == 0 { appendAscii(builder, 48)!; return; }
-    for count > 0 {
+    while count > 0 {
         count--;
         appendAscii(builder, digits[count])!;
     }
@@ -589,49 +587,48 @@ pub class UrlBuilder {
           hostValue(""), hasHost(false), hasPort(false), portValue(0),
           pathValue(""), queryValue(""), hasQuery(false), fragmentValue(""),
           hasFragment(false) {}
-public:
-    const func scheme(value: str) !Self {
+    pub const func scheme(value: str) !Self {
         var result = clone();
         result.schemeValue = text.fromBytes(value.asBytes())!;
         result.hasScheme = true;
         move(result)
     }
-    const func userInfo(value: str) !Self {
+    pub const func userInfo(value: str) !Self {
         var result = clone();
         result.userInfoValue = text.fromBytes(value.asBytes())!;
         result.hasUserInfo = true;
         move(result)
     }
-    const func host(value: str) !Self {
+    pub const func host(value: str) !Self {
         var result = clone();
         result.hostValue = text.fromBytes(value.asBytes())!;
         result.hasHost = true;
         move(result)
     }
-    const func port(value: u16) Self {
+    pub const func port(value: u16) Self {
         var result = clone();
         result.hasPort = true;
         result.portValue = value;
         move(result)
     }
-    const func path(value: str) !Self {
+    pub const func path(value: str) !Self {
         var result = clone();
         result.pathValue = text.fromBytes(value.asBytes())!;
         move(result)
     }
-    const func query(value: str) !Self {
+    pub const func query(value: str) !Self {
         var result = clone();
         result.queryValue = text.fromBytes(value.asBytes())!;
         result.hasQuery = true;
         move(result)
     }
-    const func fragment(value: str) !Self {
+    pub const func fragment(value: str) !Self {
         var result = clone();
         result.fragmentValue = text.fromBytes(value.asBytes())!;
         result.hasFragment = true;
         move(result)
     }
-    func build() !Url {
+    pub func build() !Url {
         var output = text.StringBuilder();
         if hasScheme { output.append(schemeValue)!; output.append(":")!; }
         if hasHost || hasUserInfo || hasPort {
@@ -645,7 +642,7 @@ public:
                     output.append("]")!;
                 } else { output.append(hostValue)!; }
             }
-            if hasPort { output.append(":")!; appendU16(&output, portValue)!; }
+            if hasPort { output.append(":")!; appendU16(raw output, portValue)!; }
         }
         output.append(pathValue)!;
         if hasQuery { output.append("?")!; output.append(queryValue)!; }
@@ -654,7 +651,6 @@ public:
         Url.parse(value)
     }
 
-private:
     const func clone() Self {
         UrlBuilder(schemeValue, hasScheme, userInfoValue, hasUserInfo, hostValue,
             hasHost, hasPort, portValue, pathValue, queryValue, hasQuery,

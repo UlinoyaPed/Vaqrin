@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <initializer_list>
-#include <filesystem>
 #include <iostream>
+#include <optional>
 #include <utility>
 
 namespace vqr {
@@ -18,6 +18,61 @@ Ast make(NodeKind kind, Span span, std::string text = {}, std::vector<Ast> child
   return node;
 }
 
+bool isWrapper(const Ast &node) {
+  return node->kind == NodeKind::TypePrefix && (node->text == "?" || node->text == "!");
+}
+
+void checkWrapperSyntax(const File &file) {
+  // Validate the committed syntax tree, not speculative parses of lambdas or
+  // parenthesized generic arguments. Grouping parentheses are already gone.
+  std::vector<const Decl *> declarations;
+  std::vector<std::pair<const Node *, bool>> nodes;
+  auto push = [&](const Ast &node, bool signature = false) {
+    if (node) nodes.emplace_back(node.get(), signature);
+  };
+  auto addDecls = [&](const std::vector<Decl> &items) {
+    for (auto it = items.rbegin(); it != items.rend(); ++it) declarations.push_back(&*it);
+  };
+  addDecls(file.declarations);
+  while (!declarations.empty()) {
+    const auto &decl = *declarations.back();
+    declarations.pop_back();
+    addDecls(decl.otherwise);
+    addDecls(decl.members);
+    push(decl.body);
+    for (const auto &[name, value] : decl.initializers) push(value);
+    for (const auto &attribute : decl.attributes)
+      for (const auto &type : attribute.types) push(type);
+    for (const auto &generic : decl.generics) push(generic.type);
+    for (const auto &param : decl.params) push(param.type, true);
+    push(decl.type, decl.kind == DeclKind::Function || decl.kind == DeclKind::Field);
+
+    while (!nodes.empty()) {
+      auto [node, signature] = nodes.back();
+      nodes.pop_back();
+      if (node->kind == NodeKind::TypePrefix && (node->text == "?" || node->text == "!") &&
+          isWrapper(node->children.front())) {
+        const auto &inner = node->children.front();
+        if (isWrapper(inner->children.front()))
+          fail(inner->children.front()->span,
+               "at most two consecutive type wrappers; use a type alias for deeper nesting", "E110");
+        if (signature)
+          fail(inner->span, "use a named type alias for consecutive wrappers in a signature or field", "E110");
+      }
+      const bool function = node->kind == NodeKind::TypeFunction;
+      const bool lambda = node->kind == NodeKind::Lambda;
+      push(node->tail);
+      push(node->type, function || lambda);
+      for (const auto &param : node->parameters) push(param.type, lambda);
+      for (std::size_t i = node->children.size(); i-- > 0;) {
+        const bool typeChild = node->kind == NodeKind::TypeName || node->kind == NodeKind::TypeTuple ||
+                               node->kind == NodeKind::TypePrefix || (node->kind == NodeKind::TypeArray && i == 1);
+        push(node->children[i], function || (signature && typeChild));
+      }
+    }
+  }
+}
+
 struct Operator {
   std::string_view text;
   int precedence;
@@ -25,11 +80,11 @@ struct Operator {
 constexpr Operator operators[] = {{"catch", 1}, {"??", 2},  {"||", 3},   {"&&", 4},  {"|", 5},   {"^", 6},
                                   {"&", 7},     {"==", 8},  {"!=", 8},   {"<", 9},   {"<=", 9},  {">", 9},
                                   {">=", 9},    {"..", 10}, {"..=", 10}, {"<<", 11}, {">>", 11}, {"<<%", 11},
-                                  {"<<|", 11},  {"+", 12},  {"-", 12},   {"+%", 12}, {"-%", 12}, {"+|", 12},
-                                  {"-|", 12},   {"*", 13},  {"/", 13},   {"%", 13},  {"*%", 13}, {"*|", 13}};
+                                  {"+", 12},    {"-", 12},  {"+%", 12},  {"-%", 12},
+                                  {"*", 13},    {"/", 13},  {"%", 13},   {"*%", 13}};
 constexpr std::string_view assignments[] = {
     "=",  "+=",  "-=",  "*=",   "/=",  "%=",  "<<=", ">>=",  "&=", "|=",
-    "^=", "+%=",   "-%=", "*%=", "<<%=", "+|=", "-|=", "*|=", "<<|=", "++", "--"};
+    "^=", "+%=",   "-%=", "*%=", "<<%=", "++", "--"};
 
 class Parser {
 public:
@@ -62,6 +117,15 @@ private:
     auto t = current();
     return (t.kind == TokenKind::Punctuation || t.kind == TokenKind::Keyword) && t.text == text;
   }
+  bool atWord(std::string_view text) const {
+    auto t = current();
+    return t.kind == TokenKind::Name && t.text == text;
+  }
+  bool eatWord(std::string_view text) {
+    if (!atWord(text)) return false;
+    take();
+    return true;
+  }
   Token take() {
     auto t = current();
     if (t.kind == TokenKind::End) fail(t.span, "unexpected end of file", "E110");
@@ -82,12 +146,6 @@ private:
     if (current().kind != TokenKind::Name && !(ignore && at("_")))
       fail(current().span, "expected an identifier", "E110");
     return take();
-  }
-  Token bindingName(bool ignore = true) {
-    if (!eat("&")) return name(ignore);
-    auto t = name();
-    t.text = "&" + t.text;
-    return t;
   }
   bool typePunctuation(char c) {
     auto t = current();
@@ -118,9 +176,9 @@ private:
     return items;
   }
 
-  std::vector<Attribute> attributes(bool typeBody = false);
+  std::vector<Attribute> attributes();
   Decl declaration(bool member = false, bool iface = false);
-  void members(std::vector<Decl> &out, bool publicMembers, bool iface);
+  void members(std::vector<Decl> &out, bool iface);
   void parameters(Decl &d);
   void genericParameters(Decl &d);
   Ast type(bool inferArray = false);
@@ -143,48 +201,41 @@ private:
 File Parser::file() {
   File f;
   f.span = current().span;
-  if (eat("package")) f.package = name().text;
-  if (at(";")) fail(current().span, "package headers have no trailing semicolon", "E110");
+  if (eat("package")) {
+    f.package = name().text;
+    eat(";");
+  }
   while (eat("import")) {
     require("(");
     if (at(")")) fail(current().span, "import requires at least one item", "E110");
     list(")", [&] {
       Import item;
       item.span = current().span;
-      if (current().kind == TokenKind::Text) {
-        item.filePath = true;
-        item.path = take().text;
-        std::filesystem::path target(item.path);
-        if (target.is_absolute() || target.extension() != ".vqr" || item.path.find('\0') != item.path.npos)
-          fail(item.span, "file import requires a relative .vqr path", "E110");
-        if (eat("as")) item.alias = name().text;
-        else {
-          item.alias = identifier(target.stem().string());
-          if (item.alias.empty()) fail(item.span, "file import requires an explicit identifier alias", "E110");
-        }
-      } else {
-        item.path = item.alias = name().text;
-        while (eat("/")) {
-          item.alias = name().text;
-          item.path += '/' + item.alias;
-        }
-        if (eat("as")) item.alias = name().text;
+      if (current().kind == TokenKind::Text)
+        fail(item.span, "file imports are not supported; use a logical package import", "E110");
+      item.path = item.alias = name().text;
+      while (eat("/")) {
+        item.alias = name().text;
+        item.path += '/' + item.alias;
       }
+      if (eat("as")) item.alias = name().text;
       f.imports.push_back(std::move(item));
     });
-    if (at(";")) fail(current().span, "import headers have no trailing semicolon", "E110");
+    eat(";");
   }
   while (current().kind != TokenKind::End)
     f.declarations.push_back(declaration());
+  checkWrapperSyntax(f);
   return f;
 }
 
-std::vector<Attribute> Parser::attributes(bool typeBody) {
+std::vector<Attribute> Parser::attributes() {
   std::vector<Attribute> out;
   while (at("#")) {
-    if (typeBody && current(1).text == "return_borrow") break;
     take();
     auto t = at("move") ? take() : name();
+    if (t.text == "return_borrow")
+      fail(t.span, "use 'from name' after the return type to specify a borrow source", "E110");
     require(":");
     if (t.text == "implements") {
       Attribute attribute{t.text, t.span, ""};
@@ -239,10 +290,11 @@ void Parser::genericParameters(Decl &d) {
       constraint = type();
       if (!c) {
         auto current = constraint;
-        while (eat("&")) {
+        while (eat("+")) {
           current->tail = type();
           current = current->tail;
         }
+        if (at("&")) fail(this->current().span, "use '+' to combine trait constraints", "E110");
       }
     }
     if (c && !constraint) fail(t.span, "comptime parameter requires a type", "E110");
@@ -280,6 +332,7 @@ Decl Parser::declaration(bool member, bool iface) {
       d.type = type();
     else
       d.type = make(NodeKind::TypeName, n.span, "void");
+    if (eatWord("from")) d.borrowSource = at("self") ? take().text : name().text;
     if (eat(":")) {
       do {
         auto field = at("self") ? take() : name();
@@ -341,7 +394,7 @@ Decl Parser::declaration(bool member, bool iface) {
   d.nameSpan = id.span;
   genericParameters(d);
   require("{");
-  auto inside = attributes(true);
+  auto inside = attributes();
   d.attributes.insert(d.attributes.end(), inside.begin(), inside.end());
   if (d.kind == DeclKind::Enum || d.kind == DeclKind::Error) {
     list("}", [&] {
@@ -356,21 +409,17 @@ Decl Parser::declaration(bool member, bool iface) {
       d.members.push_back(std::move(m));
     });
   } else {
-    members(d.members, d.kind == DeclKind::Interface, d.kind == DeclKind::Interface);
+    members(d.members, d.kind == DeclKind::Interface);
   }
   eat(";");
   return d;
 }
 
-void Parser::members(std::vector<Decl> &out, bool publicMembers, bool iface) {
+void Parser::members(std::vector<Decl> &out, bool iface) {
   Nest nesting(*this);
   while (!eat("}")) {
-    if (at("public") || at("private")) {
-      if (iface) fail(current().span, "access labels require a class", "E110");
-      publicMembers = take().text == "public";
-      require(":");
-      continue;
-    }
+    if (at("public") || at("private"))
+      fail(current().span, "use 'pub' on each public member; class members are private by default", "E110");
     if (!iface && at("comptime") && current(1).kind == TokenKind::Keyword && current(1).text == "if") {
       Decl conditional{};
       conditional.kind = DeclKind::Conditional;
@@ -378,10 +427,10 @@ void Parser::members(std::vector<Decl> &out, bool publicMembers, bool iface) {
       require("if");
       conditional.body = expression(1, true);
       require("{");
-      members(conditional.members, publicMembers, false);
+      members(conditional.members, false);
       if (eat("else")) {
         require("{");
-        members(conditional.otherwise, publicMembers, false);
+        members(conditional.otherwise, false);
       }
       out.push_back(std::move(conditional));
       continue;
@@ -389,7 +438,6 @@ void Parser::members(std::vector<Decl> &out, bool publicMembers, bool iface) {
     auto member = declaration(true, iface);
     if (iface && (member.kind != DeclKind::Function || member.external || member.exported || member.associated))
       fail(member.span, "an interface member must be an instance method", "E110");
-    member.visible |= publicMembers;
     out.push_back(std::move(member));
   }
 }
@@ -423,22 +471,29 @@ std::vector<Ast> Parser::genericArguments() {
 
 Ast Parser::parameterType() {
   auto start = current();
-  if (!eat("in")) return type();
-  auto reference = type();
-  if (reference->kind != NodeKind::TypePrefix || reference->text != "&const")
-    fail(start.span, "'in' requires a read-only reference parameter", "E110");
-  return make(NodeKind::TypePrefix, start.span, "in &const", reference->children);
+  if (!eat("in") && !eatWord("mut") && !eat("move")) return type();
+  if (current().kind == TokenKind::Punctuation && current().text.starts_with('&'))
+    fail(current().span, "write the data type directly after the parameter mode", "E110");
+  auto data = type();
+  return make(NodeKind::TypePrefix, start.span, start.text, {data});
 }
 
 Ast Parser::type(bool inferArray) {
   Nest nesting(*this);
   auto start = current();
-  if (at("in")) fail(start.span, "'in' is only permitted in parameter types", "E110");
-  if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || typePunctuation('&') || eat("const")) {
-    auto key = start.text == "??" ? "?" : start.text == "&&" ? "&" : start.text;
+  if (at("in") || atWord("mut") || at("move"))
+    fail(start.span, "parameter mode is only permitted in parameter lists", "E110");
+  if (eatWord("ref")) {
+    bool writable = eatWord("mut");
+    return make(NodeKind::TypePrefix, start.span, writable ? "ref mut" : "ref", {type()});
+  }
+  if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
+    fail(start.span, "legacy reference type; use 'ref T' or 'ref mut T'", "E110");
+  if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || eat("const")) {
+    auto key = start.text == "??" ? "?" : start.text;
     if (key == "*" && eat("const")) key = "*const";
-    if (key == "&" && eat("const")) key = "&const";
-    return make(NodeKind::TypePrefix, start.span, key, {type()});
+    auto inner = type();
+    return make(NodeKind::TypePrefix, start.span, key, {inner});
   }
   if (eat("[")) {
     if (eat("]")) {
@@ -471,19 +526,34 @@ Ast Parser::type(bool inferArray) {
     require("func");
     require("(");
     std::vector<Ast> types;
-    list(")", [&] { types.push_back(parameterType()); });
+    std::vector<std::string> parameters;
+    list(")", [&] {
+      std::string parameter;
+      if (current().kind == TokenKind::Name && current(1).text == ":") {
+        parameter = take().text;
+        require(":");
+        if (std::ranges::find(parameters, parameter) != parameters.end())
+          fail(current().span, "duplicate function type parameter", "E110");
+      }
+      parameters.push_back(std::move(parameter));
+      types.push_back(parameterType());
+    });
     auto n = make(NodeKind::TypeFunction, start.span, c ? "C" : "", std::move(types));
-    if (current().kind == TokenKind::Name && current().text == "borrow" && current(1).text == "(") {
-      take();
-      require("(");
-      auto argument = take();
-      if (argument.kind != TokenKind::Number)
-        fail(argument.span, "borrow source must be a 1-based parameter index", "E110");
-      n->names.push_back(std::move(argument.text));
-      n->bindingSpans.push_back(argument.span);
-      require(")");
-    }
+    if (atWord("borrow") && current(1).text == "(")
+      fail(current().span, "use named parameters and 'from name' to specify a borrow source", "E110");
     n->type = type();
+    if (eatWord("from")) {
+      auto source = name();
+      auto parameter = std::ranges::find(parameters, source.text);
+      if (!n->names.empty() || parameter == parameters.end())
+        fail(source.span, "from must identify one named function type parameter", "E110");
+      auto index = static_cast<std::size_t>(parameter - parameters.begin());
+      auto mode = parameterMode(n->children[index]);
+      if (mode != ParameterMode::In && mode != ParameterMode::Mut)
+        fail(source.span, "from must identify an in or mut parameter", "E230");
+      n->names.push_back(std::to_string(index + 1));
+      n->bindingSpans.push_back(source.span);
+    }
     return n;
   }
   auto id = name();
@@ -513,18 +583,28 @@ bool Parser::bindingAhead(bool iteration) const {
 }
 
 Ast Parser::statement(bool header) {
+  if (atWord("ref") && (current(2).text == "=" ||
+                    (current(1).text == "mut" && current(3).text == "="))) {
+    auto start = take();
+    bool writable = eatWord("mut");
+    auto binding = name();
+    require("=");
+    auto n = make(NodeKind::Binding, start.span, "var",
+                  {make(NodeKind::Unary, start.span, writable ? "ref mut" : "ref", {expression(1, header)})});
+    n->names.push_back(binding.text);
+    n->bindingSpans.push_back(binding.span);
+    return n;
+  }
   if (at("var") || at("const") || at("comptime")) {
     auto t = take();
     if (t.text == "comptime") require("const");
     auto n = make(NodeKind::Binding, t.span, t.text);
-    auto binding = t.text == "var" ? bindingName() : name();
+    if (t.text == "var" && at("&"))
+      fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref mut name = place'", "E110");
+    auto binding = name(t.text == "var");
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
-    if (eat(":")) {
-      if (binding.text.starts_with('&'))
-        fail(binding.span, "use 'var name: &T = ...' for a typed reference", "E110");
-      n->type = type();
-    }
+    if (eat(":")) n->type = type();
     if (eat("=")) n->children.push_back(expression());
     if (!n->type && n->children.empty()) fail(t.span, "binding requires a type or initializer", "E110");
     if (n->children.empty() && t.text != "var") fail(t.span, "constant requires an initializer", "E110");
@@ -533,7 +613,9 @@ Ast Parser::statement(bool header) {
   if (bindingAhead()) {
     auto n = make(NodeKind::Binding, current().span, ":=");
     do {
-      auto binding = bindingName();
+      if (at("&"))
+        fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref mut name = place'", "E110");
+      auto binding = name(true);
       n->names.push_back(binding.text);
       n->bindingSpans.push_back(binding.span);
     } while (eat(","));
@@ -558,10 +640,21 @@ Ast Parser::block() {
   auto block = make(NodeKind::Block, t.span);
   auto previous = std::exchange(armExpression, false);
   while (!eat("}")) {
-    auto n = statement();
+    Ast n;
+    if (at("defer")) {
+      auto start = take();
+      auto action = at("{") ? this->block() : expression();
+      if (action->kind != NodeKind::Block && action->kind != NodeKind::Call)
+        fail(action->span, "defer requires a call or a block", "E110");
+      n = make(NodeKind::Defer, start.span, "", {action});
+    } else
+      n = statement();
     bool semicolon = eat(";");
-    if (n->kind == NodeKind::Binding || n->kind == NodeKind::Assign || n->kind == NodeKind::Return ||
-        n->kind == NodeKind::Break || n->kind == NodeKind::Continue) {
+    if (n->kind == NodeKind::Defer) {
+      if (!semicolon && n->children.front()->kind != NodeKind::Block)
+        fail(current().span, "expected ';' after deferred call", "E110");
+    } else if (n->kind == NodeKind::Binding || n->kind == NodeKind::Assign || n->kind == NodeKind::Return ||
+               n->kind == NodeKind::Break || n->kind == NodeKind::Continue) {
       if (!semicolon && !at("}")) fail(current().span, "expected ';' after statement", "E110");
       if (!semicolon && n->kind != NodeKind::Break && n->kind != NodeKind::Continue &&
           n->kind != NodeKind::Return)
@@ -597,34 +690,51 @@ bool Parser::wrappedLoopHeader() const {
 }
 
 Ast Parser::loop() {
+  if (atWord("while")) {
+    auto start = take();
+    if (wrappedLoopHeader())
+      fail(current().span, "omit parentheses around the while header", "E110");
+    auto condition = expression(1, true);
+    return make(NodeKind::For, start.span, "", {nullptr, condition, nullptr, block()});
+  }
   auto t = require("for");
-  bool parens = wrappedLoopHeader();
-  if (parens) require("(");
-  if (!parens && at("{")) return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, block()});
-  if (bindingAhead(true)) {
+  if (wrappedLoopHeader())
+    fail(current().span, "omit parentheses around the for header; use while for a condition-only loop", "E110");
+  if (at("{")) return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, block()});
+  const bool explicitRef = atWord("ref");
+  const bool shared = explicitRef && current(1).kind == TokenKind::Name && current(2).text == "in";
+  const bool exclusive = explicitRef && current(1).text == "mut" &&
+                         current(2).kind == TokenKind::Name && current(3).text == "in";
+  if (shared || exclusive || bindingAhead(true)) {
     auto n = make(NodeKind::ForIn, t.span);
-    do {
-      auto binding = bindingName();
+    if (shared || exclusive) {
+      take(); // contextual ref
+      if (exclusive) take(); // contextual mut
+      auto binding = name();
       n->names.push_back(binding.text);
       n->bindingSpans.push_back(binding.span);
-    } while (eat(","));
+      n->iterationBinding = exclusive ? IterationBinding::Exclusive : IterationBinding::Shared;
+    } else {
+      do {
+        if (at("&"))
+          fail(current().span, "legacy '&' iteration binding; use 'for ref', 'for ref mut', or an explicit dereference", "E110");
+        auto binding = name(true);
+        n->names.push_back(binding.text);
+        n->bindingSpans.push_back(binding.span);
+      } while (eat(","));
+    }
     require("in");
-    n->children.push_back(expression(1, !parens));
-    if (parens) require(")");
+    n->children.push_back(expression(1, true));
     n->children.push_back(block());
     return n;
   }
   Ast first, condition, step;
-  if (!at(";")) first = statement(!parens);
-  if (eat(";")) {
-    if (!at(";")) condition = expression();
-    require(";");
-    if (!at(parens ? ")" : "{")) step = statement(!parens);
-  } else {
-    condition = first;
-    first.reset();
-  }
-  if (parens) require(")");
+  if (!at(";")) first = statement(true);
+  if (at("{")) fail(t.span, "use while for a condition-only loop", "E110");
+  require(";");
+  if (!at(";")) condition = expression();
+  require(";");
+  if (!at("{")) step = statement(true);
   return make(NodeKind::For, t.span, "", {first, condition, step, block()});
 }
 
@@ -632,14 +742,13 @@ Ast Parser::pattern() {
   Nest nesting(*this);
   auto t = current();
   if (eat("_")) return make(NodeKind::PatternAny, t.span);
-  if (eat("&")) {
-    auto binding = name();
-    return make(NodeKind::PatternIndirect, binding.span, binding.text);
-  }
+  if (at("&"))
+    fail(t.span, "legacy indirect pattern; bind the payload, then explicitly dereference a Box or pointer", "E110");
   if (t.kind == TokenKind::Name && t.text == "ref" && current(1).kind == TokenKind::Name) {
     take();
+    const bool writable = eatWord("mut");
     auto binding = name();
-    return make(NodeKind::PatternRef, binding.span, binding.text);
+    return make(writable ? NodeKind::PatternMutRef : NodeKind::PatternRef, binding.span, binding.text);
   }
   if (eat("null")) return make(NodeKind::PatternCase, t.span, "null");
   if (eat("(")) {
@@ -743,6 +852,7 @@ Ast Parser::lambda(bool excludeFields) {
   auto oldPos = pos;
   auto oldSplit = split;
   auto node = make(NodeKind::Lambda, start.span);
+  std::optional<Span> legacyCapture;
   try {
     if (eat("[")) {
       list("]", [&] {
@@ -753,10 +863,17 @@ Ast Parser::lambda(bool excludeFields) {
           node->children.push_back(
               make(NodeKind::Move, t.span, "", {make(NodeKind::Name, id.span, id.text)}));
           require(")");
-        } else if (eat("&")) {
+        } else if (atWord("ref") && current(1).kind == TokenKind::Name) {
+          take();
+          const bool writable = atWord("mut") && current(1).kind == TokenKind::Name;
+          if (writable) take();
+          const auto mode = writable ? "ref mut" : "ref";
           auto id = name();
           node->children.push_back(
-              make(NodeKind::Unary, t.span, "&", {make(NodeKind::Name, id.span, id.text)}));
+              make(NodeKind::Unary, t.span, mode, {make(NodeKind::Name, id.span, id.text)}));
+        } else if (eat("&")) {
+          name();
+          legacyCapture = t.span;
         } else {
           auto id = name();
           node->children.push_back(make(NodeKind::Name, id.span, id.text));
@@ -781,6 +898,8 @@ Ast Parser::lambda(bool excludeFields) {
     split = oldSplit;
     return nullptr;
   }
+  if (legacyCapture)
+    fail(*legacyCapture, "legacy closure capture; use 'ref name' or 'ref mut name'", "E110");
   node->tail = expression(1, excludeFields);
   return node;
 }
@@ -795,6 +914,23 @@ Ast Parser::primary(bool excludeFields) {
     return make(k, t.span, t.text);
   }
   if (auto closure = lambda(excludeFields)) return closure;
+  if (t.kind == TokenKind::Name && current(1).text == ":" &&
+      (current(2).text == "for" || current(2).text == "while")) {
+    auto label = take();
+    require(":");
+    auto result = loop();
+    result->text = label.text;
+    return result;
+  }
+  if (atWord("while")) return loop();
+  const auto next = current(1);
+  const bool parenthesizedRaw = atWord("raw") && next.text == "(" && next.span.begin > t.span.end;
+  if ((atWord("ref") || atWord("raw")) &&
+      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" || parenthesizedRaw)) {
+    take();
+    auto operation = t.text == "ref" && eatWord("mut") ? "ref mut" : t.text;
+    return make(NodeKind::Unary, t.span, operation, {expression(14, excludeFields)});
+  }
   if (t.kind == TokenKind::Name || at("self")) {
     take();
     return make(NodeKind::Name, t.span, t.text);
@@ -819,35 +955,27 @@ Ast Parser::primary(bool excludeFields) {
     return n;
   }
   if (eat("if")) {
-    Ast cond;
-    bool blockForm = !at("(");
-    if (blockForm)
-      cond = expression(1, true);
-    else {
-      auto start = pos;
-      auto oldSplit = split;
-      try {
-        cond = expression(1, true);
-        blockForm = at("{");
-      } catch (const Diagnostic &) {
-        blockForm = false;
-      }
-      if (!blockForm) {
-        pos = start;
-        split = oldSplit;
-        require("(");
-        cond = expression();
-        require(")");
-      }
+    if (eatWord("let")) {
+      auto binding = pattern();
+      require("=");
+      auto subject = expression(1, true);
+      auto yes = make(NodeKind::Arm, binding->span, "", {binding});
+      yes->tail = block();
+      auto no = make(NodeKind::Arm, t.span, "", {make(NodeKind::PatternAny, t.span)});
+      if (eat("else")) no->tail = at("if") ? expression(1, excludeFields) : block();
+      else no->tail = make(NodeKind::Block, t.span);
+      return make(NodeKind::Switch, t.span, "", {subject, yes, no});
     }
-    auto yes = blockForm ? block() : expression(1, excludeFields);
+    auto cond = expression(1, true);
+    if (!at("{")) fail(current().span, "if branch must be a block", "E110");
+    auto yes = block();
     Ast no;
-    if (!blockForm && !at("else")) fail(t.span, "single-expression if requires else", "E110");
     if (eat("else")) {
       if (at("if")) no = expression(1, excludeFields);
-      else no = blockForm ? block() : expression(1, excludeFields);
-      if (!blockForm && (yes->kind == NodeKind::Block || no->kind == NodeKind::Block))
-        fail(t.span, "if branches must both be blocks or both be single expressions", "E110");
+      else {
+        if (!at("{")) fail(current().span, "else branch must be a block or else if", "E110");
+        no = block();
+      }
     }
     return make(NodeKind::If, t.span, "", {cond, yes, no});
   }
@@ -868,9 +996,12 @@ Ast Parser::primary(bool excludeFields) {
     }
     return n;
   }
-  if (eat("break")) return make(NodeKind::Break, t.span);
-  if (eat("continue")) return make(NodeKind::Continue, t.span);
-  if (at("!") || at("-") || at("~") || at("*") || at("&")) {
+  if (eat("break") || eat("continue"))
+    return make(t.text == "break" ? NodeKind::Break : NodeKind::Continue, t.span,
+                current().kind == TokenKind::Name && !current().newline ? take().text : "");
+  if (at("&"))
+    fail(t.span, "unary '&' was removed; use 'raw place' for a raw address or 'ref place' for a borrow", "E110");
+  if (at("!") || at("-") || at("~") || at("*")) {
     take();
     return make(NodeKind::Unary, t.span, t.text, {expression(14, excludeFields)});
   }

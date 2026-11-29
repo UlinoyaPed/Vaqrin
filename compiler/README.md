@@ -4,7 +4,7 @@
 
 `value?` 传播空值，`result!` 传播错误，`lookup()!?` 可依次检查两个通道。
 宿主程序使用 `-g` 构建时，断言式 `.unwrap()` 会在 trap 前输出文件、行号和函数。
-可在 [Optional 示例](../examples/optional.vqr) 中试用传播、后备值和显式错误转换。
+可在 [Optional 示例](../examples/language/optional.vqr) 中试用传播、后备值和显式错误转换。
 
 ## 构建和运行
 
@@ -18,23 +18,61 @@ ctest --test-dir build/host --output-on-failure
 build/host/vaqc --version
 build/host/vaqc build examples/hello.vqr -o build/hello
 ./build/hello
+build/host/vaqc run examples/hello.vqr
 ```
 
-示例先输出 `Hello, Vaqrin!`，再依次输出 1 到 3000 的平方。宿主链接默认调用 `clang`，归档默认调用 `llvm-ar`。可用 `cmake --install build/host --prefix <安装目录>` 安装 `bin/vaqc` 和标准包源码。
+示例输出 `Hello, Vaqrin!`。更多程序和预期输出见[示例学习路线](../examples/README.md)。宿主链接默认调用 `clang`，归档默认调用 `llvm-ar`。可用 `cmake --install build/host --prefix <安装目录>` 安装 `bin/vaqc` 和标准包源码。
 
 ```bash
 build/host/vaqc check examples/hello.vqr
+build/host/vaqc check --syntax-only --diagnostics=json examples/hello.vqr examples/basics/collections.vqr
+build/host/vaqc fmt --check examples/hello.vqr
+build/host/vaqc fmt --tab-size=4 --write examples/hello.vqr
 build/host/vaqc build --emit=llvm-ir examples/hello.vqr -o build/hello.ll
 build/host/vaqc build -O2 -g examples/hello.vqr -o build/hello
 ```
 
 默认产物是宿主可执行文件，入口支持 `func main() void`、`func main() !void`、`func main() i32` 和 `func main() !i32`。成功的整数结果用作进程退出码，未处理错误输出到标准错误流并以 1 退出。也可生成 `llvm-ir`、`bc`、`asm`、`obj`、`staticlib` 和 `sharedlib`。生成库或对象时允许省略入口，供 C 消费者使用的符号通过 `export "C"` 声明。`--emit=ast` 将语法树写到标准输出。`check` 解析、类型检查并验证生成的 IR，无需链接。
 
-文件头可以省略 `package`。写出 `package demo` 或 `import (io)` 时，行尾省略分号。可执行文件从指定的源文件选取 `main`。目录模式优先采用 `--entry`，其次采用 `package.toml` 的 `[build].entry`，最后递归查找唯一的候选入口。多个显式输入各自保留文件级 `main`，可以用 `--entry` 选择其中之一。
+`vaqc run file.vqr` 在临时目录构建宿主可执行文件。程序继承终端输入和输出，退出时返回程序的退出码并清理临时产物。用 `--` 分隔传给程序的参数。
 
-同目录匿名文件可以直接引用唯一的辅助声明，也可用 `helpers.name` 限定。跨目录使用 `import ("lib/helpers.vqr" as h)` 导入目标的公开声明。有名包通过逻辑包名导入，额外搜索根由 `--package-path DIR` 指定。标准包也支持 `std/` 前缀。参见[标准包说明](../stdlib/README.md)。
+`check --syntax-only` 逐个检查源文件的语法，单个文件出错后继续检查其他文件。加上
+`--diagnostics=json` 后，每条诊断占标准错误流的一行，位置采用从零开始的 UTF-16 范围。
+`fmt` 支持打印、检查、原位写入和从标准输入读取，默认使用四个空格缩进，可用
+`--tab-size=N` 和 `--use-tabs` 调整。
 
-在 Zed 中打开仓库根目录，`task: spawn` 可启动 `build vaqc`。已有绑定指向 `run code` 时，当前文件是 `.vqr` 就在构建编译器后编译并运行它，其他文件只触发编译器构建。任务首次配置时生成 `build/host/compile_commands.json`，供 clangd 使用。
+对未保存的缓冲区，可以用 `vaqc check --syntax-only --diagnostics=json -` 从标准输入检查语法。
+诊断中的路径显示为 `<stdin>`。
+
+`--dependencies` 使用单独的 `.json` 路径，并在清单写完后原子替换文件。POSIX 上，编译器
+仅从当前用户持有且防止其他用户写入的缓存加载语法和编译产物。不可验证的缓存会重新生成对应产物。
+
+文件头可以省略 `package`。`package demo` 和 `import (io)` 的分号可选。目录构建优先采用 `--entry`，其次采用 `package.toml` 的 `[build].entry`，最后递归查找唯一入口。两处设置都支持 `demo::main`，按源文件的 `package demo` 声明选择唯一的 `main`。同名包存在多个入口时会列出候选源文件。两种配置均只接受包入口。要直接指定入口文件，请把它作为唯一源文件传给 `vaqc build` 或 `vaqc run`。
+
+无包名的单文件不会发现同目录其他源文件的声明或文件名别名。同一目录的多文件通过相同的 `package` 声明共享符号。跨包使用 `import (lib/helpers as h)` 按逻辑包路径导入目标的 `pub` 声明。清单的路径依赖仍受锁文件约束，额外搜索根由 `--package-path DIR` 指定。标准包也支持 `std/` 前缀。参见[标准包说明](../stdlib/README.md)。
+
+在 Zed 中打开仓库根目录，`task: spawn` 可启动 `build vaqc`。`run code` 使用已有的编译器运行当前 `.vqr`
+文件，`build vaqc and run` 会先更新编译器。任务首次配置时生成 `build/host/compile_commands.json`，供 clangd 使用。
+
+## 调试
+
+`vaqdbg` 先用同一构建或安装中的 `vaqc` 以 `-O0 -g` 生成程序，再启动系统的 LLDB。
+传 `-o` 可保留可执行文件，省略时使用调试会话的临时目录。也可传 `--build-only -o PATH`
+只构建调试目标。若需指定工具路径，可用 `VAQC` 和 `VAQRIN_LLDB`。
+
+```sh
+cmake --build build/host --target vaqdbg
+build/host/vaqdbg examples/language/ownership.vqr
+```
+
+| 内容 | 位置 |
+| --- | --- |
+| 编译器实现和调试信息生成 | [compiler/src/](src/) |
+| 调试命令源码 | [compiler/tools/vaqdbg.cpp](tools/vaqdbg.cpp) |
+| 命令行与 DAP 验收 | [compiler/tests/debug_acceptance.py](tests/debug_acceptance.py) |
+| CMake 构建产物 | `build/host/vaqc`、`build/host/vaqdbg`。安装后位于安装前缀的 `bin/` |
+| Zed 适配器与开发扩展 | [editors/zed/](../editors/zed/)、`build/zed-extension/` |
+| 仓库的 Zed 调试配置与待调试程序 | [.zed/debug.json](../.zed/debug.json)、`build/debug/` |
 
 ## 项目依赖
 
@@ -42,7 +80,7 @@ build/host/vaqc build -O2 -g examples/hello.vqr -o build/hello
 
 ```toml
 [build]
-entry = "main.vqr"
+entry = "app::main"
 
 [registry]
 index = "index.json"
@@ -52,6 +90,8 @@ models = { path = "../shared/models" }
 schema = { git = "https://example.org/team/schema.git", rev = "0123456789abcdef0123456789abcdef01234567", path = "vaqrin" }
 offset = { version = "1.2.3" }
 ```
+
+上例的入口源文件声明 `package app`。[build].entry 使用逻辑名，不接受源文件路径。
 
 依赖名是源码的逻辑导入名。本地路径相对于声明该依赖的清单。Git 的 `rev`
 使用完整提交哈希。可用 `path` 选择仓库中的包目录。

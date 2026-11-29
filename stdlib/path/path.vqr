@@ -1,5 +1,5 @@
 package path
-import (coll, text)
+import (core, coll, text)
 
 pub error PathError { Empty, InvalidComponent, Capacity }
 
@@ -9,18 +9,17 @@ pub class PathComponents {
     var value: string;
     var position: usize;
     var rootPending: bool;
-public:
-    func init(source: string) : value(move(source)), position(0), rootPending(false) {
+    pub func init(source: string) : value(move(source)), position(0), rootPending(false) {
         rootPending = value.byteLen() != 0 && value.asBytes()[0] == 47u8;
         if rootPending { position = 1; }
     }
-    func next() ?Component {
+    pub func next() ?Component {
         if rootPending { rootPending = false; return some(Component.Root); }
         var bytes = value.asBytes();
-        for position < bytes.len() && bytes[position] == 47u8 { position++; }
+        while position < bytes.len() && bytes[position] == 47u8 { position++; }
         if position == bytes.len() { return null; }
         var start = position;
-        for position < bytes.len() && bytes[position] != 47u8 { position++; }
+        while position < bytes.len() && bytes[position] != 47u8 { position++; }
         var part = unsafe { __vqr_text_borrow_utf8(bytes[start..position]) };
         if part == "." { return some(Component.Current); }
         if part == ".." { return some(Component.Parent); }
@@ -30,70 +29,69 @@ public:
 
 pub class Path {
     var value: string;
-public:
-    func init(source: string) : value(move(source)) {}
-    static func fromString(source: str) !Self { Path(text.fromBytes(source.asBytes())!) }
-    const func asString() str { value }
-    const func isAbsolute() bool {
+    pub func init(source: string) : value(move(source)) {}
+    pub static func fromString(source: str) !Self { Path(text.fromBytes(source.asBytes())!) }
+    pub const func asString() str { value }
+    pub const func isAbsolute() bool {
         var bytes = value.asBytes();
         bytes.len() != 0 && bytes[0] == 47u8
     }
-    const func isRelative() bool { !isAbsolute() }
+    pub const func isRelative() bool { !isAbsolute() }
 
-    const func filename() ?str {
+    pub const func filename() ?str {
         var bytes = value.asBytes();
         var end = bytes.len();
-        for end > 0 && bytes[end - 1] == 47u8 { end--; }
+        while end > 0 && bytes[end - 1] == 47u8 { end--; }
         if end == 0 { return null; }
         var start = end;
-        for start > 0 && bytes[start - 1] != 47u8 { start--; }
+        while start > 0 && bytes[start - 1] != 47u8 { start--; }
         some(unsafe { __vqr_text_borrow_utf8(bytes[start..end]) })
     }
 
-    const func parent() !?Path {
+    pub const func parent() core.ResultOptional<Path> {
         var bytes = value.asBytes();
         var end = bytes.len();
-        for end > 0 && bytes[end - 1] == 47u8 { end--; }
+        while end > 0 && bytes[end - 1] == 47u8 { end--; }
         if end == 0 { return null; }
         var start = end;
-        for start > 0 && bytes[start - 1] != 47u8 { start--; }
+        while start > 0 && bytes[start - 1] != 47u8 { start--; }
         if start == 0 { return some(Path(".")); }
         var parentEnd = start - 1;
-        for parentEnd > 0 && bytes[parentEnd - 1] == 47u8 { parentEnd--; }
+        while parentEnd > 0 && bytes[parentEnd - 1] == 47u8 { parentEnd--; }
         if parentEnd == 0 { return some(Path("/")); }
         some(Path(text.fromBytes(bytes[0..parentEnd])!))
     }
 
-    const func extension() ?str {
+    pub const func extension() ?str {
         var name = filename() ?? { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
-        for index > 0 && bytes[index - 1] != 46u8 { index--; }
+        while index > 0 && bytes[index - 1] != 46u8 { index--; }
         if index <= 1 || name == ".." { return null; }
         some(unsafe { __vqr_text_borrow_utf8(bytes[index..bytes.len()]) })
     }
 
-    const func stem() ?str {
+    pub const func stem() ?str {
         var name = filename() ?? { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
-        for index > 0 && bytes[index - 1] != 46u8 { index--; }
+        while index > 0 && bytes[index - 1] != 46u8 { index--; }
         if index <= 1 || name == ".." { return some(name); }
         some(unsafe { __vqr_text_borrow_utf8(bytes[0..index - 1]) })
     }
 
-    const func components() PathComponents { PathComponents(value) }
+    pub const func components() PathComponents { PathComponents(value) }
 
-    const func normalize() !Path {
+    pub const func normalize() !Path {
         var bytes = value.asBytes();
         var absolute = isAbsolute();
         var segments = coll.Vec<string>();
         var position: usize = 0;
-        for position < bytes.len() {
-            for position < bytes.len() && bytes[position] == 47u8 { position++; }
+        while position < bytes.len() {
+            while position < bytes.len() && bytes[position] == 47u8 { position++; }
             if position == bytes.len() { break; }
             var start = position;
-            for position < bytes.len() && bytes[position] != 47u8 { position++; }
+            while position < bytes.len() && bytes[position] != 47u8 { position++; }
             var part = unsafe { __vqr_text_borrow_utf8(bytes[start..position]) };
             if part == "." || part.byteLen() == 0 { continue; }
             if part == ".." {
@@ -114,7 +112,7 @@ public:
         Path(output.build()!)
     }
 
-    const func withExtension(extension: str) !Path {
+    pub const func withExtension(extension: str) !Path {
         var original = filename() ?? { return PathError.Empty; };
         var name = stem() ?? { return PathError.Empty; };
         for byte in extension.asBytes() {
@@ -122,7 +120,7 @@ public:
         }
         var bytes = value.asBytes();
         var end = bytes.len();
-        for end > 0 && bytes[end - 1] == 47u8 { end--; }
+        while end > 0 && bytes[end - 1] == 47u8 { end--; }
         var prefix = end - original.byteLen();
         var output = text.StringBuilder();
         if prefix != 0 {
@@ -148,7 +146,7 @@ pub func join(base: Path, child: Path) !Path {
 }
 pub func normalize(value: Path) !Path { value.normalize() }
 pub func filename(value: *const Path) ?str { value.filename() }
-pub func parent(value: *const Path) !?Path { value.parent() }
+pub func parent(value: *const Path) core.ResultOptional<Path> { value.parent() }
 pub func extension(value: *const Path) ?str { value.extension() }
 pub func stem(value: *const Path) ?str { value.stem() }
 pub func isAbsolute(value: Path) bool { value.isAbsolute() }

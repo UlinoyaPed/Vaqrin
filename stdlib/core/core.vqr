@@ -1,13 +1,23 @@
 package core
+import (meta)
 
 pub type Box<T> = ^T;
+pub type ResultOptional<T> = !?T;
+pub type OptionalResult<T> = ?!T;
+pub type NestedOptional<T> = ??T;
 
 pub func isSome<T>(value: *const ?T) bool { __vqr_optional_present(value) }
 pub func isNone<T>(value: *const ?T) bool { !isSome(value) }
 pub func isOk<T>(value: *const !T) bool { __vqr_result_ok(value) }
 pub func isErr<T>(value: *const !T) bool { !isOk(value) }
 
-pub func unwrapOr<T: Movable>(value: ?T, fallback: func() T) T {
+// Copy the optional payload when present; invoke fallback only on absence.
+pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: func() T) T {
+    move(value) ?? fallback()
+}
+
+// Transfer the non-Copyable optional payload without evaluating fallback when present.
+pub func unwrapOrOwned<T: Movable>(value: move ?T, fallback: func() T) T {
     move(value) ?? fallback()
 }
 
@@ -20,15 +30,31 @@ pub func swap<T: Movable>(a: *T, b: *T) void {
     }
 }
 
-pub func replace<T: Movable>(dst: *T, value: T) T {
-    unsafe {
-        var previous = __vqr_slot_take<T>(dst);
-        __vqr_slot_write<T>(dst, move(value));
-        move(previous)
+// Replace an initialized, exclusively borrowed place and return its former
+// owner. The replacement is already owned before the slot is touched.
+pub class Exchange<T: Movable> {
+    comptime if meta.isCopyable<T>() {
+        pub static func replace(dst: mut T, value: T) T {
+            unsafe {
+                var address = dst.toRaw();
+                var previous = __vqr_slot_take<T>(address);
+                __vqr_slot_write<T>(address, move(value));
+                move(previous)
+            }
+        }
+    } else {
+        pub static func replace(dst: mut T, value: move T) T {
+            unsafe {
+                var address = dst.toRaw();
+                var previous = __vqr_slot_take<T>(address);
+                __vqr_slot_write<T>(address, move(value));
+                move(previous)
+            }
+        }
     }
 }
 
-pub func identity<T: Movable>(value: T) T { move(value) }
-pub func drop<T: Movable>(value: T) void {}
+pub func identity<T: Copyable + Movable>(value: T) T { move(value) }
+pub func drop<T: Movable>(value: move T) void {}
 pub func unreachable() never { panic("unreachable") }
 pub unsafe func unreachableUnchecked() never { unsafe { __vqr_unreachable() } }

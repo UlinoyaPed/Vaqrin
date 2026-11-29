@@ -7,18 +7,17 @@ func encodeAttributes(values: []const Attr, depth: usize) !json.JsonObject {
     if depth >= 128 { return json.JsonError.DepthLimit; }
     var attributes = json.JsonObject();
     for i in usize(0)..values.len() {
-        var attr = &values[i];
-        var encoded = switch attr.kind() {
-            AttrKind.String => keyword(attr.asString().unwrap())!,
+        var encoded = switch values[i].kind() {
+            AttrKind.String => keyword(values[i].asString().unwrap())!,
             AttrKind.Int => {
-                var raw = formatInt(attr.asInt().unwrap())!;
+                var raw = formatInt(values[i].asInt().unwrap())!;
                 json.Value.Number(json.JsonNumber.parse(raw)!)
             },
-            AttrKind.Bool => json.Value.Bool(attr.asBool().unwrap()),
+            AttrKind.Bool => json.Value.Bool(values[i].asBool().unwrap()),
             AttrKind.Error => keyword("ErrorId")!,
-            AttrKind.Group => json.Value.Object(encodeAttributes(attr.asGroup(), depth + 1)!),
+            AttrKind.Group => json.Value.Object(encodeAttributes(values[i].asGroup(), depth + 1)!),
         };
-        var previous = attributes.insert(text.fromBytes(attr.key().asBytes())!, move(encoded))!;
+        var previous = attributes.insert(text.fromBytes(values[i].key().asBytes())!, move(encoded))!;
     }
     move(attributes)
 }
@@ -30,11 +29,10 @@ pub class JsonHandler {
     var pending: coll.Vec<u8>;
     var position: usize;
     func init(writer: *io.Writer) : writer(writer), pending(coll.Vec<u8>()), position(0) {}
-public:
-    static func new(writer: *io.Writer) Self { JsonHandler(writer) }
-    const func enabled(level: Level) bool { true }
+    pub static func new(writer: *io.Writer) Self { JsonHandler(writer) }
+    pub const func enabled(level: Level) bool { true }
 
-    func handle(record: *const Record) !void {
+    pub func handle(record: *const Record) !void {
         drain()!;
         var object = json.JsonObject();
         var oldLevel = object.insert("level", keyword(levelText(record.level()))!)!;
@@ -51,7 +49,7 @@ public:
             null => {},
         };
         var value = json.Value.Object(move(object));
-        var line = json.stringify(&value)!;
+        var line = json.stringify(value)!;
         var encoded = coll.Vec<u8>.withCapacity(line.byteLen() + 1)!;
         for byte in line.asBytes() { encoded.push(byte)!; }
         encoded.push(10)!;
@@ -59,13 +57,12 @@ public:
         drain()
     }
 
-    func flush() !void {
+    pub func flush() !void {
         drain()!;
         writer.flush()
     }
-private:
     func drain() !void {
-        io.writeAll(writer, pending.asConstSlice(), &position)!;
+        io.writeAll(writer, pending.asConstSlice(), position)!;
         pending.clear();
         position = 0;
     }

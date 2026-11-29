@@ -30,6 +30,7 @@
 #include <llvm/Transforms/Utils/LowerMemIntrinsics.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -87,6 +88,8 @@ struct Request {
   bool editorSymbols = false;
   bool workspaceSymbols = false;
   bool syntaxOnly = false;
+  bool run = false;
+  std::vector<std::string> programArguments;
   std::string cDriver, archiver;
 };
 
@@ -94,6 +97,7 @@ void help() {
   std::cout << "Vaqrin native compiler\n"
                "Usage: vaqc [build|check] [options] source.vqr [source.vqr ...]\n"
                "       vaqc build [options] package-directory\n"
+               "       vaqc run [options] file.vqr [-- PROGRAM-ARGUMENTS...]\n"
                "       vaqc lock package-directory\n"
                "       vaqc fmt [--check | --write] FILE... | vaqc fmt -\n"
                "  --emit=exe|obj|llvm-ir|bc|asm|staticlib|sharedlib|ast\n"
@@ -104,11 +108,11 @@ void help() {
                "  --cpu CPU               Target processor\n"
                "  --features FEATURES     Target feature string\n"
                "  --profile PROFILE       hosted or freestanding\n"
-               "  --entry FILE            Select a file-local main\n"
+               "  --entry PACKAGE::main   Select a named package entry in a directory build\n"
                "  --overlay FILE          Read replacement contents for one .vqr in check mode\n"
                "  --overlay-map FILE      Read a JSON object mapping source paths to replacement files\n"
-               "  --syntax-only          Check syntax without resolving imports or types\n"
-               "  --diagnostics=json     Emit a JSON diagnostic with a UTF-16 range\n"
+               "  --syntax-only          Check syntax without imports or types; '-' reads stdin\n"
+               "  --diagnostics=json     Emit one JSON diagnostic per line with UTF-16 ranges\n"
                "  --editor-hints         Report inferred binding types as JSON in check mode\n"
                "  --editor-symbols       Report local binding occurrences as JSON in check mode\n"
                "  --editor-workspace-symbols  Report binding and top-level references with paths\n"
@@ -127,9 +131,14 @@ Request arguments(int argc, char **argv) {
   Request r;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
-    if (i == 1 && (a == "build" || a == "check")) {
+    if (i == 1 && (a == "build" || a == "check" || a == "run")) {
       r.options.check = a == "check";
+      r.run = a == "run";
       continue;
+    }
+    if (r.run && a == "--") {
+      r.programArguments.assign(argv + i + 1, argv + argc);
+      break;
     }
     if (a == "--timings") { r.timings = true; continue; }
     if (a == "--syntax-only") { r.syntaxOnly = true; continue; }
@@ -149,7 +158,7 @@ Request arguments(int argc, char **argv) {
       r.options.optimization = a[2] - '0';
       continue;
     }
-    if (!a.starts_with('-')) {
+    if (!a.starts_with('-') || a == "-") {
       r.inputs.emplace_back(a);
       continue;
     }
@@ -196,6 +205,13 @@ Request arguments(int argc, char **argv) {
       fail({}, "unknown option '" + std::string(a) + "'", "E300");
   }
   if (r.inputs.empty()) fail({}, "no input files; see vaqc --help", "E300");
+  if (r.run && (r.inputs.size() != 1 || !fs::is_regular_file(r.inputs.front()) ||
+                r.inputs.front().extension() != ".vqr" || r.options.check || r.options.profile != "hosted" ||
+                r.options.emit != "exe" || !r.options.triple.empty() || !r.output.empty() || !r.entry.empty()))
+    fail({}, "run requires one .vqr source and builds a temporary host executable", "E300");
+  const auto stdinInputs = std::ranges::count(r.inputs, fs::path("-"));
+  if (stdinInputs && (!r.syntaxOnly || stdinInputs != 1 || !r.overlay.empty()))
+    fail({}, "'-' requires --syntax-only and may be specified once without --overlay", "E300");
   if ((!r.overlay.empty() || !r.dependencies.empty()) &&
       (r.inputs.size() != 1 || r.inputs.front().extension() != ".vqr" || fs::is_directory(r.inputs.front())))
     fail({}, "--overlay and --dependencies require exactly one .vqr input", "E300");
@@ -266,7 +282,7 @@ void compileRuntime(const std::string &driver, std::vector<std::string> args, co
                             : llvm::sys::findProgramByName(driver);
   auto identity = tool ? fileDigest(*tool) : std::nullopt;
   std::error_code error;
-  if (!identity || (fs::create_directories(cache, error), error)) {
+  if (!identity || (fs::create_directories(cache, error), error) || !artifact::trustedDirectory(cache)) {
     args.insert(args.end(), {"-c", source.string(), "-o", object.string()});
     execute(driver, args);
     report("uncached");
@@ -299,13 +315,16 @@ void compileRuntime(const std::string &driver, std::vector<std::string> args, co
   auto entry = cache / llvm::toHex(hash.final(), true);
   const auto cachedObject = entry / "runtime.o";
   const auto cachedDigest = entry / "sha256";
-  if (auto stored = fileDigest(cachedObject)) {
+  if (artifact::trustedDirectory(entry) && artifact::trustedFile(cachedObject) && artifact::trustedFile(cachedDigest)) {
     std::ifstream expected(cachedDigest);
-    std::string checksum;
-    if (expected >> checksum && checksum == *stored &&
+    std::array<char, 65> checksum{};
+    if (expected.read(checksum.data(), checksum.size()) && checksum.back() == '\n' &&
         fs::copy_file(cachedObject, object, fs::copy_options::overwrite_existing, error)) {
-      report("cache hit");
-      return;
+      if (auto stored = fileDigest(object); stored && *stored == std::string_view(checksum.data(), 64)) {
+        report("cache hit");
+        return;
+      }
+      fs::remove(object, error);
     }
   }
 
@@ -326,10 +345,12 @@ void compileRuntime(const std::string &driver, std::vector<std::string> args, co
     out.close();
     if (out) {
       // Rename individual files into a shared entry. Readers validate the checksum
-      // before reuse, including during a concurrent publication.
+      // of the staged copy, including during a concurrent publication.
       fs::create_directories(entry, error);
-      fs::rename(stage / "runtime.o", cachedObject, error);
-      if (!error) fs::rename(stage / "sha256", cachedDigest, error);
+      if (!error && artifact::trustedDirectory(entry)) {
+        fs::rename(stage / "runtime.o", cachedObject, error);
+        if (!error) fs::rename(stage / "sha256", cachedDigest, error);
+      }
     }
   }
   fs::remove_all(stage, error);
@@ -566,6 +587,16 @@ struct Stage {
   }
 };
 
+int runProgram(const fs::path &program, const std::vector<std::string> &arguments) {
+  const auto executable = program.string();
+  std::vector<llvm::StringRef> args{executable};
+  args.insert(args.end(), arguments.begin(), arguments.end());
+  std::string error;
+  const auto status = llvm::sys::ExecuteAndWait(executable, args, std::nullopt, {}, 0, 0, &error);
+  if (status < 0) fail({}, "program terminated: " + error, "E302");
+  return status;
+}
+
 std::vector<std::string> targetFlags(const Request &r, const llvm::Triple &target, const std::string &driver) {
   std::vector<std::string> args;
   if (fs::path(driver).filename().string().find("clang") != std::string::npos)
@@ -600,9 +631,44 @@ void writeStaticLibrary(const fs::path &output, const llvm::Triple &target,
     fail({}, llvm::toString(std::move(error)), "E302");
 }
 
+fs::path buildOutput(const Request &r, const Inputs &inputs, const llvm::Triple &target) {
+  return fs::absolute(r.output.empty() ? defaultOutput(r, inputs.rootName, target) : r.output);
+}
+
+fs::path dependencyDestination(const Request &r, const Inputs &inputs, const llvm::Triple &target) {
+  if (r.dependencies.empty()) return {};
+  const auto destination = fs::absolute(r.dependencies);
+  const auto resolved = fs::weakly_canonical(destination);
+  if (destination.extension() != ".json" || inputs.dependencyFiles().contains(resolved) ||
+      (!r.options.check && fs::weakly_canonical(buildOutput(r, inputs, target)) == resolved))
+    fail({}, "--dependencies must name a separate .json file", "E302");
+  if (!fs::is_directory(destination.parent_path()))
+    fail({}, "dependency manifest directory does not exist", "E302");
+  return destination;
+}
+
+void writeDependencies(const fs::path &destination, const Inputs &inputs) {
+  llvm::json::Array files, directories;
+  for (const auto &path : inputs.dependencyFiles()) files.push_back(path.string());
+  for (const auto &path : inputs.dependencyDirectories()) directories.push_back(path.string());
+  llvm::json::Object manifest{{"files", std::move(files)}, {"directories", std::move(directories)}};
+  auto temporary = llvm::sys::fs::TempFile::create((destination.parent_path() / ".vaqc-deps-%%%%%%").string());
+  if (!temporary) fail({}, llvm::toString(temporary.takeError()), "E302");
+  llvm::raw_fd_ostream output(temporary->FD, false);
+  output << llvm::json::Value(std::move(manifest)) << '\n';
+  output.flush();
+  if (output.has_error()) {
+    output.clear_error();
+    llvm::consumeError(temporary->discard());
+    fail({}, "cannot write dependency manifest", "E302");
+  }
+  if (auto error = temporary->keep(destination.string()))
+    fail({}, llvm::toString(std::move(error)), "E302");
+}
+
 void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, const Inputs &inputs) {
   auto &target = machine.getTargetTriple();
-  auto output = fs::absolute(r.output.empty() ? defaultOutput(r, inputs.rootName, target) : r.output);
+  auto output = buildOutput(r, inputs, target);
   if (!fs::is_directory(output.parent_path())) fail({}, "output directory does not exist", "E302");
   for (const auto &s : inputs.files)
     if (fs::weakly_canonical(s.span.source->path) == fs::weakly_canonical(output))
@@ -832,7 +898,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc == 2 && std::string_view(argv[1]) == "--version") {
-    std::cout << "vaqc 0.1.5 (Vaqrin 0.1.5, LLVM " << LLVM_VERSION_STRING << ")\n";
+    std::cout << "vaqc " VAQRIN_VERSION " (Vaqrin " VAQRIN_VERSION ", LLVM " << LLVM_VERSION_STRING << ")\n";
     return 0;
   }
   if (argc >= 2 && std::string_view(argv[1]) == "fmt") return formatCommand(argc, argv);
@@ -852,13 +918,26 @@ int main(int argc, char **argv) {
     }
     auto request = arguments(argc, argv);
     if (request.syntaxOnly) {
+      bool failed = false;
       for (const auto &path : request.inputs) {
-        if (path.extension() != ".vqr" || fs::is_directory(path))
-          fail({}, "syntax check requires .vqr source files", "E300");
-        syntaxSource = readSource(fs::absolute(path), request.overlay.empty() ? path : request.overlay);
-        parse(syntaxSource);
+        try {
+          if (path == "-") {
+            syntaxSource = readStdinSource();
+          } else {
+            if (path.extension() != ".vqr" || fs::is_directory(path))
+              fail({}, "syntax check requires a .vqr source file: " + path.string(), "E300");
+            syntaxSource = readSource(fs::absolute(path), request.overlay.empty() ? path : request.overlay);
+          }
+          parse(syntaxSource);
+        } catch (const Diagnostic &diagnostic) {
+          if (jsonDiagnostics)
+            printJsonDiagnostic(diagnostic);
+          else
+            printDiagnostic(diagnostic);
+          failed = true;
+        }
       }
-      return 0;
+      return failed ? 1 : 0;
     }
     auto start = std::chrono::steady_clock::now();
     auto stage = [&](std::string_view label) {
@@ -898,30 +977,23 @@ int main(int argc, char **argv) {
         std::cerr << "vaqc: compile." << labels[i] << ' '
                   << std::chrono::duration<double, std::milli>(compileTimings.durations[i]).count() << " ms\n";
     }
+    const auto dependencies = dependencyDestination(request, *inputs, machine->getTargetTriple());
+    Stage execution;
+    if (request.run) {
+      llvm::SmallString<256> directory;
+      if (auto error = llvm::sys::fs::createUniqueDirectory((fs::temp_directory_path() / "vaqc-run").string(), directory))
+        fail({}, "cannot create program directory: " + error.message(), "E302");
+      execution.path = directory.str().str();
+      request.output = execution.path / (machine->getTargetTriple().isOSWindows() ? "program.exe" : "program");
+    }
     if (!request.options.check) {
       optimizeBuild(module, *machine, request, executable, cachedContext);
       stage("optimize");
       produce(request, *module, *machine, *inputs);
       stage("emit and link");
     }
-    if (!request.dependencies.empty()) {
-      llvm::json::Array files, directories;
-      for (const auto &path : inputs->dependencyFiles()) files.push_back(path.string());
-      for (const auto &path : inputs->dependencyDirectories()) directories.push_back(path.string());
-      llvm::json::Object manifest{{"files", std::move(files)}, {"directories", std::move(directories)}};
-      const auto destination = fs::weakly_canonical(request.dependencies);
-      if (inputs->dependencyFiles().contains(destination) ||
-          (!request.output.empty() && fs::weakly_canonical(request.output) == destination) ||
-          destination.extension() != ".json")
-        fail({}, "--dependencies must name a separate .json file", "E302");
-      std::ofstream output(destination);
-      if (!output) fail({}, "cannot open dependency manifest", "E302");
-      std::string body;
-      llvm::raw_string_ostream stream(body);
-      stream << llvm::json::Value(std::move(manifest));
-      output << body << '\n';
-      if (!output) fail({}, "cannot write dependency manifest", "E302");
-    }
+    if (!dependencies.empty()) writeDependencies(dependencies, *inputs);
+    if (request.run) return runProgram(request.output, request.programArguments);
     if (request.editorHints) printEditorHints(hints);
     if (request.editorSymbols || request.workspaceSymbols) printEditorSymbols(hints);
     return 0;

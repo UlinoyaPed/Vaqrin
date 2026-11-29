@@ -8,15 +8,14 @@ var choiceRotation: usize = 0;
 
 class ChoiceLock {
     #copy: disabled
-public:
-    func init() {
-        for __vqr_atomic_swap(&choiceLock, 1u32, atomic.Order.Acquire) != 0 {
-            __vqr_sync_wait(&choiceLock, 1u32);
+    pub func init() {
+        while __vqr_atomic_swap(raw choiceLock, 1u32, atomic.Order.Acquire) != 0 {
+            __vqr_sync_wait(raw choiceLock, 1u32);
         }
     }
-    func deinit() void {
-        __vqr_atomic_store(&choiceLock, 0u32, atomic.Order.Release);
-        __vqr_sync_wake(&choiceLock, 1u32);
+    pub func deinit() void {
+        __vqr_atomic_store(raw choiceLock, 0u32, atomic.Order.Release);
+        __vqr_sync_wake(raw choiceLock, 1u32);
     }
 }
 
@@ -24,46 +23,45 @@ class Choice {
     #copy: disabled
     pub var index: usize;
     pub var failure: ?ErrorId;
-public:
-    func init() : index(~usize(0)), failure(null) {
-        var old = __vqr_atomic_add(&activeChoices, 1u32, atomic.Order.Relaxed);
+    pub func init() : index(~usize(0)), failure(null) {
+        var old = __vqr_atomic_add(raw activeChoices, 1u32, atomic.Order.Relaxed);
         if old == ~u32(0) { panic("too many active selections"); }
     }
-    func deinit() void {
-        var old = __vqr_atomic_sub(&activeChoices, 1u32, atomic.Order.Relaxed);
+    pub func deinit() void {
+        var old = __vqr_atomic_sub(raw activeChoices, 1u32, atomic.Order.Relaxed);
     }
     // Caller holds ChoiceLock while accessing these fields.
-    const func pending() bool { index == ~usize(0) && failure == null }
-    func observeCancellation() void {
+    pub const func pending() bool { index == ~usize(0) && failure == null }
+    pub func observeCancellation() void {
         if !__vqr_task_channel_cancelled() { return; }
         var guard = ChoiceLock();
         if pending() { failure = some(ChannelError.Cancelled); }
     }
-    const func decided() bool {
+    pub const func decided() bool {
         var guard = ChoiceLock();
         !pending()
     }
-    const func decision() !usize {
+    pub const func decision() !usize {
         var guard = ChoiceLock();
         if failure != null { return failure.unwrap(); }
         index
     }
-    func choose(candidate: usize) void {
+    pub func choose(candidate: usize) void {
         var guard = ChoiceLock();
         if pending() { index = candidate; }
     }
 }
 
 func notifyChoices() void {
-    if __vqr_atomic_load(&activeChoices, atomic.Order.Relaxed) == 0 { return; }
-    var old = __vqr_atomic_add(&choiceVersion, 1u32, atomic.Order.Release);
-    __vqr_task_channel_notify(&choiceVersion);
-    __vqr_sync_wake(&choiceVersion, 0x7fffffffu32);
+    if __vqr_atomic_load(raw activeChoices, atomic.Order.Relaxed) == 0 { return; }
+    var old = __vqr_atomic_add(raw choiceVersion, 1u32, atomic.Order.Release);
+    __vqr_task_channel_notify(raw choiceVersion);
+    __vqr_sync_wake(raw choiceVersion, 0x7fffffffu32);
 }
 
-func choiceSnapshot() u32 { __vqr_atomic_load(&choiceVersion, atomic.Order.Acquire) }
+func choiceSnapshot() u32 { __vqr_atomic_load(raw choiceVersion, atomic.Order.Acquire) }
 func choiceStart(count: usize) usize {
-    __vqr_atomic_add(&choiceRotation, usize(1), atomic.Order.Relaxed) % count
+    __vqr_atomic_add(raw choiceRotation, usize(1), atomic.Order.Relaxed) % count
 }
 
 func choiceWait(version: u32, deadline: ?time.Deadline) void {
@@ -71,9 +69,9 @@ func choiceWait(version: u32, deadline: ?time.Deadline) void {
         some(alarm) => unsafe { alarm.instant().monotonicParts() },
         null => (i64(-1), i32(0)),
     };
-    if !__vqr_task_channel_wait(&choiceVersion, version, seconds, i64(nanos)) {
-        if seconds < 0 { __vqr_sync_wait(&choiceVersion, version); }
-        else { var timedOut = __vqr_sync_wait_until(&choiceVersion, version, seconds, i64(nanos)); }
+    if !__vqr_task_channel_wait(raw choiceVersion, version, seconds, i64(nanos)) {
+        if seconds < 0 { __vqr_sync_wait(raw choiceVersion, version); }
+        else { var timedOut = __vqr_sync_wait_until(raw choiceVersion, version, seconds, i64(nanos)); }
     }
 }
 
@@ -106,61 +104,59 @@ func choiceTimer(choice: *Choice, index: usize, alarm: ?time.Deadline) void {
     if alarm.unwrap().expired() catch true { choice.choose(index); }
 }
 
-class SelectNode<T: Movable & Sendable> {
+class SelectNode<T: Movable + Sendable> {
     pub var choice: *Choice;
     pub var index: usize;
     pub var source: ?*T;
     pub var value: ?T;
     pub var next: ?*SelectNode<T>;
-public:
-    func init(choice: *Choice, index: usize, source: ?*T)
+    pub func init(choice: *Choice, index: usize, source: ?*T)
         : choice(choice), index(index), source(source), value(null), next(null) {}
 }
 
-func takeOffered<T: Movable & Sendable>(node: *SelectNode<T>) T {
+func takeOffered<T: Movable + Sendable>(node: *SelectNode<T>) T {
     unsafe { __vqr_slot_take<T>(node.source.unwrap()) }
 }
 
-class Ticket<T: Movable & Sendable> {
+class Ticket<T: Movable + Sendable> {
     var state: mem.Shared<State<T>>;
     var node: SelectNode<T>;
     var linked: bool;
-public:
-    func init(state: mem.Shared<State<T>>, choice: *Choice, index: usize, source: ?*T)
+    pub func init(state: mem.Shared<State<T>>, choice: *Choice, index: usize, source: ?*T)
         : state(move(state)), node(SelectNode<T>(choice, index, source)), linked(false) {}
 
-    func link() void {
+    pub func link() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
         if !box.queue.isRendezvous() { return; }
         node.next = box.choices;
-        box.choices = some(&node);
+        box.choices = some(raw node);
         linked = true;
         channel.notifyAll();
     }
 
-    func unlink() void {
+    pub func unlink() void {
         if !linked { return; }
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
-        var cursor = &box.choices;
-        for *cursor != null {
+        var cursor = raw box.choices;
+        while *cursor != null {
             var candidate = (*cursor).unwrap();
-            if candidate == &node {
+            if candidate == raw node {
                 *cursor = node.next;
                 break;
             }
-            cursor = &candidate.next;
+            cursor = raw candidate.next;
         }
         linked = false;
     }
 
-    func deinit() void { unlink(); }
-    func take() ?T { opt.take<T>(&node.value) }
+    pub func deinit() void { unlink(); }
+    pub func take() ?T { opt.take<T>(node.value) }
 
-    func probe() void {
+    pub func probe() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
@@ -169,7 +165,6 @@ public:
         var changed = if node.source != null { probeSend(box) } else { probeReceive(box) };
         if changed { channel.notifyAll(); }
     }
-private:
     func probeSend(box: *Mailbox<T>) bool {
         if box.closed {
             node.choice.failure = some(ChannelError.Closed);
@@ -181,14 +176,16 @@ private:
                 node.choice.failure = some(ChannelError.OutOfMemory);
                 return true;
             };
-            box.queue.push(takeOffered<T>(&node));
+            var pending = some(takeOffered<T>(raw node));
+            box.queue.push(pending);
         } else {
             if box.offer != Offer.Empty { return false; }
             if box.readyReceiver() {
-                box.deliver(takeOffered<T>(&node), Offer.Committed, null);
+                var pending = some(takeOffered<T>(raw node));
+                box.deliver(pending, Offer.Committed, null);
             } else {
                 var receiver = box.findChoice(false, some(node.choice)) ?? { return false; };
-                receiver.value = some(takeOffered<T>(&node));
+                receiver.value = some(takeOffered<T>(raw node));
                 receiver.choice.index = receiver.index;
             }
         }

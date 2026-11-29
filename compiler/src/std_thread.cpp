@@ -124,7 +124,12 @@ ValueAt Body::threadIntrinsic(std::string_view op, const Ast &n, const std::vect
     }
     auto create = p.module->getOrInsertFunction("pthread_create", status->ir, pointer, pointer, pointer, pointer);
     auto *result = ir.CreateCall(create, {out, null, thunk, state});
+    auto *created = block("thread.created"), *done = block("thread.started");
+    ir.CreateCondBr(ir.CreateIsNull(result), created, done);
+    ir.SetInsertPoint(created);
     ir.CreateStore(ir.CreateLoad(word, out), threadId);
+    ir.CreateBr(done);
+    ir.SetInsertPoint(done);
     return {status, result};
   }
   if (op == "stop" || op == "set_stop" || op == "clear_stop") {

@@ -627,7 +627,8 @@ int32_t __vqr_io_remove_tree_at(int32_t parent, const char *name, uint32_t depth
     if (depth == 0) return ELOOP;
     DIR *directory = directory_at(parent, name, true);
     if (!directory) return errno == ENOENT ? 0 : errno;
-    int status = 0;
+    const int descriptor = dirfd(directory);
+    int status = descriptor < 0 ? errno : 0;
     while (status == 0) {
         errno = 0;
         const auto *child = readdir(directory);
@@ -636,7 +637,7 @@ int32_t __vqr_io_remove_tree_at(int32_t parent, const char *name, uint32_t depth
             break;
         }
         if (!dot_entry(child->d_name))
-            status = __vqr_io_remove_tree_at(dirfd(directory), child->d_name, depth - 1);
+            status = __vqr_io_remove_tree_at(descriptor, child->d_name, depth - 1);
     }
     if (closedir(directory) != 0 && status == 0) status = errno;
     if (status == 0 && unlinkat(parent, name, AT_REMOVEDIR) != 0 && errno != ENOENT) status = errno;
@@ -688,7 +689,12 @@ int32_t __vqr_io_dir_next(void *opaque, uint8_t *name, size_t capacity, size_t *
         case DT_SOCK: result_kind = 4; break;
         case DT_UNKNOWN: {
             struct stat value;
-            if (fstatat(dirfd(directory), entry->d_name, &value, AT_SYMLINK_NOFOLLOW) != 0) {
+            const int descriptor = dirfd(directory);
+            if (descriptor < 0) {
+                set_error(out_error, errno);
+                return -1;
+            }
+            if (fstatat(descriptor, entry->d_name, &value, AT_SYMLINK_NOFOLLOW) != 0) {
                 if (errno == ENOENT) continue;
                 set_error(out_error, errno);
                 return -1;

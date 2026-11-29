@@ -3060,6 +3060,46 @@ class Acceptance(CompilerCase):
         self.process("cc", client, "ownership.o", "-Wl,--wrap=pthread_create", "-pthread", "-o", "ownership")
         self.process("./ownership")
 
+    def test_thread_completion_waits_for_capture_cleanup(self):
+        source = self.source("completion.vqr", '''
+            import (thread)
+            extern "C" func cleanup() void;
+            extern "C" func await_cleanup() void;
+            extern "C" func allow_cleanup() void;
+            class Probe {
+                #copy: disabled
+                func deinit() void { unsafe { cleanup(); } }
+            }
+            export "C" func exercise() c_int {
+                var probe = Probe{};
+                var callback = [move(probe)]() i32 => 23;
+                var worker = thread.Thread<i32>.spawn(move(callback)) catch { return 1; };
+                unsafe { await_cleanup(); }
+                var premature = worker.isFinished();
+                unsafe { allow_cleanup(); }
+                var result = worker.join() catch { return 2; };
+                if premature || result != 23 { 3 } else { 0 }
+            }
+        ''')
+        client = self.source("completion.c", '''
+            #include <stdatomic.h>
+            #include <sched.h>
+            static _Atomic int entered, allowed;
+            extern int exercise(void);
+            void cleanup(void) {
+                atomic_store(&entered, 1);
+                while (!atomic_load(&allowed)) sched_yield();
+            }
+            void await_cleanup(void) {
+                while (!atomic_load(&entered)) sched_yield();
+            }
+            void allow_cleanup(void) { atomic_store(&allowed, 1); }
+            int main(void) { return exercise(); }
+        ''')
+        self.process(VAQC, source, "--emit=obj", "-O2", "-o", "completion.o")
+        self.process("cc", client, "completion.o", "-pthread", "-o", "completion")
+        self.process("./completion")
+
     def test_mutex_guards_and_once(self):
         self.hosted('''
             import (cell, core, meta, sync)

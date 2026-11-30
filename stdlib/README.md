@@ -1,6 +1,6 @@
 # Vaqrin 标准包
 
-本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 54 个公开标准包。目标接口和待实现包见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
+本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 55 个公开标准包。目标接口和待实现包见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
 
 | 包 | 当前接口 |
 | --- | --- |
@@ -57,6 +57,7 @@
 | `sync` | 互斥锁、可投影的 RAII 守卫、条件变量、等待组及单次初始化 |
 | `time` | 纳秒时长、单调时钟和定时器、公历日期、日内时间及 UTC 墙钟 |
 | `channel` | 多发送端、单接收端的有界、无界及零容量通道，含关闭、定时等候和保留未交付值 |
+| `context` | [请求取消、父级传播、截止时间和任务取消检查](context/README.md) |
 | `task` | 轻量任务组、让出执行线程、定时等待、协作取消和一次性领取结果 |
 
 ```cpp

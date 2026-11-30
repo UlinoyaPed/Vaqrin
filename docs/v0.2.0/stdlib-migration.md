@@ -42,6 +42,7 @@
 - `Complex<T>`、`Interval<T>`、线性代数范数和归一化入口，以及 MMIO 的写入和更新入口，明确声明按值操作需要的 `Copyable` 约束。区间乘除已验收 f32/f64 两种实例。
 - `result.collect` 接收可复制的结果迭代器。用 `result.collectOwned<T>(move(source))` 消费产出 `!T` 的不可复制迭代器。遇到首个错误时析构已收集的元素和剩余迭代状态。[拥有型迭代入口](../../stdlib/iter/README.md)
 - `OnceLock.getOrInitOwned` 和 `getOrTryInitOwned` 接收不可复制回调。用于异步日志工作任务的不可复制处理器通过 `log.AsyncHandler.newOwned` 交付。具名回调和处理器使用 `move(...)`。[单次初始化](../../stdlib/cell/lock.vqr) · [异步日志](../../stdlib/log/async.vqr)
+- `context` 提供请求取消、父级状态传播和截止时间。派生带取消句柄的上下文可能分配失败，签名返回 `!(Context, CancelHandle)`。[context 使用说明](../../stdlib/context/README.md)
 
 正式发版时，从最终源码更新 API 记录，同步项目版本与编译器自报版本，并在安装后二进制上断言 `vaqc --version`。发布验收还包括使用最终接口重跑配对 I/O 基准，以及用真实 `lldb-dap` 执行调试器用例。
 

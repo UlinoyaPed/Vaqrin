@@ -63,7 +63,7 @@
 | `protobuf` | — | — | — | 0 | 部分实现，已运行代表用例 | Wire Format、标量、子消息、Packed 字段、保留未知字段及 Codec。proto3 schema 代码生成 | `binary`, `coll`, `core`, `mem`, `text` |
 | `http2` | — | — | — | 0 | 部分实现，已运行代表用例 | nghttp2 支持的连接、帧、HPACK、流、窗口和退出事件。TLS ALPN 与显式 h2c | `binary`, `bytes`, `coll`, `core`, `io`, `mem`, `text`, `tls` |
 | `grpc` | — | — | — | 0 | 部分实现，已运行代表用例 | 四种 RPC、元数据、状态、消息帧、Deadline 和取消。生成客户端与服务端适配器，支持 gzip 和客户端交错调用。一元和流式服务端 handler 可并发调度，流式发送支持 HTTP/2 背压。生成器提供同步和并发服务端适配器，并发连接支持 GOAWAY 和限时排空 | `binary`, `bytes`, `channel`, `cmp`, `coll`, `core`, `encoding`, `fmt`, `http2`, `io`, `mem`, `net`, `opt`, `parse`, `protobuf`, `reactor`, `task`, `text`, `time`, `tls`, `url` |
-| `context` | 3 | 12 | 5 | 0 | 未实现 | 暂无标准包源码 | — |
+| `context` | 3 | 12 | 5 | 0 | 部分实现，已运行代表用例 | 父级取消传播、最早截止时间、跨线程取消和 GNU/Linux 任务检查。类型化元数据及唤醒待补 | `atomic`, `cmp`, `mem`, `task`, `time` |
 | `asyncstream` | 5 | 10 | 9 | 0 | 未实现 | 暂无标准包源码 | — |
 | `persistent` | 5 | 28 | 0 | 0 | 未实现 | 暂无标准包源码 | — |
 | `ffi` | 12 | 13 | 11 | 0 | 未实现 | 暂无标准包源码 | — |
@@ -73,7 +73,7 @@ Vec、HashMap 和 BTreeMap 提供来源受检查的查询。Vec 的 borrowSlice 
 
 ## 当前源码的依赖顺序
 
-标准库包含 54 个公开包和 1 个内部包 `math_ffi`。每一行只依赖排在前面的包。
+标准库包含 55 个公开包和 1 个内部包 `math_ffi`。每一行只依赖排在前面的包。
 
 ```text
 atomic, binary, cmp, math_ffi, meta
@@ -87,7 +87,7 @@ bufio, csv, env, fmt, fs, linalg, random, regex, url
 serde, time
 cbor, json, reactor, sync, thread, toml
 channel, task
-log, net, process
+context, log, net, process
 errors, tls
 http, http2
 grpc

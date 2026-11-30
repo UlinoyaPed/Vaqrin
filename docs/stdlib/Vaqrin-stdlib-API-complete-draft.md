@@ -4728,6 +4728,8 @@
 
 ### `context` — 跨调用的取消、deadline、键值上下文；与 task.TaskContext 统一适配
 
+当前取消与截止时间接口见 [context 实现](../../stdlib/context/README.md)。下表保留设计目标。
+
 **`class Context`**：父级上下文、取消令牌、deadline、请求元数据
 ```text
   background()->Self

@@ -1,0 +1,106 @@
+package context
+import (atomic, cmp, mem, task, time)
+
+pub error ContextError { Cancelled, DeadlineExceeded }
+
+class CancelState {
+    pub var parent: ?mem.Shared<CancelState>;
+    var requested: atomic.Atomic<bool>;
+
+    pub func init(parent: ?mem.Shared<CancelState>)
+        : parent(move(parent)), requested(atomic.Atomic<bool>(false)) {}
+
+    pub const func request() void {
+        // The shared payload is otherwise immutable. All accesses to this flag are atomic.
+        var flag = unsafe { constCast<*atomic.Atomic<bool>>(raw requested) };
+        flag.store(true, atomic.Order.Release);
+    }
+
+    pub const func isRequested() bool { requested.load(atomic.Order.Acquire) }
+}
+
+func cancellationRequested(state: *const CancelState) bool {
+    var current = state;
+    for {
+        if current.isRequested() { return true; }
+        switch current.parent {
+            some(parent) => { current = parent.asPtr(); },
+            null => return false,
+        }
+    }
+}
+
+pub class CancelHandle {
+    var state: mem.Shared<CancelState>;
+    pub func init(state: mem.Shared<CancelState>) : state(move(state)) {}
+
+    pub const func cancel() void { state.asPtr().request(); }
+    pub const func isCancelled() bool { cancellationRequested(state.asPtr()) }
+}
+
+pub class Context {
+    var state: ?mem.Shared<CancelState>;
+    var limit: ?time.Deadline;
+    func init(state: ?mem.Shared<CancelState>, limit: ?time.Deadline)
+        : state(move(state)), limit(limit) {}
+
+    pub static func background() Self { Context(null, null) }
+
+    pub const func child() Self { Context(state, limit) }
+
+    pub const func withCancel() !(Self, CancelHandle) {
+        makeChild(limit)
+    }
+
+    pub const func withDeadline(deadline: time.Deadline) !(Self, CancelHandle) {
+        var effective = switch limit {
+            null => deadline,
+            some(inherited) => if inherited.instant().compare(deadline.instant()) == cmp.Ordering.Less {
+                inherited
+            } else {
+                deadline
+            },
+        };
+        makeChild(some(effective))
+    }
+
+    pub const func withTimeout(duration: time.Duration) !(Self, CancelHandle) {
+        withDeadline(time.Deadline.after(duration)!)
+    }
+
+    pub const func deadline() ?time.Deadline { limit }
+
+    pub const func checkCancelled() !void {
+        switch state {
+            some(owner) => {
+                if cancellationRequested(owner.asPtr()) { return ContextError.Cancelled; }
+            },
+            null => {},
+        }
+        switch limit {
+            some(end) => { if end.expired()! { return ContextError.DeadlineExceeded; } },
+            null => {},
+        }
+    }
+
+    const func makeChild(deadline: ?time.Deadline) !(Self, CancelHandle) {
+        var owned = mem.Shared<CancelState>.new(CancelState(state))!;
+        (Context(some(owned), deadline), CancelHandle(move(owned)))
+    }
+}
+
+pub func background() Context { Context.background() }
+pub func withCancel(ctx: in Context) !(Context, CancelHandle) { ctx.withCancel() }
+pub func withDeadline(ctx: in Context, deadline: time.Deadline) !(Context, CancelHandle) {
+    ctx.withDeadline(deadline)
+}
+pub func withTimeout(ctx: in Context, duration: time.Duration) !(Context, CancelHandle) {
+    ctx.withTimeout(duration)
+}
+pub func checkCancelled(ctx: in Context) !void { ctx.checkCancelled() }
+
+// Check both this request and the calling lightweight task.
+pub func checkTaskCancelled(ctx: in Context) !void {
+    ctx.checkCancelled()!;
+    task.checkCancelled()
+}

@@ -50,6 +50,33 @@ class StandardLibraryAcceptance(CompilerCase):
             with self.subTest(example=path):
                 self.assertEqual(self.run_program(examples / path, input=data), expected)
 
+    def test_context_propagates_cancellation_and_earliest_deadline(self):
+        self.hosted("""
+            import (cmp, context, result, thread, time)
+            func main() !void {
+                var root = context.background();
+                parent, stop := root.withCancel()!;
+                var early = time.Deadline.after(time.Duration.fromSeconds(60))!;
+                var later = time.Deadline.after(time.Duration.fromSeconds(120))!;
+                limited, stopLimited := parent.withDeadline(early)!;
+                inherited, stopInherited := limited.withDeadline(later)!;
+                io.println(inherited.deadline().unwrap().instant().compare(early.instant()) == cmp.Ordering.Equal)!;
+                child, stopChild := parent.withCancel()!;
+                stopChild.cancel();
+                io.println(stopChild.isCancelled() && !stop.isCancelled() && !stopInherited.isCancelled())!;
+                context.checkTaskCancelled(inherited)!;
+                var request = [stop]() void => { stop.cancel(); };
+                var worker = thread.Thread<void>.spawn(request)!;
+                worker.join()!;
+                var observed = inherited.child().checkCancelled();
+                io.println(result.errorOf(raw observed).unwrap() == context.ContextError.Cancelled)!;
+                io.println(stopInherited.isCancelled() && root.deadline() == null)!;
+                expired, stopExpired := root.withTimeout(time.Duration.zero())!;
+                var outcome = expired.checkCancelled();
+                io.println(result.errorOf(raw outcome).unwrap() == context.ContextError.DeadlineExceeded)!;
+            }
+        """, "true\n" * 5)
+
     def test_native_clocks_and_absolute_deadline(self):
         self.hosted(r"""
             import (cmp, time)

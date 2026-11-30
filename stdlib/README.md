@@ -1,14 +1,14 @@
 # Vaqrin 标准包
 
-可用 `import (core, coll, iter, opt, result, cmp, convert, meta, mem, hash, mmio, bits, algo, atomic, binary, bytes, cell, encoding, simd, text, parse, io, path, fs, env, process, net, reactor, http, tls, protobuf, http2, grpc, bufio, fmt, thread, sync, time, channel, task, num, math, linalg, random, json, csv, toml, serde, unicode, regex, url, log, errors)` 导入标准包，也可使用 `std/` 前缀。CMake 在构建目录生成 `share/vaqrin/stdlib`，安装时将标准包源码复制到安装前缀下。编译器按使用情况实例化泛型声明。完整的目标接口见[标准包 API 清单](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
+本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 54 个公开标准包。目标接口和待实现包见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
 
 | 包 | 当前接口 |
 | --- | --- |
 | `core` | `Box<T>`、可空及错误结果状态检查、`unwrapOr`、`identity`、`drop`、`swap`、`replace`、`unreachable`、`unreachableUnchecked` |
 | `coll` | `Vec<T>`、`FixedVec<T,N>`、`VecDeque<T>`、`FixedDeque<T,N>`、`LinkedList<T>`、`Stack<T>`、`Queue<T>`、`BinaryHeap<T>` / `PriorityQueue<T>`、`HashMap<K,V>` / `HashSet<T>`、`BTreeMap<K,V>` / `BTreeSet<T>` |
-| `iter` | 按值和按指针遍历切片、单项和空游标、映射、过滤、枚举、组合、反向及截取适配器 |
+| `iter` | 切片游标、映射、过滤、枚举、组合、反向及截取。拥有型入口支持同步生成器 |
 | `opt` | 可空值的组合、访问、原地替换、容器转换和外层交换。`okOr` 与 `okOrElse` 显式将缺失映射为错误 |
-| `result` | 错误结果的组合、恢复、观察、只读载荷访问与收集 |
+| `result` | 错误结果的组合、恢复、观察和只读载荷访问。用 `collectOwned<T>` 消费不可复制的结果迭代器 |
 | `convert` | 检查转换、整数与浮点舍入、位转换及 Unicode 标量验证 |
 | `cmp` | 标量比较、部分序、浮点总序和上下界助手 |
 | `hash` | Hasher / HashKey 协议、FNV-1a 32 位、SipHash-2-4、进程随机种子及常用整数回调 |
@@ -18,11 +18,12 @@
 | `json` | JSON DOM、指针、严格数字词法、浮点转换、键排序、非 ASCII 转义和 Codec |
 | `csv` | 引号、换行、带表头的记录读写 |
 | `toml` | 多行字符串、数组、表数组、嵌套表、浮点转换和 Codec |
-| `serde` | 显式序列化协议和 Codec |
+| `serde` | 显式序列化协议、Codec 和 `#derive: serde` |
+| `cbor` | 二进制 serde Codec，支持有界解码、定长或不定长容器及文本键 |
 | `unicode` | Unicode 17 属性、规范化和字素簇 |
 | `regex` | Thompson NFA、编号与命名捕获、有界执行 |
 | `url` | URI 解析、解析相对引用、百分号编码及重复查询键 |
-| `log` | 级别、结构化属性和同步 Handler |
+| `log` | 级别、结构化属性、JSON Lines、同步 Handler 和 GNU/Linux 有界异步队列 |
 | `errors` | 错误报告、上下文和多原因聚合 |
 | `meta` | 目标布局、类型名称、数组长度、复制、移动、析构、接口实现及线程间移交和共享特性 |
 | `mem` | 布局、字节操作、原始槽、手动析构、作用域守卫、强弱共享所有权和默认或固定缓冲分配器 |
@@ -47,7 +48,7 @@
 | `protobuf` | [Protobuf Wire Format、标量和嵌套消息、Packed 字段与 Codec](protobuf/README.md) |
 | `http2` | [nghttp2 支持的 HTTP/2 连接、HPACK、流及流量控制](http2/README.md) |
 | `grpc` | [gRPC Unary 和三种流式 RPC、元数据、状态、截止时间与取消](grpc/README.md) |
-| `linalg` | 稠密向量与矩阵、矩阵积、范数、带主元 LU 分解和线性系统求解 |
+| `linalg` | 稠密向量与矩阵、矩阵积、范数、带主元 LU、Householder QR、线性求解和最小二乘 |
 | `net` | IPv4/IPv6 地址、系统名称解析、TCP 流与监听、UDP 数据报和超时 |
 | `reactor` | [Linux epoll 就绪监听、注册和描述符生命周期](reactor/README.md) |
 | `bufio` | BufferedReader/Writer、Scanner、Token、peek/unread、按行和分隔符读取 |
@@ -73,13 +74,13 @@ func main() !void {
 }
 ```
 
-Vec 对 Copyable 元素按值复制；对于不可复制的可移动元素，具名实参须用 `move(...)` 交付所有权。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素；`withAllocator` 可绑定自定义分配器，分配器及其上下文必须比容器活得更久。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。`asSlice` 返回借用视图，重分配或移动相关元素后原视图失效。
+Vec 对 Copyable 元素按值复制。不可复制的具名元素用 `move(...)` 交付。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。用 `borrowSlice()` 取得跟踪来源的只读切片。`asSlice()` 的视图会在重分配或相关元素移动后失效。
 
 `VecDeque` 使用循环缓冲槽数组，支持两端插入、移除和随机访问；`FixedDeque<T,N>` 使用内联固定槽，容量不足时以 `PushResult.Full(value)` 归还元素。两者均提供正反向借用迭代。Stack 以 Vec 尾部实现 LIFO，Queue 以 VecDeque 实现 FIFO。BinaryHeap 通过显式比较回调和 `HeapOrder.Min/Max` 构造最小堆或最大堆，也提供 `min()` / `max()` 使用 `<` 运算符；PriorityQueue 是同一实现的别名。
 
 LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入、删除其他节点和链表拼接时保持稳定；按索引访问仍为 O(n)。HashMap/HashSet 使用开放寻址和 tombstone 删除标记，构造时必须提供哈希与相等回调。`HashMap.iterRef()` 按桶扫描，`keys()` 和 `values()` 提供键值投影。处理不可信键时可通过 `HashMap.withSecureHasher` 使用以进程随机种子初始化的 SipHash-2-4。BTreeMap/BTreeSet 使用最小度数为 4 的 B 树，构造时传入严格弱序比较回调。树迭代器保存节点游标，`range(lower, upper)` 遍历左闭右开区间。所有借用迭代器在容器结构变更后失效。关联容器的键只能通过只读借用访问，不能原地修改。
 
-容器的安全查询 `get/getMut` 返回绑定到接收者的可空引用。活跃引用结束前，禁止冲突的写入和结构性修改。Vec 的 `getPtr/getMutPtr` 提供遵循失效合同的裸指针。
+Vec、HashMap 和 BTreeMap 的安全查询 `get/getMut` 返回随接收者存活的可空引用。活跃引用结束前，禁止冲突的写入和结构性修改。Vec 的 `getPtr/getMutPtr` 提供遵循失效合同的裸指针。
 
 当前的 `iterRef()` 和 `iterMut()` 仍返回裸指针迭代器，不提供静态生命周期保证。对于 Copyable 元素，可按索引读取副本；需要借用时，用 `get` / `getMut`，使编译器追踪借用来源。
 
@@ -93,17 +94,17 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 
 `atomic` 在 x86-64 和 AArch64 上支持 8、16、32、64 位原子操作，在 Thumbv7-M 和 Thumbv7E-M 上支持 8、16、32 位原子操作。`Atomic<T>` 和 `CompareExchange<T>` 要求 `T: Copyable`；实际可用于原子操作的类型还受目标限制。`AtomicPtr<T>` 不要求所指的 `T` 可复制。默认内存顺序为 `SeqCst`，非法的顺序组合触发 trap。用 `Atomic<T>.intoInner(move(value))` 交付原子对象并取出其值。
 
-`RefCell` 用借用守卫管理共享和独占访问，守卫或其映射结果释放时归还借用。`OnceCell` 检测重入，`OnceLock` 使用 Acquire/Release 发布已初始化的值，争抢初始化的线程采用自旋等待。可失败的初始化失败后允许重试。守卫和借出的指针必须在对应容器的有效期内使用。
+`RefCell` 用借用守卫管理共享和独占访问，守卫或其映射结果释放时归还借用。`OnceCell` 检测重入，`OnceLock` 使用 Acquire/Release 发布已初始化的值，争抢初始化的线程采用自旋等待。`OnceLock.getOrInitOwned` 和 `getOrTryInitOwned` 接收不可复制的回调。失败后允许重试，已发布时交付的回调直接析构。守卫和借出的指针必须在对应容器的有效期内使用。
 
 `binary` 支持显式小端、大端和目标本机端序。VarUint 使用最短编码，读到非最短或超出 64 位范围的值时返回错误。读取长度前缀失败时保留游标位置，写入容量不足时保留缓冲区内容。
 
 `parseInt` 和 `parseUint` 支持 2 到 36 进制，按目标整数的取值范围检查溢出。`parseIntPrefix` 返回解析结果和消耗的字节数。`parseHex`、`parseBinary` 和 `parseOctal` 接受对应的可选进制前缀。`Cursor` 和 `splitFields` 返回借用输入的文本视图，游标位置总落在 UTF-8 标量边界。
 
-`thread.Thread<T>.spawn` 要求闭包及成功载荷可跨线程移交。回调返回 `T` 或 `!T`，`join` 一次性领取 `!T`。线程句柄析构时分离仍持有的线程，分离后由工作线程与句柄共同负责回收结果和运行状态。`requestStop` 设置协作标志，线程回调可由 `stopRequested` 查询。原生线程支持 GNU/Linux、macOS 和 Windows MSVC 的 x86-64 与 AArch64。
+`thread.Thread<T>.spawn` 复制回调，`spawnOwned` 接收不可复制的回调。回调及成功载荷须可跨线程移交。回调返回 `T` 或 `!T`，`join` 一次性领取 `!T`。`isFinished` 在回调捕获资源清理后才报告完成。句柄析构时分离仍持有的线程。`requestStop` 设置协作标志，回调可由 `stopRequested` 查询。原生线程支持 GNU/Linux、macOS 和 Windows MSVC 的 x86-64 与 AArch64。
 
 `Mutex`、`CondVar` 和 `WaitGroup` 阻塞调用线程。GNU/Linux 使用 futex，macOS 使用按地址唤醒的 POSIX 条件变量，Windows 使用 `WaitOnAddress`。`CondVar.wait` 允许虚假唤醒，`waitUntil` 会重新检查谓词。等待开始前须为 `WaitGroup` 登记本轮工作，计数上限为 `u32` 最大值。在所有守卫释放且等待结束前，应保持锁和条件变量的位置有效。守卫释放后，其 `get()` 返回的借用视图也到期。
 
-`Duration` 将亚秒部分归一化到与整数秒一致的方向，整数换算向零截断。可失败的算术操作报告溢出，`fromMinutes`、`fromHours` 和 `fromDays` 在超出表示范围时饱和。`Date.toOrdinal` 以 1970 年 1 月 1 日为第 0 天，公历规则向前后延伸到整个 `i32` 年份范围。`Instant`、`Deadline`、`Timer` 和 `Ticker` 以 Linux 单调时钟为准，睡眠阻塞调用线程，周期定时按前一次计划的到期点推进。
+`Duration` 将亚秒部分归一化到与整数秒一致的方向，整数换算向零截断。可失败的算术操作报告溢出，`fromMinutes`、`fromHours` 和 `fromDays` 在超出表示范围时饱和。`Date.toOrdinal` 以 1970 年 1 月 1 日为第 0 天，公历规则向前后延伸到整个 `i32` 年份范围。`Instant`、`Deadline`、`Timer` 和 `Ticker` 在 GNU/Linux、macOS 和 Windows MSVC 上使用宿主单调时钟。睡眠阻塞调用线程，周期定时按前一次计划的到期点推进。
 
 `channel` 的接收端排空关闭的缓冲区后返回成功的外层 `null`。零容量通道只在发送与接收配对时交付。`sendPreserving` 在关闭或内存不足时交还值，`sendTimeout` 以 `Cancelled(value)` 交还超时值，`recvTimeout` 以 `ChannelError.Timeout` 报告超时。轻量任务通过调度器挂起，可由关闭、取消和单调时钟截止唤醒。原生线程通过 futex 等待。`drain` 只迭代本次可立即取得的消息。
 
@@ -119,7 +120,7 @@ LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入�
 
 `num` 的固定宽度整数运算面向编译器现有的最多 128 位整数类型。BigUint 使用 base-2^32 小端 limb，BigInt 使用符号-幅值表示；Rational 使用 BigInt 中间值完成约分与算术，再检查最终结果是否能装入 T。当前 `absDiff<T>` 返回 u128，因为语言尚无 `Unsigned<T>` 类型级映射。
 
-`math` 通过内部 `math_ffi` 包调用目标 C 数学 ABI。它为 f32/f64 分别使用对应的 C 数学入口。Linux 宿主的可执行文件或共享库引用这些数学入口时，`vaqc` 通过目标链接驱动添加 `-lm`。静态库的最终链接仍由调用方提供数学库。区间运算采用普通 IEEE 舍入，不提供向外舍入保证，因此 Interval 目前不构成严格的浮点包络证明。
+`math` 通过内部 `math_ffi` 包调用目标 C 数学 ABI。它为 f32/f64 分别使用对应的 C 数学入口。Linux 宿主的可执行文件或共享库引用这些数学入口时，`vaqc` 通过目标链接驱动添加 `-lm`。静态库的最终链接由调用方提供数学库。`Interval<f32>` 和 `Interval<f64>` 用端点直接相除，避免极小分母先求倒数时溢出。分母包含零时返回 `MathError.Pole`，端点计算产生 NaN 时返回 `MathError.Domain`。区间运算采用普通 IEEE 舍入，严格的向外舍入仍待实现。
 
 `random` 的 Pcg64 是 PCG XSL-RR 128/64，Xoshiro256 使用 xoshiro256**。两者都可复现且都不是密码学安全随机源。GNU/Linux、macOS 和 Windows MSVC 上的 `OsRng`、`fillSystem` 和 `systemSeed` 从系统读取随机字节。`newSystem()` 用系统种子初始化 PCG64，`newDefault()` 保留可复现的固定种子。随机字符串按 Unicode 标量抽样，不按字素簇抽样。
 

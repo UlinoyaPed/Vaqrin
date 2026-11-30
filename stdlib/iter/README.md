@@ -11,6 +11,7 @@
 | `enumerateOwned<Item>(source)` | 元素为 `(usize, Item)` |
 | `zipOwned<A, B>(left, right)` | 元素为 `(A, B)`，两侧各自保持元组嵌套 |
 | `Vec<Item>.fromIterOwned(source)` 与 `vec.extendOwned(source)` | 消费迭代器，将完整元素转移到容器 |
+| `result.collectOwned<Item>(source)` | 消费产出 `!Item` 的迭代器并收集成功值。遇到首个错误即返回，清理已收集的元素及剩余迭代状态 |
 
 源类型和回调类型由调用推导。除 fromFnOwned 和 mapWithOwnedCallback 外，回调须可复制。生成器帧内联保存。`Vec` 按原有容器规则分配元素空间。
 

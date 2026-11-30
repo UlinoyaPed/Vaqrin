@@ -37,7 +37,7 @@
 
 目前泛型调用不能直接从带捕获的匿名闭包字面量推导该闭包的匿名类型；先将闭包绑定到局部变量，再传给任务入口。
 
-开发分支仍以 `0.1.5` 构建并报告版本。GNU/Linux 的安装与源码验收都会导入全部标准包，并运行实验性的 `vaqc check --audit-generic-copy`。这项检查覆盖当前审计器能验证的泛型声明和调用。具体泛型实例仍由对应验收编译并运行，裸指针访问和容器借用的适用范围见各包说明。
+开发分支仍以 `0.1.5` 构建并报告版本。GNU/Linux 的安装与源码验收都会导入全部 64 个公开标准包及内部包 `math_ffi`，并运行实验性的 `vaqc check --audit-generic-copy`。这项检查覆盖当前审计器能验证的泛型声明和调用。具体泛型实例仍由对应验收编译并运行，裸指针访问和容器借用的适用范围见各包说明。
 
 - `Complex<T>`、`Interval<T>`、线性代数范数和归一化入口，以及 MMIO 的写入和更新入口，明确声明按值操作需要的 `Copyable` 约束。区间乘除已验收 f32/f64 两种实例。
 - `result.collect` 接收可复制的结果迭代器。用 `result.collectOwned<T>(move(source))` 消费产出 `!T` 的不可复制迭代器。遇到首个错误时析构已收集的元素和剩余迭代状态。[拥有型迭代入口](../../stdlib/iter/README.md)
@@ -48,3 +48,5 @@
 
 - TOML 的 `Document.set`、`insertUnique`、`setPath` 和 DOM 反序列化器消费 `Value`。具名输入必须用 `move(...)`，临时值直接交付；键仍按值接收可复制的 `string`。这不改变查询返回的裸指针契约。
 - 正则编译器在构造时消费解析结果，连接 NFA 片段时消费两段的待回填列表；结果与捕获对象同样接收已明确转移的向量。捕获仍引用原输入，本次不改变其文本视图生命周期。
+
+`units`、`parallel`、`debug`、`testing`、`compress`、`crypto`、`asyncstream`、`persistent` 和 `ffi` 已进入标准库。各包已实现接口和平台范围见[标准包导览](../../stdlib/README.md)与[实现矩阵](../stdlib/Vaqrin-stdlib-package-matrix.md)。

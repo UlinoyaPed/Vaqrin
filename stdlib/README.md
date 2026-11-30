@@ -1,6 +1,6 @@
 # Vaqrin 标准包
 
-本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 55 个公开标准包。目标接口和待实现包见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
+本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 64 个公开标准包。现有接口和设计范围见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
 
 | 包 | 当前接口 |
 | --- | --- |
@@ -59,6 +59,15 @@
 | `channel` | 多发送端、单接收端的有界、无界及零容量通道，含关闭、定时等候和保留未交付值 |
 | `context` | [请求取消、父级传播、截止时间和任务取消检查](context/README.md) |
 | `task` | 轻量任务组、让出执行线程、定时等待、协作取消和一次性领取结果 |
+| `units` | 静态量纲与单位标签，支持浮点及精确的整数换算和舍入 |
+| `parallel` | GNU/Linux 任务组上的静态分块和保序并行映射 |
+| `debug` | 断言、构建模式判断、trap、断点和 GNU/Linux、macOS 地址栈回溯 |
+| `testing` | 显式测试与基准清单、名称过滤、临时目录、定种子性质测试和只读快照比较 |
+| `compress` | GNU/Linux、macOS zlib 后端，支持 gzip、zlib、raw DEFLATE、流式编码解码和校验和 |
+| `crypto` | GNU/Linux OpenSSL 后端提供增量 SHA-256/512、HMAC-SHA256、AES-GCM、HKDF、PBKDF2 和敏感字节清零，系统熵源与 random 相同 |
+| `asyncstream` | 通道适配、映射、过滤、截取、接收超时、公平通道合并与 GNU/Linux 有界任务预取 |
+| `persistent` | 路径复制的持久向量、共享快照的映射与集合、迭代和批量编辑 |
+| `ffi` | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄 |
 
 ```cpp
 package main
@@ -143,3 +152,12 @@ Vec、HashMap 和 BTreeMap 的安全查询 `get/getMut` 返回随接收者存活
 libstdc++。
 
 协议验收在回环地址运行，并使用 Python 的 `grpcio-tools` 调用官方 Protobuf 编译器。运行完整 CTest 前请在 CMake 选用的 Python 环境安装该依赖和 `h2`。系统还需要 OpenSSL 3 开发头文件、`openssl` 命令与 nghttp2 开发包。
+
+## 新增标准包的使用约定
+
+- `parallel.parallelMap` 按输入顺序返回映射结果。并行回调及其捕获必须可跨任务移交，任务组结束后才释放输入和中间结果。
+- `asyncstream.buffer` 将上游值的所有权转交给生产任务，容量为零时逐项交付。缓冲排空后报告生产者错误。提前结束消费时调用 `close()` 关闭通道并取消任务。
+- `compress.Compressor` 借用 Writer，写完后调用 `finish()` 提交流尾。`Decompressor` 借用 Reader，最多输出设置的字节数，读取在第一个压缩成员处结束，内部缓冲可能预读后续数据。Reader 或 Writer 应在压缩器的使用期内保持有效。
+- `crypto.AesGcm` 使用 12 字节 nonce，并将 16 字节认证标签附在密文后。同一密钥下每次加密都需要不同的 nonce。
+- `persistent` 的更新返回新版本，原版本及持有它的迭代器继续有效。查询返回的裸指针依赖其对应版本或迭代器的存活期。
+- `ffi.DynamicLibrary.open` 在 `unsafe` 中调用。由 `symbol` 得到的地址只在库打开期间有效。`ffi.cStr` 借用外部存储，由调用者保证指定范围可读。如果需要独立持有 UTF-8 文本，使用 `CStr.toString()`。

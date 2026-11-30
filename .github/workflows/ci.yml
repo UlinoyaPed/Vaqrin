@@ -68,7 +68,7 @@ jobs:
         run: |
           clang++ -std=c++20 -Wall -Wextra -pedantic-errors \
             -fno-exceptions -fno-rtti -fsyntax-only \
-            compiler/runtime/io_posix.cpp compiler/runtime/tls_openssl.cpp compiler/runtime/http2_nghttp2.cpp compiler/runtime/gzip_zlib.cpp
+            compiler/runtime/io_posix.cpp compiler/runtime/tls_openssl.cpp compiler/runtime/http2_nghttp2.cpp compiler/runtime/gzip_zlib.cpp compiler/runtime/crypto_openssl.cpp
 
       - name: Run all acceptance suites
         run: ctest --test-dir build/ci --output-on-failure --no-tests=error --parallel 1

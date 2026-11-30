@@ -29,6 +29,18 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   auto arity = [&](unsigned count) {
     if (n->children.size() != count + 1) fail(n->span, "wrong intrinsic argument count");
   };
+  if (key == "__vqr_debug_enabled") {
+    arity(0);
+    return {p.boolTy, ir.getInt1(p.options.debug)};
+  }
+  if (key == "__vqr_debug_breakpoint" || key == "__vqr_debug_trap") {
+    arity(0);
+    const bool fatal = key == "__vqr_debug_trap";
+    ir.CreateCall(Intrinsic::getOrInsertDeclaration(p.module.get(), fatal ? Intrinsic::trap : Intrinsic::debugtrap));
+    if (!fatal) return voidValue();
+    ir.CreateUnreachable();
+    return neverValue();
+  }
   if (key == "__vqr_windows_system_entropy" || key == "__vqr_windows_fill_entropy") {
     const bool available = p.hostedWindows64();
     if (key == "__vqr_windows_system_entropy") {
@@ -390,7 +402,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   }
   if (key == "__vqr_type_name" || key == "__vqr_alloc_size" || key == "__vqr_alignment" ||
       key == "__vqr_bit_width" || key == "__vqr_copyable" || key == "__vqr_movable" ||
-      key == "__vqr_trivial_drop" || key == "__vqr_sendable" || key == "__vqr_shareable") {
+      key == "__vqr_trivial_drop" || key == "__vqr_is_float" || key == "__vqr_sendable" || key == "__vqr_shareable") {
     arity(0);
     if (types.size() != 1) fail(n->span, "metadata requires one type argument");
     auto *type = parseType(types[0]);
@@ -399,6 +411,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
       SmallVector<Constant *> fields{p.bytes(type->name), ConstantInt::get(p.sizeTy->ir, type->name.size())};
       return {p.viewTy, ConstantStruct::get(cast<StructType>(p.viewTy->ir), fields)};
     }
+    if (key == "__vqr_is_float") return {p.boolTy, ir.getInt1(type->kind == Kind::Float)};
     if (key == "__vqr_copyable") return {p.boolTy, ir.getInt1(p.copyable(type))};
     if (key == "__vqr_movable") return {p.boolTy, ir.getInt1(p.movable(type))};
     if (key == "__vqr_trivial_drop") return {p.boolTy, ir.getInt1(!p.drops(type))};

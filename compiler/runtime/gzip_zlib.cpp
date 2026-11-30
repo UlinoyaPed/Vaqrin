@@ -81,3 +81,49 @@ extern "C" uint32_t __vqr_gzip_checksum(int32_t crc, const uint8_t *input, size_
     if (crc) return static_cast<uint32_t>(crc32_z(crc32(0, nullptr, 0), input, length));
     return static_cast<uint32_t>(adler32_z(adler32(0, nullptr, 0), input, length));
 }
+
+struct CompressionStream {
+    z_stream stream{};
+    bool encode;
+};
+
+extern "C" uintptr_t __vqr_gzip_stream_open(int32_t encode, int32_t format, int32_t level) {
+    const int bits = format == 0 ? MAX_WBITS + 16 : format == 1 ? MAX_WBITS : -MAX_WBITS;
+    auto *state = static_cast<CompressionStream *>(std::calloc(1, sizeof(CompressionStream)));
+    if (!state) return 0;
+    state->encode = encode != 0;
+    auto *stream = &state->stream;
+    const int status = state->encode
+        ? deflateInit2(stream, level, Z_DEFLATED, bits, 8, Z_DEFAULT_STRATEGY)
+        : inflateInit2(stream, bits);
+    if (status != Z_OK) { std::free(state); return 0; }
+    return reinterpret_cast<uintptr_t>(state);
+}
+
+extern "C" int32_t __vqr_gzip_stream_step(uintptr_t handle, int32_t mode,
+    const uint8_t *input, size_t length, uint8_t *output, size_t capacity, size_t *read, size_t *written) {
+    auto *state = reinterpret_cast<CompressionStream *>(handle);
+    auto &stream = state->stream;
+    const auto in = static_cast<uInt>(std::min<size_t>(length, 0x7fffffffu));
+    const auto out = static_cast<uInt>(std::min<size_t>(capacity, 0x7fffffffu));
+    stream.next_in = const_cast<uint8_t *>(input);
+    stream.avail_in = in;
+    stream.next_out = output;
+    stream.avail_out = out;
+    const int flush = mode == 2 ? Z_FINISH : mode == 1 ? Z_SYNC_FLUSH : Z_NO_FLUSH;
+    const int status = state->encode ? deflate(&stream, flush) : inflate(&stream, Z_NO_FLUSH);
+    *read = in - stream.avail_in;
+    *written = out - stream.avail_out;
+    stream.next_in = nullptr;
+    stream.next_out = nullptr;
+    if (status == Z_STREAM_END) return 1;
+    if (status == Z_OK || status == Z_BUF_ERROR) return 0;
+    return -1;
+}
+
+extern "C" void __vqr_gzip_stream_free(uintptr_t handle) {
+    auto *state = reinterpret_cast<CompressionStream *>(handle);
+    if (!state) return;
+    if (state->encode) deflateEnd(&state->stream); else inflateEnd(&state->stream);
+    std::free(state);
+}

@@ -1,5 +1,5 @@
 package asyncstream
-import (channel, coll, core, meta, time)
+import (channel, coll, core, meta, task, time)
 
 pub interface Stream<T: Movable> {
     func next() core.ResultOptional<T>;
@@ -98,4 +98,108 @@ pub func filter<T: Movable, S: Movable, F: Copyable>(source: move S, predicate: 
 }
 pub func take<T: Movable, S: Movable>(source: move S, count: usize) StreamTake<S, T> {
     StreamTake<S, T>(move(source), count)
+}
+
+
+// Selection rotates between ready receivers. Once a receiver reports EOF it
+// is removed so it cannot mask the still-open receiver.
+pub class StreamMerge<T: Movable + Sendable> {
+    #copy: disabled
+    #implements: Stream<T>
+    var left: channel.Receiver<T>;
+    var right: channel.Receiver<T>;
+    var leftEnded: bool;
+    var rightEnded: bool;
+
+    pub func init(left: move channel.Receiver<T>, right: move channel.Receiver<T>)
+        : left(move(left)), right(move(right)), leftEnded(false), rightEnded(false) {}
+
+    pub func next() core.ResultOptional<T> {
+        for {
+            if leftEnded && rightEnded { return null; }
+            if leftEnded {
+                var value = right.recv()! ?? { rightEnded = true; return null; };
+                return some(move(value));
+            }
+            if rightEnded {
+                var value = left.recv()! ?? { leftEnded = true; return null; };
+                return some(move(value));
+            }
+            var selected = (select {
+                value := left.recv() => {
+                    if value == null { leftEnded = true; }
+                    move(value)
+                },
+                value := right.recv() => {
+                    if value == null { rightEnded = true; }
+                    move(value)
+                },
+            })!;
+            var value = selected ?? { continue; };
+            return some(move(value));
+        }
+    }
+
+    pub func close() void {
+        left.close();
+        right.close();
+        leftEnded = true;
+        rightEnded = true;
+    }
+}
+
+pub func merge<T: Movable + Sendable>(left: move channel.Receiver<T>,
+                                     right: move channel.Receiver<T>) StreamMerge<T> {
+    StreamMerge<T>(move(left), move(right))
+}
+
+// The task owns the source. Existing buffered items are delivered before a
+// producer error, and the first EOF claims the task result.
+pub class StreamBuffer<T: Movable + Sendable> {
+    #copy: disabled
+    #implements: Stream<T>
+    var receiver: channel.Receiver<T>;
+    var worker: task.Task<void>;
+    var group: task.TaskGroup;
+    var ended: bool;
+
+    func init(receiver: move channel.Receiver<T>, worker: move task.Task<void>, group: move task.TaskGroup)
+        : receiver(move(receiver)), worker(move(worker)), group(move(group)), ended(false) {}
+
+    pub static func start<S: Movable + Sendable>(source: move S, capacity: usize) !Self {
+        tx, rx := channel.bounded<T>(capacity)!;
+        var group = task.TaskGroup.withWorkers(1)!;
+        var produce = [move(source), move(tx)]() !void => {
+            var upstream = move(source);
+            var sender = move(tx);
+            toChannel<T>(upstream, sender)
+        };
+        var worker = group.spawnOwned<void>(move(produce))!;
+        StreamBuffer<T>(move(rx), move(worker), move(group))
+    }
+
+    pub func next() core.ResultOptional<T> {
+        if ended { return null; }
+        var item = receiver.recv()! ?? {
+            ended = true;
+            worker.join()!;
+            return null;
+        };
+        some(move(item))
+    }
+
+    pub func close() !void {
+        if !ended {
+            ended = true;
+            receiver.close();
+            group.cancel();
+        }
+        group.close()
+    }
+
+    func deinit() void { close() catch {}; }
+}
+
+pub func buffer<T: Movable + Sendable, S: Movable + Sendable>(source: move S, capacity: usize) !StreamBuffer<T> {
+    StreamBuffer<T>.start(move(source), capacity)
 }

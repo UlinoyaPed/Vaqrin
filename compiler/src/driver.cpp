@@ -834,7 +834,9 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
       if (usesHttp2Runtime) args.push_back("-lnghttp2");
       if (usesGzipRuntime) args.push_back("-lz");
       if (usesCryptoRuntime) args.push_back("-lcrypto");
-      if (usesTlsRuntime && target.isOSLinux()) args.push_back("-ldl");
+      if (target.isOSLinux() && (usesTlsRuntime || module.getFunction("dlopen") ||
+                                 module.getFunction("dlsym") || module.getFunction("dlclose")))
+        args.push_back("-ldl");
       if (r.options.profile == "hosted" && target.isOSLinux() &&
           (usesTasks || usesIoRuntime || usesNetRuntime || usesTlsRuntime || module.getFunction("pthread_create") ||
            module.getFunction("pthread_self")))

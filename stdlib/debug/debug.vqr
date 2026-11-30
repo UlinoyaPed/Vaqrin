@@ -1,5 +1,5 @@
 package debug
-import (core, meta)
+import (coll, core, fmt, io, meta)
 
 pub class SourceLocation {
     pub var file: str;
@@ -14,5 +14,59 @@ pub func assert(condition: bool) void {
 pub func assertMessage(condition: bool, message: str) void {
     if !condition { panic(message); }
 }
-pub func trap() never { core.unreachable() }
+pub comptime func isDebugBuild() bool { __vqr_debug_enabled() }
+pub func debugAssert(condition: bool) void {
+    if isDebugBuild() { assert(condition); }
+}
+pub func debugAssertMessage(condition: bool, message: str) void {
+    if isDebugBuild() { assertMessage(condition, message); }
+}
+pub func trap() never { __vqr_debug_trap() }
+pub func breakpoint() void { __vqr_debug_breakpoint(); }
+pub func unreachable() never { core.unreachable() }
+pub unsafe func unreachableUnchecked() never { unsafe { core.unreachableUnchecked() } }
 pub func typeName<T>() str { meta.typeName<T>() }
+
+pub error DebugError { BacktraceUnavailable }
+pub class StackFrame { pub var address: usize; }
+extern "C" func backtrace(frames: *usize, capacity: c_int) c_int;
+
+pub class Backtrace {
+    var captured: coll.Vec<StackFrame>;
+    func init(frames: move coll.Vec<StackFrame>) : captured(move(frames)) {}
+
+    comptime if __vqr_host_supports_io() {
+        pub static func capture() !Self {
+            var addresses = [64]usize{
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            };
+            var count = unsafe { backtrace(raw addresses[0], 64) };
+            if count <= 0 || count > 64 { return DebugError.BacktraceUnavailable; }
+            var frames = coll.Vec<StackFrame>.withCapacity(usize(count)!)!;
+            for index in usize(0)..usize(count)! { frames.push(StackFrame{address: addresses[index]})!; }
+            Backtrace(move(frames))
+        }
+    } else {
+        pub static func capture() !Self { DebugError.BacktraceUnavailable }
+    }
+
+    pub const func frames() []const StackFrame { captured.asConstSlice() }
+
+    pub const func format(writer: *io.Writer) !void {
+        for frame in captured.iter() {
+            var address = fmt.formatUint(u64(frame.address), 16u8)!;
+            io.writeAll(writer, "0x".asBytes())!;
+            io.writeAll(writer, address.asBytes())!;
+            io.writeAll(writer, "\n".asBytes())!;
+        }
+    }
+}
+
+pub func printBacktrace() !void {
+    var captured = Backtrace.capture()!;
+    var output = io.stderr();
+    captured.format(raw output)
+}

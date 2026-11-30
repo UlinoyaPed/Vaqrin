@@ -1,11 +1,11 @@
 package testing
-import (coll, fs, io, time)
+import (bytes, coll, fs, io, random, text, time)
 
 pub class T {
-    var label: str;
+    var label: string;
     var failureCount: usize;
     var skipped: bool;
-    pub func init(label: str) : label(label), failureCount(0), skipped(false) {}
+    pub func init(label: str) !void : label(text.fromBytes(label.asBytes())!), failureCount(0), skipped(false) {}
     pub const func name() str { label }
     pub const func failed() bool { failureCount > 0 }
     pub const func isSkipped() bool { skipped }
@@ -26,13 +26,13 @@ pub class T {
 
 pub type TestFunction = func(*T) !void;
 pub class TestCase {
-    pub var name: str;
+    pub var name: string;
     pub var execute: TestFunction;
-    pub func init(name: str, execute: TestFunction) : name(name), execute(execute) {}
+    pub func init(name: str, execute: TestFunction) !void : name(text.fromBytes(name.asBytes())!), execute(execute) {}
 }
 pub enum Status { Passed, Failed, Skipped }
 pub class TestResult {
-    pub var name: str;
+    pub var name: string;
     pub var status: Status;
     pub var elapsed: time.Duration;
 }
@@ -40,12 +40,32 @@ pub class TestResult {
 pub class Runner {
     #copy: disabled
     var cases: coll.Vec<TestCase>;
-    pub func init() : cases(coll.Vec<TestCase>()) {}
+    var pattern: string;
+    var benchmarks: coll.Vec<BenchmarkCase>;
+    pub func init() : cases(coll.Vec<TestCase>()), pattern(""), benchmarks(coll.Vec<BenchmarkCase>()) {}
+    pub func filter(value: str) !void { pattern = text.fromBytes(value.asBytes())!; }
+    const func matches(name: str) bool { pattern.byteLen() == 0 || bytes.contains(name.asBytes(), pattern.asBytes()) }
+    pub func addBenchmark(benchmark: BenchmarkCase) !void { benchmarks.push(benchmark) }
+    pub const func runBenchmarks() !coll.Vec<BenchmarkResult> {
+        var results = coll.Vec<BenchmarkResult>.withCapacity(benchmarks.len())!;
+        for entry in benchmarks.iter() {
+            if !matches(entry.name) { continue; }
+            var check = B(entry.iterations);
+            var execute = entry.execute;
+            check.startTimer()!;
+            execute(raw check)!;
+            check.stopTimer()!;
+            results.push(BenchmarkResult{name: entry.name, iterations: entry.iterations,
+                elapsed: check.elapsed(), bytesPerIteration: check.bytesPerIteration()})!;
+        }
+        move(results)
+    }
     pub func add(test: TestCase) !void { cases.push(test) }
     pub const func run() !coll.Vec<TestResult> {
         var results = coll.Vec<TestResult>.withCapacity(cases.len())!;
         for item in cases.iter() {
-            var check = T(item.name);
+            if !matches(item.name) { continue; }
+            var check = T(item.name)!;
             var started = time.Instant.now()!;
             var execute = item.execute;
             execute(raw check) catch { check.fail("test returned an error"); };
@@ -54,5 +74,82 @@ pub class Runner {
             results.push(TestResult{name: item.name, status: status, elapsed: elapsed})!;
         }
         move(results)
+    }
+}
+
+
+pub class B {
+    var iterations: usize;
+    var started: ?time.Instant;
+    var duration: time.Duration;
+    var transferred: usize;
+
+    pub func init(iterations: usize)
+        : iterations(iterations), started(null), duration(time.Duration.zero()), transferred(0) {}
+    pub const func N() usize { iterations }
+    pub const func elapsed() time.Duration { duration }
+    pub const func bytesPerIteration() usize { transferred }
+    pub func setBytes(value: usize) void { transferred = value; }
+    pub func startTimer() !void {
+        if started == null { started = some(time.Instant.now()!); }
+    }
+    pub func stopTimer() !void {
+        var start = started ?? { return; };
+        duration = duration.add(start.elapsed()!)!;
+        started = null;
+    }
+    pub func resetTimer() !void {
+        if started != null { started = some(time.Instant.now()!); }
+        duration = time.Duration.zero();
+    }
+}
+
+pub type BenchmarkFunction = func(*B) !void;
+pub class BenchmarkCase {
+    pub var name: string;
+    pub var iterations: usize;
+    pub var execute: BenchmarkFunction;
+    pub func init(name: str, iterations: usize, execute: BenchmarkFunction) !void
+        : name(text.fromBytes(name.asBytes())!), iterations(iterations), execute(execute) {}
+}
+pub class BenchmarkResult {
+    pub var name: string;
+    pub var iterations: usize;
+    pub var elapsed: time.Duration;
+    pub var bytesPerIteration: usize;
+}
+
+pub error TestError { PropertyFailed, SnapshotMismatch }
+
+pub class Property<T: Movable, G: Copyable, P: Copyable> {
+    var generate: G;
+    var predicate: P;
+    var initialSeed: u64;
+    pub func init(generate: G, predicate: P)
+        : generate(generate), predicate(predicate), initialSeed(0) {}
+    pub func seed(value: u64) void { initialSeed = value; }
+    pub func check(iterations: usize) !void {
+        var rng = random.Pcg64.seed(initialSeed);
+        for index in usize(0)..iterations {
+            var input: T = generate(raw rng)!;
+            if !predicate(raw input)! { return TestError.PropertyFailed; }
+        }
+    }
+    pub const func currentSeed() u64 { initialSeed }
+}
+
+pub class Snapshot {
+    var path: string;
+    var limit: usize;
+    pub func init(name: str, limit: usize) !void
+        : path(text.fromBytes(name.asBytes())!), limit(limit) {}
+    pub const func assertText(value: str) !void { assertBytes(value.asBytes()) }
+    pub const func assertBytes(value: []const u8) !void {
+        var expected = fs.readFile(path, limit)!;
+        var source = expected.asConstSlice();
+        if source.len() != value.len() { return TestError.SnapshotMismatch; }
+        for index in usize(0)..source.len() {
+            if source[index] != value[index] { return TestError.SnapshotMismatch; }
+        }
     }
 }

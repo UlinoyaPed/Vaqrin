@@ -10,26 +10,31 @@ extern "C" func __vqr_gzip_transform_format(encode: i32, format: i32, level: i32
 extern "C" func __vqr_gzip_free(address: usize) void;
 extern "C" func __vqr_gzip_checksum(crc: i32, input: *const u8, length: usize) u32;
 
-func transform(data: []const u8, format: Format, level: Level, encode: bool, limit: usize) !coll.Vec<u8> {
-    var formatCode = switch format {
+func formatCode(format: Format) i32 {
+    switch format {
         Format.Gzip => 0,
         Format.Zlib => 1,
         Format.Deflate => 2,
         Format.RawDeflate => 2,
-    };
-    var compressionLevel = switch level {
+    }
+}
+func levelCode(level: Level) i32 {
+    switch level {
         Level.NoCompression => 0,
         Level.Fast => 1,
         Level.Default => -1,
         Level.Best => 9,
-    };
+    }
+}
+
+func transform(data: []const u8, format: Format, level: Level, encode: bool, limit: usize) !coll.Vec<u8> {
     var fallback: u8 = 0;
     var input: *const u8 = if data.len() == 0 { raw fallback } else { raw data[0] };
     var address: usize = 0;
     var count: usize = 0;
     var mode = if encode { 1 } else { 0 };
     var status = unsafe {
-        __vqr_gzip_transform_format(mode, formatCode, compressionLevel, input, data.len(), limit, raw address, raw count)
+        __vqr_gzip_transform_format(mode, formatCode(format), levelCode(level), input, data.len(), limit, raw address, raw count)
     };
     if status == 1 { return CompressError.OutputLimit; }
     if status == 3 { return CompressError.OutOfMemory; }

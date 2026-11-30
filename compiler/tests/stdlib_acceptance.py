@@ -52,15 +52,28 @@ class StandardLibraryAcceptance(CompilerCase):
 
     def test_added_standard_package_entry_points(self):
         self.hosted("""
-            import (asyncstream, channel, compress, crypto, debug, ffi, parallel, persistent, testing, units)
+            import (asyncstream, channel, compress, crypto, convert, debug, ffi, mem, result, parallel, persistent, random, testing, units)
             func testCase(state: *testing.T) !void { state.expect(true, "passed"); }
+            func bench(state: *testing.B) !void { state.setBytes(7); }
+            func generate(rng: *random.Pcg64) !u64 { rng.nextU64() }
+            func property(value: *const u64) !bool { unsafe { *value == *value } }
             func eq(a, b: *const i32) bool { unsafe { *a == *b } }
+            func double(value: i32) !i32 { value * 2 }
             func work(index: usize) !void { if index >= 8 { panic("range"); } }
 
             func main() !void {
                 var length = units.Quantity<f64, units.Kilometre>.new(2.5);
                 var metre = length.convert<units.Metre>()!;
                 debug.assert(metre.value() == 2500.0);
+                var quantity = units.Quantity<i64, units.Centimetre>.new(-250);
+                var rounded = units.convertRounded<i64, units.Centimetre, units.Metre>(quantity, convert.Rounding.Floor)!;
+                debug.assert(rounded.value() == -3);
+                var exact = units.convert<i64, units.Centimetre, units.Metre>(quantity)!;
+                debug.assert(exact.value() == -2);
+                var capture = debug.Backtrace.capture()!;
+                debug.assert(capture.frames().len() > 0);
+                ffi.setErrno(81)!;
+                debug.assert(ffi.errno()! == 81);
                 var c = ffi.cString("hello")!;
                 var view = unsafe { ffi.cStr(c.asPtr(), 6)! };
                 debug.assert(view.toString()! == "hello");
@@ -68,7 +81,14 @@ class StandardLibraryAcceptance(CompilerCase):
                 var emptyView = unsafe { ffi.cStr(empty.asPtr(), 1)! };
                 debug.assert(emptyView.toBytes().len() == 0);
                 var suite = testing.Runner();
-                suite.add(testing.TestCase("case", testCase))!;
+                suite.add(testing.TestCase("case", testCase)!)!;
+                suite.filter("case")!;
+                suite.addBenchmark(testing.BenchmarkCase("case", 2, bench)!)!;
+                var benchmark = suite.runBenchmarks()!;
+                debug.assert(benchmark[0].iterations == 2 && benchmark[0].bytesPerIteration == 7);
+                var sample = testing.Property<u64, func(*random.Pcg64) !u64, func(*const u64) !bool>(generate, property);
+                sample.seed(7);
+                sample.check(4)!;
                 var report = suite.run()!;
                 debug.assert(report[0].status == testing.Status.Passed);
                 var input = "123456789".asBytes();
@@ -76,6 +96,34 @@ class StandardLibraryAcceptance(CompilerCase):
                 var restored = compress.gunzip(compressed.asConstSlice(), 9)!;
                 debug.assert(crypto.constantTimeEq(restored.asConstSlice(), input));
                 debug.assert(compress.checksumCrc32(input) == 0xcbf43926u32);
+                var output = io.MemoryWriter();
+                var writer = compress.Compressor(raw output, compress.Format.Zlib, compress.Level.Fast)!;
+                io.writeAll(raw writer, input)!;
+                writer.flush()!;
+                writer.finish()!;
+                var reader = io.MemoryReader(output.asSlice());
+                var decoder = compress.Decompressor(raw reader, compress.Format.Zlib, 9)!;
+                var decoded = io.readToEnd(raw decoder, 10)!;
+                debug.assert(crypto.constantTimeEq(decoded.asConstSlice(), input));
+                var keyBytes = mem.zeroedBytes<16>();
+                var nonce = mem.zeroedBytes<12>();
+                var aes = crypto.AesGcm.new(keyBytes[:])!;
+                var sealed = aes.seal(nonce[:], input, "".asBytes())!;
+                var opened = aes.open(nonce[:], sealed.asConstSlice(), "".asBytes())!;
+                debug.assert(crypto.constantTimeEq(opened.asConstSlice(), input));
+                sealed[0] = sealed[0] ^ 1;
+                var corrupted = aes.open(nonce[:], sealed.asConstSlice(), "".asBytes());
+                debug.assert(result.errorOf(raw corrupted).unwrap() == crypto.CryptoError.AuthenticationFailed);
+                var derived = mem.zeroedBytes<32>();
+                crypto.hkdfSha256(keyBytes[:], "".asBytes(), "test".asBytes(), derived[:])!;
+                debug.assert(derived[0] != 0);
+                var mac = crypto.HmacSha256("key".asBytes())!;
+                mac.update("a".asBytes())!;
+                mac.update("bc".asBytes())!;
+                var incremental = mac.finish()!;
+                var single = crypto.hmacSha256("key".asBytes(), "abc".asBytes())!;
+                debug.assert(crypto.constantTimeEq(incremental[:], single[:]));
+                mac.reset()!;
                 var digest = crypto.sha256("abc".asBytes())!;
                 debug.assert(digest[0] == 0xba && digest[31] == 0xad);
                 var vector = persistent.PersistentVec<i32>.empty();
@@ -90,14 +138,31 @@ class StandardLibraryAcceptance(CompilerCase):
                 var key = 10;
                 var withoutFirst = withTwo.remove(raw key)!;
                 debug.assert(withOne.containsKey(raw key) && !withoutFirst.containsKey(raw key));
+                var one = persistent.PersistentSet<i32>.withEquality(eq).insert(42)!;
+                var iterator = one.iterRef();
+                debug.assert(unsafe { *iterator.next().unwrap() } == 42);
                 parallel.parallelFor(0, 8, parallel.ParallelOptions(), work)!;
+                var numbers = [4]i32{8, 3, -7, 6};
+                var doubled = parallel.parallelMap<i32, i32>(numbers[:], parallel.ParallelOptions(), double)!;
+                debug.assert(doubled.len() == 4 && doubled[2] == -14 && doubled[3] == 12);
                 tx, rx := channel.bounded<i32>(2)!;
                 tx.send(7)!;
                 tx.send(11)!;
                 tx.close();
                 var stream = asyncstream.fromChannel<i32>(move(rx));
-                var items = asyncstream.collect<i32>(stream)!;
+                var buffered = asyncstream.buffer<i32>(move(stream), 1)!;
+                var items = asyncstream.collect<i32>(buffered)!;
+                buffered.close()!;
                 debug.assert(items.len() == 2 && items[1] == 11);
+                txLeft, rxLeft := channel.bounded<i32>(1)!;
+                txRight, rxRight := channel.bounded<i32>(1)!;
+                txLeft.send(17)!;
+                txRight.send(25)!;
+                txLeft.close();
+                txRight.close();
+                var both = asyncstream.merge<i32>(move(rxLeft), move(rxRight));
+                var merged = asyncstream.collect<i32>(both)!;
+                debug.assert(merged.len() == 2 && merged[0] + merged[1] == 42);
                 io.println("ok")!;
             }
         """, "ok\n")

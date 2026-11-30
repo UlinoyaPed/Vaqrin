@@ -1,5 +1,5 @@
 package units
-import (cmp, convert)
+import (cmp, convert as cvt, meta, num)
 
 pub error UnitError { IncompatibleDimension, InvalidRatio }
 pub enum Prefix { Nano, Micro, Milli, Centi, Deci, Kilo, Mega, Giga }
@@ -29,6 +29,10 @@ pub class Ratio<comptime Num: i64, comptime Den: i64> {
 pub class Unit<D, comptime Num: i64, comptime Den: i64> {
     pub func init() {}
     pub static func dimension() Dimension { D.dimension() }
+    pub static func ratio() !(i64, i64) {
+        if Num <= 0 || Den <= 0 { return UnitError.InvalidRatio; }
+        (Num, Den)
+    }
     pub static func scale() !f64 {
         if Num <= 0 || Den <= 0 { return UnitError.InvalidRatio; }
         f64(Num) / f64(Den)
@@ -59,9 +63,58 @@ pub class Quantity<T: Copyable, U> {
     pub const func convert<V>() !Quantity<f64, V> {
         if !compatible<U, V>() { return UnitError.IncompatibleDimension; }
         var scale = U.scale()! / V.scale()!;
-        Quantity<f64, V>(convert.toFloat<f64>(magnitude) * scale)
+        Quantity<f64, V>(cvt.toFloat<f64>(magnitude) * scale)
     }
 }
 
 pub func dimensionOf<U>() Dimension { U.dimension() }
 pub func compatible<A, B>() bool { A.dimension().equals(B.dimension()) }
+
+pub func convert<T: Copyable, From, To>(value: Quantity<T, From>) !Quantity<T, To> {
+    convertRounded<T, From, To>(value, cvt.Rounding.NearestEven)
+}
+
+pub func convertRounded<T: Copyable, From, To>(value: Quantity<T, From>,
+                                               rounding: cvt.Rounding) !Quantity<T, To> {
+    if !compatible<From, To>() { return UnitError.IncompatibleDimension; }
+    RoundedConversion<T, From, To>.run(value, rounding)
+}
+
+class RoundedConversion<T: Copyable, From, To> {
+    comptime if meta.isFloat<T>() {
+        pub static func run(value: Quantity<T, From>, rounding: cvt.Rounding) !Quantity<T, To> {
+            var converted = value.convert<To>()!;
+            Quantity<T, To>(cvt.toFloat<T>(converted.value()))
+        }
+    } else {
+        pub static func run(value: Quantity<T, From>, rounding: cvt.Rounding) !Quantity<T, To> {
+            // Keep all intermediate values exact, including signed minima and u128.
+            fromNum, fromDen := From.ratio()!;
+            toNum, toDen := To.ratio()!;
+            var numerator = num.BigInt.fromInteger<T>(value.value())!;
+            var fromNumerator = num.BigInt.fromI64(fromNum)!;
+            var toDenominator = num.BigInt.fromI64(toDen)!;
+            var fromDenominator = num.BigInt.fromI64(fromDen)!;
+            var toNumerator = num.BigInt.fromI64(toNum)!;
+            var scaled = numerator.mul(fromNumerator)!.mul(toDenominator)!;
+            var denominator = fromDenominator.mul(toNumerator)!;
+            quotient, remainder := scaled.divMod(denominator)!;
+            if !remainder.isZero() {
+                var increment = rounding == cvt.Rounding.AwayFromZero ||
+                    (rounding == cvt.Rounding.Floor && scaled.isNegative()) ||
+                    (rounding == cvt.Rounding.Ceil && !scaled.isNegative());
+                if rounding == cvt.Rounding.NearestEven {
+                    var two = num.BigInt.fromI64(2)!;
+                    var half = remainder.abs()!.mul(two)!.compare(denominator);
+                    increment = half == cmp.Ordering.Greater ||
+                        (half == cmp.Ordering.Equal && !quotient.rem(two)!.isZero());
+                }
+                if increment {
+                    var step = num.BigInt.fromI64(if scaled.isNegative() { -1i64 } else { 1i64 })!;
+                    quotient = quotient.add(step)!;
+                }
+            }
+            Quantity<T, To>(quotient.toInteger<T>()!)
+        }
+    }
+}

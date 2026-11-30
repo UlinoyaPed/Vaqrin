@@ -7,8 +7,9 @@ extern "C" func __vqr_crypto_digest_new(wide: i32) usize;
 extern "C" func __vqr_crypto_digest_update(handle: usize, data: *const u8, length: usize) i32;
 extern "C" func __vqr_crypto_digest_finish(handle: usize, out: *u8) i32;
 extern "C" func __vqr_crypto_digest_free(handle: usize) void;
-extern "C" func __vqr_crypto_hmac(key: *const u8, keyLength: usize, input: *const u8,
-    length: usize, out: *u8) i32;
+extern "C" func __vqr_crypto_hmac_new(key: *const u8, length: usize) usize;
+extern "C" func __vqr_crypto_hmac_update(handle: usize, input: *const u8, length: usize) i32;
+extern "C" func __vqr_crypto_hmac_finish(handle: usize, out: *u8) i32;
 extern "C" func __vqr_crypto_pbkdf2(password: *const u8, pwLength: usize, salt: *const u8,
     saltLength: usize, rounds: u32, out: *u8, length: usize) i32;
 extern "C" func __vqr_crypto_equal(left: *const u8, right: *const u8, length: usize) i32;
@@ -43,15 +44,47 @@ class Digest {
     func deinit() void { unsafe { __vqr_crypto_digest_free(handle); } }
 }
 
-pub func hmacSha256(key: []const u8, data: []const u8) ![32]u8 {
-    var sentinel: u8 = 0;
-    var k: *const u8 = if key.len() == 0 { raw sentinel } else { raw key[0] };
-    var input: *const u8 = if data.len() == 0 { raw sentinel } else { raw data[0] };
-    var output = mem.zeroedBytes<32>();
-    if unsafe { __vqr_crypto_hmac(k, key.len(), input, data.len(), raw output[0]) } != 1 {
-        return CryptoError.BackendFailure;
+pub class HmacSha256 {
+    #copy: disabled
+    var key: SecretBytes;
+    var handle: usize;
+    var active: bool;
+    pub func init(key: []const u8) !void
+        : key(SecretBytes.new(key)!), handle(0), active(false) { reset()!; }
+    pub func reset() !void {
+        var bytes = key.asSlice();
+        var sentinel: u8 = 0;
+        var data: *const u8 = if bytes.len() == 0 { raw sentinel } else { raw bytes[0] };
+        var replacement = unsafe { __vqr_crypto_hmac_new(data, bytes.len()) };
+        if replacement == 0 { return CryptoError.BackendFailure; }
+        unsafe { __vqr_crypto_digest_free(handle); }
+        handle = replacement;
+        active = true;
     }
-    output
+    pub func update(data: []const u8) !void {
+        if !active { return CryptoError.InvalidState; }
+        if data.len() == 0 { return; }
+        if unsafe { __vqr_crypto_hmac_update(handle, raw data[0], data.len()) } != 1 {
+            active = false;
+            return CryptoError.BackendFailure;
+        }
+    }
+    pub func finish() ![32]u8 {
+        if !active { return CryptoError.InvalidState; }
+        active = false;
+        var output = mem.zeroedBytes<32>();
+        if unsafe { __vqr_crypto_hmac_finish(handle, raw output[0]) } != 1 {
+            return CryptoError.BackendFailure;
+        }
+        output
+    }
+    func deinit() void { unsafe { __vqr_crypto_digest_free(handle); } }
+}
+
+pub func hmacSha256(key: []const u8, data: []const u8) ![32]u8 {
+    var mac = HmacSha256(key)!;
+    mac.update(data)!;
+    mac.finish()
 }
 
 pub func pbkdf2Sha256(password: []const u8, salt: []const u8, rounds: u32, out: []u8) !void {
@@ -127,4 +160,62 @@ pub func sha512(data: []const u8) ![64]u8 {
     var digest = Sha512()!;
     digest.update(data)!;
     digest.finish()
+}
+
+extern "C" func __vqr_crypto_hkdf(key: *const u8, keyLength: usize, salt: *const u8, saltLength: usize,
+    info: *const u8, infoLength: usize, output: *u8, length: usize) i32;
+extern "C" func __vqr_crypto_aes_gcm(seal: i32, key: *const u8, keyLength: usize, nonce: *const u8,
+    input: *const u8, length: usize, aad: *const u8, aadLength: usize, output: *u8) i32;
+
+pub func hkdfSha256(key: []const u8, salt: []const u8, info: []const u8, output: []u8) !void {
+    if output.len() > 8160 || key.len() > 2147483647 || salt.len() > 2147483647 ||
+       info.len() > 2147483647 { return CryptoError.InvalidParameters; }
+    if output.len() == 0 { return; }
+    var sentinel: u8 = 0;
+    var k: *const u8 = if key.len() == 0 { raw sentinel } else { raw key[0] };
+    var s: *const u8 = if salt.len() == 0 { raw sentinel } else { raw salt[0] };
+    var i: *const u8 = if info.len() == 0 { raw sentinel } else { raw info[0] };
+    if unsafe {
+        __vqr_crypto_hkdf(k, key.len(), s, salt.len(), i, info.len(), raw output[0], output.len())
+    } != 1 {
+        unsafe { __vqr_crypto_cleanse(raw output[0], output.len()); }
+        return CryptoError.BackendFailure;
+    }
+}
+
+pub class AesGcm {
+    #copy: disabled
+    var key: SecretBytes;
+    func init(key: move SecretBytes) : key(move(key)) {}
+    pub static func new(key: []const u8) !Self {
+        if key.len() != 16 && key.len() != 24 && key.len() != 32 { return CryptoError.InvalidParameters; }
+        AesGcm(SecretBytes.new(key)!)
+    }
+
+    // A 12-byte nonce must never be reused with the same key.
+    pub const func seal(nonce: []const u8, plaintext: []const u8, aad: []const u8) !coll.Vec<u8> {
+        if plaintext.len() > 2147483631 { return CryptoError.InvalidParameters; }
+        transform(1, nonce, plaintext, aad, plaintext.len() + 16)
+    }
+    pub const func open(nonce: []const u8, ciphertext: []const u8, aad: []const u8) !coll.Vec<u8> {
+        if ciphertext.len() < 16 || ciphertext.len() > 2147483647 { return CryptoError.InvalidParameters; }
+        transform(0, nonce, ciphertext, aad, ciphertext.len() - 16)
+    }
+
+    const func transform(mode: i32, nonce: []const u8, input: []const u8, aad: []const u8,
+                         count: usize) !coll.Vec<u8> {
+        if nonce.len() != 12 || aad.len() > 2147483647 { return CryptoError.InvalidParameters; }
+        var out = coll.Vec<u8>.withCapacity(count)!;
+        for index in usize(0)..count { out.push(0)!; }
+        var secret = key.asSlice();
+        var sentinel: u8 = 0;
+        var src: *const u8 = if input.len() == 0 { raw sentinel } else { raw input[0] };
+        var additional: *const u8 = if aad.len() == 0 { raw sentinel } else { raw aad[0] };
+        var target = if count == 0 { raw sentinel } else { out.getMutPtr(0).unwrap() };
+        var status = unsafe { __vqr_crypto_aes_gcm(mode, raw secret[0], secret.len(), raw nonce[0],
+            src, input.len(), additional, aad.len(), target) };
+        if status == -1 { return CryptoError.AuthenticationFailed; }
+        if status != 1 { return CryptoError.BackendFailure; }
+        move(out)
+    }
 }

@@ -1,5 +1,5 @@
 package ffi
-import (coll, meta, text)
+import (coll, core, meta, text)
 
 pub error FfiError { EmbeddedNul, MissingTerminator }
 pub type CSize = usize;
@@ -46,3 +46,104 @@ pub func cString(value: str) !CString { CString.fromStr(value) }
 pub unsafe func cStr(ptr: *const c_char, maxLen: usize) !CStr { unsafe { CStr.fromPtr(ptr, maxLen) } }
 pub comptime func cSizeOf<T>() usize { meta.sizeOf<T>() }
 pub comptime func cAlignOf<T>() usize { meta.alignOf<T>() }
+
+pub class OpaquePtr {
+    var address: usize;
+    func init(address: usize) : address(address) {}
+    pub static func fromAddress(address: usize) Self { OpaquePtr(address) }
+    pub const func toAddress() usize { address }
+}
+
+pub func toOpaque<T>(pointer: *T) OpaquePtr {
+    OpaquePtr.fromAddress(__vqr_pointer_address(pointer))
+}
+pub unsafe func fromOpaque<T>(pointer: OpaquePtr) *T {
+    unsafe { ptrFromInt<*T>(pointer.toAddress()) }
+}
+pub unsafe func fromPtrLen<T>(pointer: *T, length: usize) []T {
+    unsafe { __vqr_slice<T>(some(pointer), length) }
+}
+
+extern "C" func dlopen(name: *const c_char, flags: c_int) usize;
+extern "C" func dlsym(handle: usize, name: *const c_char) usize;
+extern "C" func dlclose(handle: usize) c_int;
+extern "C" func LoadLibraryA(name: *const c_char) usize;
+extern "C" func GetProcAddress(handle: usize, name: *const c_char) usize;
+extern "C" func FreeLibrary(handle: usize) c_int;
+
+pub error LibraryError { OpenFailed, CloseFailed, Closed, UnsupportedTarget }
+
+class Loader {
+    comptime if __vqr_host_supports_io() {
+        pub static func open(name: *const c_char) !usize { unsafe { dlopen(name, 2) } }
+        pub static func find(handle: usize, name: *const c_char) !usize { unsafe { dlsym(handle, name) } }
+        pub static func close(handle: usize) !void {
+            if unsafe { dlclose(handle) } != 0 { return LibraryError.CloseFailed; }
+        }
+    } else {
+        comptime if __vqr_host_is_windows() {
+            pub static func open(name: *const c_char) !usize { unsafe { LoadLibraryA(name) } }
+            pub static func find(handle: usize, name: *const c_char) !usize { unsafe { GetProcAddress(handle, name) } }
+            pub static func close(handle: usize) !void {
+                if unsafe { FreeLibrary(handle) } == 0 { return LibraryError.CloseFailed; }
+            }
+        } else {
+            pub static func open(name: *const c_char) !usize { LibraryError.UnsupportedTarget }
+            pub static func find(handle: usize, name: *const c_char) !usize { LibraryError.UnsupportedTarget }
+            pub static func close(handle: usize) !void { LibraryError.UnsupportedTarget }
+        }
+    }
+}
+
+pub class DynamicLibrary {
+    #copy: disabled
+    var handle: usize;
+    func init(handle: usize) : handle(handle) {}
+    pub unsafe static func open(name: str) !Self {
+        var path = cString(name)!;
+        var handle = Loader.open(path.asPtr())!;
+        if handle == 0 { return LibraryError.OpenFailed; }
+        DynamicLibrary(handle)
+    }
+    pub const func symbol(name: str) core.ResultOptional<OpaquePtr> {
+        if handle == 0 { return LibraryError.Closed; }
+        var label = cString(name)!;
+        var address = Loader.find(handle, label.asPtr())!;
+        if address == 0 { null } else { some(OpaquePtr.fromAddress(address)) }
+    }
+    pub func close() !void {
+        if handle == 0 { return; }
+        Loader.close(handle)!;
+        handle = 0;
+    }
+    func deinit() void { close() catch {}; }
+}
+
+extern "C" func __errno_location() *c_int;
+extern "C" func __error() *c_int;
+extern "C" func _errno() *c_int;
+
+class NativeErrno {
+    comptime if __vqr_host_supports_tasks() {
+        pub static func address() !*c_int { unsafe { __errno_location() } }
+    } else {
+        comptime if __vqr_host_supports_io() {
+            pub static func address() !*c_int { unsafe { __error() } }
+        } else {
+            comptime if __vqr_host_is_windows() {
+                pub static func address() !*c_int { unsafe { _errno() } }
+            } else {
+                pub static func address() !*c_int { LibraryError.UnsupportedTarget }
+            }
+        }
+    }
+}
+
+pub func errno() !c_int {
+    var value = NativeErrno.address()!;
+    unsafe { *value }
+}
+pub func setErrno(value: c_int) !void {
+    var target = NativeErrno.address()!;
+    unsafe { *target = value; }
+}

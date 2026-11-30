@@ -7,6 +7,7 @@ pub comptime func sizeOf<T>() usize { __vqr_alloc_size<T>() }
 pub comptime func strideOf<T>() usize { __vqr_alloc_size<T>() }
 pub comptime func alignOf<T>() usize { __vqr_alignment<T>() }
 pub comptime func bitWidth<T>() usize { __vqr_bit_width<T>() }
+pub comptime func isFloat<T>() bool { __vqr_is_float<T>() }
 pub comptime func isCopyable<T>() bool { __vqr_copyable<T>() }
 pub comptime func isMovable<T>() bool { __vqr_movable<T>() }
 pub comptime func isSendable<T>() bool { __vqr_sendable<T>() }

@@ -148,4 +148,14 @@ pub class PersistentSet<T: Copyable + Movable> {
     pub const func contains(value: *const T) bool { source.containsKey(value) }
     pub const func insert(value: T) !Self { PersistentSet<T>(source.insert(value, true)!) }
     pub const func remove(value: *const T) !Self { PersistentSet<T>(source.remove(value)!) }
+    pub const func iterRef() SetIter<T> { SetIter<T>(source.items()) }
+}
+
+pub class SetIter<T: Copyable + Movable> {
+    var entries: VecIter<(T, bool)>;
+    pub func init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
+    pub func next() ?*const T {
+        var entry = entries.next() ?? { return null; };
+        some(raw entry.0)
+    }
 }

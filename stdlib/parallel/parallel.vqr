@@ -13,17 +13,25 @@ pub class ParallelOptions {
 
 pub func chunkCount(length: usize, options: ParallelOptions) usize {
     if length == 0 || options.minimumChunk == 0 || options.maximumTasks == 0 { return 0; }
-    var wanted = usize(1) + (length - 1) / options.minimumChunk;
+    var wanted = length / options.minimumChunk;
+    if wanted == 0 { return 1; }
     if wanted < options.maximumTasks { wanted } else { options.maximumTasks }
+}
+
+func validateOptions(options: ParallelOptions) !void {
+    if options.minimumChunk == 0 || options.maximumTasks == 0 || options.maximumTasks > 256 ||
+       options.schedule != Schedule.Static { return ParallelError.InvalidOptions; }
+}
+
+func chunkWidth(length: usize, count: usize, index: usize) usize {
+    length / count + (if index < length % count { usize(1) } else { usize(0) })
 }
 
 // Each worker receives a disjoint range. The group owns all workers until join.
 pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
                                                        options: ParallelOptions, operation: F) !void {
     if end < start { return ParallelError.InvalidRange; }
-    if options.minimumChunk == 0 || options.maximumTasks == 0 || options.schedule != Schedule.Static {
-        return ParallelError.InvalidOptions;
-    }
+    validateOptions(options)!;
     var length = end - start;
     if length == 0 { return; }
     var count = chunkCount(length, options);
@@ -31,7 +39,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
     var group = task.TaskGroup.withWorkers(count)!;
     var left = start;
     for chunk in usize(0)..count {
-        var width = length / count + (if chunk < length % count { usize(1) } else { usize(0) });
+        var width = chunkWidth(length, count, chunk);
         var right = left + width;
         var run = [left, right, operation]() !void => {
             for index in left..right {
@@ -52,4 +60,26 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
     }
     group.close()!;
     if failure != null { return failure.unwrap(); }
+}
+
+// Each task writes only its assigned output slots. The input and slots live
+// until parallelFor has joined every worker, including on error.
+pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
+                    F: Copyable + Movable + Sendable>(input: []const T,
+                    options: ParallelOptions, transform: F) !coll.Vec<U> {
+    validateOptions(options)!;
+    var output = coll.Vec<U>.withCapacity(input.len())!;
+    if input.len() == 0 { return move(output); }
+    var slots = coll.Vec<?U>.withCapacity(input.len())!;
+    for index in usize(0)..input.len() { slots.push(null)!; }
+    var source = __vqr_pointer_address(raw input[0]);
+    var target = __vqr_pointer_address(slots.getMutPtr(0).unwrap());
+    var apply = [source, target, transform](index: usize) !void => {
+        var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
+        var mapped: U = transform(item)!;
+        unsafe { *ptrFromInt<*?U>(target).offset(index) = some(move(mapped)); }
+    };
+    parallelFor(0, input.len(), options, apply)!;
+    for item in coll.Vec<?U>.intoIter(move(slots)) { output.push(move(item).unwrap())!; }
+    move(output)
 }

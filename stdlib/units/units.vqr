@@ -1,0 +1,67 @@
+package units
+import (cmp, convert)
+
+pub error UnitError { IncompatibleDimension, InvalidRatio }
+pub enum Prefix { Nano, Micro, Milli, Centi, Deci, Kilo, Mega, Giga }
+
+pub class Dimension {
+    pub var length: i8;
+    pub var mass: i8;
+    pub var time: i8;
+    pub var current: i8;
+    pub var temperature: i8;
+    pub var amount: i8;
+    pub var luminosity: i8;
+    pub const func equals(other: Self) bool {
+        length == other.length && mass == other.mass && time == other.time &&
+        current == other.current && temperature == other.temperature &&
+        amount == other.amount && luminosity == other.luminosity
+    }
+}
+
+pub class Ratio<comptime Num: i64, comptime Den: i64> {
+    pub func init() {}
+    pub const func numerator() i64 { Num }
+    pub const func denominator() i64 { Den }
+    pub const func invert() Ratio<Den, Num> { Ratio<Den, Num>() }
+}
+
+pub class Unit<D, comptime Num: i64, comptime Den: i64> {
+    pub func init() {}
+    pub static func dimension() Dimension { D.dimension() }
+    pub static func scale() !f64 {
+        if Num <= 0 || Den <= 0 { return UnitError.InvalidRatio; }
+        f64(Num) / f64(Den)
+    }
+}
+
+pub class Length {
+    pub static func dimension() Dimension { Dimension{length: 1, mass: 0, time: 0, current: 0, temperature: 0, amount: 0, luminosity: 0} }
+}
+pub class Time {
+    pub static func dimension() Dimension { Dimension{length: 0, mass: 0, time: 1, current: 0, temperature: 0, amount: 0, luminosity: 0} }
+}
+pub type Metre = Unit<Length, 1, 1>;
+pub type Kilometre = Unit<Length, 1000, 1>;
+pub type Centimetre = Unit<Length, 1, 100>;
+pub type Second = Unit<Time, 1, 1>;
+pub type Millisecond = Unit<Time, 1, 1000>;
+
+pub class Quantity<T: Copyable, U> {
+    var magnitude: T;
+    pub func init(value: T) : magnitude(value) {}
+    pub static func new(value: T) Self { Quantity<T, U>(value) }
+    pub const func value() T { magnitude }
+    pub const func add(other: Self) Self { Quantity<T, U>(magnitude + other.magnitude) }
+    pub const func sub(other: Self) Self { Quantity<T, U>(magnitude - other.magnitude) }
+    pub const func scale(factor: T) Self { Quantity<T, U>(magnitude * factor) }
+    pub const func compare(other: Self) cmp.Ordering { cmp.compare<T>(magnitude, other.magnitude) }
+    pub const func convert<V>() !Quantity<f64, V> {
+        if !compatible<U, V>() { return UnitError.IncompatibleDimension; }
+        var scale = U.scale()! / V.scale()!;
+        Quantity<f64, V>(convert.toFloat<f64>(magnitude) * scale)
+    }
+}
+
+pub func dimensionOf<U>() Dimension { U.dimension() }
+pub func compatible<A, B>() bool { A.dimension().equals(B.dimension()) }

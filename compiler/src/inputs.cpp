@@ -340,6 +340,7 @@ std::set<Inputs::Path> Inputs::dependencyFiles() const {
     result.insert(netRuntimeSource());
     result.insert(http2RuntimeSource());
     result.insert(gzipRuntimeSource());
+    result.insert(cryptoRuntimeSource());
     result.insert(tlsRuntimeSource());
     result.insert(decimalRuntimeSource());
     result.insert(runtimeRoot / "reactor_linux.h");

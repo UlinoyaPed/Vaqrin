@@ -28,6 +28,7 @@ public:
   Path processRuntimeSource() const { return runtimeRoot / "process_posix.cpp"; }
   Path netRuntimeSource() const { return runtimeRoot / "net_posix.cpp"; }
   Path http2RuntimeSource() const { return runtimeRoot / "http2_nghttp2.cpp"; }
+  Path cryptoRuntimeSource() const { return runtimeRoot / "crypto_openssl.cpp"; }
   Path gzipRuntimeSource() const { return runtimeRoot / "gzip_zlib.cpp"; }
   Path tlsRuntimeSource() const { return runtimeRoot / "tls_openssl.cpp"; }
   Path decimalRuntimeSource() const { return runtimeRoot / "decimal.cpp"; }

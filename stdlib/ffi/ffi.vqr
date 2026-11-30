@@ -1,0 +1,48 @@
+package ffi
+import (coll, meta, text)
+
+pub error FfiError { EmbeddedNul, MissingTerminator }
+pub type CSize = usize;
+
+pub class CStr {
+    var data: []const u8;
+    func init(data: []const u8) : data(data) {}
+    pub unsafe static func fromPtr(ptr: *const c_char, maxLen: usize) !Self {
+        if maxLen == 0 { return FfiError.MissingTerminator; }
+        var bytes = unsafe { ptrCast<*const u8>(ptr) };
+        var region = unsafe { __vqr_const_slice<u8>(some(constCast<*u8>(bytes)), maxLen) };
+        for index in usize(0)..maxLen {
+            if region[index] == 0 { return CStr(region[0..(index + 1)]); }
+        }
+        FfiError.MissingTerminator
+    }
+    pub const func asPtr() *const c_char {
+        unsafe { ptrCast<*const c_char>(raw data[0]) }
+    }
+    pub const func toBytes() []const u8 { data[0..(data.len() - 1)] }
+    pub const func toString() !string { text.fromBytes(toBytes()) }
+}
+
+pub class CString {
+    #copy: disabled
+    var bytes: coll.Vec<u8>;
+    func init(bytes: move coll.Vec<u8>) : bytes(move(bytes)) {}
+    pub static func fromStr(value: str) !Self {
+        var bytes = coll.Vec<u8>.withCapacity(value.byteLen() + 1)!;
+        for byte in value.asBytes() {
+            if byte == 0 { return FfiError.EmbeddedNul; }
+            bytes.push(byte)!;
+        }
+        bytes.push(0)!;
+        CString(move(bytes))
+    }
+    pub const func asPtr() *const c_char {
+        unsafe { ptrCast<*const c_char>(bytes.getPtr(0).unwrap()) }
+    }
+    pub const func asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
+}
+
+pub func cString(value: str) !CString { CString.fromStr(value) }
+pub unsafe func cStr(ptr: *const c_char, maxLen: usize) !CStr { unsafe { CStr.fromPtr(ptr, maxLen) } }
+pub comptime func cSizeOf<T>() usize { meta.sizeOf<T>() }
+pub comptime func cAlignOf<T>() usize { meta.alignOf<T>() }

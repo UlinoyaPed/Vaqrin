@@ -1,0 +1,101 @@
+package asyncstream
+import (channel, coll, core, meta, time)
+
+pub interface Stream<T: Movable> {
+    func next() core.ResultOptional<T>;
+}
+
+pub class ChannelStream<T: Movable + Sendable> {
+    #copy: disabled
+    #implements: Stream<T>
+    var receiver: channel.Receiver<T>;
+    pub func init(receiver: move channel.Receiver<T>) : receiver(move(receiver)) {}
+    pub func next() core.ResultOptional<T> { receiver.recv() }
+    pub func nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout(timeout) }
+    pub func close() void { receiver.close(); }
+}
+
+pub func fromChannel<T: Movable + Sendable>(receiver: move channel.Receiver<T>) ChannelStream<T> {
+    ChannelStream<T>(move(receiver))
+}
+
+pub func toChannel<T: Movable + Sendable, S>(source: mut S, sender: in channel.Sender<T>) !void {
+    for {
+        var item = source.next()! ?? { return; };
+        sender.send(move(item))!;
+    }
+}
+
+pub func collect<T: Movable, S>(source: mut S) !coll.Vec<T> {
+    var out = coll.Vec<T>();
+    for {
+        var item = source.next()! ?? { return move(out); };
+        out.push(move(item))!;
+    }
+}
+
+pub func forEach<T: Movable, S, F>(source: mut S, apply: mut F) !void {
+    for {
+        var item: T = source.next()! ?? { return; };
+        apply(move(item))!;
+    }
+}
+
+pub class StreamMap<S: Movable, T: Movable, U: Movable, F: Copyable> {
+    #copy: disabled
+    var source: S;
+    var transform: F;
+    comptime if meta.isCopyable<S>() {
+        pub func init(source: S, transform: F) : source(move(source)), transform(transform) {}
+    } else {
+        pub func init(source: move S, transform: F) : source(move(source)), transform(transform) {}
+    }
+    pub func next() core.ResultOptional<U> {
+        var item: T = source.next()! ?? { return null; };
+        some(transform(move(item))!)
+    }
+}
+
+pub class StreamFilter<S: Movable, T: Movable, F: Copyable> {
+    #copy: disabled
+    var source: S;
+    var predicate: F;
+    comptime if meta.isCopyable<S>() {
+        pub func init(source: S, predicate: F) : source(move(source)), predicate(predicate) {}
+    } else {
+        pub func init(source: move S, predicate: F) : source(move(source)), predicate(predicate) {}
+    }
+    pub func next() core.ResultOptional<T> {
+        for {
+            var item: T = source.next()! ?? { return null; };
+            if predicate(raw item)! { return some(move(item)); }
+        }
+    }
+}
+
+pub class StreamTake<S: Movable, T: Movable> {
+    #copy: disabled
+    var source: S;
+    var remaining: usize;
+    comptime if meta.isCopyable<S>() {
+        pub func init(source: S, count: usize) : source(move(source)), remaining(count) {}
+    } else {
+        pub func init(source: move S, count: usize) : source(move(source)), remaining(count) {}
+    }
+    pub func next() core.ResultOptional<T> {
+        if remaining == 0 { return null; }
+        var item = source.next()! ?? { remaining = 0; return null; };
+        remaining--;
+        some(move(item))
+    }
+}
+
+pub func map<T: Movable, U: Movable, S: Movable, F: Copyable>(source: move S, transform: F) StreamMap<S, T, U, F> {
+    StreamMap<S, T, U, F>(move(source), transform)
+}
+pub func filter<T: Movable, S: Movable, F: Copyable>(source: move S, predicate: F) StreamFilter<S, T, F> {
+    StreamFilter<S, T, F>(move(source), predicate)
+}
+pub func take<T: Movable, S: Movable>(source: move S, count: usize) StreamTake<S, T> {
+    StreamTake<S, T>(move(source), count)
+}

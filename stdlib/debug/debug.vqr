@@ -1,0 +1,18 @@
+package debug
+import (core, meta)
+
+pub class SourceLocation {
+    pub var file: str;
+    pub var line: usize;
+    pub var column: usize;
+    pub var functionName: str;
+}
+
+pub func assert(condition: bool) void {
+    if !condition { panic("assertion failed"); }
+}
+pub func assertMessage(condition: bool, message: str) void {
+    if !condition { panic(message); }
+}
+pub func trap() never { core.unreachable() }
+pub func typeName<T>() str { meta.typeName<T>() }

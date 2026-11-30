@@ -1,0 +1,130 @@
+package crypto
+import (coll, core, mem, random)
+
+pub error CryptoError { BackendFailure, InvalidParameters, InvalidState, AuthenticationFailed }
+
+extern "C" func __vqr_crypto_digest_new(wide: i32) usize;
+extern "C" func __vqr_crypto_digest_update(handle: usize, data: *const u8, length: usize) i32;
+extern "C" func __vqr_crypto_digest_finish(handle: usize, out: *u8) i32;
+extern "C" func __vqr_crypto_digest_free(handle: usize) void;
+extern "C" func __vqr_crypto_hmac(key: *const u8, keyLength: usize, input: *const u8,
+    length: usize, out: *u8) i32;
+extern "C" func __vqr_crypto_pbkdf2(password: *const u8, pwLength: usize, salt: *const u8,
+    saltLength: usize, rounds: u32, out: *u8, length: usize) i32;
+extern "C" func __vqr_crypto_equal(left: *const u8, right: *const u8, length: usize) i32;
+extern "C" func __vqr_crypto_cleanse(data: *u8, length: usize) void;
+
+class Digest {
+    #copy: disabled
+    var handle: usize;
+    var wide: i32;
+    var active: bool;
+    pub func init(wide: i32) !void : handle(0), wide(wide), active(false) { reset()!; }
+    pub func reset() !void {
+        var replacement = unsafe { __vqr_crypto_digest_new(wide) };
+        if replacement == 0 { return CryptoError.BackendFailure; }
+        unsafe { __vqr_crypto_digest_free(handle); }
+        handle = replacement;
+        active = true;
+    }
+    pub func update(data: []const u8) !void {
+        if !active { return CryptoError.InvalidState; }
+        if data.len() == 0 { return; }
+        if unsafe { __vqr_crypto_digest_update(handle, raw data[0], data.len()) } != 1 {
+            active = false;
+            return CryptoError.BackendFailure;
+        }
+    }
+    pub func finish(out: *u8) !void {
+        if !active { return CryptoError.InvalidState; }
+        active = false;
+        if unsafe { __vqr_crypto_digest_finish(handle, out) } != 1 { return CryptoError.BackendFailure; }
+    }
+    func deinit() void { unsafe { __vqr_crypto_digest_free(handle); } }
+}
+
+pub func hmacSha256(key: []const u8, data: []const u8) ![32]u8 {
+    var sentinel: u8 = 0;
+    var k: *const u8 = if key.len() == 0 { raw sentinel } else { raw key[0] };
+    var input: *const u8 = if data.len() == 0 { raw sentinel } else { raw data[0] };
+    var output = mem.zeroedBytes<32>();
+    if unsafe { __vqr_crypto_hmac(k, key.len(), input, data.len(), raw output[0]) } != 1 {
+        return CryptoError.BackendFailure;
+    }
+    output
+}
+
+pub func pbkdf2Sha256(password: []const u8, salt: []const u8, rounds: u32, out: []u8) !void {
+    if rounds == 0 || rounds > 2147483647 || password.len() > 2147483647 ||
+       salt.len() > 2147483647 || out.len() > 2147483647 { return CryptoError.InvalidParameters; }
+    if out.len() == 0 { return; }
+    var sentinel: u8 = 0;
+    var pw: *const u8 = if password.len() == 0 { raw sentinel } else { raw password[0] };
+    var s: *const u8 = if salt.len() == 0 { raw sentinel } else { raw salt[0] };
+    if unsafe { __vqr_crypto_pbkdf2(pw, password.len(), s, salt.len(), rounds, raw out[0], out.len()) } != 1 {
+        unsafe { __vqr_crypto_cleanse(raw out[0], out.len()); }
+        return CryptoError.BackendFailure;
+    }
+}
+
+pub func secureRandom(dst: []u8) !void { random.fillSystem(dst) }
+pub func constantTimeEq(left: []const u8, right: []const u8) bool {
+    if left.len() != right.len() { return false; }
+    if left.len() == 0 { return true; }
+    unsafe { __vqr_crypto_equal(raw left[0], raw right[0], left.len()) != 0 }
+}
+pub func verifyTag(expected: []const u8, actual: []const u8) bool { constantTimeEq(expected, actual) }
+
+pub class SecretBytes {
+    #copy: disabled
+    var bytes: coll.Vec<u8>;
+    func init(value: move coll.Vec<u8>) : bytes(move(value)) {}
+    pub static func new(value: []const u8) !Self { SecretBytes(coll.Vec<u8>.fromSlice(value)!) }
+    pub const func asSlice() []const u8 { bytes.asConstSlice() }
+    pub func clear() void {
+        if bytes.len() == 0 { return; }
+        var data = bytes.asSlice();
+        unsafe { __vqr_crypto_cleanse(raw data[0], data.len()); }
+        bytes.clear();
+    }
+    pub static func intoBytes(secret: move Self) coll.Vec<u8> {
+        core.Exchange<coll.Vec<u8>>.replace(secret.bytes, coll.Vec<u8>())
+    }
+    func deinit() void { clear(); }
+}
+
+pub class Sha256 {
+    #copy: disabled
+    var digest: Digest;
+    pub func init() !void : digest(Digest(0)!) {}
+    pub func update(data: []const u8) !void { digest.update(data) }
+    pub func finish() ![32]u8 {
+        var output = mem.zeroedBytes<32>();
+        digest.finish(raw output[0])!;
+        output
+    }
+    pub func reset() !void { digest.reset() }
+}
+pub func sha256(data: []const u8) ![32]u8 {
+    var digest = Sha256()!;
+    digest.update(data)!;
+    digest.finish()
+}
+
+pub class Sha512 {
+    #copy: disabled
+    var digest: Digest;
+    pub func init() !void : digest(Digest(1)!) {}
+    pub func update(data: []const u8) !void { digest.update(data) }
+    pub func finish() ![64]u8 {
+        var output = mem.zeroedBytes<64>();
+        digest.finish(raw output[0])!;
+        output
+    }
+    pub func reset() !void { digest.reset() }
+}
+pub func sha512(data: []const u8) ![64]u8 {
+    var digest = Sha512()!;
+    digest.update(data)!;
+    digest.finish()
+}

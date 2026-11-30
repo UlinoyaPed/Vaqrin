@@ -1,0 +1,58 @@
+package testing
+import (coll, fs, io, time)
+
+pub class T {
+    var label: str;
+    var failureCount: usize;
+    var skipped: bool;
+    pub func init(label: str) : label(label), failureCount(0), skipped(false) {}
+    pub const func name() str { label }
+    pub const func failed() bool { failureCount > 0 }
+    pub const func isSkipped() bool { skipped }
+    pub func fail(message: str) void {
+        failureCount++;
+        io.eprintln(message) catch {};
+    }
+    pub func log(message: str) void { io.eprintln(message) catch {}; }
+    pub func skip(reason: str) void {
+        skipped = true;
+        log(reason);
+    }
+    pub func expect(condition: bool, message: str) void {
+        if !condition { fail(message); }
+    }
+    pub func tempDir() !fs.TempDir { fs.TempDir.inDir(".") }
+}
+
+pub type TestFunction = func(*T) !void;
+pub class TestCase {
+    pub var name: str;
+    pub var execute: TestFunction;
+    pub func init(name: str, execute: TestFunction) : name(name), execute(execute) {}
+}
+pub enum Status { Passed, Failed, Skipped }
+pub class TestResult {
+    pub var name: str;
+    pub var status: Status;
+    pub var elapsed: time.Duration;
+}
+
+pub class Runner {
+    #copy: disabled
+    var cases: coll.Vec<TestCase>;
+    pub func init() : cases(coll.Vec<TestCase>()) {}
+    pub func add(test: TestCase) !void { cases.push(test) }
+    pub const func run() !coll.Vec<TestResult> {
+        var results = coll.Vec<TestResult>.withCapacity(cases.len())!;
+        for item in cases.iter() {
+            var check = T(item.name);
+            var started = time.Instant.now()!;
+            var execute = item.execute;
+            execute(raw check) catch { check.fail("test returned an error"); };
+            var elapsed = started.elapsed()!;
+            var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
+            results.push(TestResult{name: item.name, status: status, elapsed: elapsed})!;
+        }
+        move(results)
+    }
+}

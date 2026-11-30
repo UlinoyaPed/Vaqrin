@@ -704,6 +704,7 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
     const bool usesProcessRuntime = usesRuntime("__vqr_process_");
     const bool usesNetRuntime = usesRuntime("__vqr_net_");
     const bool usesHttp2Runtime = usesRuntime("__vqr_http2_");
+    const bool usesCryptoRuntime = usesRuntime("__vqr_crypto_");
     const bool usesGzipRuntime = usesRuntime("__vqr_gzip_");
     const bool usesTlsRuntime = usesRuntime("__vqr_tls_");
     const bool usesIoRuntime = usesProcessRuntime || usesRuntime("__vqr_io_");
@@ -723,8 +724,10 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
       fail({}, "host networking requires hosted GNU/Linux or macOS on x86-64 or AArch64", "E290");
     if (usesHttp2Runtime && !supportsHostRuntime)
       fail({}, "HTTP/2 requires hosted GNU/Linux x86-64 or AArch64", "E290");
-    if (usesGzipRuntime && !supportsHostRuntime)
-      fail({}, "gRPC gzip requires hosted GNU/Linux x86-64 or AArch64", "E290");
+    if (usesCryptoRuntime && !supportsHostRuntime)
+      fail({}, "OpenSSL crypto requires hosted GNU/Linux x86-64 or AArch64", "E290");
+    if (usesGzipRuntime && !supportsPosixIo)
+      fail({}, "zlib compression requires hosted GNU/Linux or macOS x86-64 or AArch64", "E290");
     if (usesTlsRuntime && !supportsPosixIo)
       fail({}, "TLS requires hosted GNU/Linux or macOS on x86-64 or AArch64", "E290");
     if (usesIoRuntime && !supportsPosixIo)
@@ -762,6 +765,8 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
     if (usesNetRuntime) compileCppRuntime(inputs.netRuntimeSource(), netRuntime, true);
     auto http2Runtime = intermediates / "vaqrin-http2-runtime.o";
     if (usesHttp2Runtime) compileCppRuntime(inputs.http2RuntimeSource(), http2Runtime, false);
+    auto cryptoRuntime = intermediates / "vaqrin-crypto-runtime.o";
+    if (usesCryptoRuntime) compileCppRuntime(inputs.cryptoRuntimeSource(), cryptoRuntime, false);
     auto gzipRuntime = intermediates / "vaqrin-gzip-runtime.o";
     if (usesGzipRuntime) compileCppRuntime(inputs.gzipRuntimeSource(), gzipRuntime, false);
     auto tlsRuntime = intermediates / "vaqrin-tls-runtime.o";
@@ -777,6 +782,7 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
       if (usesProcessRuntime) objects.push_back(processRuntime.string());
       if (usesNetRuntime) objects.push_back(netRuntime.string());
       if (usesHttp2Runtime) objects.push_back(http2Runtime.string());
+      if (usesCryptoRuntime) objects.push_back(cryptoRuntime.string());
       if (usesGzipRuntime) objects.push_back(gzipRuntime.string());
       if (usesTlsRuntime) objects.push_back(tlsRuntime.string());
       if (usesDecimalRuntime) objects.push_back(decimalRuntime.string());
@@ -801,6 +807,7 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
       if (usesProcessRuntime) args.push_back(processRuntime.string());
       if (usesNetRuntime) args.push_back(netRuntime.string());
       if (usesHttp2Runtime) args.push_back(http2Runtime.string());
+      if (usesCryptoRuntime) args.push_back(cryptoRuntime.string());
       if (usesGzipRuntime) args.push_back(gzipRuntime.string());
       if (usesTlsRuntime) args.push_back(tlsRuntime.string());
       if (usesDecimalRuntime) args.push_back(decimalRuntime.string());
@@ -826,6 +833,7 @@ void produce(Request &r, llvm::Module &module, llvm::TargetMachine &machine, con
       }
       if (usesHttp2Runtime) args.push_back("-lnghttp2");
       if (usesGzipRuntime) args.push_back("-lz");
+      if (usesCryptoRuntime) args.push_back("-lcrypto");
       if (usesTlsRuntime && target.isOSLinux()) args.push_back("-ldl");
       if (r.options.profile == "hosted" && target.isOSLinux() &&
           (usesTasks || usesIoRuntime || usesNetRuntime || usesTlsRuntime || module.getFunction("pthread_create") ||

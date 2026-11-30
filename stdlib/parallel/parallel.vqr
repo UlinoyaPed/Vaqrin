@@ -1,0 +1,55 @@
+package parallel
+import (coll, task)
+
+pub error ParallelError { InvalidRange, InvalidOptions }
+pub enum Schedule { Static, Dynamic, Guided }
+
+pub class ParallelOptions {
+    pub var minimumChunk: usize;
+    pub var maximumTasks: usize;
+    pub var schedule: Schedule;
+    pub func init() : minimumChunk(1), maximumTasks(4), schedule(Schedule.Static) {}
+}
+
+pub func chunkCount(length: usize, options: ParallelOptions) usize {
+    if length == 0 || options.minimumChunk == 0 || options.maximumTasks == 0 { return 0; }
+    var wanted = usize(1) + (length - 1) / options.minimumChunk;
+    if wanted < options.maximumTasks { wanted } else { options.maximumTasks }
+}
+
+// Each worker receives a disjoint range. The group owns all workers until join.
+pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
+                                                       options: ParallelOptions, operation: F) !void {
+    if end < start { return ParallelError.InvalidRange; }
+    if options.minimumChunk == 0 || options.maximumTasks == 0 || options.schedule != Schedule.Static {
+        return ParallelError.InvalidOptions;
+    }
+    var length = end - start;
+    if length == 0 { return; }
+    var count = chunkCount(length, options);
+    var workers = coll.Vec<task.Task<void>>.withCapacity(count)!;
+    var group = task.TaskGroup.withWorkers(count)!;
+    var left = start;
+    for chunk in usize(0)..count {
+        var width = length / count + (if chunk < length % count { usize(1) } else { usize(0) });
+        var right = left + width;
+        var run = [left, right, operation]() !void => {
+            for index in left..right {
+                task.checkCancelled()!;
+                operation(index)!;
+            }
+        };
+        workers.push(group.spawn<void>(run)!)!;
+        left = right;
+    }
+    var failure: ?ErrorId = null;
+    while workers.len() != 0 {
+        var worker = workers.pop().unwrap();
+        worker.join() catch (reason) {
+            if failure == null { failure = some(reason); }
+            group.cancel();
+        };
+    }
+    group.close()!;
+    if failure != null { return failure.unwrap(); }
+}

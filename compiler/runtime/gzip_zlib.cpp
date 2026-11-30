@@ -7,15 +7,23 @@
 
 // Use an independent gzip member for each message. Allocation never exceeds
 // the caller's wire or decoded size limit, even for highly compressed inputs.
-extern "C" int32_t __vqr_gzip_transform(int32_t encode, const uint8_t *input, size_t length,
+extern "C" int32_t __vqr_gzip_transform_format(int32_t encode, int32_t format, int32_t level,
+                                    const uint8_t *input, size_t length,
                                     size_t limit, size_t *address, size_t *size) {
     *address = 0;
     *size = 0;
     if (length > 0x7fffffffu || limit > 0x7fffffffu) return 1;
+    int window_bits;
+    switch (format) {
+    case 0: window_bits = MAX_WBITS + 16; break;
+    case 1: window_bits = MAX_WBITS; break;
+    case 2: window_bits = -MAX_WBITS; break;
+    default: return 2;
+    }
     z_stream stream{};
     int result = encode
-        ? deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16, 8, Z_DEFAULT_STRATEGY)
-        : inflateInit2(&stream, MAX_WBITS + 16);
+        ? deflateInit2(&stream, level, Z_DEFLATED, window_bits, 8, Z_DEFAULT_STRATEGY)
+        : inflateInit2(&stream, window_bits);
     if (result != Z_OK) return result == Z_MEM_ERROR ? 3 : 2;
     stream.next_in = const_cast<uint8_t *>(input);
     stream.avail_in = static_cast<uInt>(length);
@@ -62,4 +70,14 @@ extern "C" int32_t __vqr_gzip_transform(int32_t encode, const uint8_t *input, si
 
 extern "C" void __vqr_gzip_free(size_t address) {
     std::free(reinterpret_cast<void *>(address));
+}
+
+extern "C" int32_t __vqr_gzip_transform(int32_t encode, const uint8_t *input, size_t length,
+                                        size_t limit, size_t *address, size_t *size) {
+    return __vqr_gzip_transform_format(encode, 0, Z_DEFAULT_COMPRESSION, input, length, limit, address, size);
+}
+
+extern "C" uint32_t __vqr_gzip_checksum(int32_t crc, const uint8_t *input, size_t length) {
+    if (crc) return static_cast<uint32_t>(crc32_z(crc32(0, nullptr, 0), input, length));
+    return static_cast<uint32_t>(adler32_z(adler32(0, nullptr, 0), input, length));
 }

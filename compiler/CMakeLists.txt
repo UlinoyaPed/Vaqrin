@@ -70,6 +70,7 @@ set(VAQRIN_RUNTIME_FILES
     runtime/tls_openssl.cpp
     runtime/http2_nghttp2.cpp
     runtime/gzip_zlib.cpp
+    runtime/crypto_openssl.cpp
 )
 foreach(runtime_file IN LISTS VAQRIN_RUNTIME_FILES)
     get_filename_component(runtime_name "${runtime_file}" NAME)

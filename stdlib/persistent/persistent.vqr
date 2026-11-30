@@ -1,0 +1,151 @@
+package persistent
+import (core, mem, opt)
+
+pub error PersistentError { IndexOutOfBounds, CapacityOverflow }
+
+class Node<T: Copyable + Movable> {
+    pub var value: T;
+    pub var left: ?mem.Shared<Node<T>>;
+    pub var right: ?mem.Shared<Node<T>>;
+    pub func init(value: T, left: ?mem.Shared<Node<T>>, right: ?mem.Shared<Node<T>>)
+        : value(move(value)), left(move(left)), right(move(right)) {}
+}
+
+// Index zero denotes this node. Remaining indices alternate between its children.
+func put<T: Copyable + Movable>(root: ?mem.Shared<Node<T>>, index: usize, value: ?T) core.ResultOptional<mem.Shared<Node<T>>> {
+    if root == null {
+        if index != 0 || value == null { return PersistentError.IndexOutOfBounds; }
+        return some(mem.Shared<Node<T>>.new(Node<T>(value.unwrap(), null, null))!);
+    }
+    var owner = root.unwrap();
+    var node = owner.asPtr();
+    if index == 0 {
+        if value == null { return null; }
+        return some(mem.Shared<Node<T>>.new(Node<T>(value.unwrap(), node.left, node.right))!);
+    }
+    var slot = index - 1;
+    var left = node.left;
+    var right = node.right;
+    if slot % 2 == 0 { left = put<T>(left, slot / 2, value)!; }
+    else { right = put<T>(right, slot / 2, value)!; }
+    some(mem.Shared<Node<T>>.new(Node<T>(node.value, left, right))!)
+}
+
+pub class PersistentVec<T: Copyable + Movable> {
+    var root: ?mem.Shared<Node<T>>;
+    var length: usize;
+    func init(root: ?mem.Shared<Node<T>>, length: usize) : root(move(root)), length(length) {}
+    pub static func empty() Self { PersistentVec<T>(null, 0) }
+    pub const func len() usize { length }
+    pub const func get(index: usize) ?*const T {
+        if index >= length { return null; }
+        var node = opt.asPtr<mem.Shared<Node<T>>>(raw root).unwrap().asPtr();
+        var offset = index;
+        while offset != 0 {
+            offset--;
+            if offset % 2 == 0 { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.left).unwrap().asPtr(); }
+            else { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.right).unwrap().asPtr(); }
+            offset /= 2;
+        }
+        some(raw node.value)
+    }
+    pub const func set(index: usize, value: T) !Self {
+        if index >= length { return PersistentError.IndexOutOfBounds; }
+        PersistentVec<T>(put<T>(root, index, some(value))!, length)
+    }
+    pub const func push(value: T) !Self {
+        if length == ~usize(0) { return PersistentError.CapacityOverflow; }
+        PersistentVec<T>(put<T>(root, length, some(value))!, length + 1)
+    }
+    pub const func pop() core.ResultOptional<Self> {
+        if length == 0 { return null; }
+        some(PersistentVec<T>(put<T>(root, length - 1, null)!, length - 1))
+    }
+    pub const func iterRef() VecIter<T> { VecIter<T>(PersistentVec<T>(root, length)) }
+    pub const func transient() TransientVec<T> { TransientVec<T>(PersistentVec<T>(root, length)) }
+}
+
+pub class VecIter<T: Copyable + Movable> {
+    var source: PersistentVec<T>;
+    var index: usize;
+    pub func init(source: PersistentVec<T>) : source(move(source)), index(0) {}
+    pub func next() ?*const T {
+        if index == source.len() { return null; }
+        var value = source.get(index);
+        index++;
+        value
+    }
+}
+
+pub class TransientVec<T: Copyable + Movable> {
+    var source: PersistentVec<T>;
+    pub func init(source: PersistentVec<T>) : source(move(source)) {}
+    pub func push(value: T) !void { source = source.push(value)!; }
+    pub func set(index: usize, value: T) !void { source = source.set(index, value)!; }
+    pub const func finish() PersistentVec<T> { source }
+}
+
+pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
+    var entries: PersistentVec<(K, V)>;
+    var equal: func(*const K, *const K) bool;
+    func init(entries: PersistentVec<(K, V)>, equal: func(*const K, *const K) bool)
+        : entries(move(entries)), equal(equal) {}
+    pub static func withEquality(equal: func(*const K, *const K) bool) Self {
+        PersistentMap<K, V>(PersistentVec<(K, V)>.empty(), equal)
+    }
+    pub const func len() usize { entries.len() }
+    const func indexOf(key: *const K) ?usize {
+        for index in usize(0)..entries.len() {
+            var entry = entries.get(index).unwrap();
+            if equal(raw entry.0, key) { return some(index); }
+        }
+        null
+    }
+    pub const func get(key: *const K) ?*const V {
+        var index = indexOf(key) ?? { return null; };
+        some(raw entries.get(index).unwrap().1)
+    }
+    pub const func containsKey(key: *const K) bool { indexOf(key) != null }
+    pub const func insert(key: K, value: V) !Self {
+        var index = indexOf(raw key);
+        var updated = if index == null { entries.push((key, value))! }
+                      else { entries.set(index.unwrap(), (key, value))! };
+        PersistentMap<K, V>(updated, equal)
+    }
+    pub const func remove(key: *const K) !Self {
+        var index = indexOf(key) ?? { return PersistentMap<K, V>(entries, equal); };
+        var last = entries.len() - 1;
+        var shortened = entries.pop()!.unwrap();
+        if index != last {
+            var entry = unsafe { *entries.get(last).unwrap() };
+            shortened = shortened.set(index, entry)!;
+        }
+        PersistentMap<K, V>(shortened, equal)
+    }
+    pub const func items() VecIter<(K, V)> { entries.iterRef() }
+    pub const func transient() TransientMap<K, V> { TransientMap<K, V>(PersistentMap<K, V>(entries, equal)) }
+}
+
+pub class TransientMap<K: Copyable + Movable, V: Copyable + Movable> {
+    var source: PersistentMap<K, V>;
+    pub func init(source: PersistentMap<K, V>) : source(move(source)) {}
+    pub func insert(key: K, value: V) !void { source = source.insert(key, value)!; }
+    pub func remove(key: *const K) !bool {
+        if !source.containsKey(key) { return false; }
+        source = source.remove(key)!;
+        true
+    }
+    pub const func finish() PersistentMap<K, V> { source }
+}
+
+pub class PersistentSet<T: Copyable + Movable> {
+    var source: PersistentMap<T, bool>;
+    func init(source: PersistentMap<T, bool>) : source(move(source)) {}
+    pub static func withEquality(equal: func(*const T, *const T) bool) Self {
+        PersistentSet<T>(PersistentMap<T, bool>.withEquality(equal))
+    }
+    pub const func len() usize { source.len() }
+    pub const func contains(value: *const T) bool { source.containsKey(value) }
+    pub const func insert(value: T) !Self { PersistentSet<T>(source.insert(value, true)!) }
+    pub const func remove(value: *const T) !Self { PersistentSet<T>(source.remove(value)!) }
+}

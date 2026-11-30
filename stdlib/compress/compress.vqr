@@ -1,0 +1,58 @@
+package compress
+import (coll)
+
+pub error CompressError { InvalidData, OutputLimit, OutOfMemory }
+pub enum Format { Gzip, Zlib, Deflate, RawDeflate }
+pub enum Level { NoCompression, Fast, Default, Best }
+
+extern "C" func __vqr_gzip_transform_format(encode: i32, format: i32, level: i32,
+    input: *const u8, length: usize, limit: usize, address: *usize, size: *usize) i32;
+extern "C" func __vqr_gzip_free(address: usize) void;
+extern "C" func __vqr_gzip_checksum(crc: i32, input: *const u8, length: usize) u32;
+
+func transform(data: []const u8, format: Format, level: Level, encode: bool, limit: usize) !coll.Vec<u8> {
+    var formatCode = switch format {
+        Format.Gzip => 0,
+        Format.Zlib => 1,
+        Format.Deflate => 2,
+        Format.RawDeflate => 2,
+    };
+    var compressionLevel = switch level {
+        Level.NoCompression => 0,
+        Level.Fast => 1,
+        Level.Default => -1,
+        Level.Best => 9,
+    };
+    var fallback: u8 = 0;
+    var input: *const u8 = if data.len() == 0 { raw fallback } else { raw data[0] };
+    var address: usize = 0;
+    var count: usize = 0;
+    var mode = if encode { 1 } else { 0 };
+    var status = unsafe {
+        __vqr_gzip_transform_format(mode, formatCode, compressionLevel, input, data.len(), limit, raw address, raw count)
+    };
+    if status == 1 { return CompressError.OutputLimit; }
+    if status == 3 { return CompressError.OutOfMemory; }
+    if status != 0 { return CompressError.InvalidData; }
+    defer { unsafe { __vqr_gzip_free(address); } }
+    if count == 0 { return coll.Vec<u8>(); }
+    var output = unsafe { __vqr_const_slice<u8>(some(ptrFromInt<*u8>(address)), count) };
+    coll.Vec<u8>.fromSlice(output)
+}
+
+pub func compress(data: []const u8, format: Format, level: Level) !coll.Vec<u8> {
+    transform(data, format, level, true, usize(0x7fffffff))
+}
+pub func decompress(data: []const u8, format: Format, limit: usize) !coll.Vec<u8> {
+    transform(data, format, Level.Default, false, limit)
+}
+pub func gzip(data: []const u8) !coll.Vec<u8> { compress(data, Format.Gzip, Level.Default) }
+pub func gunzip(data: []const u8, limit: usize) !coll.Vec<u8> { decompress(data, Format.Gzip, limit) }
+
+func checksum(data: []const u8, kind: i32) u32 {
+    var fallback: u8 = 0;
+    var input: *const u8 = if data.len() == 0 { raw fallback } else { raw data[0] };
+    unsafe { __vqr_gzip_checksum(kind, input, data.len()) }
+}
+pub func checksumCrc32(data: []const u8) u32 { checksum(data, 1) }
+pub func checksumAdler32(data: []const u8) u32 { checksum(data, 0) }

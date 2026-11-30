@@ -50,6 +50,58 @@ class StandardLibraryAcceptance(CompilerCase):
             with self.subTest(example=path):
                 self.assertEqual(self.run_program(examples / path, input=data), expected)
 
+    def test_added_standard_package_entry_points(self):
+        self.hosted("""
+            import (asyncstream, channel, compress, crypto, debug, ffi, parallel, persistent, testing, units)
+            func testCase(state: *testing.T) !void { state.expect(true, "passed"); }
+            func eq(a, b: *const i32) bool { unsafe { *a == *b } }
+            func work(index: usize) !void { if index >= 8 { panic("range"); } }
+
+            func main() !void {
+                var length = units.Quantity<f64, units.Kilometre>.new(2.5);
+                var metre = length.convert<units.Metre>()!;
+                debug.assert(metre.value() == 2500.0);
+                var c = ffi.cString("hello")!;
+                var view = unsafe { ffi.cStr(c.asPtr(), 6)! };
+                debug.assert(view.toString()! == "hello");
+                var empty = ffi.cString("")!;
+                var emptyView = unsafe { ffi.cStr(empty.asPtr(), 1)! };
+                debug.assert(emptyView.toBytes().len() == 0);
+                var suite = testing.Runner();
+                suite.add(testing.TestCase("case", testCase))!;
+                var report = suite.run()!;
+                debug.assert(report[0].status == testing.Status.Passed);
+                var input = "123456789".asBytes();
+                var compressed = compress.gzip(input)!;
+                var restored = compress.gunzip(compressed.asConstSlice(), 9)!;
+                debug.assert(crypto.constantTimeEq(restored.asConstSlice(), input));
+                debug.assert(compress.checksumCrc32(input) == 0xcbf43926u32);
+                var digest = crypto.sha256("abc".asBytes())!;
+                debug.assert(digest[0] == 0xba && digest[31] == 0xad);
+                var vector = persistent.PersistentVec<i32>.empty();
+                for n in 0..64 { vector = vector.push(n)!; }
+                var updated = vector.set(31, 82)!;
+                debug.assert(unsafe { *vector.get(31).unwrap() == 31 && *updated.get(31).unwrap() == 82 });
+                var smaller = updated.pop()!.unwrap();
+                debug.assert(smaller.len() == 63 && updated.len() == 64);
+                var map = persistent.PersistentMap<i32, i32>.withEquality(eq);
+                var withOne = map.insert(10, 20)!;
+                var withTwo = withOne.insert(30, 40)!;
+                var key = 10;
+                var withoutFirst = withTwo.remove(raw key)!;
+                debug.assert(withOne.containsKey(raw key) && !withoutFirst.containsKey(raw key));
+                parallel.parallelFor(0, 8, parallel.ParallelOptions(), work)!;
+                tx, rx := channel.bounded<i32>(2)!;
+                tx.send(7)!;
+                tx.send(11)!;
+                tx.close();
+                var stream = asyncstream.fromChannel<i32>(move(rx));
+                var items = asyncstream.collect<i32>(stream)!;
+                debug.assert(items.len() == 2 && items[1] == 11);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_context_propagates_cancellation_and_earliest_deadline(self):
         self.hosted("""
             import (cmp, context, result, thread, time)

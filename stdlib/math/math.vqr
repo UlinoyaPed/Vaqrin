@@ -422,7 +422,7 @@ func scaledExpComponent<T: Copyable>(exponent: T, factor: T, scale: T) T {
     scale * factor
 }
 
-pub class Complex<T> {
+pub class Complex<T: Copyable> {
     pub var re: T;
     pub var im: T;
     func init(real: T, imag: T) : re(real), im(imag) {}
@@ -501,7 +501,7 @@ pub class Complex<T> {
     pub const func pow(other: Self) Self { (other.mul(log())).exp() }
 }
 
-pub class Interval<T> {
+pub class Interval<T: Copyable> {
     pub var low: T;
     pub var high: T;
     func init(lower: T, upper: T) : low(lower), high(upper) {}
@@ -530,20 +530,18 @@ pub class Interval<T> {
         Interval<T>(low - other.high, high - other.low)
     }
     pub const func mul(other: *const Self) !Self {
-        var a = low * other.low;
-        var b = low * other.high;
-        var c = high * other.low;
-        var d = high * other.high;
-        if isNan<f64>(a) || isNan<f64>(b) || isNan(c) || isNan(d) { return MathError.Domain; }
-        var lower = minNum(minNum(a, b), minNum(c, d));
-        var upper = maxNum(maxNum(a, b), maxNum(c, d));
-        Interval<T>(lower, upper)
+        Self.enclose(low * other.low, low * other.high, high * other.low, high * other.high)
     }
     pub const func div(other: *const Self) !Self {
         if other.containsZero() { return MathError.Pole; }
-        var a = T(1) / other.low;
-        var b = T(1) / other.high;
-        var reciprocal = Interval<T>(if a < b { a } else { b }, if a > b { a } else { b });
-        mul(raw reciprocal)
+        // Dividing the endpoints directly avoids overflowing a reciprocal
+        // when both intervals have small finite magnitudes.
+        Self.enclose(low / other.low, low / other.high, high / other.low, high / other.high)
+    }
+    static func enclose(a: T, b: T, c: T, d: T) !Self {
+        if isNan(a) || isNan(b) || isNan(c) || isNan(d) { return MathError.Domain; }
+        var lower = minNum<T>(minNum<T>(a, b), minNum<T>(c, d));
+        var upper = maxNum<T>(maxNum<T>(a, b), maxNum<T>(c, d));
+        Interval<T>(lower, upper)
     }
 }

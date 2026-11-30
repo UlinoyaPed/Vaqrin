@@ -541,6 +541,33 @@ class StandardLibraryAcceptance(CompilerCase):
         diagnostic = self.process(VAQC, "check", invalid, good=False).stderr
         self.assertIn(b"invalid explicit conversion", diagnostic)
 
+    def test_interval_products_and_quotients_for_both_float_widths(self):
+        self.hosted("""
+            import (math, result)
+            func exercise<T: Copyable>(tiny: T) !void {
+                var left = math.Interval<T>.new(T(-2), T(3))!;
+                var right = math.Interval<T>.new(T(-4), T(5))!;
+                var product = left.mul(raw right)!;
+                io.println(product.low == T(-12) && product.high == T(15))!;
+                var narrow = math.Interval<T>.new(tiny, tiny * T(2))!;
+                var quotient = narrow.div(raw narrow)!;
+                io.println(quotient.low == T(0.5) && quotient.high == T(2))!;
+                var negative = math.Interval<T>.new(T(-2), T(-1))!;
+                var negativeQuotient = left.div(raw negative)!;
+                io.println(negativeQuotient.low == T(-3) && negativeQuotient.high == T(2))!;
+                var singular = narrow.div(raw right);
+                io.println(result.errorOf(raw singular).unwrap() == math.MathError.Pole)!;
+                var zero = math.Interval<T>.new(T(0), T(0))!;
+                var infinity = math.Interval<T>.new(math.inf<T>(), math.inf<T>())!;
+                var invalid = zero.mul(raw infinity);
+                io.println(result.errorOf(raw invalid).unwrap() == math.MathError.Domain)!;
+            }
+            func main() !void {
+                exercise<f32>(1.0e-40)!;
+                exercise<f64>(1.0e-310)!;
+            }
+        """, "true\n" * 10)
+
     def test_complex_log_and_exp_preserve_representable_components(self):
         self.hosted(r"""
             import (math)

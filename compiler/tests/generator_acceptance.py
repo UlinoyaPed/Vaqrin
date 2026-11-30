@@ -475,6 +475,33 @@ class Generators(CompilerCase):
             }
         """, "3\n8\n10\n99\n0\n30\n77\n3\n", "io, iter")
 
+    def test_collect_owned_releases_partial_results_on_error(self):
+        self.both(RESOURCE + """
+            error Failure { Rejected }
+            generator good() !Resource {
+                yield Resource(1);
+                yield Resource(2);
+            }
+            generator bad() !Resource {
+                defer { out(90); }
+                yield Resource(3);
+                yield Failure.Rejected;
+                out(999);
+            }
+            func main() !void {
+                {
+                    var source = good();
+                    var items = result.collectOwned<Resource>(move(source))!;
+                    if items.len() != 2 { panic("collection lost an element"); }
+                    out(80);
+                }
+                var rejected = result.collectOwned<Resource>(bad());
+                if result.errorOf(raw rejected).unwrap() != Failure.Rejected {
+                    panic("collection lost the iterator error");
+                }
+            }
+        """, "101\n102\n80\n2\n1\n103\n90\n3\n", "io, result")
+
     def test_owned_from_fn_and_zip_mixed_source(self):
         self.both(RESOURCE + """
             generator values() i64 { yield 5; yield 6; }

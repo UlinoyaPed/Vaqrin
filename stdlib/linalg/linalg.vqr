@@ -17,13 +17,13 @@ func dotSlices<T>(a: in []const T, b: in []const T) !T {
     sum
 }
 
-pub func norm2<T>(values: in []const T) T {
+pub func norm2<T: Copyable>(values: in []const T) T {
     var total = T(0);
     for value in values { total = math.hypot<T>(total, value); }
     total
 }
 
-pub func normInf<T>(values: in []const T) T {
+pub func normInf<T: Copyable>(values: in []const T) T {
     var largest = T(0);
     for value in values {
         var magnitude = math.abs<T>(value);
@@ -33,14 +33,14 @@ pub func normInf<T>(values: in []const T) T {
     largest
 }
 
-pub func distance<T>(a: in []const T, b: in []const T) !T {
+pub func distance<T: Copyable>(a: in []const T, b: in []const T) !T {
     if a.len() != b.len() { return LinalgError.ShapeMismatch; }
     var total = T(0);
     for i in usize(0)..a.len() { total = math.hypot<T>(total, a[i] - b[i]); }
     total
 }
 
-pub func normalize<T>(values: []T) !void {
+pub func normalize<T: Copyable>(values: []T) !void {
     var scale = normInf<T>(values);
     if !math.isFinite<T>(scale) { return LinalgError.NonFinite; }
     if scale == T(0) { return LinalgError.ZeroNorm; }

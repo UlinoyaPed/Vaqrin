@@ -4,9 +4,9 @@ import (meta)
 pub error MmioError { OutsideRegion, Misaligned, AddressOverflow }
 
 pub unsafe func volatileLoad<T>(ptr: *const T) T { unsafe { __vqr_mmio_load(ptr) } }
-pub unsafe func volatileStore<T>(ptr: *T, value: T) void { unsafe { __vqr_mmio_store(ptr, value); } }
+pub unsafe func volatileStore<T: Copyable>(ptr: *T, value: T) void { unsafe { __vqr_mmio_store(ptr, value); } }
 
-pub unsafe func volatileUpdate<T: Movable, F: Movable>(ptr: *T, transform: F) void {
+pub unsafe func volatileUpdate<T: Copyable + Movable, F: Copyable + Movable>(ptr: *T, transform: F) void {
     unsafe {
         var value = volatileLoad<T>(ptr);
         volatileStore<T>(ptr, transform(move(value)));
@@ -22,24 +22,24 @@ pub func compilerBarrier() void { __vqr_mmio_compiler_barrier(); }
 pub func memoryBarrier() void { __vqr_mmio_memory_barrier(); }
 pub func instructionBarrier() void { __vqr_mmio_instruction_barrier(); }
 
-pub class Volatile<T> {
+pub class Volatile<T: Copyable + Movable> {
     var location: *T;
     func init(location: *T) : location(location) {}
     pub static func new(ptr: *T) Self { Volatile<T>(ptr) }
     pub unsafe const func load() T { unsafe { volatileLoad<T>(location) } }
     pub unsafe func store(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe func update<F: Movable>(transform: F) void {
+    pub unsafe func update<F: Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 }
 
-pub class Register<T: Movable> {
+pub class Register<T: Copyable + Movable> {
     var location: *T;
     func init(ptr: *T) : location(ptr) {}
     pub static func new(ptr: *T) Self { Register<T>(ptr) }
     pub unsafe const func read() T { unsafe { volatileLoad<T>(location) } }
     pub unsafe func write(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe func modify<F: Movable>(transform: F) void {
+    pub unsafe func modify<F: Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 
@@ -68,7 +68,7 @@ pub class MmioRegion {
 
     pub const func contains(address: usize) bool { address >= start && address - start < size }
 
-    pub unsafe const func registerAt<T: Movable>(offset: usize) !Register<T> {
+    pub unsafe const func registerAt<T: Copyable + Movable>(offset: usize) !Register<T> {
         if offset >= size || meta.sizeOf<T>() > size - offset { return MmioError.OutsideRegion; }
         if offset > ~usize(0) - start { return MmioError.AddressOverflow; }
         var address = start + offset;

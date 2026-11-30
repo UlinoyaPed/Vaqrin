@@ -73,3 +73,9 @@ pub func collect<T: Movable, I: Copyable + Movable>(values: I) !coll.Vec<T> {
     for item in move(values) { out.push(move(item)!)!; }
     move(out)
 }
+
+pub func collectOwned<T: Movable, I: Movable>(values: move I) !coll.Vec<T> {
+    var out = coll.Vec<T>();
+    for item in move(values) { out.push(move(item)!)!; }
+    move(out)
+}

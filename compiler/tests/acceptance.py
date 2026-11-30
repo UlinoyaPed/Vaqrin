@@ -1802,6 +1802,7 @@ class Acceptance(CompilerCase):
         packages = sorted({source.parent.name for source in (REPOSITORY / "stdlib").glob("*/*.vqr")})
         program = self.source("packages.vqr", "import (" + ", ".join(packages) + ")\nfunc f() void {}")
         self.process(VAQC, "check", program)
+        self.process(VAQC, "check", "--audit-generic-copy", program)
 
     def test_persistent_standard_library_syntax_cache(self):
         source = self.source("run.vqr", "import (fixture)\nfunc main() i32 { fixture.value() }\n")

@@ -1,7 +1,7 @@
 package compress
 import (coll)
 
-pub error CompressError { InvalidData, OutputLimit, OutOfMemory }
+pub error CompressError { InvalidData, OutputLimit, OutOfMemory, InvalidOptions, ExpansionLimit }
 pub enum Format { Gzip, Zlib, Deflate, RawDeflate }
 pub enum Level { NoCompression, Fast, Default, Best }
 

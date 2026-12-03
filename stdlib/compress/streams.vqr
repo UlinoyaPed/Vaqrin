@@ -1,9 +1,10 @@
 package compress
-import (io, mem)
+import (coll, io, mem)
 
 extern "C" func __vqr_gzip_stream_open(encode: i32, format: i32, level: i32) usize;
 extern "C" func __vqr_gzip_stream_step(handle: usize, mode: i32, input: *const u8, length: usize,
     output: *u8, capacity: usize, consumed: *usize, produced: *usize) i32;
+extern "C" func __vqr_gzip_stream_reset_decoder(handle: usize) i32;
 extern "C" func __vqr_gzip_stream_free(handle: usize) void;
 
 class StreamState {
@@ -23,6 +24,12 @@ class StreamState {
             output.len(), raw consumed, raw produced) };
         if status < 0 { close(); return CompressError.InvalidData; }
         (consumed, produced, status == 1)
+    }
+    pub func resetDecoder() !void {
+        if unsafe { __vqr_gzip_stream_reset_decoder(handle) } == 0 {
+            close();
+            return CompressError.InvalidData;
+        }
     }
     pub func close() void {
         unsafe { __vqr_gzip_stream_free(handle); }
@@ -103,6 +110,14 @@ pub class Compressor {
 
 }
 
+pub class DecodeOptions {
+    pub var maxOutputBytes: usize;
+    pub var maxExpansion: ?usize;
+    pub var concatenateGzip: bool;
+    pub func init(limit: usize)
+        : maxOutputBytes(limit), maxExpansion(null), concatenateGzip(false) {}
+}
+
 pub class Decompressor {
     #copy: disabled
     #implements: io.Reader, io.Closer
@@ -112,34 +127,96 @@ pub class Decompressor {
     var first: usize;
     var last: usize;
     var available: usize;
+    var ratio: ?usize;
+    var memberInput: u128;
+    var memberOutput: u128;
+    var concatenateGzip: bool;
+    var atBoundary: bool;
     var exhausted: bool;
     var closed: bool;
-    pub func init(reader: *io.Reader, format: Format, limit: usize) !void
+    pub func init(reader: *io.Reader, format: Format, limit: usize)
+        !void : self(reader, format, DecodeOptions(limit)) {}
+    pub func init(reader: *io.Reader, format: Format, options: DecodeOptions) !void
         : stream(StreamState(0, format, Level.Default)!), reader(reader), input(mem.zeroedBytes<8192>()),
-          first(0), last(0), available(limit), exhausted(false), closed(false) {}
+          first(0), last(0), available(options.maxOutputBytes), ratio(options.maxExpansion),
+          memberInput(0), memberOutput(0), concatenateGzip(options.concatenateGzip),
+          atBoundary(false), exhausted(false), closed(false) {
+        if (ratio ?? usize(1)) == 0 || (concatenateGzip && format != Format.Gzip) {
+            return CompressError.InvalidOptions;
+        }
+    }
+
+    func refill() !bool {
+        var storage: []u8 = input[:];
+        var count = reader.read(storage)!;
+        if count > storage.len() { close()!; return io.IoError.InvalidCount; }
+        first = 0;
+        last = count;
+        count != 0
+    }
+
+    func nextMember() !bool {
+        if !concatenateGzip || (first == last && !refill()!) {
+            exhausted = true;
+            return false;
+        }
+        stream.resetDecoder()!;
+        atBoundary = false;
+        memberInput = 0;
+        memberOutput = 0;
+        true
+    }
+
     pub func read(dst: []u8) !usize {
         if closed { return io.IoError.Closed; }
         if exhausted || dst.len() == 0 { return 0; }
         for {
+            if atBoundary && !nextMember()! { return 0; }
             var extra = [1]u8{0};
             var count = if dst.len() < available { dst.len() } else { available };
             var output = if count == 0 { extra[:] } else { dst[0..count] };
             var compressed: []const u8 = input[first..last];
-            consumed, produced, ended := stream.step(0i32, compressed, output)!;
+            consumed, produced, ended := stream.step(0i32, compressed, output) catch (reason) {
+                close()!;
+                return reason;
+            };
             first += consumed;
             if produced > available { close()!; return CompressError.OutputLimit; }
-            available -= produced;
-            exhausted = ended;
-            if produced != 0 || ended { return produced; }
-            if first == last {
-                var storage: []u8 = input[:];
-                last = reader.read(storage)!;
-                first = 0;
-                if last == 0 { close()!; return CompressError.InvalidData; }
-                if last > 8192 { close()!; return io.IoError.InvalidCount; }
+            if ratio != null {
+                memberInput += u128(consumed);
+                memberOutput += u128(produced);
+                var maximum = u128(ratio.unwrap());
+                var required = memberOutput / maximum + (if memberOutput % maximum == 0 { 0u128 } else { 1u128 });
+                if required > memberInput { close()!; return CompressError.ExpansionLimit; }
             }
-            else if consumed == 0 { close()!; return CompressError.InvalidData; }
+            available -= produced;
+            atBoundary = ended;
+            if produced != 0 { return produced; }
+            if !ended {
+                if first == last {
+                    if !refill()! { close()!; return CompressError.InvalidData; }
+                } else if consumed == 0 {
+                    close()!;
+                    return CompressError.InvalidData;
+                }
+            }
         }
     }
+
+    // The view is valid until the next mutation or destruction. Available
+    // only after the single-member decoder has reached the member boundary.
+    pub const func bufferedTail() []const u8 {
+        if !atBoundary || concatenateGzip { return input[0..0]; }
+        input[first..last]
+    }
+
     pub func close() !void { stream.close(); closed = true; }
+}
+
+pub func gunzipMembers(data: []const u8, limit: usize) !coll.Vec<u8> {
+    var reader = io.MemoryReader(data);
+    var options = DecodeOptions(limit);
+    options.concatenateGzip = true;
+    var decoder = Decompressor(raw reader, Format.Gzip, options)!;
+    io.readToEnd(raw decoder, limit)
 }

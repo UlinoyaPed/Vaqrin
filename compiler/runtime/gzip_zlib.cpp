@@ -121,6 +121,11 @@ extern "C" int32_t __vqr_gzip_stream_step(uintptr_t handle, int32_t mode,
     return -1;
 }
 
+extern "C" int32_t __vqr_gzip_stream_reset_decoder(uintptr_t handle) {
+    auto *state = reinterpret_cast<CompressionStream *>(handle);
+    return state && !state->encode && inflateReset(&state->stream) == Z_OK;
+}
+
 extern "C" void __vqr_gzip_stream_free(uintptr_t handle) {
     auto *state = reinterpret_cast<CompressionStream *>(handle);
     if (!state) return;

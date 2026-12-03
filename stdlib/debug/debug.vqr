@@ -1,5 +1,5 @@
 package debug
-import (coll, core, fmt, io, meta)
+import (coll, core, ffi, fmt, io, meta, text)
 
 pub class SourceLocation {
     pub var file: str;
@@ -30,36 +30,94 @@ pub func typeName<T>() str { meta.typeName<T>() }
 pub error DebugError { BacktraceUnavailable }
 pub class StackFrame { pub var address: usize; }
 extern "C" func backtrace(frames: *usize, capacity: c_int) c_int;
+extern "C" func backtrace_symbols(frames: *const usize, count: c_int) usize;
+extern "C" func RtlCaptureStackBackTrace(skip: u32, count: u32, frames: *usize, hash: *u32) u16;
+extern "C" func strlen(value: *const c_char) usize;
+
+class TraceBackend {
+    comptime if __vqr_host_supports_io() {
+        pub static func capture(buffer: []usize) !usize {
+            var count = unsafe { backtrace(raw buffer[0], i32(buffer.len())!) };
+            if count <= 0 { return DebugError.BacktraceUnavailable; }
+            usize(count)!
+        }
+        pub static func describe(addresses: []const usize, out: *coll.Vec<string>) !bool {
+            var address = unsafe { backtrace_symbols(raw addresses[0], i32(addresses.len())!) };
+            if address == 0 { return false; }
+            defer { unsafe { __vqr_free<u8>(ptrFromInt<*u8>(address)); } }
+            var table = unsafe { ptrFromInt<**const c_char>(address) };
+            for index in usize(0)..addresses.len() {
+                var pointer = unsafe { *table.offset(index) };
+                var length = unsafe { strlen(pointer) };
+                var view = unsafe { ffi.cStr(pointer, length + 1)! };
+                var value = view.toString() catch (reason) {
+                    if reason != text.Utf8Error.InvalidUtf8 { return reason; }
+                    addressText(addresses[index])!
+                };
+                out.push(value)!;
+            }
+            true
+        }
+    } else {
+        comptime if __vqr_host_is_windows() {
+            pub static func capture(buffer: []usize) !usize {
+                var hash: u32 = 0;
+                var count = unsafe { RtlCaptureStackBackTrace(0, u32(buffer.len())!, raw buffer[0], raw hash) };
+                if count == 0 { return DebugError.BacktraceUnavailable; }
+                usize(count)
+            }
+        } else {
+            pub static func capture(buffer: []usize) !usize { DebugError.BacktraceUnavailable }
+        }
+        pub static func describe(addresses: []const usize, out: *coll.Vec<string>) !bool { false }
+    }
+}
+
+func addressText(address: usize) !string {
+    var word: u64 = u64(address);
+    var digits = fmt.formatUint(word, 16u8)!;
+    var builder = text.StringBuilder();
+    builder.append("0x")!;
+    builder.append(digits)!;
+    builder.build()
+}
 
 pub class Backtrace {
     var captured: coll.Vec<StackFrame>;
     func init(frames: move coll.Vec<StackFrame>) : captured(move(frames)) {}
 
-    comptime if __vqr_host_supports_io() {
-        pub static func capture() !Self {
-            var addresses = [64]usize{
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            };
-            var count = unsafe { backtrace(raw addresses[0], 64) };
-            if count <= 0 || count > 64 { return DebugError.BacktraceUnavailable; }
-            var frames = coll.Vec<StackFrame>.withCapacity(usize(count)!)!;
-            for index in usize(0)..usize(count)! { frames.push(StackFrame{address: addresses[index]})!; }
-            Backtrace(move(frames))
-        }
-    } else {
-        pub static func capture() !Self { DebugError.BacktraceUnavailable }
+    pub static func capture() !Self {
+        var addresses = [64]usize{
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        };
+        var count = TraceBackend.capture(addresses[:])!;
+        if count > addresses.len() { return DebugError.BacktraceUnavailable; }
+        var frames = coll.Vec<StackFrame>.withCapacity(count)!;
+        for index in usize(0)..count { frames.push(StackFrame{address: addresses[index]})!; }
+        Backtrace(move(frames))
     }
 
     pub const func frames() []const StackFrame { captured.asConstSlice() }
 
+    // Hosted symbolic descriptions are independent of the captured stack.
+    // A frame without a valid description still has a hexadecimal address.
+    pub const func symbolize() !coll.Vec<string> {
+        var result = coll.Vec<string>.withCapacity(captured.len())!;
+        if captured.len() == 0 { return move(result); }
+        var addresses = coll.Vec<usize>.withCapacity(captured.len())!;
+        for frame in captured.iter() { addresses.push(frame.address)!; }
+        if TraceBackend.describe(addresses.asConstSlice(), raw result)! { return move(result); }
+        for address in addresses.iter() { result.push(addressText(address)!)!; }
+        move(result)
+    }
+
     pub const func format(writer: *io.Writer) !void {
-        for frame in captured.iter() {
-            var address = fmt.formatUint(u64(frame.address), 16u8)!;
-            io.writeAll(writer, "0x".asBytes())!;
-            io.writeAll(writer, address.asBytes())!;
+        var descriptions = symbolize()!;
+        for description in descriptions.iter() {
+            io.writeAll(writer, description.asBytes())!;
             io.writeAll(writer, "\n".asBytes())!;
         }
     }

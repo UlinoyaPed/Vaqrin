@@ -26,6 +26,11 @@ func chunkWidth(length: usize, count: usize, index: usize) usize {
     length / count + (if index < length % count { usize(1) } else { usize(0) })
 }
 
+func chunkStart(length: usize, count: usize, index: usize) usize {
+    var extra = length % count;
+    index * (length / count) + (if index < extra { index } else { extra })
+}
+
 // A dynamic worker claims one minimum-sized chunk. Guided workers take
 // a fraction of the remaining indices, bounded below by minimumChunk.
 func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
@@ -163,8 +168,7 @@ pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
     var target = __vqr_pointer_address(partial.getMutPtr(0).unwrap());
     var size = input.len();
     var compute = [source, target, size, count, identity, fold](chunk: usize) !void => {
-        var extra = size % count;
-        var left = chunk * (size / count) + (if chunk < extra { chunk } else { extra });
+        var left = chunkStart(size, count, chunk);
         var right = left + chunkWidth(size, count, chunk);
         var result = identity;
         for index in left..right {

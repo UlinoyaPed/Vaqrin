@@ -1,0 +1,72 @@
+package testing
+import (binary, coll, convert, core, random)
+
+pub class F {
+    #copy: disabled
+    var corpus: coll.Vec<coll.Vec<u8>>;
+    var initialSeed: u64;
+    var limit: usize;
+
+    pub func init(seed: u64, maxInputBytes: usize)
+        : corpus(coll.Vec<coll.Vec<u8>>()), initialSeed(seed), limit(maxInputBytes) {}
+
+    pub const func seed() u64 { initialSeed }
+    pub func addBytes(value: []const u8) !void {
+        if value.len() > limit { return TestError.FuzzInputLimit; }
+        corpus.push(coll.Vec<u8>.fromSlice(value)!)
+    }
+
+    pub func addInt(value: i64) !void {
+        var encoded = [8]u8{0, 0, 0, 0, 0, 0, 0, 0};
+        binary.writeU64(encoded[:], convert.bitCast<u64>(value), binary.Endian.Little)!;
+        addBytes(encoded[:])
+    }
+
+    // Corpus entries are checked in insertion order. Each subsequent
+    // mutation has a deterministic ordinal for the seed and corpus.
+    pub const func findFailure<P>(trials: usize, predicate: mut P)
+                                 core.ResultOptional<Counterexample<coll.Vec<u8>>> {
+        var rng = random.Pcg64.seed(initialSeed);
+        for index in usize(0)..trials {
+            var input = coll.Vec<u8>();
+            if index < corpus.len() { input = corpus.getPtr(index).unwrap().clone()!; }
+            else {
+                if corpus.len() != 0 {
+                    var entry = chooseIndex(raw rng, corpus.len());
+                    input = corpus.getPtr(entry).unwrap().clone()!;
+                }
+                mutate(raw input, raw rng)!;
+            }
+            if !predicate(input.asConstSlice())! {
+                return some(Counterexample<coll.Vec<u8>>{seed: initialSeed, iteration: index, value: move(input)});
+            }
+        }
+        null
+    }
+
+    pub const func fuzz<P>(trials: usize, predicate: mut P) !void {
+        var failure = findFailure(trials, predicate)!;
+        if failure != null { return TestError.FuzzFailed; }
+    }
+
+    const func mutate(input: *coll.Vec<u8>, rng: *random.Pcg64) !void {
+        if limit == 0 { return; }
+        var count = input.len();
+        var kind = rng.nextU32() % 3;
+        if count == 0 || (kind == 0 && count < limit) {
+            var value = u8(rng.nextU32() & 255)!;
+            input.insert(chooseIndex(rng, count + 1), value)!;
+        } else {
+            var index = chooseIndex(rng, count);
+            if kind == 1 { input.remove(index); }
+            else {
+                var byte = input.atMut(index);
+                unsafe { *byte = *byte ^ (u8(1) << (rng.nextU32() & 7)); }
+            }
+        }
+    }
+}
+
+func chooseIndex(rng: *random.Pcg64, count: usize) usize {
+    convert.truncBits<usize, u128>(u128(rng.nextU64() % u64(count)))
+}

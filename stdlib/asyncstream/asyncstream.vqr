@@ -1,5 +1,5 @@
 package asyncstream
-import (channel, coll, core, meta, task, time)
+import (channel, coll, core, meta, opt, task, time)
 
 pub interface Stream<T: Movable> {
     func next() core.ResultOptional<T>;
@@ -153,6 +153,20 @@ pub func merge<T: Movable + Sendable>(left: move channel.Receiver<T>,
     StreamMerge<T>(move(left), move(right))
 }
 
+class Producer<T: Movable + Sendable, S: Movable + Sendable> {
+    #copy: disabled
+    var source: S;
+    var sender: ?channel.Sender<T>;
+
+    pub func init(pending: mut ?S, sender: channel.Sender<T>)
+        : source(opt.take<S>(pending).unwrap()), sender(some(move(sender))) {}
+
+    pub func run() !void {
+        var tx = opt.take<channel.Sender<T>>(sender).unwrap();
+        toChannel<T>(source, tx)
+    }
+}
+
 // The task owns the source. Existing buffered items are delivered before a
 // producer error, and the first EOF claims the task result.
 pub class StreamBuffer<T: Movable + Sendable> {
@@ -167,12 +181,22 @@ pub class StreamBuffer<T: Movable + Sendable> {
         : receiver(move(receiver)), worker(move(worker)), group(move(group)), ended(false) {}
 
     pub static func start<S: Movable + Sendable>(source: move S, capacity: usize) !Self {
+        var pending: ?S = some(move(source));
+        Self.launch<S>(pending, capacity)
+    }
+
+    pub static func startCopy<S: Copyable + Movable + Sendable>(source: S, capacity: usize) !Self {
+        var pending: ?S = some(move(source));
+        Self.launch<S>(pending, capacity)
+    }
+
+    static func launch<S: Movable + Sendable>(pending: mut ?S, capacity: usize) !Self {
         tx, rx := channel.bounded<T>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
-        var produce = [move(source), move(tx)]() !void => {
-            var upstream = move(source);
-            var sender = move(tx);
-            toChannel<T>(upstream, sender)
+        var input = Producer<T, S>(pending, move(tx));
+        var produce = [move(input)]() !void => {
+            var producer = move(input);
+            producer.run()
         };
         var worker = group.spawnOwned<void>(move(produce))!;
         StreamBuffer<T>(move(rx), move(worker), move(group))
@@ -237,6 +261,12 @@ pub func buffer<T: Movable + Sendable, S: Movable + Sendable>(source: move S, ca
 }
 
 
+pub func bufferCopy<T: Movable + Sendable, S: Copyable + Movable + Sendable>(
+                    source: S, capacity: usize) !StreamBuffer<T> {
+    StreamBuffer<T>.startCopy(move(source), capacity)
+}
+
+
 pub class StreamTimeout<T: Movable + Sendable> {
     #copy: disabled
     #implements: Stream<T>
@@ -254,6 +284,12 @@ pub func timeout<T: Movable + Sendable, S: Movable + Sendable>(
                  source: move S, delay: time.Duration) !StreamTimeout<T> {
     StreamTimeout<T>(buffer<T>(move(source), 0)!, delay)
 }
+
+pub func timeoutCopy<T: Movable + Sendable, S: Copyable + Movable + Sendable>(
+                     source: S, delay: time.Duration) !StreamTimeout<T> {
+    StreamTimeout<T>(bufferCopy<T>(move(source), 0)!, delay)
+}
+
 
 pub class MergedStreams<T: Movable + Sendable> {
     #copy: disabled

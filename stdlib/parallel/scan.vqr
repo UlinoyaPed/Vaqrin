@@ -1,0 +1,54 @@
+package parallel
+import (coll, task)
+
+// Inclusive prefix scan, using a fixed chunk grouping. The operation must
+// be associative. Each pass joins its workers before reading their results.
+pub func parallelScan<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
+                     input: []const T, options: ParallelOptions, operation: F) !coll.Vec<T> {
+    validateOptions(options)!;
+    var output = coll.Vec<T>.fromSlice(input)!;
+    var length = output.len();
+    if length < 2 { return move(output); }
+    var count = chunkCount(length, options);
+    var base = __vqr_pointer_address(output.getMutPtr(0).unwrap());
+    var scheduling = options;
+    scheduling.minimumChunk = 1;
+    var localScan = [base, length, count, operation](index: usize) !void => {
+        var start = chunkStart(length, count, index);
+        var end = chunkStart(length, count, index + 1);
+        var values = unsafe { ptrFromInt<*T>(base) };
+        var running = unsafe { *values.offset(start) };
+        for position in (start + 1)..end {
+            task.checkCancelled()!;
+            running = operation(running, unsafe { *values.offset(position) })!;
+            unsafe { *values.offset(position) = running; }
+        }
+    };
+    parallelFor(0, count, scheduling, localScan)!;
+    if count == 1 { return move(output); }
+
+    var offsets = coll.Vec<T>.withCapacity(count - 1)!;
+    var prefix = output[chunkStart(length, count, 1) - 1];
+    for index in usize(1)..count {
+        offsets.push(prefix)!;
+        if index + 1 < count {
+            var end = chunkStart(length, count, index + 1);
+            prefix = operation(prefix, output[end - 1])!;
+        }
+    }
+    var sums = __vqr_pointer_address(offsets.getPtr(0).unwrap());
+    var carry = [base, sums, length, count, operation](index: usize) !void => {
+        var start = chunkStart(length, count, index);
+        var end = chunkStart(length, count, index + 1);
+        var before = unsafe { *ptrFromInt<*const T>(sums).offset(index - 1) };
+        var values = unsafe { ptrFromInt<*T>(base) };
+        for position in start..end {
+            task.checkCancelled()!;
+            var current = unsafe { values.offset(position) };
+            var adjusted = operation(before, unsafe { *current })!;
+            unsafe { *current = adjusted; }
+        }
+    };
+    parallelFor(1, count, scheduling, carry)!;
+    move(output)
+}

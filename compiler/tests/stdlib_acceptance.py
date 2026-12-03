@@ -72,6 +72,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(exact.value() == -2);
                 var capture = debug.Backtrace.capture()!;
                 debug.assert(capture.frames().len() > 0);
+                var descriptions = capture.symbolize()!;
+                debug.assert(descriptions.len() == capture.frames().len() && descriptions[0].byteLen() > 0);
+                var traceOutput = io.MemoryWriter();
+                capture.format(raw traceOutput)!;
+                debug.assert(traceOutput.asSlice().len() > 0);
                 ffi.setErrno(81)!;
                 debug.assert(ffi.errno()! == 81);
                 var c = ffi.cString("hello")!;
@@ -318,7 +323,23 @@ class StandardLibraryAcceptance(CompilerCase):
                     null
                 }
             }
+            class CopySource {
+                var available: bool;
+                pub func init() : available(true) {}
+                pub func next() core.ResultOptional<i32> {
+                    if !available { return null; }
+                    available = false;
+                    some(88)
+                }
+            }
             func main() !void {
+                var original = CopySource();
+                var copied = asyncstream.bufferCopy<i32>(original, 0)!;
+                var copyTimed = asyncstream.timeoutCopy<i32>(original, time.Duration.fromSeconds(1))!;
+                debug.assert(copied.next()!.unwrap() == 88 && original.next()!.unwrap() == 88);
+                debug.assert(copyTimed.next()!.unwrap() == 88);
+                copied.close()!;
+                copyTimed.close()!;
                 slow, receiver := channel.bounded<i32>(1)!;
                 var input = asyncstream.fromChannel<i32>(move(receiver));
                 var timed = asyncstream.timeout<i32>(move(input), time.Duration.fromMillis(50))!;
@@ -362,6 +383,64 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(combined.numerator() == 3 && combined.denominator() == 2);
                 debug.assert(units.dimensionOf<units.Ampere>().current == 1);
                 debug.assert(units.prefixRatio(units.Prefix.Micro)!.denominator() == 1000000);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_parallel_stable_sort_and_scan(self):
+        self.hosted("""
+            import (debug, parallel)
+            class Item {
+                #copy: disabled
+                pub var key: i32;
+                pub var order: usize;
+            }
+            func less(left, right: *const Item) bool { left.key < right.key }
+            func sum(left: i32, right: i32) !i32 { left + right }
+            func main() !void {
+                var options = parallel.ParallelOptions();
+                options.maximumTasks = 5;
+                options.schedule = parallel.Schedule.Guided;
+                var items = [9]Item{
+                    Item{key: 2, order: 0}, Item{key: 1, order: 1}, Item{key: 3, order: 2},
+                    Item{key: 1, order: 3}, Item{key: 3, order: 4}, Item{key: 2, order: 5},
+                    Item{key: 1, order: 6}, Item{key: 1, order: 7}, Item{key: 3, order: 8},
+                };
+                unsafe { parallel.parallelStableSort<Item>(items[:], options, less)!; }
+                var expected = [9]usize{1, 3, 6, 7, 0, 5, 2, 4, 8};
+                for i in usize(0)..items.len() { debug.assert(items[i].order == expected[i]); }
+                var numbers = [9]i32{1, 2, -3, 4, 5, -6, 7, 8, -9};
+                var prefix = parallel.parallelScan<i32>(numbers[:], options, sum)!;
+                var total: i32 = 0;
+                for i in usize(0)..numbers.len() {
+                    total += numbers[i];
+                    debug.assert(prefix[i] == total);
+                }
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_testing_fuzz_reproduces_owned_failure(self):
+        self.hosted("""
+            import (debug, result, testing)
+            func intact(value: []const u8) !bool {
+                value.len() == 1 && value[0] == 42
+            }
+            func main() !void {
+                var runner = testing.F(1234, 4);
+                var initial = [1]u8{42};
+                runner.addBytes(initial[:])!;
+                var oversized = runner.addInt(200);
+                debug.assert(result.errorOf(raw oversized).unwrap() == testing.TestError.FuzzInputLimit);
+                var predicate = intact;
+                var first = runner.findFailure(2, predicate)!.unwrap();
+                var again = runner.findFailure(2, predicate)!.unwrap();
+                debug.assert(first.seed == 1234 && first.iteration == 1);
+                debug.assert(first.value.len() == again.value.len());
+                for i in usize(0)..first.value.len() { debug.assert(first.value[i] == again.value[i]); }
+                debug.assert(!intact(first.value.asConstSlice())!);
+                var failed = runner.fuzz(2, predicate);
+                debug.assert(result.errorOf(raw failed).unwrap() == testing.TestError.FuzzFailed);
                 io.println("ok")!;
             }
         """, "ok\n")

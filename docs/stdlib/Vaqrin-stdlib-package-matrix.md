@@ -17,7 +17,7 @@
 | `num` | 6 | 31 | 26 | 0 | 部分实现，已运行代表用例 | 定宽整数检查与 Euclidean 除法、BigUint、BigInt、Rational；完整除法和跨位宽属性测试待补 | `bits`, `cmp`, `coll`, `convert`, `core`, `meta`, `text` |
 | `coll` | 65 | 510 | 34 | 26 | 部分实现，已运行代表用例 | 顺序容器、堆、哈希表和 B 树。含线性消费 Vec 游标、惰性 Map 视图、Entry、Drain/Splice 与 B 树范围游标 | `core`, `hash`, `iter`, `mem`, `meta` |
 | `iter` | 43 | 103 | 63 | 0 | 部分实现，已运行代表用例 | 切片、同步生成器和常用惰性适配器。拥有型入口可消费生成器和其他不可复制游标 | `core`, `meta` |
-| `algo` | 0 | 0 | 96 | 0 | 部分实现，已运行代表用例 | 查找、排序、堆及切片操作，含稳定排序、稳定分区和分界二分。其余序列算法待补 | `cmp`, `core` |
+| `algo` | 0 | 0 | 96 | 0 | 部分实现，已运行代表用例 | 查找、排序、堆及切片操作，含稳定排序、相邻有序段归并、稳定分区和分界二分。其余序列算法待补 | `cmp`, `core` |
 | `bytes` | 5 | 37 | 21 | 0 | 部分实现，已运行代表用例 | 字节查找、切分、模式和缓冲，完整变换与池化待补 | `algo`, `cmp`, `coll`, `core`, `mem` |
 | `text` | 7 | 31 | 50 | 0 | 部分实现，已运行代表用例 | UTF-8 所有权、标量与构建器，字素、全文规范化和完整文本操作待补 | `coll` |
 | `unicode` | 8 | 8 | 28 | 0 | 部分实现，已运行代表用例 | Unicode 17 属性、四种规范化和字素簇。通过官方规范化和字素边界向量验收，含分段流式规范化 | `coll`, `convert`, `core`, `text` |
@@ -48,10 +48,10 @@
 | `thread` | 6 | 24 | 13 | 0 | 部分实现，已运行代表用例 | GNU/Linux、macOS 和 Windows MSVC 的原生线程、停止、join 与睡眠 | `atomic`, `core`, `opt`, `time` |
 | `task` | 11 | 47 | 15 | 0 | 部分实现，已运行代表用例 | 任务组、结果领取、计时与取消，任务上下文、阻塞适配和完整调度 API 待补 | `core`, `io`, `opt`, `reactor`, `result`, `time` |
 | `channel` | 12 | 38 | 9 | 0 | 部分实现，已运行代表用例 | MPSC 缓冲、rendezvous、轻量任务挂起、取消、超时和 select。Broadcast 与 Watch 待补 | `atomic`, `coll`, `core`, `mem`, `meta`, `num`, `opt`, `sync`, `time` |
-| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约及最低索引查询。并行排序和前缀扫描待补 | `atomic`, `coll`, `core`, `task` |
+| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序。并行迭代器适配待补 | `algo`, `atomic`, `coll`, `core`, `task` |
 | `errors` | 6 | 26 | 10 | 0 | 部分实现，已运行代表用例 | 错误身份、上下文、原因链与多错误聚合；错误名称反射与序列化待补 | `coll`, `core`, `io`, `log`, `text` |
-| `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式判断、trap、断点和 GNU/Linux、macOS 地址栈回溯。源码位置、符号化和 panic 钩子待补 | `coll`, `core`, `fmt`, `io`, `meta` |
-| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、只读快照比较。模糊测试执行器和并行清单待补 | `bytes`, `coll`, `core`, `fs`, `io`, `random`, `text`, `time` |
+| `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址。源码位置和 panic 钩子待补 | `coll`, `core`, `ffi`, `fmt`, `io`, `meta`, `text` |
+| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。并行清单及故障进程隔离待补 | `binary`, `bytes`, `coll`, `convert`, `core`, `fs`, `io`, `random`, `text`, `time` |
 | `serde` | 6 | 16 | 4 | 0 | 部分实现，已运行代表用例 | 显式序列化协议、Codec、JSON/TOML 适配及记录类派生。其余编码后端待补 | `coll`, `convert`, `core`, `fmt`, `opt`, `parse`, `text` |
 | `cbor` | — | — | — | 0 | 部分实现，已运行代表用例 | 二进制 serde Codec，含有界解码、定长或不定长容器和文本键 | `binary`, `coll`, `convert`, `core`, `fmt`, `parse`, `serde`, `text` |
 | `csv` | 3 | 10 | 4 | 0 | 部分实现，已运行代表用例 | 带引号换行、双引号、可选表头及 Reader/Writer；更大方言组合待验 | `coll`, `core`, `io`, `text` |
@@ -64,7 +64,7 @@
 | `http2` | — | — | — | 0 | 部分实现，已运行代表用例 | nghttp2 支持的连接、帧、HPACK、流、窗口和退出事件。TLS ALPN 与显式 h2c | `binary`, `bytes`, `coll`, `core`, `io`, `mem`, `text`, `tls` |
 | `grpc` | — | — | — | 0 | 部分实现，已运行代表用例 | 四种 RPC、元数据、状态、消息帧、Deadline 和取消。生成客户端与服务端适配器，支持 gzip 和客户端交错调用。一元和流式服务端 handler 可并发调度，流式发送支持 HTTP/2 背压。生成器提供同步和并发服务端适配器，并发连接支持 GOAWAY 和限时排空 | `binary`, `bytes`, `channel`, `cmp`, `coll`, `core`, `encoding`, `fmt`, `http2`, `io`, `mem`, `net`, `opt`, `parse`, `protobuf`, `reactor`, `task`, `text`, `time`, `tls`, `url` |
 | `context` | 3 | 12 | 5 | 0 | 部分实现，已运行代表用例 | 父级取消传播、最早截止时间、跨线程取消和 GNU/Linux 任务检查。类型化元数据及唤醒待补 | `atomic`, `cmp`, `mem`, `task`, `time` |
-| `asyncstream` | 5 | 10 | 9 | 0 | 部分实现，已运行代表用例 | 通道适配、映射、过滤、截取、GNU/Linux 上任意可移动且不可复制的上游公平合并和限时等候。支持有界预取，计时器不取消上游 | `channel`, `coll`, `core`, `meta`, `task`, `time` |
+| `asyncstream` | 5 | 10 | 9 | 0 | 部分实现，已运行代表用例 | 通道适配、映射、过滤、截取、GNU/Linux 上拥有型上游公平合并和限时等候，支持复制型上游的有界预取与限时等候。计时器不取消上游 | `channel`, `coll`, `core`, `meta`, `opt`, `task`, `time` |
 | `persistent` | 5 | 28 | 0 | 0 | 部分实现，已运行代表用例 | 路径复制的持久向量、可选哈希索引的持久映射和集合、共享快照的迭代和批量编辑。原地批量更新待补 | `bits`, `core`, `mem`, `meta`, `opt` |
 | `ffi` | 12 | 13 | 11 | 0 | 部分实现，已运行代表用例 | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄，Windows 动态库路径使用 UTF-16。C 字符串所有权移交和字段偏移查询待补 | `coll`, `convert`, `core`, `meta`, `text` |
 | `mmio` | 3 | 12 | 8 | 0 | 部分实现，已运行代表用例 | 地址、对齐、volatile 读写和 ARM 屏障，其他架构与通用权限封装待补 | `meta` |

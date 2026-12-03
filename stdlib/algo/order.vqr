@@ -115,6 +115,13 @@ func mergeStable<T: Movable, F>(values: []T, middle: usize, less: *F) void {
     mergeStable<T, F>(values[pivot..values.len()], middle - left, less);
 }
 
+// Merge two already sorted runs that meet at middle. Equal elements retain
+// their original order relative to both runs.
+pub func stableMergeAdjacent<T: Movable, F: Copyable>(values: []T, middle: usize, less: F) void {
+    if middle > values.len() { panic("merge midpoint outside the slice"); }
+    mergeStable<T, F>(values, middle, raw less);
+}
+
 func sortStableRange<T: Movable, F>(values: []T, less: *F) void {
     if values.len() < 2 { return; }
     var middle = values.len() / 2;

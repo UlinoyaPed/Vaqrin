@@ -1,0 +1,59 @@
+package parallel
+import (algo)
+
+func sortChunk<T: Movable, F: Copyable + Movable>(values: []T, stable: bool, less: F) void {
+    if stable { algo.stableSortBy<T>(values, less); }
+    else { algo.sortBy<T>(values, less); }
+}
+
+// Each worker operates on an exclusive subrange. A merge round starts only
+// after all of the previous round's tasks have completed.
+func sortRuns<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+              values: []T, options: ParallelOptions, stable: bool, less: F) !void {
+    validateOptions(options)!;
+    var length = values.len();
+    if length < 2 { return; }
+    var count = chunkCount(length, options);
+    if count == 1 { sortChunk<T>(values, stable, less); return; }
+
+    var base = __vqr_pointer_address(raw values[0]);
+    var scheduling = options;
+    scheduling.minimumChunk = 1;
+    var sort = [base, length, count, stable, less](index: usize) !void => {
+        var start = chunkStart(length, count, index);
+        var width = chunkWidth(length, count, index);
+        var region = unsafe { __vqr_slice<T>(some(ptrFromInt<*T>(base).offset(start)), width) };
+        sortChunk<T>(region, stable, less);
+    };
+    parallelFor(0, count, scheduling, sort)!;
+
+    var width = usize(1);
+    while width < count {
+        var stride = 2 * width;
+        var pairs = (count + width - 1) / stride;
+        var merge = [base, length, count, width, stride, less](index: usize) !void => {
+            var first = index * stride;
+            var start = chunkStart(length, count, first);
+            var middle = chunkStart(length, count, first + width);
+            var last = if first + stride < count { first + stride } else { count };
+            var end = chunkStart(length, count, last);
+            var region = unsafe { __vqr_slice<T>(some(ptrFromInt<*T>(base).offset(start)), end - start) };
+            algo.stableMergeAdjacent<T>(region, middle - start, less);
+        };
+        parallelFor(0, pairs, scheduling, merge)!;
+        width = stride;
+    }
+}
+
+// The slice must remain live and exclusive. The comparator may read only
+// its two elements, must implement strict weak ordering, and must not retain
+// their addresses. The slice stays initialized if task creation fails.
+pub unsafe func parallelSort<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+                            values: []T, options: ParallelOptions, less: F) !void {
+    sortRuns<T>(values, options, false, less)
+}
+
+pub unsafe func parallelStableSort<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+                                  values: []T, options: ParallelOptions, less: F) !void {
+    sortRuns<T>(values, options, true, less)
+}

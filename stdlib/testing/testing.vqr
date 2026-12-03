@@ -143,7 +143,7 @@ pub class BenchmarkResult {
     pub var bytesPerIteration: usize;
 }
 
-pub error TestError { PropertyFailed, SnapshotMismatch }
+pub error TestError { PropertyFailed, SnapshotMismatch, FuzzInputLimit, FuzzFailed }
 
 pub class Property<T: Movable, G: Copyable, P: Copyable> {
     var generate: G;

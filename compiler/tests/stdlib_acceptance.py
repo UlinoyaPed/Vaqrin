@@ -486,6 +486,72 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "ok\n")
 
+    def test_process_deadline_reaps_child_after_output_closes(self):
+        self.hosted("""
+            import (debug, path, process, result, time)
+            func main() !void {
+                var command = process.Command.new(path.fromString("/bin/sleep")!);
+                command.arg("10")!;
+                command.stdout(process.Stdio.Null());
+                command.stderr(process.Stdio.Null());
+                command.newProcessGroup();
+                var child = command.spawn()!;
+                var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
+                var failed = child.waitWithOutputBefore(64, deadline);
+                debug.assert(result.errorOf(raw failed).unwrap() == process.ProcessError.DeadlineExceeded);
+                var status = child.tryWait()!.unwrap();
+                debug.assert(status.signal().unwrap() == 9);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_isolated_runner_continues_after_crash_timeout_and_output_limit(self):
+        self.hosted("""
+            import (debug, testing, time)
+            extern "C" func _exit(status: i32) void;
+            func crash(state: *testing.T) !void { debug.trap(); }
+            func timeout(state: *testing.T) !void { time.sleep(time.Duration.fromSeconds(10)) }
+            func loud(state: *testing.T) !void {
+                for index in 0..100 { io.print("a verbose message")!; }
+            }
+            func fail(state: *testing.T) !void { state.fail("failure details"); }
+            func skip(state: *testing.T) !void { state.skip("skip reason"); }
+            func incomplete(state: *testing.T) !void { unsafe { _exit(0); } }
+            func cleanup() !void { io.println("cleanup") }
+            func pass(state: *testing.T) !void {
+                state.cleanup(cleanup)!;
+                io.println("completed")!;
+            }
+            func ignore(state: *testing.T) !void { debug.trap(); }
+            func main() !void {
+                var suite = testing.Runner();
+                suite.add(testing.TestCase("case/crash", crash)!)!;
+                suite.add(testing.TestCase("excluded", ignore)!)!;
+                suite.add(testing.TestCase("case/timeout", timeout)!)!;
+                suite.add(testing.TestCase("case/loud", loud)!)!;
+                suite.add(testing.TestCase("case/fail", fail)!)!;
+                suite.add(testing.TestCase("case/skip", skip)!)!;
+                suite.add(testing.TestCase("case/incomplete", incomplete)!)!;
+                suite.add(testing.TestCase("case/pass", pass)!)!;
+                if suite.dispatchIsolated()! { return; }
+                suite.filter("case/")!;
+                var options = testing.IsolationOptions();
+                options.timeout = time.Duration.fromMillis(500);
+                options.outputLimit = 256;
+                var reports = suite.runIsolated(options)!;
+                debug.assert(reports.len() == 7);
+                debug.assert(reports[0].status == testing.IsolatedStatus.Crashed);
+                debug.assert(!reports[0].termination().unwrap().success());
+                debug.assert(reports[1].status == testing.IsolatedStatus.TimedOut);
+                debug.assert(reports[2].status == testing.IsolatedStatus.OutputLimit);
+                debug.assert(reports[3].status == testing.IsolatedStatus.Failed && reports[3].stderr().len() > 0);
+                debug.assert(reports[4].status == testing.IsolatedStatus.Skipped);
+                debug.assert(reports[5].status == testing.IsolatedStatus.Incomplete);
+                debug.assert(reports[6].status == testing.IsolatedStatus.Passed && reports[6].stdout().len() == 18);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_context_propagates_cancellation_and_earliest_deadline(self):
         self.hosted("""
             import (cmp, context, result, thread, time)

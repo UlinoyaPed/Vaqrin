@@ -1,10 +1,10 @@
 package process
 import (core, coll, env, fs, io, path, reactor, task, text, time)
 
-pub error ProcessError { InvalidProgram, InvalidArgument, InvalidDirectory, OutputLimit }
+pub error ProcessError { InvalidProgram, InvalidArgument, InvalidDirectory, OutputLimit, DeadlineExceeded }
 
 extern "C" func __vqr_process_spawn(args: *const u8, count: usize, cwd: *const u8,
-    modes: *const i32, overrides: *const u8, overrideCount: usize, inheritEnv: i32, status: *i32) usize;
+    modes: *const i32, overrides: *const u8, overrideCount: usize, inheritEnv: i32, processGroup: i32, status: *i32) usize;
 extern "C" func __vqr_process_child_free(handle: usize) void;
 extern "C" func __vqr_process_child_id(handle: usize) u64;
 extern "C" func __vqr_process_child_has_pipe(handle: usize, stream: i32) i32;
@@ -15,6 +15,8 @@ extern "C" func __vqr_process_child_write(handle: usize, src: *const u8, length:
 extern "C" func __vqr_process_child_wait(handle: usize, mode: i32, ready: *i32, code: *i32, signal: *i32) i32;
 extern "C" func __vqr_process_child_signal(handle: usize, force: i32) i32;
 extern "C" func __vqr_process_child_output(handle: usize, limit: usize, status: *i32) usize;
+extern "C" func __vqr_process_child_output_before(handle: usize, limit: usize, seconds: i64, nanos: i32,
+    status: *i32) usize;
 extern "C" func __vqr_process_output_status(handle: usize, code: *i32, signal: *i32) void;
 extern "C" func __vqr_process_output_bytes(handle: usize, stream: i32, length: *usize) usize;
 extern "C" func __vqr_process_output_free(handle: usize) void;
@@ -217,7 +219,18 @@ pub class Child {
     pub func waitWithOutput(limit: usize) !Output {
         var reason: i32 = 0;
         var captured = unsafe { __vqr_process_child_output(handle, limit, raw reason) };
+        finishCapture(captured, reason)
+    }
+    pub func waitWithOutputBefore(limit: usize, deadline: time.Deadline) !Output {
+        var instant = deadline.instant();
+        seconds, nanos := unsafe { instant.monotonicParts() };
+        var reason: i32 = 0;
+        var captured = unsafe { __vqr_process_child_output_before(handle, limit, seconds, nanos, raw reason) };
+        finishCapture(captured, reason)
+    }
+    func finishCapture(captured: usize, reason: i32) !Output {
         if reason == -1 { return ProcessError.OutputLimit; }
+        if reason == -2 { return ProcessError.DeadlineExceeded; }
         if reason != 0 { return io.systemError(reason); }
         var result = NativeOutput(captured);
         result.toOutput()
@@ -267,10 +280,11 @@ pub class Command {
     var errorMode: ?Stdio;
     var environment: coll.Vec<string>;
     var inheritEnvironment: bool;
+    var separateGroup: bool;
     func init(program: path.Path)
         : program(move(program)), arguments(coll.Vec<string>()), directory(path.Path("")),
           inputMode(null), outputMode(null), errorMode(null),
-          environment(coll.Vec<string>()), inheritEnvironment(true) {}
+          environment(coll.Vec<string>()), inheritEnvironment(true), separateGroup(false) {}
     pub static func new(program: path.Path) Self { Command(move(program)) }
     pub func arg(value: str) !void {
         if containsNul(value) { return ProcessError.InvalidArgument; }
@@ -296,6 +310,9 @@ pub class Command {
     pub func stdin(value: move Stdio) void { inputMode = some(move(value)); }
     pub func stdout(value: move Stdio) void { outputMode = some(move(value)); }
     pub func stderr(value: move Stdio) void { errorMode = some(move(value)); }
+
+    // On a failed bounded capture, terminate the whole process group.
+    pub func newProcessGroup() void { separateGroup = true; }
 
     pub func env(key: str, value: str) !void {
         validateEnvironmentKey(key)!;
@@ -327,6 +344,10 @@ pub class Command {
         var child = Child(ChildHandle(start(nullStream, pipedStream)!));
         child.waitWithOutput(limit)
     }
+    pub const func outputBefore(limit: usize, deadline: time.Deadline) !Output {
+        var child = Child(ChildHandle(start(nullStream, pipedStream)!));
+        child.waitWithOutputBefore(limit, deadline)
+    }
     const func start(defaultInput: i32, defaultOutput: i32) !usize {
         var argv = argumentBlock()!;
         var cwd = directoryBlock()!;
@@ -337,8 +358,9 @@ pub class Command {
                            mode(outputMode, defaultOutput)!, mode(errorMode, defaultOutput)!};
         var reason: i32 = 0;
         var inherit = if inheritEnvironment { 1 } else { 0 };
+        var grouped = if separateGroup { 1 } else { 0 };
         var handle = unsafe { __vqr_process_spawn(raw argv[0], arguments.len() + 1, raw cwd[0], raw modes[0],
-            raw overrides[0], environment.len(), inherit, raw reason) };
+            raw overrides[0], environment.len(), inherit, grouped, raw reason) };
         if reason != 0 { return io.systemError(reason); }
         handle
     }

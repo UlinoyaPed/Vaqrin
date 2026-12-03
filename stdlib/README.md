@@ -42,7 +42,7 @@
 | `path` | UTF-8 词法路径、父目录/文件名/扩展名、组件迭代与规范化 |
 | `fs` | 文件身份、原子写入、目录遍历与清理、符号链接、临时文件和临时目录 |
 | `env` | 读写进程环境、独立的环境快照、当前目录与可执行文件路径 |
-| `process` | POSIX 命令、子进程句柄、环境与标准流配置、有上限的输出捕获 |
+| `process` | POSIX 命令、子进程句柄、环境与标准流配置、有字节上限和截止时间的输出捕获 |
 | `http` | [HTTP/1.x 报文读写、带证书验证的 HTTPS 客户端、单连接 HTTP 服务端](http/README.md) |
 | `tls` | [通用 TLS 客户端与服务端、证书校验、ALPN 和加密流](tls/README.md) |
 | `protobuf` | [Protobuf Wire Format、标量和嵌套消息、Packed 字段与 Codec](protobuf/README.md) |
@@ -62,7 +62,7 @@
 | `units` | 七类 SI 基本量、前缀、有理比例组合，支持浮点及精确整数换算和舍入 |
 | `parallel` | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序 |
 | `debug` | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址 |
-| `testing` | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较 |
+| `testing` | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试、快照比较和逐项子进程隔离 |
 | `compress` | GNU/Linux、macOS zlib 后端，提供流式编码和解码、级联 gzip 成员、累计输出上限和成员前缀扩张比上限 |
 | `crypto` | GNU/Linux OpenSSL 后端提供增量 SHA-256/512、HMAC-SHA256、AES-GCM、HKDF、PBKDF2 和敏感字节清零，系统熵源与 random 相同 |
 | `asyncstream` | 通道适配、映射、过滤、截取、GNU/Linux 上拥有型上游公平合并和限时等候，支持复制型上游的有界预取与限时等候 |
@@ -162,6 +162,7 @@ libstdc++。
 - `persistent` 的更新返回新版本，原版本及持有它的迭代器继续有效。`withHash` 的哈希函数必须为相等键返回相同的哈希值，`withEquality` 提供只需要相等比较的线性查询。查询返回的裸指针依赖其对应版本或迭代器的存活期。
 - `ffi.DynamicLibrary.open` 在 `unsafe` 中调用。由 `symbol` 得到的地址只在库打开期间有效。`ffi.cStr` 借用外部存储，由调用者保证指定范围可读。`unsafe { view.toStr()! }` 验证 UTF-8 并借用原缓冲区，`CStr.toString()` 产生独立持有的文本。
 - `testing.Property.findFailureShrunk` 返回带种子和迭代号的失败输入。收缩器按索引提供候选值，每采纳一个仍可复现失败的候选，便从该候选的第一个收缩项重试，直到用完预算或候选。`T.cleanup` 在测试退出时按后进先出执行。
-- `testing.F` 先按注册顺序执行种子语料，再按固定种子对字节执行变异。`findFailure` 返回可独立保留的字节、种子和试次。回调在运行器进程内执行，断言导致的进程终止由外部运行器处理。
+- `testing.F` 先按注册顺序执行种子语料，再按固定种子对字节执行变异。`findFailure` 返回可独立保留的字节、种子和试次。回调在执行该测试的进程内运行，可用 `Runner.runIsolated` 隔离进程终止。
 - `debug.Backtrace.symbolize()` 返回可独立保留的文本列表。本机符号可见时包含模块和符号信息，也可通过 `frames()` 获取地址。Windows 的格式化输出使用十六进制地址。
 - `parallel.fromSlice`、`fromVec` 和 `fromIterator` 构造拥有型流水线。输入元素可复制并可在线程间共享，映射可以产生仅可移动的结果。`map` 和 `filter` 转交旧流水线，`collectVec` 保持输入顺序，`forEach` 并行调用回调，`reduce` 按固定分块顺序归约可复制的结果。
+- 在 GNU/Linux 和 macOS 上，注册测试清单后先调用 `if suite.dispatchIsolated()! { return; }`，父进程再调用 `suite.runIsolated(options)!`。每项测试无参数启动同一可执行文件，并按注册序号选择测试。退出前执行清理后才报告通过、失败或跳过，崩溃、超时、输出超限和提前退出分别记录。正常收集时保留标准输出和标准错误，超时或输出超限时回收子进程并丢弃部分输出。

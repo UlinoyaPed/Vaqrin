@@ -37,7 +37,7 @@
 | `fs` | 16 | 53 | 31 | 0 | 部分实现，已运行代表用例 | POSIX 文件身份、原子替换、目录遍历与清理、符号链接和临时资源。MemFS 与其他系统端口待补 | `coll`, `core`, `io`, `path`, `text` |
 | `time` | 17 | 79 | 17 | 0 | 部分实现，已运行代表用例 | 时长、公历格式化、GNU/Linux 宿主 TZif 数据库，以及 GNU/Linux、macOS、Windows MSVC 的单调时钟、UTC 和定时 | `binary`, `cmp`, `coll`, `fmt`, `fs`, `text` |
 | `env` | 3 | 8 | 17 | 0 | 部分实现，已运行代表用例 | 进程环境读写、独立快照和路径查询。参数、主机信息、原生字节与变量展开待补 | `coll`, `core`, `io`, `path`, `text` |
-| `process` | 6 | 31 | 10 | 0 | 部分实现，已运行代表用例 | GNU/Linux 和 macOS 同步命令执行、环境覆盖、工作目录、标准流与文件重定向、退出状态和有上限的双流捕获。异步管道支持 GNU/Linux | `coll`, `core`, `env`, `fs`, `io`, `path`, `reactor`, `task`, `text`, `time` |
+| `process` | 6 | 31 | 10 | 0 | 部分实现，已运行代表用例 | GNU/Linux 和 macOS 同步命令执行、环境覆盖、工作目录、标准流与文件重定向、退出状态、具有字节上限和截止时间的双流捕获，以及失败时的进程组清理。异步管道支持 GNU/Linux | `coll`, `core`, `env`, `fs`, `io`, `path`, `reactor`, `task`, `text`, `time` |
 | `net` | 14 | 58 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 和 macOS 同步 IPv4/IPv6、TCP、UDP、DNS 和超时。可挂起的 TCP、UDP 和 DNS 支持 GNU/Linux | `binary`, `coll`, `core`, `fmt`, `io`, `mem`, `parse`, `reactor`, `task`, `text`, `time` |
 | `reactor` | — | — | — | 0 | 部分实现，已运行代表用例 | Linux epoll 注册、修改、注销、就绪等待与 fd 复用防护 | `coll`, `core`, `io`, `time` |
 | `http` | 15 | 55 | 12 | 0 | 部分实现，已运行代表用例 | HTTP/1.x 报文读写及 GNU/Linux、macOS 同步 HTTP/HTTPS。GNU/Linux 支持异步请求、流式 Body 和有界连接池 | `bufio`, `coll`, `core`, `fmt`, `io`, `mem`, `net`, `opt`, `parse`, `text`, `time`, `tls`, `url` |
@@ -51,7 +51,7 @@
 | `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序。拥有型流水线可融合映射和过滤 | `algo`, `atomic`, `coll`, `core`, `meta`, `opt`, `task` |
 | `errors` | 6 | 26 | 10 | 0 | 部分实现，已运行代表用例 | 错误身份、上下文、原因链与多错误聚合；错误名称反射与序列化待补 | `coll`, `core`, `io`, `log`, `text` |
 | `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址。源码位置和 panic 钩子待补 | `coll`, `core`, `ffi`, `fmt`, `io`, `meta`, `text` |
-| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。并行清单及故障进程隔离待补 | `binary`, `bytes`, `coll`, `convert`, `core`, `fs`, `io`, `random`, `text`, `time` |
+| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。GNU/Linux 和 macOS 上逐项启动子进程，在崩溃、超时或输出超限后继续执行。并行执行待补 | `binary`, `bytes`, `coll`, `convert`, `core`, `env`, `fmt`, `fs`, `io`, `opt`, `parse`, `path`, `process`, `random`, `text`, `time` |
 | `serde` | 6 | 16 | 4 | 0 | 部分实现，已运行代表用例 | 显式序列化协议、Codec、JSON/TOML 适配及记录类派生。其余编码后端待补 | `coll`, `convert`, `core`, `fmt`, `opt`, `parse`, `text` |
 | `cbor` | — | — | — | 0 | 部分实现，已运行代表用例 | 二进制 serde Codec，含有界解码、定长或不定长容器和文本键 | `binary`, `coll`, `convert`, `core`, `fmt`, `parse`, `serde`, `text` |
 | `csv` | 3 | 10 | 4 | 0 | 部分实现，已运行代表用例 | 带引号换行、双引号、可选表头及 Reader/Writer；更大方言组合待验 | `coll`, `core`, `io`, `text` |
@@ -85,10 +85,10 @@ bytes, opt, result, text
 cell, encoding, ffi, io, num, parse, path, persistent, protobuf, unicode
 bufio, compress, csv, env, fmt, fs, linalg, random, regex, units, url
 crypto, debug, serde, time
-cbor, json, reactor, sync, testing, thread, toml
+cbor, json, reactor, sync, thread, toml
 channel, task
 asyncstream, context, log, net, parallel, process
-errors, tls
+errors, testing, tls
 http, http2
 grpc
 ```

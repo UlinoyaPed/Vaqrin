@@ -34,3 +34,10 @@ targets hosted GNU/Linux x86-64 and AArch64 with glibc 2.29 or later.
 Synchronous process operations also support hosted macOS x86-64 and AArch64.
 On macOS, only the configured standard streams carry through to the child.
 `ChildInput.writeAsync` and `ChildOutput.readAsync` require GNU/Linux.
+
+`Command.outputBefore(limit, deadline)` and
+`Child.waitWithOutputBefore(limit, deadline)` apply an absolute monotonic
+deadline to pipe capture and child exit. Both streams count toward the shared
+byte limit. A capture that exceeds its deadline or limit closes the pipes,
+terminates the child and reaps it. Call `Command.newProcessGroup()` before
+spawning to also signal descendants in that process group when capture fails.

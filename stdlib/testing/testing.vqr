@@ -1,5 +1,5 @@
 package testing
-import (bytes, coll, core, fs, io, random, text, time)
+import (bytes, coll, core, env, fs, io, process, random, text, time)
 
 pub class T {
     #copy: disabled
@@ -88,17 +88,45 @@ pub class Runner {
         var results = coll.Vec<TestResult>.withCapacity(cases.len())!;
         for item in cases.iter() {
             if !matches(item.name) { continue; }
-            var check = T(item.name)!;
-            var started = time.Instant.now()!;
-            var execute = item.execute;
-            execute(raw check) catch { check.fail("test returned an error"); };
-            var elapsed = started.elapsed()!;
-            check.runCleanups();
-            var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
-            results.push(TestResult{name: item.name, status: status, elapsed: elapsed})!;
+            results.push(executeCase(item)!)!;
         }
         move(results)
     }
+
+    // Call from the suite's entry point after registering the same cases.
+    // A child handles one case, then the entry point returns normally.
+    pub const func dispatchIsolated() !bool {
+        var request = readIsolationRequest()! ?? { return false; };
+        if request.index >= cases.len() { return TestError.InvalidIsolationRequest; }
+        var report = executeCase(cases[request.index])!;
+        writeIsolationReport(request, report.status)!;
+        true
+    }
+
+    pub const func runIsolated(options: IsolationOptions) !coll.Vec<IsolatedResult> {
+        if options.timeout.isNegative() || env.contains(caseVariable)! {
+            return TestError.InvalidIsolationRequest;
+        }
+        var program = process.executable()!;
+        var directory = absoluteTempDir()!;
+        var reports = coll.Vec<IsolatedResult>.withCapacity(cases.len())!;
+        for index in usize(0)..cases.len() {
+            var item = cases[index];
+            if matches(item.name) { reports.push(runIsolatedCase(item, index, program, directory, options)!)!; }
+        }
+        move(reports)
+    }
+}
+
+func executeCase(item: TestCase) !TestResult {
+    var check = T(item.name)!;
+    var started = time.Instant.now()!;
+    var execute = item.execute;
+    execute(raw check) catch { check.fail("test returned an error"); };
+    var elapsed = started.elapsed()!;
+    check.runCleanups();
+    var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
+    TestResult{name: item.name, status: status, elapsed: elapsed}
 }
 
 
@@ -143,7 +171,7 @@ pub class BenchmarkResult {
     pub var bytesPerIteration: usize;
 }
 
-pub error TestError { PropertyFailed, SnapshotMismatch, FuzzInputLimit, FuzzFailed }
+pub error TestError { PropertyFailed, SnapshotMismatch, FuzzInputLimit, FuzzFailed, InvalidIsolationRequest }
 
 pub class Property<T: Movable, G: Copyable, P: Copyable> {
     var generate: G;

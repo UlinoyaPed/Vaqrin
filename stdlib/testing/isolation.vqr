@@ -1,0 +1,108 @@
+package testing
+import (core, env, fmt, fs, io, opt, parse, path, process, time)
+
+const caseVariable: str = "VAQRIN_TEST_CASE_INDEX";
+const reportVariable: str = "VAQRIN_TEST_CASE_REPORT";
+
+pub enum IsolatedStatus { Passed, Failed, Skipped, Crashed, TimedOut, OutputLimit, Incomplete }
+
+pub class IsolationOptions {
+    pub var timeout: time.Duration;
+    pub var outputLimit: usize;
+
+    pub func init() : timeout(time.Duration.fromSeconds(30)), outputLimit(1048576) {}
+}
+
+pub class IsolatedResult {
+    #copy: disabled
+    pub var name: string;
+    pub var status: IsolatedStatus;
+    pub var elapsed: time.Duration;
+    var capture: ?process.Output;
+
+    pub func init(name: string, status: IsolatedStatus, elapsed: time.Duration,
+                  capture: move ?process.Output)
+        : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
+
+    pub const func termination() ?process.ExitStatus {
+        var output = opt.asPtr<process.Output>(raw capture) ?? { return null; };
+        some(output.status())
+    }
+    pub const func stdout() []const u8 {
+        var output = opt.asPtr<process.Output>(raw capture) ?? { return "".asBytes(); };
+        output.stdout()
+    }
+    pub const func stderr() []const u8 {
+        var output = opt.asPtr<process.Output>(raw capture) ?? { return "".asBytes(); };
+        output.stderr()
+    }
+}
+
+class IsolationRequest {
+    pub var index: usize;
+    pub var report: string;
+}
+
+func readIsolationRequest() core.ResultOptional<IsolationRequest> {
+    var index = env.get(caseVariable)! ?? { return null; };
+    var report = env.get(reportVariable)! ?? { return TestError.InvalidIsolationRequest; };
+    var position = parse.parseUint<usize>(index) catch { return TestError.InvalidIsolationRequest; };
+    env.remove(caseVariable)!;
+    env.remove(reportVariable)!;
+    some(IsolationRequest{index: position, report: move(report)})
+}
+
+func writeIsolationReport(request: IsolationRequest, status: Status) !void {
+    var bytes = switch status {
+        Status.Passed => "P".asBytes(),
+        Status.Failed => "F".asBytes(),
+        Status.Skipped => "S".asBytes(),
+    };
+    var options = fs.OpenOptions();
+    options.write(true);
+    var file = options.open(path.fromString(request.report)!)!;
+    io.writeAll(raw file, bytes)!;
+    file.close()
+}
+
+func readIsolatedStatus(completion: *fs.TempFile) !IsolatedStatus {
+    var bytes = io.readToEnd(completion, 1) catch (reason) {
+        if reason == io.IoError.LimitExceeded { return IsolatedStatus.Incomplete; }
+        return reason;
+    };
+    if bytes.len() != 1 { return IsolatedStatus.Incomplete; }
+    switch bytes[0] {
+        80 => IsolatedStatus.Passed,
+        70 => IsolatedStatus.Failed,
+        83 => IsolatedStatus.Skipped,
+        _ => IsolatedStatus.Incomplete,
+    }
+}
+
+func runIsolatedCase(item: TestCase, index: usize, program: path.Path, directory: path.Path,
+                     options: IsolationOptions) !IsolatedResult {
+    var completion = fs.TempFile.inDir(directory)!;
+    var location = completion.location()!;
+    var command = process.Command.new(program);
+    var ordinal: u64 = u64(index);
+    var argument = fmt.formatUint(ordinal, 10u8)!;
+    command.env(caseVariable, argument)!;
+    command.env(reportVariable, location.asString())!;
+    command.newProcessGroup();
+    var started = time.Instant.now()!;
+    var deadline = time.Deadline.at(started.checkedAdd(options.timeout)!);
+    var output = command.outputBefore(options.outputLimit, deadline) catch (reason) {
+        var status = if reason == process.ProcessError.DeadlineExceeded { IsolatedStatus.TimedOut }
+                     else if reason == process.ProcessError.OutputLimit { IsolatedStatus.OutputLimit }
+                     else { return reason; };
+        return IsolatedResult(item.name, status, started.elapsed()!, null);
+    };
+    var status = if output.status().success() { readIsolatedStatus(raw completion)! } else { IsolatedStatus.Crashed };
+    IsolatedResult(item.name, status, started.elapsed()!, some(move(output)))
+}
+
+func absoluteTempDir() !path.Path {
+    var directory = env.tempDir()!;
+    if directory.isAbsolute() { return directory; }
+    path.join(env.currentDir()!, directory)
+}

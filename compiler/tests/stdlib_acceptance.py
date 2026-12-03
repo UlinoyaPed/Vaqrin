@@ -387,6 +387,23 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "ok\n")
 
+    def test_typed_ratios_cancel_before_narrowing_each_operand(self):
+        self.hosted("""
+            import (debug, result, units)
+            const minimum = -9223372036854775807i64 - 1;
+            type Large = units.Ratio<minimum, -1>;
+            type Tiny = units.Ratio<1, minimum>;
+            func main() !void {
+                var product = units.ratioMul<Large, Tiny>()!;
+                debug.assert(product.numerator() == -1 && product.denominator() == 1);
+                var quotient = units.ratioDiv<Tiny, Tiny>()!;
+                debug.assert(quotient.numerator() == 1 && quotient.denominator() == 1);
+                var invalid = units.ratioDiv<Large, units.Ratio<1, 0>>();
+                debug.assert(result.errorOf(raw invalid).unwrap() == units.UnitError.InvalidRatio);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_parallel_stable_sort_and_scan(self):
         self.hosted("""
             import (debug, parallel)
@@ -445,9 +462,26 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "ok\n")
 
+    def test_testing_fuzz_grows_inputs_without_a_corpus(self):
+        self.hosted("""
+            import (debug, testing)
+            func shorterThanFour(input: []const u8) !bool { input.len() < 4 }
+            func main() !void {
+                var runner = testing.F(321, 4);
+                var predicate = shorterThanFour;
+                var found = runner.findFailure(256, predicate)!.unwrap();
+                var repeated = runner.findFailure(256, predicate)!.unwrap();
+                debug.assert(found.value.len() == 4 && found.iteration == repeated.iteration);
+                for index in usize(0)..found.value.len() {
+                    debug.assert(found.value[index] == repeated.value[index]);
+                }
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_parallel_iterator_fuses_owned_stages(self):
         self.hosted("""
-            import (debug, iter, parallel, result)
+            import (coll, debug, iter, parallel, result)
             error StageError { Rejected }
             class Output {
                 #copy: disabled
@@ -461,6 +495,8 @@ class StandardLibraryAcceptance(CompilerCase):
             func reject(value: i32) !i32 { if value == 3 { return StageError.Rejected; }; value }
             func main() !void {
                 var data = [5]i32{3, 1, 5, -2, 2};
+                var stage = parallel.IteratorInput<i32>(coll.Vec<i32>.fromSlice(data[:])!);
+                debug.assert(stage.itemAt(0)!.unwrap() == 3 && stage.itemAt(5)! == null);
                 var source = iter.SliceIter<i32>(data[:]);
                 var options = parallel.ParallelOptions();
                 options.schedule = parallel.Schedule.Dynamic;
@@ -501,6 +537,38 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(result.errorOf(raw failed).unwrap() == process.ProcessError.DeadlineExceeded);
                 var status = child.tryWait()!.unwrap();
                 debug.assert(status.signal().unwrap() == 9);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_process_deadline_terminates_a_child_that_changes_groups(self):
+        self.hosted("""
+            import (debug, env, process, result, time)
+            extern "C" func getppid() c_int;
+            extern "C" func getpgid(pid: c_int) c_int;
+            extern "C" func setpgid(pid: c_int, group: c_int) c_int;
+            func main() !void {
+                if env.contains("VAQRIN_REGROUP_TEST")! {
+                    var status = unsafe { setpgid(0, getpgid(getppid())) };
+                    debug.assert(status == 0);
+                    io.print("R")!;
+                    time.sleep(time.Duration.fromSeconds(2))!;
+                    return;
+                }
+                var command = process.Command.new(process.executable()!);
+                command.newProcessGroup();
+                command.stdout(process.Stdio.Piped());
+                command.env("VAQRIN_REGROUP_TEST", "1")!;
+                var child = command.spawn()!;
+                {
+                    var pipe = child.stdout().unwrap();
+                    var marker = [1]u8{0};
+                    debug.assert(pipe.read(marker[:])! == 1 && marker[0] == 82);
+                }
+                var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
+                var outcome = child.waitWithOutputBefore(64, deadline);
+                debug.assert(result.errorOf(raw outcome).unwrap() == process.ProcessError.DeadlineExceeded);
+                debug.assert(child.tryWait()!.unwrap().signal().unwrap() == 9);
                 io.println("ok")!;
             }
         """, "ok\n")

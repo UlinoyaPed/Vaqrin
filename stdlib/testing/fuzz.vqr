@@ -27,11 +27,13 @@ pub class F {
     pub const func findFailure<P>(trials: usize, predicate: mut P)
                                  core.ResultOptional<Counterexample<coll.Vec<u8>>> {
         var rng = random.Pcg64.seed(initialSeed);
+        var input = coll.Vec<u8>();
         for index in usize(0)..trials {
-            var input = coll.Vec<u8>();
             if index < corpus.len() { input = corpus.getPtr(index).unwrap().clone()!; }
             else {
-                if corpus.len() != 0 {
+                // Keep exploring the last candidate. Occasionally start a
+                // new chain from a registered seed to cover other inputs.
+                if corpus.len() != 0 && (index == corpus.len() || (rng.nextU32() & 7) == 0) {
                     var entry = chooseIndex(raw rng, corpus.len());
                     input = corpus.getPtr(entry).unwrap().clone()!;
                 }

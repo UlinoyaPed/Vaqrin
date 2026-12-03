@@ -372,6 +372,8 @@ void stop_capture(Child &child) {
         if (child.grouped) {
             // Keep the leader unreaped until after signalling its group.
             kill(-child.pid, SIGKILL);
+            // A child can move to another process group after spawning.
+            kill(child.pid, SIGKILL);
         } else if (wait_child(child, true) == 0 && !child.waited) {
             kill(child.pid, SIGKILL);
         }

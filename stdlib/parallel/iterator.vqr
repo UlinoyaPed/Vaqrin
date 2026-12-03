@@ -7,7 +7,10 @@ pub class IteratorInput<T: Copyable + Movable + Shareable> {
     var values: coll.Vec<T>;
     pub func init(values: move coll.Vec<T>) : values(move(values)) {}
     pub const func len() usize { values.len() }
-    pub const func itemAt(index: usize) core.ResultOptional<T> { some(values[index]) }
+    pub const func itemAt(index: usize) core.ResultOptional<T> {
+        if index >= values.len() { return null; }
+        some(values[index])
+    }
 }
 
 pub class IteratorMap<I: Movable, T: Movable, U: Movable, F: Copyable + Shareable> {

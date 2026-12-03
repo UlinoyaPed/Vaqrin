@@ -162,10 +162,10 @@ libstdc++。
 - `persistent` 的更新返回新版本，原版本及持有它的迭代器继续有效。`withHash` 的哈希函数必须为相等键返回相同的哈希值，`withEquality` 提供只需要相等比较的线性查询。查询返回的裸指针依赖其对应版本或迭代器的存活期。
 - `ffi.DynamicLibrary.open` 在 `unsafe` 中调用。由 `symbol` 得到的地址只在库打开期间有效。`ffi.cStr` 借用外部存储，由调用者保证指定范围可读。`unsafe { view.toStr()! }` 验证 UTF-8 并借用原缓冲区，`CStr.toString()` 产生独立持有的文本。
 - `testing.Property.findFailureShrunk` 返回带种子和迭代号的失败输入。收缩器按索引提供候选值，每采纳一个仍可复现失败的候选，便从该候选的第一个收缩项重试，直到用完预算或候选。`T.cleanup` 在测试退出时按后进先出执行。
-- `testing.F` 先按注册顺序执行种子语料，再按固定种子对字节执行变异。`findFailure` 返回可独立保留的字节、种子和试次。回调在执行该测试的进程内运行，可用 `Runner.runIsolated` 隔离进程终止。
+- `testing.F` 先按注册顺序执行种子语料，再按固定种子连续变异候选输入，偶尔从注册语料重新开始。没有注册语料时，输入也能逐步增长至配置上限。`findFailure` 返回可独立保留的字节、种子和试次。回调在执行该测试的进程内运行，可用 `Runner.runIsolated` 隔离进程终止。
 - `debug.Backtrace.symbolize()` 返回可独立保留的文本列表。本机符号可见时包含模块和符号信息，也可通过 `frames()` 获取地址。Windows 的格式化输出使用十六进制地址。
 - `parallel.fromSlice`、`fromVec` 和 `fromIterator` 构造拥有型流水线。输入元素可复制并可在线程间共享，映射可以产生仅可移动的结果。`map` 和 `filter` 转交旧流水线，`collectVec` 保持输入顺序，`forEach` 并行调用回调，`reduce` 按固定分块顺序归约可复制的结果。
 - 在 GNU/Linux 和 macOS 上，`IsolationOptions.maximumWorkers` 设置隔离测试的并发上限，范围为 1 到 256，默认 1。报告按测试注册顺序返回。注册测试清单后先调用 `if suite.dispatchIsolated()! { return; }`，父进程再调用 `suite.runIsolated(options)!`。每项测试无参数启动同一可执行文件，并按注册序号选择测试。退出前执行清理后才报告通过、失败或跳过，崩溃、超时、输出超限和提前退出分别记录。正常收集时保留标准输出和标准错误，超时或输出超限时回收子进程并丢弃部分输出。
 - `debug.sourceLocation()` 返回直接调用处的文件、行、列和词法函数名，行与列从 1 开始，列按 Unicode 标量计数。`panicWithLocation` 在宿主目标将位置和消息写入标准错误后终止进程。
 - `ffi.cLayout<T>()` 报告目标上的大小、对齐及直接字段数。`ffi.cFieldOffset<T, Index>()` 按声明顺序查询字段的字节偏移，索引从 0 开始。C 标量及 C 兼容数组的字段数为 0。
-- `units.DimensionExponents` 定义自有量纲标签。量纲乘除和幂运算检查指数溢出。`formatQuantity(quantity, symbol)` 为数值附加显式单位符号，整数格式化保留完整精度。
+- `units.DimensionExponents` 定义自有量纲标签。量纲乘除和幂运算检查指数溢出，类型化比例在约分后检查最终分子和分母是否可表示。`formatQuantity(quantity, symbol)` 为数值附加显式单位符号，整数格式化保留完整精度。

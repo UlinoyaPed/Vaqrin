@@ -81,6 +81,15 @@ pub class RatioValue {
         RatioValue(top, bottom)
     }
 
+    pub static func mulParts(leftNum: i64, leftDen: i64, rightNum: i64, rightDen: i64) !Self {
+        RatioValue.reduced(i128(leftNum) * i128(rightNum), i128(leftDen) * i128(rightDen))
+    }
+
+    pub static func divParts(leftNum: i64, leftDen: i64, rightNum: i64, rightDen: i64) !Self {
+        if rightDen == 0 { return UnitError.InvalidRatio; }
+        RatioValue.reduced(i128(leftNum) * i128(rightDen), i128(leftDen) * i128(rightNum))
+    }
+
     pub static func new(numerator: i64, denominator: i64) !Self {
         RatioValue.reduced(i128(numerator), i128(denominator))
     }
@@ -88,10 +97,10 @@ pub class RatioValue {
     pub const func denominator() i64 { den }
     pub const func invert() !Self { RatioValue.new(den, num) }
     pub const func mul(other: Self) !Self {
-        RatioValue.reduced(i128(num) * i128(other.num), i128(den) * i128(other.den))
+        RatioValue.mulParts(num, den, other.num, other.den)
     }
     pub const func div(other: Self) !Self {
-        RatioValue.reduced(i128(num) * i128(other.den), i128(den) * i128(other.num))
+        RatioValue.divParts(num, den, other.num, other.den)
     }
 }
 
@@ -108,13 +117,22 @@ pub func prefixRatio(prefix: Prefix) !RatioValue {
     }
 }
 
-pub func ratioMul<A, B>() !RatioValue { A.normalized()!.mul(B.normalized()!) }
-pub func ratioDiv<A, B>() !RatioValue { A.normalized()!.div(B.normalized()!) }
+pub func ratioMul<A, B>() !RatioValue {
+    leftNum, leftDen := A.parts();
+    rightNum, rightDen := B.parts();
+    RatioValue.mulParts(leftNum, leftDen, rightNum, rightDen)
+}
+pub func ratioDiv<A, B>() !RatioValue {
+    leftNum, leftDen := A.parts();
+    rightNum, rightDen := B.parts();
+    RatioValue.divParts(leftNum, leftDen, rightNum, rightDen)
+}
 
 pub class Ratio<comptime Num: i64, comptime Den: i64> {
     pub func init() {}
     pub const func numerator() i64 { Num }
     pub const func denominator() i64 { Den }
+    pub static func parts() (i64, i64) { (Num, Den) }
     pub static func normalized() !RatioValue { RatioValue.new(Num, Den) }
     pub const func invert() Ratio<Den, Num> { Ratio<Den, Num>() }
 }

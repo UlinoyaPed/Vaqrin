@@ -147,7 +147,7 @@ pub func divMod<T: Copyable>(a: T, b: T) !(T, T) {
 pub func divEuclid<T: Copyable>(a: T, b: T) !T {
     var pair = divMod<T>(a, b)!;
     var quotient = pair.0;
-    var remainder = a % b;
+    var remainder = pair.1;
     if __vqr_parse_signed<T>() && remainder < T(0) {
         if b > T(0) { quotient - T(1) } else { quotient + T(1) }
     } else {

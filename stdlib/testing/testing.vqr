@@ -1,11 +1,15 @@
 package testing
-import (bytes, coll, fs, io, random, text, time)
+import (bytes, coll, core, fs, io, random, text, time)
 
 pub class T {
+    #copy: disabled
     var label: string;
+    var cleanups: coll.Vec<CleanupFunction>;
     var failureCount: usize;
     var skipped: bool;
-    pub func init(label: str) !void : label(text.fromBytes(label.asBytes())!), failureCount(0), skipped(false) {}
+    pub func init(label: str) !void
+        : label(text.fromBytes(label.asBytes())!), cleanups(coll.Vec<CleanupFunction>()),
+          failureCount(0), skipped(false) {}
     pub const func name() str { label }
     pub const func failed() bool { failureCount > 0 }
     pub const func isSkipped() bool { skipped }
@@ -22,9 +26,28 @@ pub class T {
         if !condition { fail(message); }
     }
     pub func tempDir() !fs.TempDir { fs.TempDir.inDir(".") }
+    pub func cleanup(callback: CleanupFunction) !void { cleanups.push(callback) }
+    pub func run(name: str, test: TestFunction) !bool {
+        var child = T(name)!;
+        test(raw child) catch { child.fail("test returned an error"); };
+        child.runCleanups();
+        if child.failed() {
+            fail(name);
+            return false;
+        }
+        true
+    }
+    pub func runCleanups() void {
+        for {
+            var callback = cleanups.pop() ?? { return; };
+            callback() catch { fail("cleanup returned an error"); };
+        }
+    }
+    func deinit() void { runCleanups(); }
 }
 
 pub type TestFunction = func(*T) !void;
+pub type CleanupFunction = func() !void;
 pub class TestCase {
     pub var name: string;
     pub var execute: TestFunction;
@@ -70,6 +93,7 @@ pub class Runner {
             var execute = item.execute;
             execute(raw check) catch { check.fail("test returned an error"); };
             var elapsed = started.elapsed()!;
+            check.runCleanups();
             var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
             results.push(TestResult{name: item.name, status: status, elapsed: elapsed})!;
         }
@@ -129,13 +153,43 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
         : generate(generate), predicate(predicate), initialSeed(0) {}
     pub func seed(value: u64) void { initialSeed = value; }
     pub func check(iterations: usize) !void {
+        var failure = findFailure(iterations)!;
+        if failure != null { return TestError.PropertyFailed; }
+    }
+    pub func findFailure(iterations: usize) core.ResultOptional<Counterexample<T>> {
         var rng = random.Pcg64.seed(initialSeed);
         for index in usize(0)..iterations {
             var input: T = generate(raw rng)!;
-            if !predicate(raw input)! { return TestError.PropertyFailed; }
+            if !predicate(raw input)! {
+                return some(Counterexample<T>{seed: initialSeed, iteration: index, value: move(input)});
+            }
         }
+        null
+    }
+
+    // The shrinker enumerates simpler candidates by index for the current
+    // value. After accepting a candidate, restart its enumeration at zero.
+    pub func findFailureShrunk<S>(iterations: usize, attempts: usize,
+                                  shrink: mut S) core.ResultOptional<Counterexample<T>> {
+        var example = findFailure(iterations)! ?? { return null; };
+        var index = usize(0);
+        for trial in usize(0)..attempts {
+            var candidate: T = shrink(raw example.value, index)! ?? { break; };
+            if predicate(raw candidate)! { index++; }
+            else {
+                example.value = move(candidate);
+                index = 0;
+            }
+        }
+        some(move(example))
     }
     pub const func currentSeed() u64 { initialSeed }
+}
+
+pub class Counterexample<T: Movable> {
+    pub var seed: u64;
+    pub var iteration: usize;
+    pub var value: T;
 }
 
 pub class Snapshot {

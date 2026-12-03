@@ -59,15 +59,15 @@
 | `channel` | 多发送端、单接收端的有界、无界及零容量通道，含关闭、定时等候和保留未交付值 |
 | `context` | [请求取消、父级传播、截止时间和任务取消检查](context/README.md) |
 | `task` | 轻量任务组、让出执行线程、定时等待、协作取消和一次性领取结果 |
-| `units` | 静态量纲与单位标签，支持浮点及精确的整数换算和舍入 |
-| `parallel` | GNU/Linux 任务组上的静态分块和保序并行映射 |
+| `units` | 七类 SI 基本量、前缀、有理比例组合，支持浮点及精确整数换算和舍入 |
+| `parallel` | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约及最低索引查询 |
 | `debug` | 断言、构建模式判断、trap、断点和 GNU/Linux、macOS 地址栈回溯 |
-| `testing` | 显式测试与基准清单、名称过滤、临时目录、定种子性质测试和只读快照比较 |
-| `compress` | GNU/Linux、macOS zlib 后端，支持 gzip、zlib、raw DEFLATE、流式编码解码和校验和 |
+| `testing` | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、只读快照比较 |
+| `compress` | GNU/Linux、macOS zlib 后端，提供流式编码和解码、级联 gzip 成员、累计输出上限和成员前缀扩张比上限 |
 | `crypto` | GNU/Linux OpenSSL 后端提供增量 SHA-256/512、HMAC-SHA256、AES-GCM、HKDF、PBKDF2 和敏感字节清零，系统熵源与 random 相同 |
-| `asyncstream` | 通道适配、映射、过滤、截取、接收超时、公平通道合并与 GNU/Linux 有界任务预取 |
-| `persistent` | 路径复制的持久向量、共享快照的映射与集合、迭代和批量编辑 |
-| `ffi` | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄 |
+| `asyncstream` | 通道适配、映射、过滤、截取、GNU/Linux 上任意可移动且不可复制的上游公平合并和限时等候 |
+| `persistent` | 路径复制的持久向量、可选哈希索引的持久映射和集合、共享快照的迭代和批量编辑 |
+| `ffi` | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄，Windows 动态库路径使用 UTF-16 |
 
 ```cpp
 package main
@@ -155,9 +155,10 @@ libstdc++。
 
 ## 新增标准包的使用约定
 
-- `parallel.parallelMap` 按输入顺序返回映射结果。并行回调及其捕获必须可跨任务移交，任务组结束后才释放输入和中间结果。
-- `asyncstream.buffer` 将上游值的所有权转交给生产任务，容量为零时逐项交付。缓冲排空后报告生产者错误。提前结束消费时调用 `close()` 关闭通道并取消任务。
-- `compress.Compressor` 借用 Writer，写完后调用 `finish()` 提交流尾。`Decompressor` 借用 Reader，最多输出设置的字节数，读取在第一个压缩成员处结束，内部缓冲可能预读后续数据。Reader 或 Writer 应在压缩器的使用期内保持有效。
+- `parallel.parallelMap` 与 `parallelFilter` 保持输入顺序。`parallelReduce` 和 `parallelFold` 按输入顺序合并固定逻辑块，`identity` 必须是归约的单位元。`parallelFind` 返回最低匹配索引。并行回调及其捕获必须可跨任务移交。`parallelForEachMut` 需要调用者在整个操作期间独占切片，各回调只能修改分配到的元素。
+- `asyncstream.buffer` 将上游的所有权转交给任务，容量为零时逐项交付。`mergeStreams` 公平读取两个上游，并在对应缓冲排空后报告上游错误。`timeout` 逐次限制等待时间，超时后可以继续接收。提前结束消费时调用 `close()` 关闭接收端并请求生产任务取消。
+- `compress.Compressor` 借用 Writer，写完后调用 `finish()` 提交流尾。`Decompressor` 借用 Reader，默认在第一个压缩成员结束。`bufferedTail()` 返回预读的后续字节。`DecodeOptions.concatenateGzip` 读取连续成员，累计输出受 `maxOutputBytes` 限制。可用 `maxExpansion` 限制每个成员解码过程中已输出字节与已消费字节的比例。Reader 或 Writer 应在适配器的使用期内保持有效。
 - `crypto.AesGcm` 使用 12 字节 nonce，并将 16 字节认证标签附在密文后。同一密钥下每次加密都需要不同的 nonce。
-- `persistent` 的更新返回新版本，原版本及持有它的迭代器继续有效。查询返回的裸指针依赖其对应版本或迭代器的存活期。
-- `ffi.DynamicLibrary.open` 在 `unsafe` 中调用。由 `symbol` 得到的地址只在库打开期间有效。`ffi.cStr` 借用外部存储，由调用者保证指定范围可读。如果需要独立持有 UTF-8 文本，使用 `CStr.toString()`。
+- `persistent` 的更新返回新版本，原版本及持有它的迭代器继续有效。`withHash` 的哈希函数必须为相等键返回相同的哈希值，`withEquality` 提供只需要相等比较的线性查询。查询返回的裸指针依赖其对应版本或迭代器的存活期。
+- `ffi.DynamicLibrary.open` 在 `unsafe` 中调用。由 `symbol` 得到的地址只在库打开期间有效。`ffi.cStr` 借用外部存储，由调用者保证指定范围可读。`unsafe { view.toStr()! }` 验证 UTF-8 并借用原缓冲区，`CStr.toString()` 产生独立持有的文本。
+- `testing.Property.findFailureShrunk` 返回带种子和迭代号的失败输入。收缩器按索引提供候选值，每采纳一个仍可复现失败的候选，便从该候选的第一个收缩项重试，直到用完预算或候选。`T.cleanup` 在测试退出时按后进先出执行。

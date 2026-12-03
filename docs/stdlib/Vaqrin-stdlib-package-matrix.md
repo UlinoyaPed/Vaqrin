@@ -30,7 +30,7 @@
 | `random` | 12 | 30 | 16 | 0 | 部分实现，已运行代表用例 | 可复现 PCG64、xoshiro256**、基础分布及 GNU/Linux、macOS 和 Windows MSVC 系统熵源。各分布统计验收待补 | `coll`, `convert`, `io`, `math`, `mem`, `meta`, `text` |
 | `simd` | 2 | 25 | 14 | 0 | 部分实现，已运行代表用例 | 定宽标量回退，硬件向量加速和多目标验收待补 | `mem` |
 | `linalg` | 8 | 64 | 18 | 0 | 部分实现，已运行代表用例 | 稠密向量、矩阵、范数、LU、Householder QR、线性求解和最小二乘。张量、步幅视图、SVD 与特征值待补 | `coll`, `math`, `num` |
-| `units` | 5 | 10 | 7 | 0 | 部分实现，已运行代表用例 | 静态量纲与单位标签，支持浮点及精确的整数换算和舍入。比例合成与格式化待补 | `cmp`, `convert`, `meta`, `num` |
+| `units` | 5 | 10 | 7 | 0 | 部分实现，已运行代表用例 | 七类 SI 基本量、前缀、有理比例组合，支持浮点及精确整数换算和舍入。量纲代数及格式化待补 | `cmp`, `convert`, `meta`, `num` |
 | `io` | 21 | 38 | 26 | 0 | 部分实现，已运行代表用例 | 流协议、内存流、组合流、POSIX 标准流、定位 I/O 与可恢复部分进度。非阻塞轮询和异步流待补 | `bytes`, `coll`, `core`, `mem`, `text` |
 | `bufio` | 7 | 35 | 7 | 0 | 部分实现，已运行代表用例 | 复用缓冲、按块扫描行、短写恢复、ASCII 与自定义字节分隔、UTF-8 与二进制 Token | `coll`, `core`, `io`, `mem`, `parse`, `text` |
 | `path` | 5 | 26 | 18 | 0 | 部分实现，已运行代表用例 | 拥有型 POSIX UTF-8 词法路径，原生非 UTF-8、Windows 路径和更多相对路径运算待补 | `coll`, `core`, `text` |
@@ -48,25 +48,25 @@
 | `thread` | 6 | 24 | 13 | 0 | 部分实现，已运行代表用例 | GNU/Linux、macOS 和 Windows MSVC 的原生线程、停止、join 与睡眠 | `atomic`, `core`, `opt`, `time` |
 | `task` | 11 | 47 | 15 | 0 | 部分实现，已运行代表用例 | 任务组、结果领取、计时与取消，任务上下文、阻塞适配和完整调度 API 待补 | `core`, `io`, `opt`, `reactor`, `result`, `time` |
 | `channel` | 12 | 38 | 9 | 0 | 部分实现，已运行代表用例 | MPSC 缓冲、rendezvous、轻量任务挂起、取消、超时和 select。Broadcast 与 Watch 待补 | `atomic`, `coll`, `core`, `mem`, `meta`, `num`, `opt`, `sync`, `time` |
-| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态分块和保序并行映射。动态调度、并行排序和归约待补 | `coll`, `task` |
+| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约及最低索引查询。并行排序和前缀扫描待补 | `atomic`, `coll`, `core`, `task` |
 | `errors` | 6 | 26 | 10 | 0 | 部分实现，已运行代表用例 | 错误身份、上下文、原因链与多错误聚合；错误名称反射与序列化待补 | `coll`, `core`, `io`, `log`, `text` |
 | `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式判断、trap、断点和 GNU/Linux、macOS 地址栈回溯。源码位置、符号化和 panic 钩子待补 | `coll`, `core`, `fmt`, `io`, `meta` |
-| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、名称过滤、临时目录、定种子性质测试和只读快照比较。收缩、模糊测试执行器和并行清单待补 | `bytes`, `coll`, `fs`, `io`, `random`, `text`, `time` |
+| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、只读快照比较。模糊测试执行器和并行清单待补 | `bytes`, `coll`, `core`, `fs`, `io`, `random`, `text`, `time` |
 | `serde` | 6 | 16 | 4 | 0 | 部分实现，已运行代表用例 | 显式序列化协议、Codec、JSON/TOML 适配及记录类派生。其余编码后端待补 | `coll`, `convert`, `core`, `fmt`, `opt`, `parse`, `text` |
 | `cbor` | — | — | — | 0 | 部分实现，已运行代表用例 | 二进制 serde Codec，含有界解码、定长或不定长容器和文本键 | `binary`, `coll`, `convert`, `core`, `fmt`, `parse`, `serde`, `text` |
 | `csv` | 3 | 10 | 4 | 0 | 部分实现，已运行代表用例 | 带引号换行、双引号、可选表头及 Reader/Writer；更大方言组合待验 | `coll`, `core`, `io`, `text` |
 | `toml` | 3 | 5 | 5 | 0 | 部分实现，已运行代表用例 | 基本值、多行字符串和数组、表数组、表定义规则、日期时间和 f64 Codec | `coll`, `convert`, `core`, `fmt`, `io`, `math`, `opt`, `parse`, `serde`, `text` |
 | `url` | 4 | 27 | 9 | 0 | 部分实现，已运行代表用例 | URI 组件、百分号、IPv6 和重复查询键；IDNA、IRI、zone identifier 待补 | `coll`, `encoding`, `text` |
-| `compress` | 4 | 8 | 6 | 0 | 部分实现，已运行代表用例 | GNU/Linux、macOS zlib 后端，支持 gzip、zlib、raw DEFLATE、流式编码解码和校验和。解压受输出字节数限制，成员拼接及压缩比限制待补 | `coll`, `io`, `mem` |
+| `compress` | 4 | 8 | 6 | 0 | 部分实现，已运行代表用例 | GNU/Linux、macOS zlib 后端，提供流式编码和解码、级联 gzip 成员、累计输出上限和成员前缀扩张比上限。其他目标后端待补 | `coll`, `io`, `mem` |
 | `crypto` | 5 | 19 | 8 | 0 | 部分实现，已运行代表用例 | GNU/Linux OpenSSL 后端提供增量 SHA-256/512、HMAC-SHA256、AES-GCM、HKDF、PBKDF2 和敏感字节清零，系统熵源与 random 相同。其他平台密码学后端待补 | `coll`, `core`, `mem`, `random` |
 | `tls` | 4 | 9 | 4 | 0 | 部分实现，已运行代表用例 | GNU/Linux 和 macOS OpenSSL 同步客户端及服务端、ALPN、CA、SNI、超时与加密流。GNU/Linux 支持异步握手及读写 | `coll`, `core`, `io`, `mem`, `net`, `reactor`, `task`, `text`, `time` |
 | `protobuf` | — | — | — | 0 | 部分实现，已运行代表用例 | Wire Format、标量、子消息、Packed 字段、保留未知字段及 Codec。proto3 schema 代码生成 | `binary`, `coll`, `core`, `mem`, `text` |
 | `http2` | — | — | — | 0 | 部分实现，已运行代表用例 | nghttp2 支持的连接、帧、HPACK、流、窗口和退出事件。TLS ALPN 与显式 h2c | `binary`, `bytes`, `coll`, `core`, `io`, `mem`, `text`, `tls` |
 | `grpc` | — | — | — | 0 | 部分实现，已运行代表用例 | 四种 RPC、元数据、状态、消息帧、Deadline 和取消。生成客户端与服务端适配器，支持 gzip 和客户端交错调用。一元和流式服务端 handler 可并发调度，流式发送支持 HTTP/2 背压。生成器提供同步和并发服务端适配器，并发连接支持 GOAWAY 和限时排空 | `binary`, `bytes`, `channel`, `cmp`, `coll`, `core`, `encoding`, `fmt`, `http2`, `io`, `mem`, `net`, `opt`, `parse`, `protobuf`, `reactor`, `task`, `text`, `time`, `tls`, `url` |
 | `context` | 3 | 12 | 5 | 0 | 部分实现，已运行代表用例 | 父级取消传播、最早截止时间、跨线程取消和 GNU/Linux 任务检查。类型化元数据及唤醒待补 | `atomic`, `cmp`, `mem`, `task`, `time` |
-| `asyncstream` | 5 | 10 | 9 | 0 | 部分实现，已运行代表用例 | 通道适配、映射、过滤、截取、接收超时、公平通道合并与 GNU/Linux 有界任务预取。任意上游之间的合并和超时待补 | `channel`, `coll`, `core`, `meta`, `task`, `time` |
-| `persistent` | 5 | 28 | 0 | 0 | 部分实现，已运行代表用例 | 路径复制的持久向量、共享快照的映射与集合、迭代和批量编辑。映射使用线性键查询，哈希索引和原地批量更新待补 | `core`, `mem`, `opt` |
-| `ffi` | 12 | 13 | 11 | 0 | 部分实现，已运行代表用例 | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄。Windows 动态库路径走 ANSI，C 字符串所有权移交和字段偏移查询待补 | `coll`, `core`, `meta`, `text` |
+| `asyncstream` | 5 | 10 | 9 | 0 | 部分实现，已运行代表用例 | 通道适配、映射、过滤、截取、GNU/Linux 上任意可移动且不可复制的上游公平合并和限时等候。支持有界预取，计时器不取消上游 | `channel`, `coll`, `core`, `meta`, `task`, `time` |
+| `persistent` | 5 | 28 | 0 | 0 | 部分实现，已运行代表用例 | 路径复制的持久向量、可选哈希索引的持久映射和集合、共享快照的迭代和批量编辑。原地批量更新待补 | `bits`, `core`, `mem`, `meta`, `opt` |
+| `ffi` | 12 | 13 | 11 | 0 | 部分实现，已运行代表用例 | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄，Windows 动态库路径使用 UTF-16。C 字符串所有权移交和字段偏移查询待补 | `coll`, `convert`, `core`, `meta`, `text` |
 | `mmio` | 3 | 12 | 8 | 0 | 部分实现，已运行代表用例 | 地址、对齐、volatile 读写和 ARM 屏障，其他架构与通用权限封装待补 | `meta` |
 
 Vec、HashMap 和 BTreeMap 提供来源受检查的查询。Vec 的 borrowSlice 和线性代数中的只读切片也跟踪来源。引用来源与裸迭代器的边界见 [容器实现](coll-container-implementation.md)。

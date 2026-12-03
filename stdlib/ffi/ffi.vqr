@@ -1,5 +1,5 @@
 package ffi
-import (coll, core, meta, text)
+import (coll, convert, core, meta, text)
 
 pub error FfiError { EmbeddedNul, MissingTerminator }
 pub type CSize = usize;
@@ -20,6 +20,11 @@ pub class CStr {
         unsafe { ptrCast<*const c_char>(raw data[0]) }
     }
     pub const func toBytes() []const u8 { data[0..(data.len() - 1)] }
+    pub unsafe const func toStr() !str {
+        var bytes: []const u8 = data[0..(data.len() - 1)];
+        text.validateUtf8(bytes)!;
+        unsafe { __vqr_text_borrow_utf8(bytes) }
+    }
     pub const func toString() !string { text.fromBytes(toBytes()) }
 }
 
@@ -28,6 +33,7 @@ pub class CString {
     var bytes: coll.Vec<u8>;
     func init(bytes: move coll.Vec<u8>) : bytes(move(bytes)) {}
     pub static func fromStr(value: str) !Self {
+        if value.byteLen() == ~usize(0) { return coll.CapacityError.Overflow; }
         var bytes = coll.Vec<u8>.withCapacity(value.byteLen() + 1)!;
         for byte in value.asBytes() {
             if byte == 0 { return FfiError.EmbeddedNul; }
@@ -67,7 +73,7 @@ pub unsafe func fromPtrLen<T>(pointer: *T, length: usize) []T {
 extern "C" func dlopen(name: *const c_char, flags: c_int) usize;
 extern "C" func dlsym(handle: usize, name: *const c_char) usize;
 extern "C" func dlclose(handle: usize) c_int;
-extern "C" func LoadLibraryA(name: *const c_char) usize;
+extern "C" func LoadLibraryW(name: *const u16) usize;
 extern "C" func GetProcAddress(handle: usize, name: *const c_char) usize;
 extern "C" func FreeLibrary(handle: usize) c_int;
 
@@ -75,20 +81,37 @@ pub error LibraryError { OpenFailed, CloseFailed, Closed, UnsupportedTarget }
 
 class Loader {
     comptime if __vqr_host_supports_io() {
-        pub static func open(name: *const c_char) !usize { unsafe { dlopen(name, 2) } }
+        pub static func open(name: str) !usize {
+            var path = cString(name)!;
+            unsafe { dlopen(path.asPtr(), 2) }
+        }
         pub static func find(handle: usize, name: *const c_char) !usize { unsafe { dlsym(handle, name) } }
         pub static func close(handle: usize) !void {
             if unsafe { dlclose(handle) } != 0 { return LibraryError.CloseFailed; }
         }
     } else {
         comptime if __vqr_host_is_windows() {
-            pub static func open(name: *const c_char) !usize { unsafe { LoadLibraryA(name) } }
+            pub static func open(name: str) !usize {
+                var path = coll.Vec<u16>();
+                for character in text.chars(name) {
+                    var scalar = convert.fromChar(character);
+                    if scalar == 0 { return FfiError.EmbeddedNul; }
+                    if scalar <= 0xffff { path.push(u16(scalar)!)!; }
+                    else {
+                        var supplementary = scalar - 0x10000;
+                        path.push(u16(0xd800 + (supplementary >> 10))!)!;
+                        path.push(u16(0xdc00 + (supplementary & 0x3ff))!)!;
+                    }
+                }
+                path.push(0)!;
+                unsafe { LoadLibraryW(path.getPtr(0).unwrap()) }
+            }
             pub static func find(handle: usize, name: *const c_char) !usize { unsafe { GetProcAddress(handle, name) } }
             pub static func close(handle: usize) !void {
                 if unsafe { FreeLibrary(handle) } == 0 { return LibraryError.CloseFailed; }
             }
         } else {
-            pub static func open(name: *const c_char) !usize { LibraryError.UnsupportedTarget }
+            pub static func open(name: str) !usize { LibraryError.UnsupportedTarget }
             pub static func find(handle: usize, name: *const c_char) !usize { LibraryError.UnsupportedTarget }
             pub static func close(handle: usize) !void { LibraryError.UnsupportedTarget }
         }
@@ -100,8 +123,7 @@ pub class DynamicLibrary {
     var handle: usize;
     func init(handle: usize) : handle(handle) {}
     pub unsafe static func open(name: str) !Self {
-        var path = cString(name)!;
-        var handle = Loader.open(path.asPtr())!;
+        var handle = Loader.open(name)!;
         if handle == 0 { return LibraryError.OpenFailed; }
         DynamicLibrary(handle)
     }

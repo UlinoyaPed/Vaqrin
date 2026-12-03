@@ -76,7 +76,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(ffi.errno()! == 81);
                 var c = ffi.cString("hello")!;
                 var view = unsafe { ffi.cStr(c.asPtr(), 6)! };
-                debug.assert(view.toString()! == "hello");
+                debug.assert(unsafe { view.toStr()! } == "hello" && view.toString()! == "hello");
                 var empty = ffi.cString("")!;
                 var emptyView = unsafe { ffi.cStr(empty.asPtr(), 1)! };
                 debug.assert(emptyView.toBytes().len() == 0);
@@ -163,6 +163,205 @@ class StandardLibraryAcceptance(CompilerCase):
                 var both = asyncstream.merge<i32>(move(rxLeft), move(rxRight));
                 var merged = asyncstream.collect<i32>(both)!;
                 debug.assert(merged.len() == 2 && merged[0] + merged[1] == 42);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_parallel_schedules_and_fold(self):
+        self.hosted("""
+            import (debug, parallel, result)
+            error WorkError { Rejected }
+            func twice(value: i32) !i32 { value * 2 }
+            func add(a: i32, b: i32) !i32 { a + b }
+            func positive(value: i32) !bool { value > 0 }
+            func aboveFour(value: i32) !bool { value > 4 }
+            func triple(value: *i32) !void { unsafe { *value = *value * 3; } }
+            func check(value: i32) !void { if value == 0 { return WorkError.Rejected; } }
+            func reject(value: i32) !i32 { check(value)!; value }
+            func run(schedule: parallel.Schedule) !void {
+                var options = parallel.ParallelOptions();
+                options.schedule = schedule;
+                options.minimumChunk = 2;
+                var input = [11]i32{1, 2, -3, 4, 5, 0, 7, 9, 10, 11, 12};
+                var mapped = parallel.parallelMap<i32, i32>(input[:], options, twice)!;
+                for index in usize(0)..input.len() { debug.assert(mapped[index] == input[index] * 2); }
+                var filtered = parallel.parallelFilter<i32>(input[:], options, positive)!;
+                debug.assert(filtered.len() == 9 && filtered[0] == 1 && filtered[2] == 4 && filtered[8] == 12);
+                debug.assert(parallel.parallelReduce<i32>(input[:], 0, options, add)! == 58);
+                var failed = parallel.parallelMap<i32, i32>(input[:], options, reject);
+                debug.assert(result.errorOf(raw failed).unwrap() == WorkError.Rejected);
+                parallel.parallelForEach<i32>(input[0..5], options, check)!;
+                debug.assert(parallel.parallelFind<i32>(input[:], options, aboveFour)!.unwrap() == 4);
+                debug.assert(parallel.parallelAny<i32>(input[:], options, positive)!);
+                debug.assert(!parallel.parallelAll<i32>(input[:], options, positive)!);
+                debug.assert(parallel.parallelAll<i32>(input[0..0], options, positive)!);
+                unsafe { parallel.parallelForEachMut<i32>(input[:], options, triple)!; }
+                debug.assert(input[2] == -9 && input[10] == 36);
+            }
+            func main() !void {
+                run(parallel.Schedule.Static)!;
+                run(parallel.Schedule.Dynamic)!;
+                run(parallel.Schedule.Guided)!;
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_persistent_hash_index_preserves_snapshots(self):
+        self.hosted("""
+            import (debug, persistent)
+            func equal(a, b: *const usize) bool { unsafe { *a == *b } }
+            func hash(key: *const usize, seed: u32) usize {
+                var value = unsafe { *key };
+                var multiplier: usize = 2654435761;
+                (value % 19) * multiplier ^ usize(seed)
+            }
+            func main() !void {
+                var map = persistent.PersistentMap<usize, usize>.withHash(hash, equal, 97);
+                for key in usize(0)..80 { map = map.insert(key, 2 * key)!; }
+                var edited = map;
+                for key in usize(0)..80 {
+                    if key % 3 == 0 { edited = edited.remove(raw key)!; }
+                    else { edited = edited.insert(key, 5 * key)!; }
+                }
+                debug.assert(map.len() == 80 && edited.len() == 53);
+                for key in usize(0)..80 {
+                    debug.assert(unsafe { *map.get(raw key).unwrap() } == 2 * key);
+                    var got = edited.get(raw key);
+                    if key % 3 == 0 { debug.assert(got == null); }
+                    else { debug.assert(unsafe { *got.unwrap() } == 5 * key); }
+                }
+                var transient = edited.transient();
+                for key in usize(0)..80 { transient.remove(raw key)!; }
+                debug.assert(transient.finish().len() == 0 && edited.len() == 53);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_testing_shrinks_and_executes_cleanup(self):
+        self.hosted("""
+            import (core, debug, random, testing)
+            func generate(rng: *random.Pcg64) !u64 { 42 }
+            func predicate(value: *const u64) !bool { unsafe { *value < 3 } }
+            func shrink(value: *const u64, index: usize) core.ResultOptional<u64> {
+                var n = unsafe { *value };
+                if index > 1 || n == 0 { return null; }
+                some(if index == 0 { n / 2 } else { n - 1 })
+            }
+            func first() !void { io.println("first") }
+            func second() !void { io.println("second") }
+            func testcase(t: *testing.T) !void {
+                t.cleanup(first)!;
+                t.cleanup(second)!;
+                t.skip("skip");
+            }
+            func main() !void {
+                var probe = testing.Property<u64, func(*random.Pcg64) !u64, func(*const u64) !bool>(generate, predicate);
+                probe.seed(7);
+                var step = shrink;
+                var failure = probe.findFailureShrunk(2, 20, step)!.unwrap();
+                debug.assert(failure.seed == 7 && failure.iteration == 0 && failure.value == 3);
+                var suite = testing.Runner();
+                suite.add(testing.TestCase("clean", testcase)!)!;
+                var report = suite.run()!;
+                debug.assert(report[0].status == testing.Status.Skipped);
+                io.println("ok")!;
+            }
+        """, "second\nfirst\nok\n")
+
+    def test_gzip_members_enforce_cumulative_and_expansion_limits(self):
+        self.hosted("""
+            import (compress, debug, mem, result)
+            func main() !void {
+                var joined = compress.gzip("first".asBytes())!;
+                var firstLength = joined.len();
+                var empty = compress.gzip("".asBytes())!;
+                var last = compress.gzip("second".asBytes())!;
+                joined.append(raw empty)!;
+                joined.append(raw last)!;
+                var data = joined.asConstSlice();
+                var expanded = compress.gunzipMembers(data, 11)!;
+                debug.assert(expanded.len() == 11 && expanded[5] == 115);
+                var limited = compress.gunzipMembers(data, 10);
+                debug.assert(result.errorOf(raw limited).unwrap() == compress.CompressError.OutputLimit);
+
+                var input = io.MemoryReader(data);
+                var decoder = compress.Decompressor(raw input, compress.Format.Gzip, 5)!;
+                var first = io.readToEnd(raw decoder, 5)!;
+                debug.assert(first.len() == 5 && decoder.bufferedTail().len() == data.len() - firstLength);
+
+                var repetitive = mem.zeroedBytes<4096>();
+                var small = compress.gzip(repetitive[:])!;
+                var packed = io.MemoryReader(small.asConstSlice());
+                var options = compress.DecodeOptions(4096);
+                options.maxExpansion = some(usize(2));
+                var bounded = compress.Decompressor(raw packed, compress.Format.Gzip, options)!;
+                var rejected = io.readToEnd(raw bounded, 4096);
+                debug.assert(result.errorOf(raw rejected).unwrap() == compress.CompressError.ExpansionLimit);
+                var truncated = compress.gunzipMembers(data[0..(data.len() - 1)], 11);
+                debug.assert(result.errorOf(raw truncated).unwrap() == compress.CompressError.InvalidData);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_asyncstream_merge_delivers_before_terminal_error_and_timeout_is_retryable(self):
+        self.hosted("""
+            import (asyncstream, channel, core, debug, result, time)
+            error SourceError { Broken }
+            class Source {
+                #copy: disabled
+                var count: i32;
+                var fail: bool;
+                pub func init(fail: bool) : count(1), fail(fail) {}
+                pub func next() core.ResultOptional<i32> {
+                    if count == 1 { count = 0; return some(7); }
+                    if fail { fail = false; return SourceError.Broken; }
+                    null
+                }
+            }
+            func main() !void {
+                slow, receiver := channel.bounded<i32>(1)!;
+                var input = asyncstream.fromChannel<i32>(move(receiver));
+                var timed = asyncstream.timeout<i32>(move(input), time.Duration.fromMillis(50))!;
+                var delayed = timed.next();
+                debug.assert(result.errorOf(raw delayed).unwrap() == channel.ChannelError.Timeout);
+                slow.send(42)!;
+                slow.close();
+                debug.assert(timed.next()!.unwrap() == 42 && timed.next()! == null);
+                timed.close()!;
+
+                var merged = asyncstream.mergeStreams<i32>(Source(true), Source(false), 1)!;
+                var items: i32 = 0;
+                var failed = false;
+                for {
+                    var item = merged.next() catch (reason) {
+                        debug.assert(reason == SourceError.Broken && !failed);
+                        failed = true;
+                        continue;
+                    };
+                    if item == null { break; }
+                    items += item.unwrap();
+                }
+                debug.assert(items == 14 && failed);
+                merged.close()!;
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_units_ratios_reduce_before_checking_range(self):
+        self.hosted("""
+            import (debug, result, units)
+            func main() !void {
+                var large = 9223372036854775807i64;
+                var one = units.RatioValue.new(large, 2)!.mul(units.RatioValue.new(2, large)!)!;
+                debug.assert(one.numerator() == 1 && one.denominator() == 1);
+                var negative = units.RatioValue.new(-6, -30)!.div(units.RatioValue.new(-7, 15)!)!;
+                debug.assert(negative.numerator() == -3 && negative.denominator() == 7);
+                var overflow = units.RatioValue.new(large, 1)!.mul(units.RatioValue.new(2, 1)!);
+                debug.assert(result.errorOf(raw overflow).unwrap() == units.UnitError.RatioOverflow);
+                var combined = units.ratioMul<units.Ratio<2, 3>, units.Ratio<9, 4>>()!;
+                debug.assert(combined.numerator() == 3 && combined.denominator() == 2);
+                debug.assert(units.dimensionOf<units.Ampere>().current == 1);
+                debug.assert(units.prefixRatio(units.Prefix.Micro)!.denominator() == 1000000);
                 io.println("ok")!;
             }
         """, "ok\n")

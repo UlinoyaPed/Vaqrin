@@ -2807,6 +2807,7 @@ class Acceptance(CompilerCase):
 
     def test_c_aggregate_abi_and_function_pointers(self):
         source = self.source("aggregate.vqr", r"""
+            import (ffi)
             class Mixed {
                 #repr: C
                 pub var gain: f64;
@@ -2846,6 +2847,14 @@ class Acceptance(CompilerCase):
             export "C" func echoLarge(value: Large) Large {
                 unsafe { makeLarge(value) }
             }
+            export "C" func checkLayout(bytes, alignment, gainOffset, countOffset: usize) i32 {
+                var layout = ffi.cLayout<Mixed>();
+                if layout.fieldCount != 2 || layout.size != bytes || layout.alignment != alignment { return 7; }
+                if ffi.cFieldOffset<Mixed, 0>() != gainOffset || ffi.cFieldOffset<Mixed, 1>() != countOffset { return 8; }
+                var floats = ffi.cLayout<[2]Pair>();
+                if floats.size != 16 || floats.alignment != 4 || floats.fieldCount != 0 { return 9; }
+                0
+            }
             export "C" func exercise() i32 {
                 var input = Mixed{gain: 2.5, count: 17};
                 var changed = unsafe { transform(input) };
@@ -2864,6 +2873,7 @@ class Acceptance(CompilerCase):
             }
         """)
         c = self.source("caller.c", r"""
+            #include <stddef.h>
             #include <stdint.h>
             typedef struct { double gain; int32_t count; } Mixed;
             typedef struct { float x, y; } Pair;
@@ -2881,7 +2891,10 @@ class Acceptance(CompilerCase):
             Bytes bytes(Bytes v) { return (Bytes){v.c, v.b, v.a}; }
             extern Large echoLarge(Large);
             extern int32_t exercise(void);
+            extern int32_t checkLayout(size_t, size_t, size_t, size_t);
             int main(void) {
+                int status = checkLayout(sizeof(Mixed), _Alignof(Mixed), offsetof(Mixed, gain), offsetof(Mixed, count));
+                if (status) return status;
                 Large v = echoLarge((Large){1,2,3});
                 if (v.a != 3 || v.b != 1 || v.c != 2) return 6;
                 return exercise();
@@ -2901,6 +2914,55 @@ class Acceptance(CompilerCase):
         """)
         result = self.process(VAQC, "check", invalid, good=False)
         self.assertIn(b"#repr: C", result.stderr)
+
+    def test_c_layout_rejects_native_records_and_invalid_field_indices(self):
+        invalid = self.source("invalid-layout.vqr", """
+            import (ffi)
+            class Record { pub var field: i32; }
+            func f() usize { ffi.cLayout<Record>().size }
+        """)
+        result = self.process(VAQC, "check", invalid, good=False)
+        self.assertIn(b"C layout requires", result.stderr)
+        invalid.write_text("""
+            import (ffi)
+            class Record { #repr: C
+                pub var field: i32;
+            }
+            func f() usize { ffi.cFieldOffset<Record, 1>() }
+        """)
+        result = self.process(VAQC, "check", invalid, good=False)
+        self.assertIn(b"C field index is outside", result.stderr)
+
+    def test_debug_source_location_reports_lexical_call_site(self):
+        lines = [
+            "package locations",
+            "import (debug as dbg, io)",
+            "const globalLocation = dbg.sourceLocation();",
+            "func report() !void {",
+            '    var label = "é"; var here = dbg.sourceLocation();',
+            "    io.println(here.line)!;",
+            "    io.println(here.column)!;",
+            "    io.println(here.functionName)!;",
+            "    io.println(here.file == globalLocation.file)!;",
+            "    io.println(globalLocation.line)!;",
+            "}",
+            "func main() !void { report() }",
+        ]
+        column = lines[4].index("dbg.sourceLocation()") + 1
+        source = self.source("locations.vqr", "\n".join(lines))
+        self.process(VAQC, source, "-O2", "-o", "program")
+        self.assertEqual(self.process("./program").stdout, f"5\n{column}\nreport\ntrue\n3\n".encode())
+
+    def test_debug_panic_with_location_prints_call_site(self):
+        source = self.source("panic-location.vqr", """package locations
+import (debug)
+func main() !void {
+    debug.panicWithLocation("sample panic", debug.sourceLocation());
+}
+""")
+        self.process(VAQC, source, "-O2", "-o", "program")
+        result = self.process("./program", good=False)
+        self.assertIn(b"panic-location.vqr:4:45 in main: sample panic\n", result.stderr)
 
     def test_ffi_debug(self):
         if not shutil.which("llvm-dwarfdump"):

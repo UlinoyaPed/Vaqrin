@@ -288,6 +288,10 @@ Value *callC(IRBuilder<> &builder, const DataLayout &layout, const Signature &si
 
 } // namespace
 
+bool Program::hasCLayout(Type *type, Span span) {
+  return scalarCAbi() && cField(*this, type, span);
+}
+
 bool Program::hasAggregateCAbi(Type *result, ArrayRef<Type *> params) {
   return result->kind == Kind::Class || std::ranges::any_of(params, [](auto *part) {
     return part->kind == Kind::Class;

@@ -2057,6 +2057,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (!ds.empty()) {
       auto *d = ds.front().decl;
       if (d->kind == DeclKind::Function) {
+        if (ds.front().file->standard && ds.front().file->package == "debug" && d->name == "sourceLocation") {
+          if (!types.empty() || n->children.size() != 1 || defer)
+            fail(n->span, "sourceLocation requires a direct call with no arguments", "E202");
+          auto start = callee;
+          while (start->kind == NodeKind::Member) start = start->children.front();
+          return sourceLocation(p.type(d->type, *ds.front().file), start->span);
+        }
         if (ds.front().file->standard && ds.front().file->package == "io" && d->name == "println" &&
             types.empty()) {
           if (defer) fail(n->span, "defer requires a void call; wrap the I/O and handle its result", "E231");

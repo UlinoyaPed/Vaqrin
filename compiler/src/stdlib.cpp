@@ -33,6 +33,46 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     arity(0);
     return {p.boolTy, ir.getInt1(p.options.debug)};
   }
+  if (key == "__vqr_debug_report_location") {
+    arity(4);
+    if (evaluating) fail(n->span, "host I/O is unavailable during compile-time evaluation", "E220");
+    auto argument = [&](unsigned index, Type *type) -> Value * {
+      auto value = expression(n->children[index], type);
+      return live() ? read(value, n->span, false) : nullptr;
+    };
+    auto *file = argument(1, p.viewTy);
+    if (!file) return neverValue();
+    auto *line = argument(2, p.sizeTy);
+    if (!line) return neverValue();
+    auto *column = argument(3, p.sizeTy);
+    if (!column) return neverValue();
+    auto *function = argument(4, p.viewTy);
+    if (!function) return neverValue();
+    if (p.options.profile != "hosted") return voidValue();
+
+    auto *ptr = ir.getPtrTy();
+    auto *stream = p.standardStream(ir, true);
+    auto *size = p.sizeTy->ir;
+    auto write = p.module->getOrInsertFunction("fwrite", FunctionType::get(size, {ptr, size, size, ptr}, false));
+    auto print = p.module->getOrInsertFunction("fprintf", FunctionType::get(ir.getInt32Ty(), {ptr, ptr}, true));
+    auto emitText = [&](Value *view) {
+      ir.CreateCall(write, {ir.CreateExtractValue(view, 0), ConstantInt::get(size, 1),
+                            ir.CreateExtractValue(view, 1), stream});
+    };
+    emitText(file);
+    ir.CreateCall(print, {stream, p.bytes(":%llu:%llu"),
+                          ir.CreateZExtOrTrunc(line, ir.getInt64Ty()),
+                          ir.CreateZExtOrTrunc(column, ir.getInt64Ty())});
+    auto *named = block("panic.function"), *end = block("panic.message");
+    ir.CreateCondBr(ir.CreateIsNotNull(ir.CreateExtractValue(function, 1)), named, end);
+    ir.SetInsertPoint(named);
+    ir.CreateCall(write, {p.bytes(" in "), ConstantInt::get(size, 1), ConstantInt::get(size, 4), stream});
+    emitText(function);
+    ir.CreateBr(end);
+    ir.SetInsertPoint(end);
+    ir.CreateCall(write, {p.bytes(": "), ConstantInt::get(size, 1), ConstantInt::get(size, 2), stream});
+    return voidValue();
+  }
   if (key == "__vqr_debug_breakpoint" || key == "__vqr_debug_trap") {
     arity(0);
     const bool fatal = key == "__vqr_debug_trap";
@@ -399,6 +439,22 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (interface->kind != Kind::Interface) fail(n->span, "hasInterface requires an interface argument");
     p.ensureSized(type, n->span);
     return {p.boolTy, ir.getInt1(type->conformances.contains(interface))};
+  }
+  if (key == "__vqr_c_field_count" || key == "__vqr_c_field_offset") {
+    const bool offset = key == "__vqr_c_field_offset";
+    arity(offset ? 1 : 0);
+    if (types.size() != 1) fail(n->span, "C layout requires one type argument", "E290");
+    auto *type = parseType(types[0]);
+    if (!p.hasCLayout(type, n->span))
+      fail(n->span, "C layout requires a supported C scalar, array or trivial #repr: C aggregate", "E290");
+    if (!offset) return {p.sizeTy, ConstantInt::get(p.sizeTy->ir, type->fields.size())};
+    auto index = expression(n->children[1], p.sizeTy);
+    auto *number = dyn_cast<ConstantInt>(read(index, n->span));
+    if (!number || number->getZExtValue() >= type->fields.size())
+      fail(n->span, "C field index is outside the aggregate", "E290");
+    auto *layout = p.module->getDataLayout().getStructLayout(cast<StructType>(type->ir));
+    auto field = type->fields[number->getZExtValue()].index;
+    return {p.sizeTy, ConstantInt::get(p.sizeTy->ir, layout->getElementOffset(field))};
   }
   if (key == "__vqr_type_name" || key == "__vqr_alloc_size" || key == "__vqr_alignment" ||
       key == "__vqr_bit_width" || key == "__vqr_copyable" || key == "__vqr_movable" ||

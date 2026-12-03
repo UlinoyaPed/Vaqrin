@@ -53,6 +53,18 @@ pub unsafe func cStr(ptr: *const c_char, maxLen: usize) !CStr { unsafe { CStr.fr
 pub comptime func cSizeOf<T>() usize { meta.sizeOf<T>() }
 pub comptime func cAlignOf<T>() usize { meta.alignOf<T>() }
 
+pub class CLayout {
+    pub var size: usize;
+    pub var alignment: usize;
+    pub var fieldCount: usize;
+}
+
+pub comptime func cLayout<T>() CLayout {
+    CLayout{size: meta.sizeOf<T>(), alignment: meta.alignOf<T>(), fieldCount: __vqr_c_field_count<T>()}
+}
+
+pub comptime func cFieldOffset<T, comptime Index: usize>() usize { __vqr_c_field_offset<T>(Index) }
+
 pub class OpaquePtr {
     var address: usize;
     func init(address: usize) : address(address) {}

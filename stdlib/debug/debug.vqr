@@ -8,6 +8,14 @@ pub class SourceLocation {
     pub var functionName: str;
 }
 
+// Lowered at the direct call site, including in builds without debug info.
+pub comptime func sourceLocation() SourceLocation { core.unreachable() }
+
+pub func panicWithLocation(message: str, location: SourceLocation) never {
+    __vqr_debug_report_location(location.file, location.line, location.column, location.functionName);
+    panic(message)
+}
+
 pub func assert(condition: bool) void {
     if !condition { panic("assertion failed"); }
 }

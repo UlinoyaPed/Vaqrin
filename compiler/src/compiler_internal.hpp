@@ -392,6 +392,7 @@ private:
   ValueAt threadIntrinsic(std::string_view op, const Ast &n, const std::vector<Ast> &types);
   ValueAt taskIntrinsic(std::string_view op, const Ast &n, const std::vector<Ast> &types);
   ValueAt syncIntrinsic(std::string_view op, const Ast &n);
+  ValueAt sourceLocation(Type *type, Span span);
   ValueAt standardIntrinsic(std::string_view key, const Ast &n, const std::vector<Ast> &types);
   ValueAt builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected);
   ValueAt invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &typeArgs,
@@ -544,6 +545,7 @@ public:
   std::uint32_t errorCode(Definition def, std::string_view member);
   llvm::Type *storage(Type *t) { return t->ir->isVoidTy() ? StructType::get(context) : t->ir; }
   Triple targetTriple() const { return Triple(module->getTargetTriple()); }
+  bool hasCLayout(Type *type, Span span);
   bool hasAggregateCAbi(Type *result, ArrayRef<Type *> params);
   void validateCAbi(Type *result, ArrayRef<Type *> params, Span span);
   Function *bridgeC(Function *body, Type *result, ArrayRef<Type *> params, Definition definition);

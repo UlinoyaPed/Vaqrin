@@ -1398,16 +1398,33 @@ void Body::checkUnwrap(Value *present, Span span) {
   });
 }
 
-void Body::setDebug(Span span) {
-  if (!debug || !span.source) return;
-  const auto &s = span.source->bytes;
-  auto end = s.begin() + static_cast<std::ptrdiff_t>(span.begin);
-  unsigned line = static_cast<unsigned>(std::count(s.begin(), end, '\n')) + 1;
-  auto pos = span.begin ? s.rfind('\n', span.begin - 1) : s.npos;
-  auto start = pos == s.npos ? 0 : pos + 1;
+static std::pair<unsigned, unsigned> sourceCoordinates(Span span) {
+  const auto &source = span.source->bytes;
+  auto end = source.begin() + static_cast<std::ptrdiff_t>(span.begin);
+  unsigned line = static_cast<unsigned>(std::count(source.begin(), end, '\n')) + 1;
+  auto pos = span.begin ? source.rfind('\n', span.begin - 1) : source.npos;
+  auto start = pos == source.npos ? 0 : pos + 1;
   unsigned column = 1;
   for (auto i = start; i < span.begin; ++i)
-    if ((static_cast<unsigned char>(s[i]) & 0xc0) != 0x80) ++column;
+    if ((static_cast<unsigned char>(source[i]) & 0xc0) != 0x80) ++column;
+  return {line, column};
+}
+
+ValueAt Body::sourceLocation(Type *type, Span span) {
+  p.ensureSized(type, span);
+  auto size = [&](std::size_t value) { return ConstantInt::get(p.sizeTy->ir, value); };
+  auto text = [&](std::string_view value) {
+    return ConstantStruct::get(cast<StructType>(p.viewTy->ir), {p.bytes(std::string(value)), size(value.size())});
+  };
+  auto [line, column] = span.source ? sourceCoordinates(span) : std::pair{0u, 0u};
+  return {type, ConstantStruct::get(cast<StructType>(type->ir), {
+      text(span.source ? std::string_view(span.source->path) : std::string_view{}),
+      size(line), size(column), text(functionName)})};
+}
+
+void Body::setDebug(Span span) {
+  if (!debug || !span.source) return;
+  auto [line, column] = sourceCoordinates(span);
   ir.SetCurrentDebugLocation(DILocation::get(p.context, line, column, debug));
 }
 

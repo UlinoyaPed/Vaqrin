@@ -2977,6 +2977,13 @@ class Acceptance(CompilerCase):
         program.write_text("package demo; func main() i32 { helpers.twice(5) }", encoding="utf-8")
         self.process(VAQC, "check", program, good=False)
 
+    def test_single_file_build_preserves_lex_error_before_main(self):
+        source = self.source("bad.vqr", "const invalid = 0xG;\nfunc main() i32 { 0 }")
+        result = self.process(VAQC, "build", source, "-o", "program", good=False)
+        diagnostics = result.stderr.decode()
+        self.assertIn("bad.vqr:1:", diagnostics)
+        self.assertIn("error[E102]", diagnostics)
+
     def test_v020_named_package_entry(self):
         self.source("a/main.vqr", "package alpha; func main() i32 { answer() }")
         self.source("a/shared.vqr", "package alpha; func answer() i32 { 13 }")

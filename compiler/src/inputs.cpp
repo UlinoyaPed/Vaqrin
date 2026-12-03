@@ -739,6 +739,11 @@ void Inputs::load(const std::vector<Path> &inputs, const std::vector<Path> &pack
         malformed.push_back(path);
     }
     if (candidates.empty()) candidates.swap(malformed);
+    if (candidates.empty() && !directory && paths.size() == 1) {
+      // The outline lexer can stop before the entry when it encounters invalid
+      // source. Preserve the original diagnostic for an explicit single input.
+      (void)lex(outline(*paths.begin(), {}).source);
+    }
     if (candidates.size() != 1)
       fail({},
            pathsMessage(entryPackage ? (candidates.empty() ? "no main in package " : "multiple main files in package ") +

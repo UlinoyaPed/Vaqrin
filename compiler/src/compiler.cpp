@@ -43,14 +43,18 @@ Program::Program(LLVMContext &c, TargetMachine &target, const Options &o, Inputs
   add(Kind::Float, llvm::Type::getDoubleTy(c), "f64")->bits = 64;
   if (options.debug) {
     module->addModuleFlag(Module::Warning, "Debug Info Version", DEBUG_METADATA_VERSION);
-    if (target.getTargetTriple().isWindowsMSVCEnvironment())
+    const bool codeView = target.getTargetTriple().isWindowsMSVCEnvironment();
+    if (codeView)
       module->addModuleFlag(Module::Warning, "CodeView", 1);
     else
       module->addModuleFlag(Module::Warning, "Dwarf Version", 4);
     debug = std::make_unique<DIBuilder>(*module);
     auto *di =
         debug->createFile(std::filesystem::path(files.front().span.source->path).filename().string(), ".");
-    unit = debug->createCompileUnit(0xb001, di, "vaqc 0.1.5", options.optimization != 0, "", 0);
+    // LLDB 20 can find line tables for an unknown DWARF language but cannot
+    // load its local types. Use its C type reader for the emitted DWARF records.
+    const unsigned language = codeView ? 0xb001 : dwarf::DW_LANG_C;
+    unit = debug->createCompileUnit(language, di, "vaqc 0.1.5", options.optimization != 0, "", 0);
   }
   indexFiles();
 }

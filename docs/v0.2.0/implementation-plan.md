@@ -81,6 +81,8 @@
 
 ## 验证记录
 
+在 x86-64 GNU/Linux 用 LLVM 和 LLDB 20.1.8 验证了原生 DAP。旧产物的 DWARF 包含局部变量，但 LLDB 20 无法为自定义语言码加载类型。DWARF 编译单元现在指定 LLDB 已支持的 C 类型解析器，CodeView 路径沿用现有设置。Debug 和 Release 均通过原生断点、局部标量、Box 字段、悬停、单步和终端输入输出检查，没有跳过调试测试。
+
 开发快照 [`90c4c5d`](https://github.com/UlinoyaPed/Vaqrin/commit/90c4c5d9b52a9c08b315c3090b35f9cd56b13f27) 的 LLVM 22.1.8 Release 完整串行测试通过九套：284 项自动测试和两项静态检查。调试器套件因测试环境拒绝创建 Unix socket，未能完成协议验证；这一结果不能当作 v0.2.0 验收。同一快照的标准库在单独启用试验性 Copyable 检查时通过 26 项容器验收。这只证明了这些容器路径，不代表编译器或整个标准库已启用严格检查。
 
 整数语义迁移后，LLVM 22.1.8 Release 的十套 CTest 均通过，包含 214 项 Python 测试和两个静态脚本。Debug 重新构建后通过八项 v0.2.0 定向测试。有类型的窄整数加减乘、移位和复合赋值按原宽度运算。用 `-O0` 和 `-O2` 验证溢出终止、类型保持、回绕和检查转换。ARM Cortex-M3 freestanding 抽测中，两种优化等级生成的检查加法、回绕乘法和截断对象均无未定义符号。固定种子的 PCG64、Xoshiro256 和 300 字节 SipHash 向量与迁移前输出一致。

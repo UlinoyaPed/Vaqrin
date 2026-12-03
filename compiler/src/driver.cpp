@@ -118,7 +118,7 @@ void help() {
                "  --editor-workspace-symbols  Report binding and top-level references with paths\n"
                "  --dependencies FILE     List source inputs and directory probes for one .vqr\n"
                "  --timings              Report build stage durations on stderr\n"
-               "  --audit-generic-copy   Audit generic Value signatures during semantic check\n"
+               "  --audit-generic-copy   Audit generic call constraints during semantic check\n"
                "  --strict-raw-pointers  Require explicit raw pointer dereference in unsafe blocks\n"
                "  --package-path DIR      Search additional local package roots\n"
                "  --cc PROGRAM            C driver for linking\n"

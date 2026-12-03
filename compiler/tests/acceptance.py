@@ -451,11 +451,13 @@ class Acceptance(CompilerCase):
         self.assertIn(b"requires semantic check mode", rejected.stderr)
 
     def test_v020_default_generic_value_check_covers_build_and_run(self):
-        source = self.source("main.vqr", "func unused<T>(v: T) void {}\nfunc main() void {}")
-        for command in ("build", "run"):
-            with self.subTest(command=command):
-                result = self.process(VAQC, command, source, good=False)
-                self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
+        for signature in ("func unused<T>(v: T) void {}",
+                          "func unused<T>() void { var callback: func(T) void; }"):
+            source = self.source("main.vqr", signature + "\nfunc main() void {}")
+            for command in ("build", "run"):
+                with self.subTest(signature=signature, command=command):
+                    result = self.process(VAQC, command, source, good=False)
+                    self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
 
     def test_v020_audit_generic_copy_aliases_and_nominal_types(self):
         prelude = """
@@ -574,7 +576,7 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
 
-    def test_v020_audit_generic_copy_local_types_and_conditional_layout(self):
+    def test_v020_default_generic_copy_local_types_and_conditional_layout(self):
         prelude = """
             import (meta)
             type RequiresCopy<T: Copyable> = *const T;
@@ -631,7 +633,7 @@ class Acceptance(CompilerCase):
             func main() void {}
         """
         source = self.source("copy-local-good.vqr", good)
-        self.process(VAQC, "check", "--audit-generic-copy", source)
+        self.process(VAQC, "check", source)
         cases = {
             "binding": ("func bad<T>() void { var f: func(T) void; }", "generic Value parameter"),
             "lambda": ("func bad<T>() void { var f = (v: T) void => {}; }", "generic Value parameter"),
@@ -650,7 +652,7 @@ class Acceptance(CompilerCase):
         for name, (declaration, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + declaration + "\nfunc main() void {}")
-                result = self.process(VAQC, "check", "--audit-generic-copy", source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_audit_generic_copy_call_constraints(self):

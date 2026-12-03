@@ -30,7 +30,7 @@
 | `random` | 12 | 30 | 16 | 0 | 部分实现，已运行代表用例 | 可复现 PCG64、xoshiro256**、基础分布及 GNU/Linux、macOS 和 Windows MSVC 系统熵源。各分布统计验收待补 | `coll`, `convert`, `io`, `math`, `mem`, `meta`, `text` |
 | `simd` | 2 | 25 | 14 | 0 | 部分实现，已运行代表用例 | 定宽标量回退，硬件向量加速和多目标验收待补 | `mem` |
 | `linalg` | 8 | 64 | 18 | 0 | 部分实现，已运行代表用例 | 稠密向量、矩阵、范数、LU、Householder QR、线性求解和最小二乘。张量、步幅视图、SVD 与特征值待补 | `coll`, `math`, `num` |
-| `units` | 5 | 10 | 7 | 0 | 部分实现，已运行代表用例 | 七类 SI 基本量、前缀、有理比例组合，支持浮点及精确整数换算和舍入。量纲代数及格式化待补 | `cmp`, `convert`, `meta`, `num` |
+| `units` | 5 | 10 | 7 | 0 | 部分实现，已运行代表用例 | 七类 SI 基本量、可自定义的量纲标签、带溢出检查的量纲运算、比例组合、精确整数换算和数值格式化 | `cmp`, `convert`, `fmt`, `meta`, `num`, `text` |
 | `io` | 21 | 38 | 26 | 0 | 部分实现，已运行代表用例 | 流协议、内存流、组合流、POSIX 标准流、定位 I/O 与可恢复部分进度。非阻塞轮询和异步流待补 | `bytes`, `coll`, `core`, `mem`, `text` |
 | `bufio` | 7 | 35 | 7 | 0 | 部分实现，已运行代表用例 | 复用缓冲、按块扫描行、短写恢复、ASCII 与自定义字节分隔、UTF-8 与二进制 Token | `coll`, `core`, `io`, `mem`, `parse`, `text` |
 | `path` | 5 | 26 | 18 | 0 | 部分实现，已运行代表用例 | 拥有型 POSIX UTF-8 词法路径，原生非 UTF-8、Windows 路径和更多相对路径运算待补 | `coll`, `core`, `text` |
@@ -50,8 +50,8 @@
 | `channel` | 12 | 38 | 9 | 0 | 部分实现，已运行代表用例 | MPSC 缓冲、rendezvous、轻量任务挂起、取消、超时和 select。Broadcast 与 Watch 待补 | `atomic`, `coll`, `core`, `mem`, `meta`, `num`, `opt`, `sync`, `time` |
 | `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序。拥有型流水线可融合映射和过滤 | `algo`, `atomic`, `coll`, `core`, `meta`, `opt`, `task` |
 | `errors` | 6 | 26 | 10 | 0 | 部分实现，已运行代表用例 | 错误身份、上下文、原因链与多错误聚合；错误名称反射与序列化待补 | `coll`, `core`, `io`, `log`, `text` |
-| `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址。源码位置和 panic 钩子待补 | `coll`, `core`, `ffi`, `fmt`, `io`, `meta`, `text` |
-| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。GNU/Linux 和 macOS 上逐项启动子进程，在崩溃、超时或输出超限后继续执行。并行执行待补 | `binary`, `bytes`, `coll`, `convert`, `core`, `env`, `fmt`, `fs`, `io`, `opt`, `parse`, `path`, `process`, `random`, `text`, `time` |
+| `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式、trap、断点、调用点源码位置和带位置的 panic。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址。panic 钩子待补 | `coll`, `core`, `ffi`, `fmt`, `io`, `meta`, `text` |
+| `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。GNU/Linux 和 macOS 上支持有界并行的逐项进程隔离，按注册顺序报告结果 | `atomic`, `binary`, `bytes`, `coll`, `convert`, `core`, `env`, `fmt`, `fs`, `io`, `opt`, `parse`, `path`, `process`, `random`, `text`, `thread`, `time` |
 | `serde` | 6 | 16 | 4 | 0 | 部分实现，已运行代表用例 | 显式序列化协议、Codec、JSON/TOML 适配及记录类派生。其余编码后端待补 | `coll`, `convert`, `core`, `fmt`, `opt`, `parse`, `text` |
 | `cbor` | — | — | — | 0 | 部分实现，已运行代表用例 | 二进制 serde Codec，含有界解码、定长或不定长容器和文本键 | `binary`, `coll`, `convert`, `core`, `fmt`, `parse`, `serde`, `text` |
 | `csv` | 3 | 10 | 4 | 0 | 部分实现，已运行代表用例 | 带引号换行、双引号、可选表头及 Reader/Writer；更大方言组合待验 | `coll`, `core`, `io`, `text` |
@@ -66,7 +66,7 @@
 | `context` | 3 | 12 | 5 | 0 | 部分实现，已运行代表用例 | 父级取消传播、最早截止时间、跨线程取消和 GNU/Linux 任务检查。类型化元数据及唤醒待补 | `atomic`, `cmp`, `mem`, `task`, `time` |
 | `asyncstream` | 5 | 10 | 9 | 0 | 部分实现，已运行代表用例 | 通道适配、映射、过滤、截取、GNU/Linux 上拥有型上游公平合并和限时等候，支持复制型上游的有界预取与限时等候。计时器不取消上游 | `channel`, `coll`, `core`, `meta`, `opt`, `task`, `time` |
 | `persistent` | 5 | 28 | 0 | 0 | 部分实现，已运行代表用例 | 路径复制的持久向量、可选哈希索引的持久映射和集合、共享快照的迭代和批量编辑。原地批量更新待补 | `bits`, `core`, `mem`, `meta`, `opt` |
-| `ffi` | 12 | 13 | 11 | 0 | 部分实现，已运行代表用例 | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄，Windows 动态库路径使用 UTF-16。C 字符串所有权移交和字段偏移查询待补 | `coll`, `convert`, `core`, `meta`, `text` |
+| `ffi` | 12 | 13 | 11 | 0 | 部分实现，已运行代表用例 | 借用 CStr、拥有 CString、C 兼容类型布局与字段偏移、原生 errno 和动态库句柄，Windows 动态库路径使用 UTF-16。C 字符串所有权移交待补 | `coll`, `convert`, `core`, `meta`, `text` |
 | `mmio` | 3 | 12 | 8 | 0 | 部分实现，已运行代表用例 | 地址、对齐、volatile 读写和 ARM 屏障，其他架构与通用权限封装待补 | `meta` |
 
 Vec、HashMap 和 BTreeMap 提供来源受检查的查询。Vec 的 borrowSlice 和线性代数中的只读切片也跟踪来源。引用来源与裸迭代器的边界见 [容器实现](coll-container-implementation.md)。
@@ -83,8 +83,8 @@ hash, math, mem
 coll, simd
 bytes, opt, result, text
 cell, encoding, ffi, io, num, parse, path, persistent, protobuf, unicode
-bufio, compress, csv, env, fmt, fs, linalg, random, regex, units, url
-crypto, debug, serde, time
+bufio, compress, csv, env, fmt, fs, linalg, random, regex, url
+crypto, debug, serde, time, units
 cbor, json, reactor, sync, thread, toml
 channel, task
 asyncstream, context, log, net, parallel, process

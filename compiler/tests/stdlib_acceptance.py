@@ -552,6 +552,70 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "ok\n")
 
+    def test_isolated_runner_honors_parallel_workers_and_report_order(self):
+        self.hosted("""
+            import (debug, fs, testing, time)
+            func waitFor(path: str) !void {
+                for attempt in 0..200 {
+                    var marker = fs.readFile(path, 1) catch {
+                        time.sleep(time.Duration.fromMillis(5))!;
+                        continue;
+                    };
+                    return;
+                }
+                panic("test workers did not overlap");
+            }
+            func first(t: *testing.T) !void {
+                fs.writeFile("first.marker", "1".asBytes())!;
+                waitFor("second.marker")!;
+                io.println("first")!;
+            }
+            func second(t: *testing.T) !void {
+                waitFor("first.marker")!;
+                fs.writeFile("second.marker", "2".asBytes())!;
+                io.println("second")!;
+            }
+            func main() !void {
+                var suite = testing.Runner();
+                suite.add(testing.TestCase("first", first)!)!;
+                suite.add(testing.TestCase("second", second)!)!;
+                if suite.dispatchIsolated()! { return; }
+                var options = testing.IsolationOptions();
+                options.maximumWorkers = 2;
+                options.timeout = time.Duration.fromSeconds(5);
+                var reports = suite.runIsolated(options)!;
+                debug.assert(reports.len() == 2);
+                debug.assert(reports[0].name == "first" && reports[0].status == testing.IsolatedStatus.Passed);
+                debug.assert(reports[1].name == "second" && reports[1].status == testing.IsolatedStatus.Passed);
+                debug.assert(reports[0].stdout().len() == 6 && reports[1].stdout().len() == 7);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
+    def test_units_derived_dimensions_and_exact_formatting(self):
+        self.hosted("""
+            import (debug, result, units)
+            type Speed = units.Unit<units.DimensionExponents<1, 0, -1, 0, 0, 0, 0>, 1, 1>;
+            func main() !void {
+                var length = units.dimensionOf<units.Metre>();
+                var speed = length.div(units.dimensionOf<units.Second>())!;
+                debug.assert(speed.equals(units.dimensionOf<Speed>()));
+                var area = length.mul(length)!;
+                debug.assert(area.length == 2 && area.equals(length.pow(2)!));
+                debug.assert(length.pow(0)!.length == 0);
+                var overflow = length.pow(128);
+                debug.assert(result.errorOf(raw overflow).unwrap() == units.UnitError.DimensionOverflow);
+                var integer = units.Quantity<u128, units.Metre>.new(340282366920938463463374607431768211455u128);
+                var integerText = units.formatQuantity(integer, "m")!;
+                debug.assert(integerText == "340282366920938463463374607431768211455 m");
+                var negative = units.Quantity<i16, units.Metre>.new(-7);
+                debug.assert(units.formatQuantity(negative, "")! == "-7");
+                var floating = units.Quantity<f64, Speed>.new(1.5);
+                debug.assert(units.formatQuantity(floating, "m/s")! == "1.5 m/s");
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_context_propagates_cancellation_and_earliest_deadline(self):
         self.hosted("""
             import (cmp, context, result, thread, time)

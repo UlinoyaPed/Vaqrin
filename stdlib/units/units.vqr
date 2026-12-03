@@ -1,7 +1,7 @@
 package units
-import (cmp, convert as cvt, meta, num)
+import (cmp, convert as cvt, fmt, meta, num, text)
 
-pub error UnitError { IncompatibleDimension, InvalidRatio, RatioOverflow }
+pub error UnitError { IncompatibleDimension, InvalidRatio, RatioOverflow, DimensionOverflow }
 pub enum Prefix { Nano, Micro, Milli, Centi, Deci, Kilo, Mega, Giga }
 
 pub class Dimension {
@@ -16,6 +16,46 @@ pub class Dimension {
         length == other.length && mass == other.mass && time == other.time &&
         current == other.current && temperature == other.temperature &&
         amount == other.amount && luminosity == other.luminosity
+    }
+
+    pub const func mul(other: Self) !Self { combine(other, 1) }
+    pub const func div(other: Self) !Self { combine(other, -1) }
+
+    const func combine(other: Self, direction: i32) !Self {
+        Dimension{
+            length: checkedExponent(i32(length) + direction * i32(other.length))!,
+            mass: checkedExponent(i32(mass) + direction * i32(other.mass))!,
+            time: checkedExponent(i32(time) + direction * i32(other.time))!,
+            current: checkedExponent(i32(current) + direction * i32(other.current))!,
+            temperature: checkedExponent(i32(temperature) + direction * i32(other.temperature))!,
+            amount: checkedExponent(i32(amount) + direction * i32(other.amount))!,
+            luminosity: checkedExponent(i32(luminosity) + direction * i32(other.luminosity))!,
+        }
+    }
+
+    pub const func pow(power: i16) !Self {
+        var scale = i32(power);
+        Dimension{
+            length: checkedExponent(i32(length) * scale)!,
+            mass: checkedExponent(i32(mass) * scale)!,
+            time: checkedExponent(i32(time) * scale)!,
+            current: checkedExponent(i32(current) * scale)!,
+            temperature: checkedExponent(i32(temperature) * scale)!,
+            amount: checkedExponent(i32(amount) * scale)!,
+            luminosity: checkedExponent(i32(luminosity) * scale)!,
+        }
+    }
+
+}
+
+func checkedExponent(value: i32) !i8 {
+    i8(value) catch { return UnitError.DimensionOverflow; }
+}
+
+pub class DimensionExponents<comptime L: i8, comptime M: i8, comptime S: i8, comptime I: i8,
+                             comptime K: i8, comptime N: i8, comptime J: i8> {
+    pub static func dimension() Dimension {
+        Dimension{length: L, mass: M, time: S, current: I, temperature: K, amount: N, luminosity: J}
     }
 }
 
@@ -200,4 +240,35 @@ class RoundedConversion<T: Copyable, From, To> {
             Quantity<T, To>(quotient.toInteger<T>()!)
         }
     }
+}
+
+
+class QuantityFormat<T: Copyable> {
+    comptime if meta.isFloat<T>() {
+        pub static func magnitude(value: T) !string {
+            fmt.formatFloat(cvt.toFloat<f64>(value), fmt.FloatStyle.General, null)
+        }
+    } else {
+        comptime if num.isSigned<T>() {
+            pub static func magnitude(value: T) !string {
+                var number: i128 = i128(value);
+                fmt.formatInt(number, 10u8)
+            }
+        } else {
+            pub static func magnitude(value: T) !string {
+                var number: u128 = u128(value);
+                fmt.formatUint(number, 10u8)
+            }
+        }
+    }
+}
+
+pub func formatQuantity<T: Copyable, U>(quantity: Quantity<T, U>, symbol: str) !string {
+    var value = QuantityFormat<T>.magnitude(quantity.value())!;
+    if symbol.byteLen() == 0 { return value; }
+    var builder = text.StringBuilder();
+    builder.append(value)!;
+    builder.append(" ")!;
+    builder.append(symbol)!;
+    builder.build()
 }

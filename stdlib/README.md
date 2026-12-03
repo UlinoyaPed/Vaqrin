@@ -59,15 +59,15 @@
 | `channel` | 多发送端、单接收端的有界、无界及零容量通道，含关闭、定时等候和保留未交付值 |
 | `context` | [请求取消、父级传播、截止时间和任务取消检查](context/README.md) |
 | `task` | 轻量任务组、让出执行线程、定时等待、协作取消和一次性领取结果 |
-| `units` | 七类 SI 基本量、前缀、有理比例组合，支持浮点及精确整数换算和舍入 |
+| `units` | SI 量纲及量纲运算、前缀、有理比例、精确整数换算和格式化 |
 | `parallel` | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序 |
-| `debug` | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址 |
-| `testing` | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试、快照比较和逐项子进程隔离 |
+| `debug` | 断言、构建模式检查、断点、调用点源码位置、带位置的 panic 和本机栈回溯 |
+| `testing` | 显式测试与基准清单、逆序清理、性质测试、确定性字节模糊测试、快照比较与有界并行进程隔离 |
 | `compress` | GNU/Linux、macOS zlib 后端，提供流式编码和解码、级联 gzip 成员、累计输出上限和成员前缀扩张比上限 |
 | `crypto` | GNU/Linux OpenSSL 后端提供增量 SHA-256/512、HMAC-SHA256、AES-GCM、HKDF、PBKDF2 和敏感字节清零，系统熵源与 random 相同 |
 | `asyncstream` | 通道适配、映射、过滤、截取、GNU/Linux 上拥有型上游公平合并和限时等候，支持复制型上游的有界预取与限时等候 |
 | `persistent` | 路径复制的持久向量、可选哈希索引的持久映射和集合、共享快照的迭代和批量编辑 |
-| `ffi` | 借用 CStr、拥有 CString、布局查询、原生 errno 和显式动态库句柄，Windows 动态库路径使用 UTF-16 |
+| `ffi` | C 字符串、C 兼容类型布局与字段偏移、原生 errno 和动态库句柄 |
 
 ```cpp
 package main
@@ -165,4 +165,7 @@ libstdc++。
 - `testing.F` 先按注册顺序执行种子语料，再按固定种子对字节执行变异。`findFailure` 返回可独立保留的字节、种子和试次。回调在执行该测试的进程内运行，可用 `Runner.runIsolated` 隔离进程终止。
 - `debug.Backtrace.symbolize()` 返回可独立保留的文本列表。本机符号可见时包含模块和符号信息，也可通过 `frames()` 获取地址。Windows 的格式化输出使用十六进制地址。
 - `parallel.fromSlice`、`fromVec` 和 `fromIterator` 构造拥有型流水线。输入元素可复制并可在线程间共享，映射可以产生仅可移动的结果。`map` 和 `filter` 转交旧流水线，`collectVec` 保持输入顺序，`forEach` 并行调用回调，`reduce` 按固定分块顺序归约可复制的结果。
-- 在 GNU/Linux 和 macOS 上，注册测试清单后先调用 `if suite.dispatchIsolated()! { return; }`，父进程再调用 `suite.runIsolated(options)!`。每项测试无参数启动同一可执行文件，并按注册序号选择测试。退出前执行清理后才报告通过、失败或跳过，崩溃、超时、输出超限和提前退出分别记录。正常收集时保留标准输出和标准错误，超时或输出超限时回收子进程并丢弃部分输出。
+- 在 GNU/Linux 和 macOS 上，`IsolationOptions.maximumWorkers` 设置隔离测试的并发上限，范围为 1 到 256，默认 1。报告按测试注册顺序返回。注册测试清单后先调用 `if suite.dispatchIsolated()! { return; }`，父进程再调用 `suite.runIsolated(options)!`。每项测试无参数启动同一可执行文件，并按注册序号选择测试。退出前执行清理后才报告通过、失败或跳过，崩溃、超时、输出超限和提前退出分别记录。正常收集时保留标准输出和标准错误，超时或输出超限时回收子进程并丢弃部分输出。
+- `debug.sourceLocation()` 返回直接调用处的文件、行、列和词法函数名，行与列从 1 开始，列按 Unicode 标量计数。`panicWithLocation` 在宿主目标将位置和消息写入标准错误后终止进程。
+- `ffi.cLayout<T>()` 报告目标上的大小、对齐及直接字段数。`ffi.cFieldOffset<T, Index>()` 按声明顺序查询字段的字节偏移，索引从 0 开始。C 标量及 C 兼容数组的字段数为 0。
+- `units.DimensionExponents` 定义自有量纲标签。量纲乘除和幂运算检查指数溢出。`formatQuantity(quantity, symbol)` 为数值附加显式单位符号，整数格式化保留完整精度。

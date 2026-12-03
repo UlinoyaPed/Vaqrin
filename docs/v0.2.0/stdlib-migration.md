@@ -1,6 +1,27 @@
-# v0.2.0 标准库迁移摘录（开发分支）
+# v0.2.0 标准库符合性与迁移
 
-这是已实现改动的摘录，不是完整 API 手册或发版声明。以对应提交的公开源码与验收测试为准。[v0.1.3 的 59 包设计清单](../stdlib/Vaqrin-stdlib-API-complete-draft.md)照原样归档。
+## 符合性核对
+
+核对基线为 `feature/v0.2.0` 的 [`1e249ef`](https://github.com/UlinoyaPed/Vaqrin/commit/1e249ef1043085e30489ee512cca485d34bf6283)。**标准库尚未完全符合 v0.2.0 规划。** 本次依据[规范草案](specification-draft.md)及[实施记录](implementation-plan.md)核对所有权、借用、指针权限、生成代码及发布验收。开发分支仍报告 `0.1.5`。
+
+159 个包级源码文件组成 64 个公开包和内部包 `math_ffi`，另有 4 个包内示例。公开包覆盖历史设计列出的 59 个包，并包含 `cbor`、`grpc`、`http2`、`protobuf`、`reactor`。历史设计和后续补记合计 3571 条目标 API，继续作为[历史归档](../stdlib/Vaqrin-stdlib-API-complete-draft.md)。当前 API 和平台边界见[标准包导览](../../stdlib/README.md)和[实现矩阵](../stdlib/Vaqrin-stdlib-package-matrix.md)。
+
+| 规划要求 | 当前证据及余项 |
+| --- | --- |
+| 可见性、导入和旧拼写迁移 | 包级源码使用声明级 `pub`、逻辑包名及 `ref` / `ref mut`。163 个源码和示例文件中未匹配到 `public:` / `private:` 段落、`in &const`、`#return_borrow` 或 `for &`。安装版可解析全部包的导入。 |
+| 复制、转移和回调 | 已解析的普通按值参数要求 Copyable。Vec、HashMap、BTreeMap 可按元素或键值能力选择复制或移动，任务和生成器有拥有型消费入口。`--audit-generic-copy` 在全包导入时通过。审计仍需显式开启，复杂推导、条件布局和间接调用的声明期证明仍有覆盖边界。 |
+| 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。Vec 的 `borrowSlice()`、线代只读视图、`Token.text()` 和 `Receiver.drain()` 保留可检查的来源。通用迭代器、可写切片、`ByteToken.bytes()`、`BufferedReader.peek()`、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
+| 原始指针权限 | 创建受检借用时经裸指针访问目标，必须在 `unsafe` 中显式解引用。当前编译器仍接受普通函数在 `unsafe` 外读取 `*pointer` 和 `pointer.field`，与目标规范的统一检查存在差距。 |
+| 生成代码、I/O 和平台 | 同步生成器的拥有型适配及 Serde、Protobuf、RPC 的代表路径已有验收。GNU/Linux 是宿主标准库参考平台，macOS 和 Windows 的支持随接口而异。跨平台范围见[平台说明](../platforms.md)。 |
+| 发布记录 | 仍需从最终源码生成正式的 v0.2.0 API 记录，同步版本号与 `vaqc --version`，并针对最终提交完成 Debug/Release、原生 DAP、平台安装及冷/热性能验收。 |
+
+### 本次验收
+
+在 x86-64 GNU/Linux 上使用 LLVM 20.1.8 的 Release 构建。临时安装目录内的 163 个 `.vqr` 文件与工作树逐一比对路径和 SHA-256，一致。安装版的 6 项抽检通过，覆盖全包导入、可选泛型审计、非 Copyable 按值负例、原始地址借用负例、迭代来源负例、Channel 排空借用和新增标准包入口。普通裸指针访问用独立源码进行了编译探测，未执行相应程序。
+
+构建目录的 11 套 CTest 均通过组级检查。Python 测试报告 401 项及 3 个跳过项，另有 2 项静态检查。当前环境缺少 `lldb-dap` 与 `ld.lld`，因此原生 DAP 调试用例及两个优化级别的 Thumb 链接子用例跳过。此次运行覆盖 GNU/Linux Release，Debug、原生 macOS/Windows、正式发版和性能对照沿用实施记录中的验收要求。
+
+## 已实现的迁移
 
 | 模块 | 已实现的变化 | 实现来源 |
 | --- | --- | --- |
@@ -17,11 +38,8 @@
 | `bufio` | `Token.text() str from self`。文本视图受 Token 来源限制；这不等于 `ByteToken.bytes()` 或一般切片都已有相同契约。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr) |
 | `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；标量 `asSlice()` 及 Matrix 的 `row()` 已保留只读借用；`row()` 越界仍返回 `null`。可写切片尚未迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
 | `coll` | Vec 的追加、插入和替换，以及 HashMap、BTreeMap 的已迁移插入接口，按类型的 `Copyable` 能力选择复制或显式转移。单个实例不会仅靠参数模式区分多个同名入口。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
-
 | `task` 提交工作 | `TaskGroup.spawn` 接收 Copyable 函数或闭包，`spawnOwned` 转移非 Copyable 且可跨任务交付的闭包；具名所有者写 `move(callback)`。这两个任务 API 不是额外参数模式。两者共用排队、取消、回收路径，不保留对调用者捕获的借用。自由函数 `task.spawn` 走复制入口，直接传入可写的组。 | [task.vqr](../../stdlib/task/task.vqr) |
-
 | `cmp` | `partialCmp`、`compare`、`totalCmp` 和 `between` 的操作数使用 `in T`。只读借用支持变量、临时值和安全引用，调用方不再传 `raw x`。`min/max/minBy/maxBy/clamp` 按值复制操作数，`minBy/maxBy` 也按值复制比较器，均声明相应的 `Copyable` 约束。`eq`、`ne`、接口和回调形参的裸指针契约不变。 | [cmp.vqr](../../stdlib/cmp/cmp.vqr) |
-
 | `mem` 原址初始化 | `write` 复制可复制的输入；`writeOwned` 消费不可复制的值，具名值须显式 `move`。两个入口均为 `unsafe`，只初始化对齐、有效且可独占访问的空槽，不会清理已有值。 | [layout.vqr](../../stdlib/mem/layout.vqr) |
 | `mem` 和自定义容器分配器 | `AllocatorRef` 不再是 `*Allocator` 的别名，而是持有私有地址的非拥有句柄；调用者通过 `unsafe { mem.AllocatorRef.fromRaw(raw allocator) }` 明确承担地址稳定、调用序列化和分配器/后备存储的生命周期责任。已有容器及 Arena/Pool 的分配器入口接收该句柄。原始释放必须使用 `unsafe` 并提供同一分配器、原布局、未释放的分配。默认分配不变。 | [allocator.vqr](../../stdlib/mem/allocator.vqr) |
 | `json` 解析 | Unicode 转义写入由解析器局部拥有的缓冲区，通过 `mut` 传递；保留最后一个重复键时，就地替换并释放旧值。编码器、借用 Reader 的入口及通用 JSON 字段指针接口不在此切片。 | [parser.vqr](../../stdlib/json/parser.vqr) |
@@ -37,14 +55,12 @@
 
 目前泛型调用不能直接从带捕获的匿名闭包字面量推导该闭包的匿名类型；先将闭包绑定到局部变量，再传给任务入口。
 
-开发分支仍以 `0.1.5` 构建并报告版本。GNU/Linux 的安装与源码验收都会导入全部 64 个公开标准包及内部包 `math_ffi`，并运行实验性的 `vaqc check --audit-generic-copy`。这项检查覆盖当前审计器能验证的泛型声明和调用。具体泛型实例仍由对应验收编译并运行，裸指针访问和容器借用的适用范围见各包说明。
+具体泛型实例由对应验收编译并运行。源级借用和裸指针使用约定见各包说明。
 
 - `Complex<T>`、`Interval<T>`、线性代数范数和归一化入口，以及 MMIO 的写入和更新入口，明确声明按值操作需要的 `Copyable` 约束。区间乘除已验收 f32/f64 两种实例。
 - `result.collect` 接收可复制的结果迭代器。用 `result.collectOwned<T>(move(source))` 消费产出 `!T` 的不可复制迭代器。遇到首个错误时析构已收集的元素和剩余迭代状态。[拥有型迭代入口](../../stdlib/iter/README.md)
 - `OnceLock.getOrInitOwned` 和 `getOrTryInitOwned` 接收不可复制回调。用于异步日志工作任务的不可复制处理器通过 `log.AsyncHandler.newOwned` 交付。具名回调和处理器使用 `move(...)`。[单次初始化](../../stdlib/cell/lock.vqr) · [异步日志](../../stdlib/log/async.vqr)
 - `context` 提供请求取消、父级状态传播和截止时间。派生带取消句柄的上下文可能分配失败，签名返回 `!(Context, CancelHandle)`。[context 使用说明](../../stdlib/context/README.md)
-
-正式发版时，从最终源码更新 API 记录，同步项目版本与编译器自报版本，并在安装后二进制上断言 `vaqc --version`。发布验收还包括使用最终接口重跑配对 I/O 基准，以及用真实 `lldb-dap` 执行调试器用例。
 
 - TOML 的 `Document.set`、`insertUnique`、`setPath` 和 DOM 反序列化器消费 `Value`。具名输入必须用 `move(...)`，临时值直接交付；键仍按值接收可复制的 `string`。这不改变查询返回的裸指针契约。
 - 正则编译器在构造时消费解析结果，连接 NFA 片段时消费两段的待回填列表；结果与捕获对象同样接收已明确转移的向量。捕获仍引用原输入，本次不改变其文本视图生命周期。

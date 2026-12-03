@@ -1,10 +1,10 @@
 # Vaqrin 标准包
 
-本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 64 个公开标准包。现有接口和设计范围见[标准包实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)与[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)。
+本文对应 v0.2.0 开发分支。用 `import (coll, io)` 按包名导入。CMake 在构建和安装时准备 `share/vaqrin/stdlib`，编译器按使用情况实例化泛型声明。当前有 64 个公开标准包。各包的实现范围见[实现矩阵](../docs/stdlib/Vaqrin-stdlib-package-matrix.md)。所有权迁移、平台验收及发布缺口见 [v0.2.0 标准库符合性核对](../docs/v0.2.0/stdlib-migration.md)。[标准包 API 草案](../docs/stdlib/Vaqrin-stdlib-API-complete-draft.md)保留历史设计。
 
 | 包 | 当前接口 |
 | --- | --- |
-| `core` | `Box<T>`、可空及错误结果状态检查、`unwrapOr`、`identity`、`drop`、`swap`、`replace`、`unreachable`、`unreachableUnchecked` |
+| `core` | `Box<T>`、可空及错误结果状态检查、`unwrapOr`、`identity`、`drop`、`swap`、`Exchange<T>.replace`、`unreachable`、`unreachableUnchecked` |
 | `coll` | `Vec<T>`、`FixedVec<T,N>`、`VecDeque<T>`、`FixedDeque<T,N>`、`LinkedList<T>`、`Stack<T>`、`Queue<T>`、`BinaryHeap<T>` / `PriorityQueue<T>`、`HashMap<K,V>` / `HashSet<T>`、`BTreeMap<K,V>` / `BTreeSet<T>` |
 | `iter` | 切片游标、映射、过滤、枚举、组合、反向及截取。拥有型入口支持同步生成器 |
 | `opt` | 可空值的组合、访问、原地替换、容器转换和外层交换。`okOr` 与 `okOrElse` 显式将缺失映射为错误 |

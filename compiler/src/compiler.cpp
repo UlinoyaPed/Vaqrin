@@ -1511,7 +1511,11 @@ namespace {
 
 // This declaration-only pass does not construct dummy LLVM types.
 // Deferred denotes an unsupported proof obligation, not a Copyable fact.
-enum class GenericCopyProof { Proven, Missing, Deferred };
+enum class GenericCopyProof { Proven, Disproven, Missing, Deferred };
+
+bool lacksGenericCopy(GenericCopyProof proof) {
+  return proof == GenericCopyProof::Disproven || proof == GenericCopyProof::Missing;
+}
 using GenericCopyFacts = std::map<std::string, GenericCopyProof>;
 using ActiveCopyTypes = std::set<const Decl *>;
 
@@ -1537,6 +1541,8 @@ void addGenericCopyFacts(GenericCopyFacts &facts, const Decl &decl) {
 }
 
 GenericCopyProof combineCopyProof(GenericCopyProof left, GenericCopyProof right) {
+  if (left == GenericCopyProof::Disproven || right == GenericCopyProof::Disproven)
+    return GenericCopyProof::Disproven;
   if (left == GenericCopyProof::Missing || right == GenericCopyProof::Missing)
     return GenericCopyProof::Missing;
   if (left == GenericCopyProof::Deferred || right == GenericCopyProof::Deferred)
@@ -1573,10 +1579,11 @@ std::optional<bool> knownGenericCopyCondition(Program &program, const File &file
                                               const Ast &condition, const GenericCopyFacts &facts) {
   if (!condition) return {};
   if (condition->kind == NodeKind::Boolean) return condition->text == "true";
-  if (auto query = genericCopyQuery(program, file, condition, facts);
-      query && facts.at(*query) == GenericCopyProof::Proven)
-    return true;
-  // Missing is absence of a universal proof, NOT a negative trait fact.
+  if (auto query = genericCopyQuery(program, file, condition, facts)) {
+    auto proof = facts.at(*query);
+    if (proof == GenericCopyProof::Proven) return true;
+    if (proof == GenericCopyProof::Disproven) return false;
+  }
   if (condition->kind == NodeKind::Unary && condition->text == "!" &&
       condition->children.size() == 1) {
     auto inner = knownGenericCopyCondition(program, file, condition->children.front(), facts);
@@ -1609,9 +1616,21 @@ void refineGenericCopyFacts(Program &program, const File &file, const Ast &condi
       refineGenericCopyFacts(program, file, operand, selected, facts);
     return;
   }
-  if (selected)
-    if (auto query = genericCopyQuery(program, file, condition, facts))
-      facts[*query] = GenericCopyProof::Proven;
+  if (condition->kind == NodeKind::Binary && condition->children.size() == 2) {
+    const auto &left = condition->children[0];
+    const auto &right = condition->children[1];
+    const auto &op = condition->text;
+    if ((op == "||" && selected) || (op == "&&" && !selected)) {
+      // If either operand cannot account for the result, the other must.
+      if (knownGenericCopyCondition(program, file, left, facts) == !selected)
+        refineGenericCopyFacts(program, file, right, selected, facts);
+      else if (knownGenericCopyCondition(program, file, right, facts) == !selected)
+        refineGenericCopyFacts(program, file, left, selected, facts);
+      return;
+    }
+  }
+  if (auto query = genericCopyQuery(program, file, condition, facts))
+    facts[*query] = selected ? GenericCopyProof::Proven : GenericCopyProof::Disproven;
 }
 
 bool affectsCopyLayout(const Decl &member) {
@@ -1705,8 +1724,12 @@ GenericCopyProof proveNominalCopy(Program &program, const File &file, const Decl
   // obligation (unknown conditions can be correlated); all missing is a
   // definite missing guarantee for this declaration.
   auto result = classify(paths.front());
-  for (std::size_t i = 1; i < paths.size(); ++i)
-    if (classify(paths[i]) != result) return Proof::Deferred;
+  for (std::size_t i = 1; i < paths.size(); ++i) {
+    auto other = classify(paths[i]);
+    if (other == result) continue;
+    if (!lacksGenericCopy(result) || !lacksGenericCopy(other)) return Proof::Deferred;
+    result = Proof::Missing;
+  }
   return result;
 }
 
@@ -1788,7 +1811,7 @@ void auditGenericValueType(Program &program, const File &file, const Ast &type,
                            const GenericCopyFacts &facts) {
   if (!type || facts.empty()) return;
   ActiveCopyTypes active;
-  if (proveGenericCopy(program, file, type, facts, active) == GenericCopyProof::Missing)
+  if (lacksGenericCopy(proveGenericCopy(program, file, type, facts, active)))
     fail(type->span, "generic Value parameter requires a declared Copyable proof; "
                      "use in, mut, or move as appropriate", "E230");
 }
@@ -1819,7 +1842,7 @@ void auditNestedGenericCopyTypes(Program &program, const File &file, const Ast &
         const auto &argument = type->children[i];
         if (requiresGenericCopy(generic)) {
           ActiveCopyTypes active;
-          if (proveGenericCopy(program, file, argument, facts, active) == GenericCopyProof::Missing)
+          if (lacksGenericCopy(proveGenericCopy(program, file, argument, facts, active)))
             fail(argument->span, "generic type argument requires a declared Copyable proof for '" +
                                  generic.name + "'", "E230");
         }
@@ -1914,7 +1937,8 @@ void inferGenericAuditCopy(Program &program, const File &callee, const Ast &patt
     auto proof = proveGenericCopy(program, caller, actual, facts, active);
     auto [it, inserted] = inferred.emplace(pattern->text, proof);
     if (!inserted && it->second != proof)
-      it->second = GenericCopyProof::Deferred;
+      it->second = lacksGenericCopy(it->second) && lacksGenericCopy(proof)
+          ? GenericCopyProof::Missing : GenericCopyProof::Deferred;
     return;
   }
   if (pattern->kind != actual->kind) return;
@@ -2027,7 +2051,7 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
       } else if (auto it = inferred.find(generic.name); it != inferred.end()) {
         proof = it->second;
       }
-      if (proof == GenericCopyProof::Missing) {
+      if (lacksGenericCopy(proof)) {
         missingBound = true;
         if (i < arguments.size()) missing = arguments[i]->span;
       }

@@ -524,6 +524,56 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_v020_nested_comptime_copy_conditions(self):
+        source = self.source("nested.vqr", """
+            import (meta)
+            class Dispatch<T, U> {
+                comptime if meta.isCopyable<T>() {
+                    pub static func accept(value: T) i32 { 1 }
+                } else {
+                    comptime if meta.isCopyable<T>() || meta.isCopyable<U>() {
+                        pub static func accept(value: U) i32 { 2 }
+                    } else {
+                        pub static func accept(value: move T) i32 { 3 }
+                    }
+                }
+            }
+            class Storage<T> {
+                comptime if meta.isCopyable<T>() {
+                    var value: T;
+                } else {
+                    comptime if !meta.isCopyable<T>() {
+                        var address: *const T;
+                    } else {
+                        var impossible: ^T;
+                    }
+                }
+            }
+            func copyStorage<T>(value: Storage<T>) void {}
+            func main() !i32 {
+                Dispatch<i32, ^i32>.accept(1) + Dispatch<^i32, i32>.accept(2)
+                    + Dispatch<^i32, ^i32>.accept(new i32(3)!) - 6
+            }
+        """)
+        self.process(VAQC, "run", source)
+
+        for case, member in {
+            "reachable": "comptime if !meta.isCopyable<T>() { pub func take(value: T) void {} }",
+            "unknown": "comptime if meta.isCopyable<U>() { pub func take(value: T) void {} }",
+            "shadowed": "pub func take<T>(value: T) void {}",
+        }.items():
+            with self.subTest(case=case):
+                source = self.source(case + ".vqr", """
+                    import (meta)
+                    class Invalid<T, U> {
+                        comptime if meta.isCopyable<T>() {} else {
+                            """ + member + """
+                        }
+                    }
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
+
     def test_v020_audit_generic_copy_local_types_and_conditional_layout(self):
         prelude = """
             import (meta)

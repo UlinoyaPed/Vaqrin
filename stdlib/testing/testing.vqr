@@ -104,17 +104,18 @@ pub class Runner {
     }
 
     pub const func runIsolated(options: IsolationOptions) !coll.Vec<IsolatedResult> {
-        if options.timeout.isNegative() || env.contains(caseVariable)! {
+        if options.timeout.isNegative() || options.maximumWorkers == 0 || options.maximumWorkers > 256 ||
+           env.contains(caseVariable)! {
             return TestError.InvalidIsolationRequest;
         }
         var program = process.executable()!;
         var directory = absoluteTempDir()!;
-        var reports = coll.Vec<IsolatedResult>.withCapacity(cases.len())!;
+        var selected = coll.Vec<IsolatedCase>();
         for index in usize(0)..cases.len() {
             var item = cases[index];
-            if matches(item.name) { reports.push(runIsolatedCase(item, index, program, directory, options)!)!; }
+            if matches(item.name) { selected.push(IsolatedCase{test: item, ordinal: index})!; }
         }
-        move(reports)
+        runIsolatedBatch(selected.asConstSlice(), program, directory, options)
     }
 }
 

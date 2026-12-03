@@ -1335,6 +1335,25 @@ class StandardLibraryAcceptance(CompilerCase):
         ''')
         self.assertEqual(self.run_program(program), "true\n3\n2\n6\n72\n")
 
+    def test_euclidean_integer_division(self):
+        program = self.source("euclidean_division.vqr", """
+            import (io, num, result)
+            func main() !void {
+                io.println(num.divEuclid<i64>(-7, 3)!)!;
+                io.println(num.divEuclid<i64>(-7, -3)!)!;
+                io.println(num.divEuclid<i64>(7, -3)!)!;
+                io.println(num.divEuclid<i64>(-6, 3)!)!;
+                io.println(num.divEuclid<u64>(7, 3)!)!;
+                var zero = num.divEuclid<i64>(1, 0);
+                var overflow = num.divEuclid<i64>(num.minValue<i64>(), -1);
+                io.println(result.errorOf(zero).unwrap() == num.NumError.DivisionByZero)!;
+                io.println(result.errorOf(overflow).unwrap() == num.NumError.Overflow)!;
+            }
+        """)
+        for flags in (("-O0",), ("-O2",)):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.run_program(program, *flags), "-3\n3\n-2\n-2\n2\ntrue\ntrue\n")
+
     def test_slice_partition(self):
         self.hosted('''
             import (algo)

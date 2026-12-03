@@ -88,42 +88,81 @@ pub class TransientVec<T: Copyable + Movable> {
 pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
     var entries: PersistentVec<(K, V)>;
     var equal: func(*const K, *const K) bool;
-    func init(entries: PersistentVec<(K, V)>, equal: func(*const K, *const K) bool)
-        : entries(move(entries)), equal(equal) {}
+    var hasher: ?func(*const K, u32) usize;
+    var seed: u32;
+    var indexRoot: ?mem.Shared<HashNode>;
+    func init(entries: PersistentVec<(K, V)>, equal: func(*const K, *const K) bool,
+              hasher: ?func(*const K, u32) usize, seed: u32, indexRoot: ?mem.Shared<HashNode>)
+        : entries(move(entries)), equal(equal), hasher(hasher), seed(seed), indexRoot(move(indexRoot)) {}
+
     pub static func withEquality(equal: func(*const K, *const K) bool) Self {
-        PersistentMap<K, V>(PersistentVec<(K, V)>.empty(), equal)
+        PersistentMap<K, V>(PersistentVec<(K, V)>.empty(), equal, null, 0, null)
     }
+
+    // Equal keys must have the same stable hash for this seed.
+    pub static func withHash(hash: func(*const K, u32) usize, equal: func(*const K, *const K) bool,
+                              seed: u32) Self {
+        PersistentMap<K, V>(PersistentVec<(K, V)>.empty(), equal, some(hash), seed, null)
+    }
+
     pub const func len() usize { entries.len() }
-    const func indexOf(key: *const K) ?usize {
+
+    const func indexOf(key: *const K, hash: usize) ?usize {
+        if hasher != null {
+            var bucket = hashBucket(raw indexRoot, hash) ?? { return null; };
+            var indices = bucket.iterRef();
+            for {
+                var position = indices.next() ?? { return null; };
+                var index = unsafe { *position };
+                if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
+            }
+        }
         for index in usize(0)..entries.len() {
-            var entry = entries.get(index).unwrap();
-            if equal(raw entry.0, key) { return some(index); }
+            if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
         }
         null
     }
+
+    const func hashOf(key: *const K) usize {
+        var hash = hasher ?? { return 0; };
+        hash(key, seed)
+    }
+
     pub const func get(key: *const K) ?*const V {
-        var index = indexOf(key) ?? { return null; };
+        var index = indexOf(key, hashOf(key)) ?? { return null; };
         some(raw entries.get(index).unwrap().1)
     }
-    pub const func containsKey(key: *const K) bool { indexOf(key) != null }
+    pub const func containsKey(key: *const K) bool { indexOf(key, hashOf(key)) != null }
+
     pub const func insert(key: K, value: V) !Self {
-        var index = indexOf(raw key);
-        var updated = if index == null { entries.push((key, value))! }
-                      else { entries.set(index.unwrap(), (key, value))! };
-        PersistentMap<K, V>(updated, equal)
+        var hash = hashOf(raw key);
+        var index = indexOf(raw key, hash);
+        if index != null {
+            return PersistentMap<K, V>(entries.set(index.unwrap(), (key, value))!, equal, hasher, seed, indexRoot);
+        }
+        var root = indexRoot;
+        if hasher != null { root = some(insertIndex(root, hash, entries.len())!); }
+        PersistentMap<K, V>(entries.push((key, value))!, equal, hasher, seed, root)
     }
+
     pub const func remove(key: *const K) !Self {
-        var index = indexOf(key) ?? { return PersistentMap<K, V>(entries, equal); };
+        var hash = hashOf(key);
+        var index = indexOf(key, hash) ?? { return snapshot(); };
         var last = entries.len() - 1;
         var shortened = entries.pop()!.unwrap();
+        var root = indexRoot;
+        if hasher != null { root = changeIndex(root.unwrap(), hash, index, null)!; }
         if index != last {
-            var entry = unsafe { *entries.get(last).unwrap() };
-            shortened = shortened.set(index, entry)!;
+            var entry = entries.get(last).unwrap();
+            shortened = shortened.set(index, unsafe { *entry })!;
+            if hasher != null { root = changeIndex(root.unwrap(), hashOf(raw entry.0), last, some(index))!; }
         }
-        PersistentMap<K, V>(shortened, equal)
+        PersistentMap<K, V>(shortened, equal, hasher, seed, root)
     }
+
+    const func snapshot() Self { PersistentMap<K, V>(entries, equal, hasher, seed, indexRoot) }
     pub const func items() VecIter<(K, V)> { entries.iterRef() }
-    pub const func transient() TransientMap<K, V> { TransientMap<K, V>(PersistentMap<K, V>(entries, equal)) }
+    pub const func transient() TransientMap<K, V> { TransientMap<K, V>(snapshot()) }
 }
 
 pub class TransientMap<K: Copyable + Movable, V: Copyable + Movable> {
@@ -143,6 +182,10 @@ pub class PersistentSet<T: Copyable + Movable> {
     func init(source: PersistentMap<T, bool>) : source(move(source)) {}
     pub static func withEquality(equal: func(*const T, *const T) bool) Self {
         PersistentSet<T>(PersistentMap<T, bool>.withEquality(equal))
+    }
+    pub static func withHash(hash: func(*const T, u32) usize, equal: func(*const T, *const T) bool,
+                              seed: u32) Self {
+        PersistentSet<T>(PersistentMap<T, bool>.withHash(hash, equal, seed))
     }
     pub const func len() usize { source.len() }
     pub const func contains(value: *const T) bool { source.containsKey(value) }

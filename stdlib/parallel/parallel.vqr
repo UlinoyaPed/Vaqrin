@@ -1,5 +1,5 @@
 package parallel
-import (coll, task)
+import (atomic, coll, core, task)
 
 pub error ParallelError { InvalidRange, InvalidOptions }
 pub enum Schedule { Static, Dynamic, Guided }
@@ -19,15 +19,43 @@ pub func chunkCount(length: usize, options: ParallelOptions) usize {
 }
 
 func validateOptions(options: ParallelOptions) !void {
-    if options.minimumChunk == 0 || options.maximumTasks == 0 || options.maximumTasks > 256 ||
-       options.schedule != Schedule.Static { return ParallelError.InvalidOptions; }
+    if options.minimumChunk == 0 || options.maximumTasks == 0 || options.maximumTasks > 256 { return ParallelError.InvalidOptions; }
 }
 
 func chunkWidth(length: usize, count: usize, index: usize) usize {
     length / count + (if index < length % count { usize(1) } else { usize(0) })
 }
 
-// Each worker receives a disjoint range. The group owns all workers until join.
+// A dynamic worker claims one minimum-sized chunk. Guided workers take
+// a fraction of the remaining indices, bounded below by minimumChunk.
+func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
+           divisor: usize) (usize, usize) {
+    var left = cursor.load(atomic.Order.Relaxed);
+    while left < end {
+        var remaining = end - left;
+        var width = if divisor == 0 { minimum } else { remaining / divisor };
+        if width < minimum { width = minimum; }
+        if width > remaining { width = remaining; }
+        var right = left + width;
+        var result = cursor.compareExchangeWeak(left, right, atomic.Order.Relaxed, atomic.Order.Relaxed);
+        if result.exchanged { return (left, right); }
+        left = result.old;
+    }
+    (end, end)
+}
+
+func runRange<F: Copyable>(left: usize, right: usize, stop: *atomic.AtomicFlag, operation: F) !void {
+    for index in left..right {
+        if stop.test(atomic.Order.Relaxed) { return; }
+        task.checkCancelled()!;
+        operation(index) catch (reason) {
+            stop.testAndSet(atomic.Order.Relaxed);
+            return reason;
+        };
+    }
+}
+
+// The cursor and stop flag outlive the group, including on a failed spawn.
 pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
                                                        options: ParallelOptions, operation: F) !void {
     if end < start { return ParallelError.InvalidRange; }
@@ -35,19 +63,35 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
     var length = end - start;
     if length == 0 { return; }
     var count = chunkCount(length, options);
+    var cursor = atomic.Atomic<usize>(start);
+    var stop = atomic.AtomicFlag(false);
+    var cursorAddress = __vqr_pointer_address(raw cursor);
+    var stopAddress = __vqr_pointer_address(raw stop);
     var workers = coll.Vec<task.Task<void>>.withCapacity(count)!;
     var group = task.TaskGroup.withWorkers(count)!;
     var left = start;
     for chunk in usize(0)..count {
-        var width = chunkWidth(length, count, chunk);
-        var right = left + width;
-        var run = [left, right, operation]() !void => {
-            for index in left..right {
-                task.checkCancelled()!;
-                operation(index)!;
-            }
-        };
-        workers.push(group.spawn<void>(run)!)!;
+        var right = left + chunkWidth(length, count, chunk);
+        if options.schedule == Schedule.Static {
+            var run = [left, right, stopAddress, operation]() !void => {
+                var stopped = unsafe { ptrFromInt<*atomic.AtomicFlag>(stopAddress) };
+                runRange(left, right, stopped, operation)
+            };
+            workers.push(group.spawn<void>(run)!)!;
+        } else {
+            var minimum = options.minimumChunk;
+            var divisor = if options.schedule == Schedule.Dynamic { usize(0) } else { 2 * count };
+            var run = [cursorAddress, stopAddress, end, minimum, divisor, operation]() !void => {
+                var next = unsafe { ptrFromInt<*atomic.Atomic<usize>>(cursorAddress) };
+                var stopped = unsafe { ptrFromInt<*atomic.AtomicFlag>(stopAddress) };
+                while !stopped.test(atomic.Order.Relaxed) {
+                    first, last := claim(next, end, minimum, divisor);
+                    if first == last { break; }
+                    runRange(first, last, stopped, operation)!;
+                }
+            };
+            workers.push(group.spawn<void>(run)!)!;
+        }
         left = right;
     }
     var failure: ?ErrorId = null;
@@ -82,4 +126,104 @@ pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
     parallelFor(0, input.len(), options, apply)!;
     for item in coll.Vec<?U>.intoIter(move(slots)) { output.push(move(item).unwrap())!; }
     move(output)
+}
+
+
+pub func parallelForEach<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
+                        input: []const T, options: ParallelOptions, operation: F) !void {
+    var source = if input.len() == 0 { usize(0) } else { __vqr_pointer_address(raw input[0]) };
+    var apply = [source, operation](index: usize) !void => {
+        var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
+        operation(item)
+    };
+    parallelFor(0, input.len(), options, apply)
+}
+
+pub func parallelFilter<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
+                        input: []const T, options: ParallelOptions, predicate: F) !coll.Vec<T> {
+    var mask = parallelMap<T, bool>(input, options, predicate)!;
+    var output = coll.Vec<T>();
+    for index in usize(0)..input.len() {
+        if mask[index] { output.push(input[index])!; }
+    }
+    move(output)
+}
+
+// Each logical chunk folds in input order. Combining partial results in
+// chunk order keeps the grouping independent of task scheduling.
+pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
+                     F: Copyable + Movable + Sendable, G: Copyable>(
+                     input: []const T, identity: A, options: ParallelOptions, fold: F, combine: G) !A {
+    validateOptions(options)!;
+    if input.len() == 0 { return identity; }
+    var count = chunkCount(input.len(), options);
+    var partial = coll.Vec<A>.withCapacity(count)!;
+    for index in usize(0)..count { partial.push(identity)!; }
+    var source = __vqr_pointer_address(raw input[0]);
+    var target = __vqr_pointer_address(partial.getMutPtr(0).unwrap());
+    var size = input.len();
+    var compute = [source, target, size, count, identity, fold](chunk: usize) !void => {
+        var extra = size % count;
+        var left = chunk * (size / count) + (if chunk < extra { chunk } else { extra });
+        var right = left + chunkWidth(size, count, chunk);
+        var result = identity;
+        for index in left..right {
+            task.checkCancelled()!;
+            var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
+            result = fold(result, item)!;
+        }
+        unsafe { *ptrFromInt<*A>(target).offset(chunk) = result; }
+    };
+    var logical = options;
+    logical.minimumChunk = 1;
+    parallelFor(0, count, logical, compute)!;
+    var result = identity;
+    for item in partial.iter() { result = combine(result, item)!; }
+    result
+}
+
+pub func parallelReduce<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
+                        input: []const T, identity: T, options: ParallelOptions, operation: F) !T {
+    parallelFold<T, T>(input, identity, options, operation, operation)
+}
+
+// Callers must keep the input alive and exclusively accessible until all
+// workers stop. Callbacks may mutate their own element and must not retain it.
+pub unsafe func parallelForEachMut<T: Sendable, F: Copyable + Movable + Sendable>(
+                                  input: []T, options: ParallelOptions, operation: F) !void {
+    var base = if input.len() == 0 { usize(0) } else { __vqr_pointer_address(raw input[0]) };
+    var apply = [base, operation](index: usize) !void => {
+        var item = unsafe { ptrFromInt<*T>(base).offset(index) };
+        operation(item)
+    };
+    parallelFor(0, input.len(), options, apply)
+}
+
+// Matches at smaller indices always win. Work already in progress can
+// still complete or fail after a match has been published.
+pub func parallelFind<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
+                     input: []const T, options: ParallelOptions, predicate: F) core.ResultOptional<usize> {
+    var best = atomic.Atomic<usize>(input.len());
+    var base = if input.len() == 0 { usize(0) } else { __vqr_pointer_address(raw input[0]) };
+    var bestAddress = __vqr_pointer_address(raw best);
+    var check = [base, bestAddress, predicate](index: usize) !void => {
+        var match = unsafe { ptrFromInt<*atomic.Atomic<usize>>(bestAddress) };
+        if index >= match.load(atomic.Order.Relaxed) { return; }
+        var value = unsafe { *ptrFromInt<*const T>(base).offset(index) };
+        if predicate(value)! { match.fetchMin(index, atomic.Order.Relaxed); }
+    };
+    parallelFor(0, input.len(), options, check)!;
+    var first = best.load();
+    if first == input.len() { null } else { some(first) }
+}
+
+pub func parallelAny<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
+                    input: []const T, options: ParallelOptions, predicate: F) !bool {
+    parallelFind<T>(input, options, predicate)! != null
+}
+
+pub func parallelAll<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
+                    input: []const T, options: ParallelOptions, predicate: F) !bool {
+    var negate = [predicate](value: T) !bool => { !predicate(value)! };
+    parallelFind<T>(input, options, negate)! == null
 }

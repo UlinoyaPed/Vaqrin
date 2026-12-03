@@ -9,7 +9,7 @@
 | 规划要求 | 当前证据及余项 |
 | --- | --- |
 | 可见性、导入和旧拼写迁移 | 包级源码使用声明级 `pub`、逻辑包名及 `ref` / `ref mut`。163 个源码和示例文件中未匹配到 `public:` / `private:` 段落、`in &const`、`#return_borrow` 或 `for &`。安装版可解析全部包的导入。 |
-| 复制、转移和回调 | 已解析的普通按值参数要求 Copyable。Vec、HashMap、BTreeMap 可按元素或键值能力选择复制或移动，任务和生成器有拥有型消费入口。`--audit-generic-copy` 在全包导入时通过。审计仍需显式开启，复杂推导、条件布局和间接调用的声明期证明仍有覆盖边界。 |
+| 复制、转移和回调 | 已解析的普通按值参数要求 Copyable。Vec、HashMap、BTreeMap 可按元素或键值能力选择复制或移动，任务和生成器有拥有型消费入口。`--audit-generic-copy` 在全包导入时通过。默认语义编译检查泛型签名、字段及别名中可判定的约束。函数体的进一步审计需显式开启，复杂推导、条件布局和间接调用仍有覆盖边界。 |
 | 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。`borrowSlice()`、线代只读视图、`Token.text()`、`ByteToken.bytes()`、`BufferedReader.peekBuffered()` 和 `Receiver.drain()` 保留可检查的来源。通用迭代器、可写切片、旧 `BufferedReader.peek()`、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
 | 原始指针权限 | 受检借用和 defer 要求在 `unsafe` 中显式解引用。普通读写、字段及方法调用可通过 `--strict-raw-pointers` 启用同样的检查。默认启用仍需迁移遗留调用。 |
 | 生成代码、I/O 和平台 | 同步生成器的拥有型适配及 Serde、Protobuf、RPC 的代表路径已有验收。GNU/Linux 是宿主标准库参考平台，macOS 和 Windows 的支持随接口而异。跨平台范围见[平台说明](../platforms.md)。 |

@@ -2087,7 +2087,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   };
   if (owner == &decl) refreshSelf(facts);
   if (decl.kind == DeclKind::Conditional) {
-    auditGenericCopyExpression(program, file, decl.body, facts);
+    if (program.options.auditGenericCopy) auditGenericCopyExpression(program, file, decl.body, facts);
     auto known = knownGenericCopyCondition(program, file, decl.body, facts);
     if (!known || *known) {
       auto yes = facts;
@@ -2114,10 +2114,10 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   for (const auto &attribute : decl.attributes)
     for (const auto &type : attribute.types)
       auditNestedGenericCopyTypes(program, file, type, facts);
-  for (const auto &[name, value] : decl.initializers)
-    auditGenericCopyExpression(program, file, value, facts);
-  auditGenericCopyExpression(program, file, decl.body, facts);
-  if (!facts.empty()) {
+  if (program.options.auditGenericCopy && !facts.empty()) {
+    for (const auto &[name, value] : decl.initializers)
+      auditGenericCopyExpression(program, file, value, facts);
+    auditGenericCopyExpression(program, file, decl.body, facts);
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) bindings.add(parameter.name, parameter.type);
     for (const auto &[name, value] : decl.initializers) collectGenericAuditBindings(value, bindings);
@@ -2140,8 +2140,7 @@ std::unique_ptr<Module> Program::build() {
       const auto &file = files[checked++];
       if (file.standard && file.package == "net" && !hostedLinux64() && !hostedMac64())
         fail(file.span, "standard package 'net' requires hosted GNU/Linux or macOS on x86-64 or AArch64", "E290");
-      if (options.auditGenericCopy)
-        for (const auto &decl : file.declarations) auditGenericCopyDeclaration(*this, file, decl);
+      for (const auto &decl : file.declarations) auditGenericCopyDeclaration(*this, file, decl);
       if (file.standard && file.package != root) continue;
       for (const auto &d : file.declarations) {
         std::set<std::string> seen;

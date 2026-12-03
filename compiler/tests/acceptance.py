@@ -420,7 +420,7 @@ class Acceptance(CompilerCase):
             func main() void {}
         """
         source = self.source("generic-audit-good.vqr", good)
-        self.process(VAQC, "check", "--audit-generic-copy", source)
+        self.process(VAQC, "check", source)
         cases = {
             "unused": "func invalid<T>(value: T) void {}",
             "movable": "func invalid<T: Movable>(value: T) void {}",
@@ -442,13 +442,20 @@ class Acceptance(CompilerCase):
         for name, body in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", body + "\nfunc main() void {}")
-                result = self.process(VAQC, "check", "--audit-generic-copy", source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr,
                               result.stderr.decode())
         # The transition switch must not be silently ignored by syntax-only mode.
         rejected = self.process(VAQC, "check", "--syntax-only", "--audit-generic-copy",
                                 self.source("syntax.vqr", "func main() void {}"), good=False)
         self.assertIn(b"requires semantic check mode", rejected.stderr)
+
+    def test_v020_default_generic_value_check_covers_build_and_run(self):
+        source = self.source("main.vqr", "func unused<T>(v: T) void {}\nfunc main() void {}")
+        for command in ("build", "run"):
+            with self.subTest(command=command):
+                result = self.process(VAQC, command, source, good=False)
+                self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
 
     def test_v020_audit_generic_copy_aliases_and_nominal_types(self):
         prelude = """
@@ -490,7 +497,7 @@ class Acceptance(CompilerCase):
             func main() void {}
         """
         source = self.source("symbolic-copy-good.vqr", good)
-        self.process(VAQC, "check", "--audit-generic-copy", source)
+        self.process(VAQC, "check", source)
         cases = {
             "alias": ("func bad<T>(value: Identity<T>) void {}", "generic Value parameter"),
             "nested_alias": ("func bad<T>(value: Wrapped<Identity<T>>) void {}", "generic Value parameter"),
@@ -514,7 +521,7 @@ class Acceptance(CompilerCase):
         for name, (declaration, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + declaration + "\nfunc main() void {}")
-                result = self.process(VAQC, "check", "--audit-generic-copy", source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_audit_generic_copy_local_types_and_conditional_layout(self):
@@ -712,7 +719,9 @@ class Acceptance(CompilerCase):
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", program)
                 error = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"Value parameter requires a Copyable type", error)
+                diagnostic = (b"generic Value parameter requires a declared Copyable proof"
+                              if "T: Movable" in program else b"Value parameter requires a Copyable type")
+                self.assertIn(diagnostic, error)
 
     def test_v020_value_copy_and_explicit_borrow_move_modes_remain_distinct(self):
         source = self.source("main.vqr", """
@@ -3991,7 +4000,6 @@ func main() !void {
             func use<F>(callback: mut F) void { callback(); }
             func read<F>(callback: mut F, n: i32) void {}
             func two<F>(first: mut F, second: mut F) void {}
-            func erase<F>(callback: F) void {}
         """
         scopes = {
             "duplicate": ("", "two(callback, callback);", "active borrow"),
@@ -4015,9 +4023,6 @@ func main() !void {
                 "outer(callback);", "only be invoked or reborrowed"),
             "copy": (
                 "func outer<F>(f: mut F) void { var value = f; }",
-                "outer(callback);", "only be invoked or reborrowed"),
-            "forward_as_value": (
-                "func outer<F>(f: mut F) void { erase(f); }",
                 "outer(callback);", "only be invoked or reborrowed"),
             "move": (
                 "func outer<F>(f: mut F) void { move(f)(); }",
@@ -4046,6 +4051,15 @@ func main() !void {
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
                 self.assertIn(expected.encode(), diagnostic)
         for name, source_code, expected in (
+            ("forward_as_value", """
+                func erase<F: Copyable>(callback: F) void {}
+                func outer<F: Copyable>(f: mut F) void { erase<F>(f); }
+                func main() void {
+                    var state = 0;
+                    var shared = [ref state]() void => { var observed = state; };
+                    outer(shared);
+                }
+            """, "only be invoked or reborrowed"),
             ("immutable", """
                 func use<F>(f: mut F) i32 { f() }
                 func main() i32 {
@@ -5424,7 +5438,7 @@ func main() !void {
             import (core)
             comptime const size: usize = 3;
             type Buffer<T, comptime N: usize> = [N]T;
-            class Sized<T, comptime N: usize> {
+            class Sized<T: Copyable, comptime N: usize> {
                 pub var data: Buffer<T, N>;
                 pub func init(data: Buffer<T, N>) : data(move(data)) {}
                 pub const func len() usize { N }
@@ -5447,7 +5461,7 @@ func main() !void {
                 Well = N,
                 Next,
             }
-            func length<T, comptime N: usize>(value: *const Sized<T, N>) usize { N }
+            func length<T: Copyable, comptime N: usize>(value: *const Sized<T, N>) usize { N }
             func main() !void {
                 var one = Sized<i32, size>([_]i32{1, 2, 3});
                 var two = Sized<i32, (1 + 2)>([_]i32{6, 7, 8});
@@ -5550,7 +5564,7 @@ func main() !void {
                 pub func deinit() void { io.println(number) catch {}; }
             }
             func even(n: *const i32) bool { *n % 2 == 0 }
-            func cleanup<F: Movable>(callback: F) mem.ScopeGuard<F> {
+            func cleanup<F: Movable + Copyable>(callback: F) mem.ScopeGuard<F> {
                 mem.ScopeGuard<F>(move(callback))
             }
             func main() !void {
@@ -5606,7 +5620,7 @@ func main() !void {
             class Node {
                 var next: ?^Node;
             }
-            func inspect<T: Sendable + Shareable>(value: T) bool { true }
+            func inspect<T: Sendable + Shareable>(value: in T) bool { true }
             func main() !void {
                 var byte = mem.Layout.fromSizeAlign(1, 1)!;
                 var wordLayout = mem.layout<u32>();
@@ -5667,15 +5681,15 @@ func main() !void {
     def test_nested_explicit_generic_results_drive_outer_inference(self):
         self.source("types/helpers.vqr", """
             package types
-            pub func identity<T>(value: T) T { value }
+            pub func identity<T: Copyable>(value: T) T { value }
             pub class Passthrough {
-                pub const func call<T>(value: T) T { value }
+                pub const func call<T: Copyable>(value: T) T { value }
             }
         """)
         self.hosted(r"""
             import (types as source)
-            func wrap<T>(value: T) T { value }
-            func check<T>(value: T) T {
+            func wrap<T: Copyable>(value: T) T { value }
+            func check<T: Copyable>(value: T) T {
                 var instance = source.Passthrough();
                 wrap(instance.call<T>(value) - source.identity<T>(T(1)))
             }
@@ -5687,7 +5701,7 @@ func main() !void {
 
     def test_generic_interface_methods(self):
         self.hosted(r"""
-            interface Transformer<C> {
+            interface Transformer<C: Copyable> {
                 const func apply<T: Movable + Copyable>(value: T, fallback: C) T;
                 const func block<comptime N: usize>(value: [N]u8) [N]u8;
                 const func number() i32;
@@ -5718,7 +5732,7 @@ func main() !void {
             }
         """, "13\ntrue\n5\n1\n13\ntrue\n5\n2\n")
         invalid = self.source("bad-generic-interface.vqr", """
-            interface Transform { const func apply<T: Movable>(x: T) T; }
+            interface Transform { const func apply<T: Copyable>(x: T) T; }
             class Bad {
                 #implements: Transform
                 pub const func apply<U: Copyable + Movable>(x: U) U { x }
@@ -5740,7 +5754,7 @@ func main() !void {
         """
         self.process(VAQC, "check", self.source("matching.vqr", source.replace("MODE", "move")))
         failure = self.process(
-            VAQC, "check", self.source("mismatched.vqr", source.replace("MODE", "")), good=False,
+            VAQC, "check", self.source("mismatched.vqr", source.replace("MODE", "in")), good=False,
         )
         self.assertIn(b"one public implementation", failure.stderr)
 
@@ -6471,7 +6485,7 @@ func main() !void {
             func view(ptr: *const Pair) *const i32 { raw ptr.number }
             func edit(ptr: *Pair) *i32 { raw ptr.number }
             func twelve() i32 { 12 }
-            func makeLazy<F: Movable>(callback: F) cell.Lazy<i32, F> { cell.Lazy<i32, F>(move(callback)) }
+            func makeLazy<F: Movable + Copyable>(callback: F) cell.Lazy<i32, F> { cell.Lazy<i32, F>(move(callback)) }
             func main() !void {
                 var small = cell.Cell<i32>.new(2);
                 var triple = (value: i32) i32 => value * 3;

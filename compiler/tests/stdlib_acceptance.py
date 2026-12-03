@@ -1138,7 +1138,7 @@ class StandardLibraryAcceptance(CompilerCase):
     def test_public_float_generic_boundaries(self):
         self.hosted(r"""
             import (math, result)
-            func exercise<T>(huge: T, tiny: T) !void {
+            func exercise<T: Copyable>(huge: T, tiny: T) !void {
                 var shared = math.Complex<T>.new(huge, huge);
                 var unit = shared.div(shared)!;
                 io.println(unit.real() == T(1) && unit.imag() == T(0))!;
@@ -1232,7 +1232,7 @@ class StandardLibraryAcceptance(CompilerCase):
     def test_complex_log_and_exp_preserve_representable_components(self):
         self.hosted(r"""
             import (math)
-            func exercise<T>(largest: T, tiny: T, exponent: T, phase: T) !void {
+            func exercise<T: Copyable>(largest: T, tiny: T, exponent: T, phase: T) !void {
                 var log = math.Complex<T>.new(largest, largest).log();
                 var expected = math.log<T>(largest) + math.log<T>(T(2)) / T(2);
                 io.println(math.isFinite(log.real()) && math.abs<T>(log.real() - expected) < T(0.001))!;

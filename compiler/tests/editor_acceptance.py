@@ -483,7 +483,7 @@ type MaybeValue<T> = ?T;
                               for edit in field["documentChanges"]}, {uri: 2, helper.as_uri(): 1})
 
             helper.write_text("""package helper
-pub class Boxed<T> {
+pub class Boxed<T: Copyable> {
     pub var size: T;
     pub func init(input: T) : size(input) {}
     pub const func measure() T { size }
@@ -512,8 +512,8 @@ func f() i32 {
 
             source = """import (parse as reader, coll)
 func 𐐀(left, right: i32) i32 { left + right }
-func makePair<A, B>(first: A, second: B) (A, B) { (first, second) }
-func invoke<T>(call: func(T, T) T, pair: (T, T), fallback: T) T { fallback }
+func makePair<A: Copyable, B: Copyable>(first: A, second: B) (A, B) { (first, second) }
+func invoke<T: Copyable>(call: func(T, T) T, pair: (T, T), fallback: T) T { fallback }
 func test() !i32 {
     var callback: func(i32, i32) i32 = 𐐀;
     var value = invoke<i32>(callback, makePair<i32, i32>(1, 2), 3);

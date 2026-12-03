@@ -84,6 +84,6 @@ func main() !void {
     receive(raw connection, raw cancelled, 10)!;
     connection.cancel(raw cancelled)!;
     var rejected = connection.recvMessage(raw cancelled);
-    require(result.errorOf(raw rejected).unwrap() == grpc.RpcError.Cancelled)!;
+    require(result.errorOf(rejected).unwrap() == grpc.RpcError.Cancelled)!;
     connection.close()
 }

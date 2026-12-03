@@ -118,7 +118,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(crypto.constantTimeEq(opened.asConstSlice(), input));
                 sealed[0] = sealed[0] ^ 1;
                 var corrupted = aes.open(nonce[:], sealed.asConstSlice(), "".asBytes());
-                debug.assert(result.errorOf(raw corrupted).unwrap() == crypto.CryptoError.AuthenticationFailed);
+                debug.assert(result.errorOf(corrupted).unwrap() == crypto.CryptoError.AuthenticationFailed);
                 var derived = mem.zeroedBytes<32>();
                 crypto.hkdfSha256(keyBytes[:], "".asBytes(), "test".asBytes(), derived[:])!;
                 debug.assert(derived[0] != 0);
@@ -194,7 +194,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(filtered.len() == 9 && filtered[0] == 1 && filtered[2] == 4 && filtered[8] == 12);
                 debug.assert(parallel.parallelReduce<i32>(input[:], 0, options, add)! == 58);
                 var failed = parallel.parallelMap<i32, i32>(input[:], options, reject);
-                debug.assert(result.errorOf(raw failed).unwrap() == WorkError.Rejected);
+                debug.assert(result.errorOf(failed).unwrap() == WorkError.Rejected);
                 parallel.parallelForEach<i32>(input[0..5], options, check)!;
                 debug.assert(parallel.parallelFind<i32>(input[:], options, aboveFour)!.unwrap() == 4);
                 debug.assert(parallel.parallelAny<i32>(input[:], options, positive)!);
@@ -287,7 +287,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var expanded = compress.gunzipMembers(data, 11)!;
                 debug.assert(expanded.len() == 11 && expanded[5] == 115);
                 var limited = compress.gunzipMembers(data, 10);
-                debug.assert(result.errorOf(raw limited).unwrap() == compress.CompressError.OutputLimit);
+                debug.assert(result.errorOf(limited).unwrap() == compress.CompressError.OutputLimit);
 
                 var input = io.MemoryReader(data);
                 var decoder = compress.Decompressor(raw input, compress.Format.Gzip, 5)!;
@@ -301,9 +301,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 options.maxExpansion = some(usize(2));
                 var bounded = compress.Decompressor(raw packed, compress.Format.Gzip, options)!;
                 var rejected = io.readToEnd(raw bounded, 4096);
-                debug.assert(result.errorOf(raw rejected).unwrap() == compress.CompressError.ExpansionLimit);
+                debug.assert(result.errorOf(rejected).unwrap() == compress.CompressError.ExpansionLimit);
                 var truncated = compress.gunzipMembers(data[0..(data.len() - 1)], 11);
-                debug.assert(result.errorOf(raw truncated).unwrap() == compress.CompressError.InvalidData);
+                debug.assert(result.errorOf(truncated).unwrap() == compress.CompressError.InvalidData);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -344,7 +344,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var input = asyncstream.fromChannel<i32>(move(receiver));
                 var timed = asyncstream.timeout<i32>(move(input), time.Duration.fromMillis(50))!;
                 var delayed = timed.next();
-                debug.assert(result.errorOf(raw delayed).unwrap() == channel.ChannelError.Timeout);
+                debug.assert(result.errorOf(delayed).unwrap() == channel.ChannelError.Timeout);
                 slow.send(42)!;
                 slow.close();
                 debug.assert(timed.next()!.unwrap() == 42 && timed.next()! == null);
@@ -378,7 +378,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var negative = units.RatioValue.new(-6, -30)!.div(units.RatioValue.new(-7, 15)!)!;
                 debug.assert(negative.numerator() == -3 && negative.denominator() == 7);
                 var overflow = units.RatioValue.new(large, 1)!.mul(units.RatioValue.new(2, 1)!);
-                debug.assert(result.errorOf(raw overflow).unwrap() == units.UnitError.RatioOverflow);
+                debug.assert(result.errorOf(overflow).unwrap() == units.UnitError.RatioOverflow);
                 var combined = units.ratioMul<units.Ratio<2, 3>, units.Ratio<9, 4>>()!;
                 debug.assert(combined.numerator() == 3 && combined.denominator() == 2);
                 debug.assert(units.dimensionOf<units.Ampere>().current == 1);
@@ -399,7 +399,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var quotient = units.ratioDiv<Tiny, Tiny>()!;
                 debug.assert(quotient.numerator() == 1 && quotient.denominator() == 1);
                 var invalid = units.ratioDiv<Large, units.Ratio<1, 0>>();
-                debug.assert(result.errorOf(raw invalid).unwrap() == units.UnitError.InvalidRatio);
+                debug.assert(result.errorOf(invalid).unwrap() == units.UnitError.InvalidRatio);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -448,7 +448,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var initial = [1]u8{42};
                 runner.addBytes(initial[:])!;
                 var oversized = runner.addInt(200);
-                debug.assert(result.errorOf(raw oversized).unwrap() == testing.TestError.FuzzInputLimit);
+                debug.assert(result.errorOf(oversized).unwrap() == testing.TestError.FuzzInputLimit);
                 var predicate = intact;
                 var first = runner.findFailure(2, predicate)!.unwrap();
                 var again = runner.findFailure(2, predicate)!.unwrap();
@@ -457,7 +457,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 for i in usize(0)..first.value.len() { debug.assert(first.value[i] == again.value[i]); }
                 debug.assert(!intact(first.value.asConstSlice())!);
                 var failed = runner.fuzz(2, predicate);
-                debug.assert(result.errorOf(raw failed).unwrap() == testing.TestError.FuzzFailed);
+                debug.assert(result.errorOf(failed).unwrap() == testing.TestError.FuzzFailed);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -504,7 +504,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 data[0] = 9;
                 var mapped = input.map<i32>(twice)!;
                 var stale = input.collectVec();
-                debug.assert(result.errorOf(raw stale).unwrap() == parallel.ParallelError.IteratorMoved);
+                debug.assert(result.errorOf(stale).unwrap() == parallel.ParallelError.IteratorMoved);
                 var pipeline = mapped.filter(large)!;
                 var values = pipeline.collectVec()!;
                 debug.assert(values.len() == 3 && values[0] == 6 && values[1] == 10 && values[2] == 4);
@@ -517,7 +517,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var bad = parallel.fromSlice<i32>(data[:], options)!;
                 var withError = bad.map<i32>(reject)!;
                 var failure = withError.collectVec();
-                debug.assert(result.errorOf(raw failure).unwrap() == StageError.Rejected);
+                debug.assert(result.errorOf(failure).unwrap() == StageError.Rejected);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -534,7 +534,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var child = command.spawn()!;
                 var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
                 var failed = child.waitWithOutputBefore(64, deadline);
-                debug.assert(result.errorOf(raw failed).unwrap() == process.ProcessError.DeadlineExceeded);
+                debug.assert(result.errorOf(failed).unwrap() == process.ProcessError.DeadlineExceeded);
                 var status = child.tryWait()!.unwrap();
                 debug.assert(status.signal().unwrap() == 9);
                 io.println("ok")!;
@@ -567,7 +567,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 }
                 var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
                 var outcome = child.waitWithOutputBefore(64, deadline);
-                debug.assert(result.errorOf(raw outcome).unwrap() == process.ProcessError.DeadlineExceeded);
+                debug.assert(result.errorOf(outcome).unwrap() == process.ProcessError.DeadlineExceeded);
                 debug.assert(child.tryWait()!.unwrap().signal().unwrap() == 9);
                 io.println("ok")!;
             }
@@ -672,7 +672,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(area.length == 2 && area.equals(length.pow(2)!));
                 debug.assert(length.pow(0)!.length == 0);
                 var overflow = length.pow(128);
-                debug.assert(result.errorOf(raw overflow).unwrap() == units.UnitError.DimensionOverflow);
+                debug.assert(result.errorOf(overflow).unwrap() == units.UnitError.DimensionOverflow);
                 var integer = units.Quantity<u128, units.Metre>.new(340282366920938463463374607431768211455u128);
                 var integerText = units.formatQuantity(integer, "m")!;
                 debug.assert(integerText == "340282366920938463463374607431768211455 m");
@@ -703,11 +703,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var worker = thread.Thread<void>.spawn(request)!;
                 worker.join()!;
                 var observed = inherited.child().checkCancelled();
-                io.println(result.errorOf(raw observed).unwrap() == context.ContextError.Cancelled)!;
+                io.println(result.errorOf(observed).unwrap() == context.ContextError.Cancelled)!;
                 io.println(stopInherited.isCancelled() && root.deadline() == null)!;
                 expired, stopExpired := root.withTimeout(time.Duration.zero())!;
                 var outcome = expired.checkCancelled();
-                io.println(result.errorOf(raw outcome).unwrap() == context.ContextError.DeadlineExceeded)!;
+                io.println(result.errorOf(outcome).unwrap() == context.ContextError.DeadlineExceeded)!;
             }
         """, "true\n" * 5)
 
@@ -749,11 +749,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var decoded = cbor.unmarshal<Point>(reference[:], raw codec)!;
                 io.println(decoded.x == -42 && decoded.y == 1.25)!;
                 var truncated = cbor.unmarshal<Point>(reference[0..10], raw codec);
-                io.println(result.errorOf(raw truncated).unwrap() == serde.SerdeError.UnexpectedEnd)!;
+                io.println(result.errorOf(truncated).unwrap() == serde.SerdeError.UnexpectedEnd)!;
 
                 var input = cbor.Decoder(serde.DecodeLimits.withLimits(8, 8, 5));
                 var tooManyBytes = serde.decodeFromBytes<Point>(wire[:], raw input, raw codec);
-                io.println(result.errorOf(raw tooManyBytes).unwrap() == serde.SerdeError.ByteLimit)!;
+                io.println(result.errorOf(tooManyBytes).unwrap() == serde.SerdeError.ByteLimit)!;
                 var sequence = cbor.Encoder();
                 sequence.beginSeq(null)!;
                 sequence.writeBool(true)!;
@@ -796,9 +796,9 @@ class StandardLibraryAcceptance(CompilerCase):
                     "{\"data\":3,\"entry\":{\"id\":1,\"display-name\":\"name\"}}", raw adapter)!;
                 io.println(withoutOptional.maybe == null && withoutOptional.data == 3)!;
                 var missing = json.unmarshal<Record<u16>>("{}", raw adapter);
-                io.println(result.errorOf(raw missing).unwrap() == codec.SerdeError.MissingField)!;
+                io.println(result.errorOf(missing).unwrap() == codec.SerdeError.MissingField)!;
                 var extra = json.unmarshal<Record<u16>>("{\"extra\":1}", raw adapter);
-                io.println(result.errorOf(raw extra).unwrap() == codec.SerdeError.UnknownField)!;
+                io.println(result.errorOf(extra).unwrap() == codec.SerdeError.UnknownField)!;
             }
         """, '{"entry":{"id":-9223372036854775810,"display-name":"hello"},"data":32,"maybe":null}\n'
              + "true\n" * 5)
@@ -883,7 +883,7 @@ class StandardLibraryAcceptance(CompilerCase):
                                                 time.TimeOfDay.new(2, 30, 0, 123)!);
                 var rejected = time.toUtc(gap, raw zone, time.LocalTimePolicy.RejectGap);
                 var invalid = time.TimeZone.load("../zoneinfo/America/New_York");
-                io.println(core.isErr(raw rejected) && core.isErr(raw invalid))!;
+                io.println(core.isErr(rejected) && core.isErr(invalid))!;
                 var moved = time.ZonedDateTime.fromLocal(gap, move(zone), time.LocalTimePolicy.ShiftForward)!;
                 var formatted = time.formatDateTime(raw moved, "%Y-%m-%d %H:%M:%S.%f %z %%")!;
                 io.println(formatted)!;
@@ -1054,9 +1054,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 var missing = pattern.captures("box")!.unwrap();
                 io.println(pattern.captureNamed(raw missing, "suffix") == null)!;
                 var duplicate = regex.Regex.compile("(?<x>a)(?<x>b)");
-                io.println(result.errorOf(raw duplicate).unwrap() == regex.RegexError.DuplicateCaptureName)!;
+                io.println(result.errorOf(duplicate).unwrap() == regex.RegexError.DuplicateCaptureName)!;
                 var lookbehind = regex.Regex.compile("(?<=x)y");
-                io.println(result.errorOf(raw lookbehind).unwrap() == regex.RegexError.UnsupportedConstruct)!;
+                io.println(result.errorOf(lookbehind).unwrap() == regex.RegexError.UnsupportedConstruct)!;
             }
         """, "true\n" * 6)
 
@@ -1098,13 +1098,13 @@ class StandardLibraryAcceptance(CompilerCase):
                     _ => panic("array of tables missing"),
                 }
                 var earlier = toml.parse("[a.b]\nx = 1\n[a]\ny = 2\n");
-                io.println(result.errorOf(raw earlier) == null)!;
+                io.println(result.errorOf(earlier) == null)!;
                 var duplicate = toml.parse("a.b = 1\n[a]\nc = 2\n");
-                io.println(result.errorOf(raw duplicate).unwrap() == toml.TomlError.DuplicateTable)!;
+                io.println(result.errorOf(duplicate).unwrap() == toml.TomlError.DuplicateTable)!;
                 var frozen = toml.parse("a = { b = 1 }\n[a.c]\nz = 3\n");
-                io.println(result.errorOf(raw frozen).unwrap() == toml.TomlError.DuplicateTable)!;
+                io.println(result.errorOf(frozen).unwrap() == toml.TomlError.DuplicateTable)!;
                 var conflict = toml.parse("a = []\n[[a]]\n");
-                io.println(result.errorOf(raw conflict).unwrap() == toml.TomlError.TypeConflict)!;
+                io.println(result.errorOf(conflict).unwrap() == toml.TomlError.TypeConflict)!;
             }
         """, "true\n" * 10)
 
@@ -1150,7 +1150,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(normalized.real() == huge && normalized.imag() == tiny)!;
                 var zero = math.Complex<T>.new(T(0), -T(0));
                 var rejected = small.div(zero);
-                io.println(result.errorOf(raw rejected).unwrap() == math.MathError.DivisionByZero)!;
+                io.println(result.errorOf(rejected).unwrap() == math.MathError.DivisionByZero)!;
                 io.println(math.signbit(zero.sqrt().imag()))!;
                 var root = shared.sqrt();
                 io.println(math.isFinite(root.real()) && root.real() > math.sqrt(huge))!;
@@ -1217,11 +1217,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var negativeQuotient = left.div(raw negative)!;
                 io.println(negativeQuotient.low == T(-3) && negativeQuotient.high == T(2))!;
                 var singular = narrow.div(raw right);
-                io.println(result.errorOf(raw singular).unwrap() == math.MathError.Pole)!;
+                io.println(result.errorOf(singular).unwrap() == math.MathError.Pole)!;
                 var zero = math.Interval<T>.new(T(0), T(0))!;
                 var infinity = math.Interval<T>.new(math.inf<T>(), math.inf<T>())!;
                 var invalid = zero.mul(raw infinity);
-                io.println(result.errorOf(raw invalid).unwrap() == math.MathError.Domain)!;
+                io.println(result.errorOf(invalid).unwrap() == math.MathError.Domain)!;
             }
             func main() !void {
                 exercise<f32>(1.0e-40)!;
@@ -1270,7 +1270,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(remainder.toU64()!)!;
                 var zero = num.BigUint.fromU64(0)!;
                 var bad = value.div(zero);
-                io.println(result.errorOf(raw bad).unwrap() == num.NumError.DivisionByZero)!;
+                io.println(result.errorOf(bad).unwrap() == num.NumError.DivisionByZero)!;
                 const negative = num.BigInt.fromI64(-6)!;
                 var divisor = num.BigInt.fromI64(4)!;
                 io.println(negative.mul(divisor)!.toI64()!)!;
@@ -1326,7 +1326,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var overflow = num.checkedAdd<i64>(num.maxValue<i64>(), 1);
                 var zero = num.checkedDiv<i64>(1, 0);
                 var minimum = num.checkedDiv<i64>(num.minValue<i64>(), -1);
-                io.println(core.isErr(raw overflow) && core.isErr(raw zero) && core.isErr(raw minimum))!;
+                io.println(core.isErr(overflow) && core.isErr(zero) && core.isErr(minimum))!;
                 io.println(num.divEuclid<i64>(-7, -3)!)!;
                 io.println(num.remEuclid<i64>(-7, -3)!)!;
                 io.println(num.gcd<i64>(-18, 24)!)!;
@@ -1393,7 +1393,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 }
                 for count in bins { if count < 800 || count > 1200 { panic("uniform smoke failed"); } }
                 var bad = random.rangeInt(raw rng, 2u64, 2u64);
-                io.println(core.isErr(raw bad))!;
+                io.println(core.isErr(bad))!;
                 io.println(math.isNan<f64>(math.sqrt<f64>(-1.0)))!;
             }
         ''')
@@ -1439,12 +1439,12 @@ class StandardLibraryAcceptance(CompilerCase):
                 var infinite64 = random.UniformFloat<f64>.new(0.0, math.inf<f64>());
                 var nan32 = random.rangeFloat(raw lowest, math.nan<f32>(), 1.0f32);
                 var nan64 = random.rangeFloat(raw lowest, math.nan<f64>(), 1.0f64);
-                io.println(result.errorOf(raw reversed32).unwrap() == random.RandomError.EmptyRange &&
-                           result.errorOf(raw reversed64).unwrap() == random.RandomError.EmptyRange)!;
-                io.println(result.errorOf(raw infinite32).unwrap() == random.RandomError.EmptyRange &&
-                           result.errorOf(raw infinite64).unwrap() == random.RandomError.EmptyRange)!;
-                io.println(result.errorOf(raw nan32).unwrap() == random.RandomError.EmptyRange &&
-                           result.errorOf(raw nan64).unwrap() == random.RandomError.EmptyRange && lowest.calls == 2)!;
+                io.println(result.errorOf(reversed32).unwrap() == random.RandomError.EmptyRange &&
+                           result.errorOf(reversed64).unwrap() == random.RandomError.EmptyRange)!;
+                io.println(result.errorOf(infinite32).unwrap() == random.RandomError.EmptyRange &&
+                           result.errorOf(infinite64).unwrap() == random.RandomError.EmptyRange)!;
+                io.println(result.errorOf(nan32).unwrap() == random.RandomError.EmptyRange &&
+                           result.errorOf(nan64).unwrap() == random.RandomError.EmptyRange && lowest.calls == 2)!;
             }
         """, "true\n" * 11)
 
@@ -1712,7 +1712,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var address6 = net.parseSocketAddr("[fe80::1%7]:80")!;
                 io.println(address6.toString()!)!;
                 var invalid = net.parseSocketAddr("::1:80");
-                io.println(result.errorOf(raw invalid).unwrap() == net.NetError.InvalidAddress)!;
+                io.println(result.errorOf(invalid).unwrap() == net.NetError.InvalidAddress)!;
                 var resolved = net.resolveAddr("127.0.0.1", 81)!;
                 io.println(resolved[0].toString()!)!;
                 io.println(net.ntohl(net.htonl(0x12345678)) == 0x12345678)!;
@@ -1732,11 +1732,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 accepted.0.close()!;
                 io.println(io.readToString(raw clone, 8)!)!;
                 var broken = client.write("again".asBytes());
-                io.println(io.systemErrorCode(result.errorOf(raw broken).unwrap()).unwrap() == BROKEN_PIPE_ERRNO)!;
+                io.println(io.systemErrorCode(result.errorOf(broken).unwrap()).unwrap() == BROKEN_PIPE_ERRNO)!;
 
                 listener.setNonblocking(true)!;
                 var pending = listener.accept();
-                io.println(io.isWouldBlock(result.errorOf(raw pending).unwrap()))!;
+                io.println(io.isWouldBlock(result.errorOf(pending).unwrap()))!;
 
                 var receiver = net.bindUdp(local)!;
                 var sender = net.bindUdp(local)!;
@@ -1776,7 +1776,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(math.abs<f64>(identity.at(0, 0) - 1.0) < 0.000001)!;
                 var singular = linalg.Matrix<f64>.zeros(2, 2)!;
                 var rejected = linalg.inverse<f64>(singular);
-                io.println(result.errorOf(raw rejected).unwrap() == linalg.LinalgError.Singular)!;
+                io.println(result.errorOf(rejected).unwrap() == linalg.LinalgError.Singular)!;
             }
         """, "true\n" * 4)
 
@@ -2015,7 +2015,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var rankZero = linalg.Matrix<f64>.zeros(3, 2)!;
                 var deficient = linalg.qr<f64>(rankZero)!;
                 var rejected = deficient.solveLeastSquares(rhs);
-                io.println(result.errorOf(raw rejected).unwrap() == linalg.LinalgError.Singular)!;
+                io.println(result.errorOf(rejected).unwrap() == linalg.LinalgError.Singular)!;
             }
         """, "true\n" * 5)
 
@@ -2043,7 +2043,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(head.bodyBytes().len())!;
                 var duplicate = io.MemoryReader("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nContent-Length: 1\r\n\r\n".asBytes());
                 var rejected = http.parseRequest(raw duplicate, limits);
-                io.println(result.errorOf(raw rejected).unwrap() == http.HttpError.InvalidFraming)!;
+                io.println(result.errorOf(rejected).unwrap() == http.HttpError.InvalidFraming)!;
             }
         """, "/submit\n4\n/next\n200\n5\n0\ntrue\n")
 
@@ -2137,7 +2137,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     var client = http.Client();
                     if env.contains("VAQRIN_TEST_UNTRUSTED")! {{
                         var rejected = client.get("https://localhost:{port}/");
-                        io.println(result.errorOf(raw rejected).unwrap() == http.TlsError.Certificate)!;
+                        io.println(result.errorOf(rejected).unwrap() == http.TlsError.Certificate)!;
                         return;
                     }}
                     var fetched = http.get("https://localhost:{port}/probe?name=vqr#fragment")!;
@@ -2153,12 +2153,12 @@ class StandardLibraryAcceptance(CompilerCase):
                     var sent = client.send("https://localhost:{port}/", raw message)!;
                     io.println(sent.status().value())!;
                     var truncated = client.get("https://localhost:{port}/");
-                    io.println(result.errorOf(raw truncated).unwrap() == http.TlsError.Protocol)!;
+                    io.println(result.errorOf(truncated).unwrap() == http.TlsError.Protocol)!;
                     var mismatch = client.get("https://127.0.0.1:{port}/");
-                    io.println(result.errorOf(raw mismatch).unwrap() == http.TlsError.Certificate)!;
+                    io.println(result.errorOf(mismatch).unwrap() == http.TlsError.Certificate)!;
                     client.setTimeout(time.Duration.fromMillis(250));
                     var stalled = client.get("https://localhost:{port}/");
-                    io.println(result.errorOf(raw stalled).unwrap() == io.systemError({errno.ETIMEDOUT}))!;
+                    io.println(result.errorOf(stalled).unwrap() == io.systemError({errno.ETIMEDOUT}))!;
                 }}
             """)
             executable = self.root / "https-client"
@@ -2592,7 +2592,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     _ => panic("expected an array of tables"),
                 }
                 var belowEntryLimit = limited(input, 2, 5);
-                if result.errorOf(raw belowEntryLimit).unwrap() != toml.TomlError.SizeLimit {
+                if result.errorOf(belowEntryLimit).unwrap() != toml.TomlError.SizeLimit {
                     panic("expected the post-parse entry limit");
                 }
 
@@ -2601,11 +2601,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var dotted = "outer = { a.b.c = 1 }\n";
                 limited(dotted, 3, 4)!;
                 var belowDepthLimit = limited(dotted, 2, 4);
-                if result.errorOf(raw belowDepthLimit).unwrap() != toml.TomlError.DepthLimit {
+                if result.errorOf(belowDepthLimit).unwrap() != toml.TomlError.DepthLimit {
                     panic("expected the post-parse depth limit");
                 }
                 var both = limited(dotted, 2, 0);
-                if result.errorOf(raw both).unwrap() != toml.TomlError.DepthLimit {
+                if result.errorOf(both).unwrap() != toml.TomlError.DepthLimit {
                     panic("depth check must still precede the aggregate entry check");
                 }
             }
@@ -2767,8 +2767,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var inputLimit = anotherBuilder.maxInputBytes(1);
                 var limited = inputLimit.compile()!;
                 var tooLong = limited.find("aa");
-                io.println(core.isErr(raw invalidUtf8) && core.isErr(raw invalidPattern) &&
-                           core.isErr(raw tooManyStates) && core.isErr(raw tooLong))!;
+                io.println(core.isErr(invalidUtf8) && core.isErr(invalidPattern) &&
+                           core.isErr(tooManyStates) && core.isErr(tooLong))!;
             }
         ''')
         self.assertEqual(self.run_program(program), "e\u0301\nAfi\nAe\u0301\n3\ntrue\n")

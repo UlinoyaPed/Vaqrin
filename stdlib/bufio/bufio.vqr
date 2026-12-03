@@ -87,7 +87,8 @@ pub class BufferedReader {
         position--;
         lastByte = null;
     }
-    pub func peek(count: usize) ![]const u8 {
+    // Fill without consuming, before taking a checked view of the buffer.
+    pub func preparePeek(count: usize) !void {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if count > capacity { return BufferError.BufferFull; }
         while filled - position < count && !eof {
@@ -96,6 +97,13 @@ pub class BufferedReader {
             if filled - position == before { break; }
         }
         if count > filled - position { return BufferError.BufferFull; }
+    }
+    pub const func peekBuffered(count: usize) ?[]const u8 from self {
+        if !pending.isEmpty() || count > filled - position { return null; }
+        some(data.borrowSlice()[position..position + count])
+    }
+    pub func peek(count: usize) ![]const u8 {
+        preparePeek(count)!;
         data.asConstSlice()[position..position + count]
     }
     pub func discard(count: usize) !usize {
@@ -268,7 +276,7 @@ pub class ByteToken {
     pub var start: u64;
     pub var end: u64;
     pub func init(data: move coll.Vec<u8>, start: u64, end: u64) : data(move(data)), start(start), end(end) {}
-    pub const func bytes() []const u8 { data.asConstSlice() }
+    pub const func bytes() []const u8 from self { data.borrowSlice() }
 }
 
 pub class Scanner {

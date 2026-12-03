@@ -81,6 +81,6 @@ pub class Once {
 
     pub const func isDone() bool {
         var initialized = cell.get();
-        core.isSome<*const bool>(raw initialized)
+        core.isSome<*const bool>(initialized)
     }
 }

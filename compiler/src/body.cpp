@@ -357,6 +357,11 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
     } else if (registeringDefer || deferredCleanup) {
       if (implicit) fail(span, "raw pointer access in defer requires explicit dereference", "E240");
       if (!unsafeDepth) fail(span, "raw pointer access in defer requires unsafe", "E240");
+    } else if (p.options.strictRawPointers) {
+      if (implicit)
+        fail(span, "raw pointer member access requires explicit dereference in unsafe; use (*pointer).member", "E240");
+      if (!unsafeDepth)
+        fail(span, "raw pointer dereference requires an unsafe block", "E240");
     }
   }
   auto origin = t->kind == Kind::Reference || v.origin.raw || hiddenReceiver ? v.origin : Borrow{};
@@ -494,8 +499,10 @@ ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
       fail(n->span, "a borrow parameter does not consume its argument", "E230");
     llvm::SaveAndRestore guard(explicitBorrowDepth, explicitBorrowDepth + 1);
     auto *hinted = referenceHint(n);
+    const bool contextualLiteral = target->kind == Kind::Int || target->kind == Kind::Float ||
+                                   (target->kind == Kind::Optional && n->kind == NodeKind::Null);
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
-                    : !hinted && (target->kind == Kind::Int || target->kind == Kind::Float) ? target : nullptr;
+                    : !hinted && contextualLiteral ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
     auto value = expression(n, context);

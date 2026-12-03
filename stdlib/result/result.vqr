@@ -3,8 +3,8 @@ import (core, coll)
 
 pub enum ResultState { Ok, Err }
 
-pub func isOk<T>(value: *const !T) bool { core.isOk(value) }
-pub func isErr<T>(value: *const !T) bool { core.isErr(value) }
+pub func isOk<T>(value: in !T) bool { core.isOk(value) }
+pub func isErr<T>(value: in !T) bool { core.isErr(value) }
 
 pub func map<T: Copyable + Movable, U: Movable, F: Copyable + Movable>(value: !T, transform: F) !U {
     ok(transform(move(value)!))
@@ -55,7 +55,7 @@ pub func unwrapOrElse<T: Copyable + Movable, F: Copyable + Movable>(value: !T, f
 pub func expect<T: Copyable + Movable>(value: !T, message: str) T { move(value) catch panic(message) }
 
 pub func okValue<T>(value: *const !T) ?*const T { __vqr_result_pointer(value) }
-pub func errorOf<T>(value: *const !T) ?ErrorId { __vqr_result_error(value) }
+pub func errorOf<T>(value: in !T) ?ErrorId { __vqr_result_error(ref value) }
 
 pub func transpose<T: Copyable + Movable>(value: core.ResultOptional<T>) core.OptionalResult<T> {
     var item = move(value) catch (errorId) {

@@ -4,11 +4,11 @@
 
 | 包 | 当前接口 |
 | --- | --- |
-| `core` | `Box<T>`、可空及错误结果状态检查、`unwrapOr`、`identity`、`drop`、`swap`、`Exchange<T>.replace`、`unreachable`、`unreachableUnchecked` |
+| `core` | `Box<T>`、通过 `in` 借用可空值及结果的状态查询、`unwrapOr`、`identity`、`drop`、`swap`、`Exchange<T>.replace`、`unreachable`、`unreachableUnchecked` |
 | `coll` | `Vec<T>`、`FixedVec<T,N>`、`VecDeque<T>`、`FixedDeque<T,N>`、`LinkedList<T>`、`Stack<T>`、`Queue<T>`、`BinaryHeap<T>` / `PriorityQueue<T>`、`HashMap<K,V>` / `HashSet<T>`、`BTreeMap<K,V>` / `BTreeSet<T>` |
 | `iter` | 切片游标、映射、过滤、枚举、组合、反向及截取。拥有型入口支持同步生成器 |
 | `opt` | 可空值的组合、访问、原地替换、容器转换和外层交换。`okOr` 与 `okOrElse` 显式将缺失映射为错误 |
-| `result` | 错误结果的组合、恢复、观察和只读载荷访问。用 `collectOwned<T>` 消费不可复制的结果迭代器 |
+| `result` | 错误结果的组合、恢复、观察和只读载荷访问。`isOk/isErr/errorOf` 借用结果。`collectOwned<T>` 消费不可复制的结果迭代器 |
 | `convert` | 检查转换、整数与浮点舍入、位转换及 Unicode 标量验证 |
 | `cmp` | 标量比较、部分序、浮点总序和上下界助手 |
 | `hash` | Hasher / HashKey 协议、FNV-1a 32 位、SipHash-2-4、进程随机种子及常用整数回调 |
@@ -144,7 +144,9 @@ Vec、HashMap 和 BTreeMap 的安全查询 `get/getMut` 返回随接收者存活
 
 `bufio.Token.text()` 返回来自其自有字符串的已检查视图（`str from self`）。可在完整表达式内读临时 Token 的文本，例如 `parse.parseInt<i32>(scanner.next()!.unwrap().text())!`；要保存视图，先绑定 Token。视图存活期间不能移动或覆盖 Token。`parseInt`、`parseFloat`、`parseFloatPrefix`、`parseBool` 与字节复制入口 `text.fromBytes` 接收非逃逸的只读视图。浮点解析只在同步调用中借用字节，原生实现只返回数字和字节计数。
 
-`ByteToken.bytes()` 仍通过 `Vec` 的旧式切片描述符；不能据此声称已完成该返回值的生命周期追踪。
+`ByteToken.bytes()` 返回 `[]const u8 from self`。保存字节视图前先绑定令牌，视图仍存活时不能移动或覆盖令牌。`bytes.equal` 和 `text.fromBytes` 可短暂借用该视图。
+
+需要保存缓冲区视图时，先调用 `reader.preparePeek(count)!`，再通过 `reader.peekBuffered(count)` 借出所需字节。`peekBuffered` 本身不读底层流，在缓冲数据不足或分隔符读取尚未完成时返回 `null`。视图存活期间禁止修改或移动 Reader。旧 `reader.peek(count)!` 的视图有效期由调用方维护。
 
 `bufio.Scanner.nextFloat<T>()` 在 EOF 时返回 `null`，`readFloat<T>()` 返回
 `IoError.UnexpectedEof`。十进制转换在原生链接时需要 hosted GNU/Linux x86-64

@@ -37,7 +37,7 @@ func main() !void {
     require(bytes.equal(missing.status.details.asConstSlice(), "details".asBytes()))!;
     options.deadline = some(time.Deadline.after(time.Duration.fromMillis(80))!);
     var wait = connection.unary("/interop.Echo/Wait", request.written(), raw options);
-    switch result.errorOf(raw wait) {
+    switch result.errorOf(wait) {
         some(reason) => { require(reason == grpc.RpcError.DeadlineExceeded)!; },
         null => {
             var reply = move(wait)!;

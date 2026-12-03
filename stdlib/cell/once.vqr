@@ -23,13 +23,13 @@ pub class OnceCell<T: Movable> {
 
     comptime if meta.isCopyable<T>() {
         pub func set(value: T) ?T {
-            if initializing || core.isSome<T>(raw slot) { return some(move(value)); }
+            if initializing || core.isSome<T>(slot) { return some(move(value)); }
             slot = some(move(value));
             null
         }
     } else {
         pub func set(value: move T) ?T {
-            if initializing || core.isSome<T>(raw slot) { return some(move(value)); }
+            if initializing || core.isSome<T>(slot) { return some(move(value)); }
             slot = some(move(value));
             null
         }

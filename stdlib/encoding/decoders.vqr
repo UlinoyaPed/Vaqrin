@@ -66,8 +66,8 @@ pub class Utf16Decoder {
     }
 
     pub func finish() !string {
-        if core.isSome<u8>(raw first) { return EncodingError.InvalidLength; }
-        if core.isSome<u32>(raw high) { return EncodingError.InvalidUtf16; }
+        if core.isSome<u8>(first) { return EncodingError.InvalidLength; }
+        if core.isSome<u32>(high) { return EncodingError.InvalidUtf16; }
         var text = text.fromBytes(output.asConstSlice())!;
         finished = true;
         move(text)

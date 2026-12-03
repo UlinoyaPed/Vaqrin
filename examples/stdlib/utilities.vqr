@@ -36,11 +36,11 @@ func showUrls() !void {
 
     // Malformed escapes and invalid decoded UTF-8 are errors.
     var badUrl = url.parse("https://example.com/%Q0");
-    io.println(core.isErr(raw badUrl))!;
+    io.println(core.isErr(badUrl))!;
     var badEscape = url.queryUnescape("%Q0");
-    io.println(core.isErr(raw badEscape))!;
+    io.println(core.isErr(badEscape))!;
     var badUtf8 = url.queryUnescape("%FF");
-    io.println(core.isErr(raw badUtf8))!;
+    io.println(core.isErr(badUtf8))!;
 }
 
 func showDiagnostics() !void {
@@ -91,7 +91,7 @@ func showDiagnostics() !void {
     pending.push(errors.fromError(NetworkError.Timeout)!)!;
     var drained = pending.drain();
     var first = drained.next();
-    io.println(core.isSome(raw first))!;
+    io.println(core.isSome(first))!;
 }
 
 func main() !void {

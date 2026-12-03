@@ -356,7 +356,7 @@ func appendReplacement(replacement: str, captures: *const Captures, output: *col
             position += 2;
         } else if next == 38 {
             var full = captures.get(0);
-            if core.isSome<Match>(raw full) {
+            if core.isSome<Match>(full) {
                 for byte in full.unwrap().asStr().asBytes() { output.push(byte)!; }
             }
             position += 2;
@@ -367,7 +367,7 @@ func appendReplacement(replacement: str, captures: *const Captures, output: *col
                 position++;
             }
             var capture = captures.get(index);
-            if core.isSome<Match>(raw capture) {
+            if core.isSome<Match>(capture) {
                 for byte in capture.unwrap().asStr().asBytes() { output.push(byte)!; }
             }
             position++;

@@ -57,7 +57,7 @@ class IoV2Acceptance(CompilerCase):
         if sys.platform == "linux":
             full_device = f'''
                     var disk = fs.copy("source", "/dev/full");
-                    io.println(result.errorOf(raw disk).unwrap() == io.systemError({errno.ENOSPC}))!;
+                    io.println(result.errorOf(disk).unwrap() == io.systemError({errno.ENOSPC}))!;
             '''
         try:
             self.hosted(f"""
@@ -66,7 +66,7 @@ class IoV2Acceptance(CompilerCase):
                     var aliases = [3]str{{"source", "hard", "soft"}};
                     for alias in aliases[:] {{
                         var copy = fs.copy("source", alias);
-                        io.println(result.errorOf(raw copy).unwrap() == fs.FsError.SameFile)!;
+                        io.println(result.errorOf(copy).unwrap() == fs.FsError.SameFile)!;
                         io.println(fs.sameFile("source", alias)!)!;
                     }}
                     io.println(fs.copy("source", "target")! == 14)!;
@@ -75,11 +75,11 @@ class IoV2Acceptance(CompilerCase):
                     io.println(!fs.tryExists("missing-link")!)!;
                     io.println(!fs.tryExists("source/absent")!)!;
                     var loop = fs.tryExists("loop-a");
-                    io.println(result.errorOf(raw loop).unwrap() == io.systemError({errno.ELOOP}))!;
+                    io.println(result.errorOf(loop).unwrap() == io.systemError({errno.ELOOP}))!;
                     var denied = fs.tryExists("denied/file");
-                    io.println(result.errorOf(raw denied).unwrap() == io.systemError({errno.EACCES}))!;
+                    io.println(result.errorOf(denied).unwrap() == io.systemError({errno.EACCES}))!;
                     var permission = fs.copy("source", "denied/rejected");
-                    io.println(result.errorOf(raw permission).unwrap() == io.systemError({errno.EACCES}))!;
+                    io.println(result.errorOf(permission).unwrap() == io.systemError({errno.EACCES}))!;
                     {full_device}
                 }}
             """, "true\n" * (15 if full_device else 14))
@@ -124,14 +124,14 @@ class IoV2Acceptance(CompilerCase):
                 var writer = SplitWriter{sink: io.MemoryWriter(), calls: 0};
                 var body = http.Body.fromBytes("payload".asBytes())!;
                 var interrupted = body.writeTo(raw writer);
-                io.println(result.errorOf(raw interrupted).unwrap() == io.IoError.WouldBlock)!;
+                io.println(result.errorOf(interrupted).unwrap() == io.IoError.WouldBlock)!;
                 io.println(body.len() == 5 && body.writeTo(raw writer)! == 5 && body.isComplete())!;
                 io.println(bytes.equal(writer.sink.asSlice(), "payload".asBytes()))!;
 
                 var input = SplitReader{source: io.MemoryReader(" payload rest".asBytes()), calls: 0};
                 var scanner = bufio.Scanner(raw input)!;
                 var partial = scanner.next();
-                io.println(result.errorOf(raw partial).unwrap() == io.IoError.WouldBlock)!;
+                io.println(result.errorOf(partial).unwrap() == io.IoError.WouldBlock)!;
                 var token = scanner.next()!.unwrap();
                 io.println(token.text() == "payload" && token.start() == 1 && token.end() == 8)!;
                 io.println(scanner.next()!.unwrap().text() == "rest")!;
@@ -139,7 +139,7 @@ class IoV2Acceptance(CompilerCase):
                 var lines = SplitReader{source: io.MemoryReader("payload\nsecond".asBytes()), calls: 0};
                 var buffered = bufio.BufferedReader(raw lines, 4)!;
                 var interruptedLine = buffered.readLine(7);
-                io.println(result.errorOf(raw interruptedLine).unwrap() == io.IoError.WouldBlock)!;
+                io.println(result.errorOf(interruptedLine).unwrap() == io.IoError.WouldBlock)!;
                 io.println(buffered.readLine(7)!.unwrap() == "payload")!;
                 io.println(buffered.readLine(7)!.unwrap() == "second")!;
 
@@ -149,9 +149,9 @@ class IoV2Acceptance(CompilerCase):
                 var fanout = io.MultiWriter(targets[:]);
                 var payload = "payload".asBytes();
                 var interruptedWrite = fanout.write(payload);
-                io.println(result.errorOf(raw interruptedWrite).unwrap() == io.IoError.WouldBlock)!;
+                io.println(result.errorOf(interruptedWrite).unwrap() == io.IoError.WouldBlock)!;
                 var wrong = fanout.write("changed".asBytes());
-                io.println(result.errorOf(raw wrong).unwrap() == io.IoError.InvalidArgument)!;
+                io.println(result.errorOf(wrong).unwrap() == io.IoError.InvalidArgument)!;
                 io.println(fanout.write(payload)! == 7)!;
                 io.println(bytes.equal(first.asSlice(), payload) && bytes.equal(second.sink.asSlice(), payload))!;
 
@@ -160,7 +160,7 @@ class IoV2Acceptance(CompilerCase):
                 var tee = io.tee(raw teeInput, raw mirror);
                 var dst = [7]u8{0, 0, 0, 0, 0, 0, 0};
                 var interruptedRead = tee.read(dst[:]);
-                io.println(result.errorOf(raw interruptedRead).unwrap() == io.IoError.WouldBlock)!;
+                io.println(result.errorOf(interruptedRead).unwrap() == io.IoError.WouldBlock)!;
                 io.println(tee.read(dst[0..1])! == 1 && tee.read(dst[1..7])! == 6)!;
                 io.println(bytes.equal(dst[:], payload) && bytes.equal(mirror.sink.asSlice(), payload))!;
             }
@@ -225,15 +225,15 @@ class IoV2Acceptance(CompilerCase):
                 var data = "payload".asBytes();
                 var sent: usize = 0;
                 var first = io.writeAll(raw writer, data, sent);
-                io.println(sent == 2 && result.errorOf(raw first).unwrap() == io.IoError.WouldBlock)!;
+                io.println(sent == 2 && result.errorOf(first).unwrap() == io.IoError.WouldBlock)!;
                 var second = io.writeAll(raw writer, data, sent);
-                io.println(sent == 2 && result.errorOf(raw second).unwrap() == io.IoError.Interrupted)!;
+                io.println(sent == 2 && result.errorOf(second).unwrap() == io.IoError.Interrupted)!;
                 var cancelled = io.writeAll(raw writer, data, sent);
-                io.println(sent == 2 && result.errorOf(raw cancelled).unwrap() == io.IoError.Cancelled)!;
+                io.println(sent == 2 && result.errorOf(cancelled).unwrap() == io.IoError.Cancelled)!;
                 var timeout = io.writeAllProgress(raw writer, data[sent..data.len()])!;
                 io.println(timeout.processed == 0 && timeout.status == io.ReadStatus.DeadlineExceeded)!;
                 var disk = io.writeAll(raw writer, data, sent);
-                io.println(sent == 2 && result.errorOf(raw disk).unwrap() == io.systemError(28))!;
+                io.println(sent == 2 && result.errorOf(disk).unwrap() == io.systemError(28))!;
                 io.writeAll(raw writer, data, sent)!;
                 io.println(sent == 7 && bytes.equal(writer.sink.asSlice(), data))!;
 
@@ -250,7 +250,7 @@ class IoV2Acceptance(CompilerCase):
                 var atLeast = FaultyReader{source: io.MemoryReader(data), calls: 0};
                 var offset: usize = 0;
                 var partial = io.readAtLeast(raw atLeast, dst[:], 4, offset);
-                io.println(offset == 2 && result.errorOf(raw partial).unwrap() == io.IoError.Cancelled)!;
+                io.println(offset == 2 && result.errorOf(partial).unwrap() == io.IoError.Cancelled)!;
                 io.println(io.readAtLeast(raw atLeast, dst[:], 4, offset)! == 7 && offset == 7)!;
             }
         """, "true\n" * 11)
@@ -264,7 +264,7 @@ class IoV2Acceptance(CompilerCase):
                 var sent: usize = 8;
                 var outOfRange = io.writeAll(raw writer, payload, sent);
                 io.println(sent == 8 && writer.asSlice().len() == 0 &&
-                    result.errorOf(raw outOfRange).unwrap() == io.IoError.InvalidCount)!;
+                    result.errorOf(outOfRange).unwrap() == io.IoError.InvalidCount)!;
                 sent = 0;
                 {
                     var loan: ref mut usize = ref mut sent;
@@ -278,12 +278,12 @@ class IoV2Acceptance(CompilerCase):
                 var taken: usize = 3;
                 var invalid = io.readExact(raw reader, target[:], taken);
                 io.println(taken == 3 && reader.remaining() == 7 &&
-                    result.errorOf(raw invalid).unwrap() == io.IoError.InvalidCount)!;
+                    result.errorOf(invalid).unwrap() == io.IoError.InvalidCount)!;
                 var short = io.MemoryReader("x".asBytes());
                 taken = 0;
                 var earlyEnd = io.readExact(raw short, target[:], taken);
                 io.println(taken == 1 && target[0] == 120 &&
-                    result.errorOf(raw earlyEnd).unwrap() == io.IoError.UnexpectedEof)!;
+                    result.errorOf(earlyEnd).unwrap() == io.IoError.UnexpectedEof)!;
             }
         """, "true\n" * 5)
 
@@ -330,7 +330,7 @@ class IoV2Acceptance(CompilerCase):
                 var scratch = [5]u8{0, 0, 0, 0, 0};
                 var cursor = io.CopyCursor();
                 var stopped = cursor.transfer(raw reader, raw writer, 9, scratch[:]);
-                io.println(result.errorOf(raw stopped).unwrap() == io.IoError.Cancelled)!;
+                io.println(result.errorOf(stopped).unwrap() == io.IoError.Cancelled)!;
                 io.println(cursor.copied() == 2 && cursor.pending() == 3 && reader.remaining() == 4)!;
                 var total = cursor.transfer(raw reader, raw writer, 9, scratch[:])!;
                 io.println(total == 9 && bytes.equal(writer.output.asSlice(), data))!;
@@ -363,14 +363,14 @@ class IoV2Acceptance(CompilerCase):
                 var writer = bufio.BufferedWriter(raw target, 8)!;
                 io.writeString(raw writer, "payload")!;
                 var buffered = writer.finish();
-                io.println(writer.buffered() == 5 && result.errorOf(raw buffered).unwrap() == io.IoError.WouldBlock)!;
+                io.println(writer.buffered() == 5 && result.errorOf(buffered).unwrap() == io.IoError.WouldBlock)!;
                 var failed = writer.finish();
-                io.println(writer.buffered() == 0 && result.errorOf(raw failed).unwrap() == io.IoError.WriteFailed)!;
+                io.println(writer.buffered() == 0 && result.errorOf(failed).unwrap() == io.IoError.WriteFailed)!;
                 writer.finish()!;
                 writer.finish()!;
                 io.println(target.flushes == 2 && bytes.equal(target.memory.asSlice(), "payload".asBytes()))!;
                 var closed = writer.write("!".asBytes());
-                io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
+                io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
                 var replacement = io.MemoryWriter();
                 writer.reset(raw replacement)!;
                 io.writeString(raw writer, "next")!;
@@ -397,7 +397,7 @@ class IoV2Acceptance(CompilerCase):
                     io.println(event.watch.value == old.value && event.readable)!;
                     r.remove(old)!;
                     var missing = r.update(old, reactor.Interest.read());
-                    io.println(result.errorOf(raw missing).unwrap() == reactor.ReactorError.UnknownWatch)!;
+                    io.println(result.errorOf(missing).unwrap() == reactor.ReactorError.UnknownWatch)!;
                     io.println(r.wait(some(time.Duration.fromMillis(10)))! == null)!;
                     var writer = r.register({next_write}, reactor.Interest.write())!;
                     var ready = r.wait(some(time.Duration.zero()))!.unwrap();
@@ -410,7 +410,7 @@ class IoV2Acceptance(CompilerCase):
                     r.close();
                     r.close();
                     var closed = r.wait(null);
-                    io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
+                    io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
 
                     for iteration in 0..256 {{
                         var cleanup = reactor.Reactor.open()!;
@@ -581,7 +581,7 @@ class IoV2Acceptance(CompilerCase):
                 var timeout = [move(waiting)] () !bool => {
                     var deadline = time.Deadline.after(time.Duration.fromMillis(40))!;
                     var expired = waiting.accept(some(deadline));
-                    result.errorOf(raw expired).unwrap() == io.IoError.DeadlineExceeded
+                    result.errorOf(expired).unwrap() == io.IoError.DeadlineExceeded
                 };
                 var timer = group.spawnOwned<bool>(move(timeout))!;
                 io.println(timer.join()!)!;
@@ -589,7 +589,7 @@ class IoV2Acceptance(CompilerCase):
                 var outside = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 var deadline = time.Deadline.after(time.Duration.fromMillis(10))!;
                 var expired = outside.accept(some(deadline));
-                io.println(result.errorOf(raw expired).unwrap() == io.IoError.DeadlineExceeded)!;
+                io.println(result.errorOf(expired).unwrap() == io.IoError.DeadlineExceeded)!;
             }
         """, "true\n" * 3)
 
@@ -624,7 +624,7 @@ class IoV2Acceptance(CompilerCase):
                         io.writeString(raw socket, "a")!;
                         var data = [1]u8{0};
                         var cancelled = socket.read(data[:]);
-                        result.errorOf(raw cancelled).unwrap() == io.IoError.Cancelled
+                        result.errorOf(cancelled).unwrap() == io.IoError.Cancelled
                     };
                     clients.push(group.spawn<bool>(move(wait))!)!;
                 }
@@ -715,12 +715,12 @@ class IoV2Acceptance(CompilerCase):
                     fs.atomicWrite("atomic", "new".asBytes())!;
                     fs.atomicWrite("external-link", "replacement".asBytes())!;
                     var failed = fs.atomicWrite("directory", "invalid".asBytes());
-                    io.println(result.errorOf(raw failed).unwrap() == io.systemError(21))!;
+                    io.println(result.errorOf(failed).unwrap() == io.systemError(21))!;
 
                     var unreadable = fs.atomicWrite("unreadable/file", "invalid".asBytes());
-                    io.println(result.errorOf(raw unreadable).unwrap() == io.systemError(13))!;
+                    io.println(result.errorOf(unreadable).unwrap() == io.systemError(13))!;
                     var slash = fs.atomicWrite("atomic/", "invalid".asBytes());
-                    io.println(result.errorOf(raw slash).unwrap() == fs.FsError.InvalidPath)!;
+                    io.println(result.errorOf(slash).unwrap() == fs.FsError.InvalidPath)!;
                     var file = temporaryFile()!;
                     io.println(!fs.tryExists(file)!)!;
                     var dir = temporaryDirectory()!;
@@ -740,9 +740,9 @@ class IoV2Acceptance(CompilerCase):
                     var limits = fs.WalkLimits();
                     limits.maxEntries = 1;
                     var over = fs.walkDir("tree", limits, raw visitor);
-                    io.println(result.errorOf(raw over).unwrap() == fs.FsError.WalkLimit)!;
+                    io.println(result.errorOf(over).unwrap() == fs.FsError.WalkLimit)!;
                     var noAccess = fs.walkDir("unreadable", fs.WalkLimits(), raw visitor);
-                    io.println(result.errorOf(raw noAccess).unwrap() == io.systemError(13))!;
+                    io.println(result.errorOf(noAccess).unwrap() == io.systemError(13))!;
                     fs.removeAll("tree/out/")!;
                     io.println(fs.tryExists("external/sentinel")!)!;
                     fs.removeAll("tree")!;
@@ -789,7 +789,7 @@ class IoV2Acceptance(CompilerCase):
                 io.println(first.start == 0 && first.end == 2 && bytes.equal(first.bytes(), wire[0..2]))!;
                 scanner.setMaxToken(1);
                 var tooLong = scanner.nextBytes();
-                io.println(result.errorOf(raw tooLong).unwrap() == bufio.BufferError.TokenTooLong)!;
+                io.println(result.errorOf(tooLong).unwrap() == bufio.BufferError.TokenTooLong)!;
             }
         """, "true\n" * 7)
 

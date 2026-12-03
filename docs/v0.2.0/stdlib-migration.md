@@ -10,12 +10,12 @@
 | --- | --- |
 | 可见性、导入和旧拼写迁移 | 包级源码使用声明级 `pub`、逻辑包名及 `ref` / `ref mut`。163 个源码和示例文件中未匹配到 `public:` / `private:` 段落、`in &const`、`#return_borrow` 或 `for &`。安装版可解析全部包的导入。 |
 | 复制、转移和回调 | 已解析的普通按值参数要求 Copyable。Vec、HashMap、BTreeMap 可按元素或键值能力选择复制或移动，任务和生成器有拥有型消费入口。`--audit-generic-copy` 在全包导入时通过。审计仍需显式开启，复杂推导、条件布局和间接调用的声明期证明仍有覆盖边界。 |
-| 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。Vec 的 `borrowSlice()`、线代只读视图、`Token.text()` 和 `Receiver.drain()` 保留可检查的来源。通用迭代器、可写切片、`ByteToken.bytes()`、`BufferedReader.peek()`、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
-| 原始指针权限 | 创建受检借用时经裸指针访问目标，必须在 `unsafe` 中显式解引用。当前编译器仍接受普通函数在 `unsafe` 外读取 `*pointer` 和 `pointer.field`，与目标规范的统一检查存在差距。 |
+| 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。`borrowSlice()`、线代只读视图、`Token.text()`、`ByteToken.bytes()`、`BufferedReader.peekBuffered()` 和 `Receiver.drain()` 保留可检查的来源。通用迭代器、可写切片、旧 `BufferedReader.peek()`、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
+| 原始指针权限 | 受检借用和 defer 要求在 `unsafe` 中显式解引用。普通读写、字段及方法调用可通过 `--strict-raw-pointers` 启用同样的检查。默认启用仍需迁移遗留调用。 |
 | 生成代码、I/O 和平台 | 同步生成器的拥有型适配及 Serde、Protobuf、RPC 的代表路径已有验收。GNU/Linux 是宿主标准库参考平台，macOS 和 Windows 的支持随接口而异。跨平台范围见[平台说明](../platforms.md)。 |
 | 发布记录 | 仍需从最终源码生成正式的 v0.2.0 API 记录，同步版本号与 `vaqc --version`，并针对最终提交完成 Debug/Release、原生 DAP、平台安装及冷/热性能验收。 |
 
-### 本次验收
+### 基线验收
 
 在 x86-64 GNU/Linux 上使用 LLVM 20.1.8 的 Release 构建。临时安装目录内的 163 个 `.vqr` 文件与工作树逐一比对路径和 SHA-256，一致。安装版的 6 项抽检通过，覆盖全包导入、可选泛型审计、非 Copyable 按值负例、原始地址借用负例、迭代来源负例、Channel 排空借用和新增标准包入口。普通裸指针访问用独立源码进行了编译探测，未执行相应程序。
 
@@ -26,6 +26,7 @@
 | 模块 | 已实现的变化 | 实现来源 |
 | --- | --- | --- |
 | `core.unwrapOr` | `unwrapOr` 复制可复制的可选值；`unwrapOrOwned` 消费不可复制的可选值，具名值需显式 `move`。两者仅在空值时调用原有的函数指针回退。 | [core.vqr](../../stdlib/core/core.vqr) |
+| `core` 和 `result` 状态查询 | `core.isSome/isNone/isOk/isErr` 和 `result.isOk/isErr/errorOf` 通过 `in` 共享借用检查标签，可查询持有不可复制载荷的值。调用由 `core.isOk(raw value)` 改为 `core.isOk(value)`。 | [core.vqr](../../stdlib/core/core.vqr)、[result.vqr](../../stdlib/result/result.vqr) |
 | `channel.Receiver.drain` | 返回借用接收端的 `Drain<T>`，无需裸指针或拥有权转移。迭代器通过原邮箱锁非阻塞地取出元素；迭代期间禁止关闭、移动或再次可变借用接收端，循环耗尽或提前退出后即可继续接收。单独保存的迭代器不能超出接收端作用域。 | [channel.vqr](../../stdlib/channel/channel.vqr) |
 | `opt` | `asRef<T>(value: in ?T) ?ref T`；`asMutRef<T>(value: mut ?T) ?ref mut T`。使用可检查的借用，而非旧式指针形参。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
 | `opt` 查询与插入 | `isSome/isNone/contains` 共享借用输入；`insert/getOrInsert/getOrInsertWith` 通过 `mut ?T` 借用槽位，返回 `ref mut T from slot`。引用存活时不能改写原槽或再次借用。仅空槽会调用工厂。具名非 Copyable 值的转移替换仍通过 `Storage<T>.replace`；`asPtr/asMutPtr` 仍是底层迁移边界。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
@@ -35,7 +36,7 @@
 | `convert.checkedCast` 与 `math` 浮点转换辅助 | `checkedCast<T, U: Copyable>(value: U)` 只约束按值来源；内部 `toF32/toF64` 亦声明复制来源的约束。九个其他按值转换入口也只约束来源类型（包括浮点到整数取整及位转换）。目标类型参数、已有显式转换与失败处理、`fromF32/fromF64` 和常量构造器不变。 | [convert.vqr](../../stdlib/convert/convert.vqr)、[math.vqr](../../stdlib/math/math.vqr) |
 | `math` 浮点舍入 | `floor`、`ceil`、`trunc`、`round`、`roundEven` 和 `fract` 的按值输入明确需要 `T: Copyable`。仍只支持走原有浮点转换路径的类型（`f32`、`f64` 及其别名）；此处不增加整数或自定义数值类型支持，不改变共享转换入口或常量构造器。 | [math.vqr](../../stdlib/math/math.vqr) |
 | `bits` 字操作 | 按值接收泛型整数操作数的 19 个入口明确声明 `T: Copyable`；整数和位宽限制仍由原有内建操作检查。仅将 `T` 用作结果的 `maskLow<T>(count: usize) T` 不额外加界。位流接口未改变。 | [word.vqr](../../stdlib/bits/word.vqr) |
-| `bufio` | `Token.text() str from self`。文本视图受 Token 来源限制；这不等于 `ByteToken.bytes()` 或一般切片都已有相同契约。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr) |
+| `bufio` 与 `bytes.equal` | Token 的文本和字节视图都绑定到各自的所有者。BufferedReader 可用 `preparePeek` 填充，再用 `peekBuffered` 借用已缓冲的字节。视图存活时禁止修改或移动所有者。`bytes.equal` 可短暂借用这些视图。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr)、[search.vqr](../../stdlib/bytes/search.vqr) |
 | `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；标量 `asSlice()` 及 Matrix 的 `row()` 已保留只读借用；`row()` 越界仍返回 `null`。可写切片尚未迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
 | `coll` | Vec 的追加、插入和替换，以及 HashMap、BTreeMap 的已迁移插入接口，按类型的 `Copyable` 能力选择复制或显式转移。单个实例不会仅靠参数模式区分多个同名入口。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
 | `task` 提交工作 | `TaskGroup.spawn` 接收 Copyable 函数或闭包，`spawnOwned` 转移非 Copyable 且可跨任务交付的闭包；具名所有者写 `move(callback)`。这两个任务 API 不是额外参数模式。两者共用排队、取消、回收路径，不保留对调用者捕获的借用。自由函数 `task.spawn` 走复制入口，直接传入可写的组。 | [task.vqr](../../stdlib/task/task.vqr) |

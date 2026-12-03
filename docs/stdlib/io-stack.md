@@ -41,8 +41,13 @@ HostFile and HostDirectory are non-copyable RAII owners. Explicit close reports 
 error; deinit performs best-effort cleanup. Standard descriptors are borrowed and
 are never closed by their wrapper.
 
-BufferedReader preserves unread bytes when compacting its buffer. A peeked slice is
-borrowed and may be invalidated by the next mutating reader operation. BufferedWriter
+BufferedReader preserves unread bytes when compacting its buffer. Use
+`preparePeek(count)!` to fill without consuming input, then `peekBuffered(count)`
+to obtain a checked view tied to the reader. The view prevents mutating or moving
+the reader while it is live. `peekBuffered` returns null for insufficient buffered
+bytes or a pending delimiter read. The legacy `peek` slice can be invalidated by
+the next mutating reader operation. A `ByteToken.bytes()` view borrows its token.
+BufferedWriter
 retains only the unwritten suffix after a short write or an error; already committed
 bytes are never replayed by a later flush.
 
@@ -134,15 +139,15 @@ currentDir(), setCurrentDir(path).
 
 ### bufio
 
-Types: BufferedReader, BufferedWriter, Scanner, Token, BufferError(InvalidCapacity,
-BufferFull, UnreadUnavailable, TokenTooLong).
+Types: BufferedReader, BufferedWriter, Scanner, Token, ByteToken, BufferError(InvalidCapacity,
+BufferFull, UnreadUnavailable, TokenTooLong, PendingRead).
 
-BufferedReader methods: init(reader, capacity), fill, read, readByte, unreadByte, peek,
+BufferedReader methods: init(reader, capacity), fill, read, readByte, unreadByte, preparePeek, peekBuffered, peek,
 discard, readUntil(delimiter, maxBytes), readString(delimiter, maxBytes), readLine(maxBytes),
 bufferLen, reset.
 BufferedWriter methods: init(writer, capacity), write, writeByte, writeString, buffered,
 available, flush, finish, reset.
-Scanner methods: init(reader), setMaxToken, next, nextString, position, reset.
+Scanner methods: init(reader), setMaxToken, next, nextBytes, nextString, position, reset.
 Token methods: text, start, end.
 Functions: newReader(reader, capacity), newWriter(writer, capacity), newScanner(reader),
 readLine(reader, maxBytes).

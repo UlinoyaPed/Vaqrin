@@ -3,7 +3,7 @@ import (coll, cmp, core, mem)
 
 pub error BytesError { EmptyDelimiter, OutOfRange }
 
-pub func equal(a: []const u8, b: []const u8) bool {
+pub func equal(a: in []const u8, b: in []const u8) bool {
     if a.len() != b.len() { return false; }
     for i in usize(0)..a.len() {
         if a[i] != b[i] { return false; }
@@ -57,7 +57,7 @@ pub func findSubslice(data: []const u8, pattern: []const u8) ?usize {
 
 pub func contains(data: []const u8, pattern: []const u8) bool {
     var position = findSubslice(data, pattern);
-    core.isSome(raw position)
+    core.isSome(position)
 }
 
 pub func startsWith(data: []const u8, prefix: []const u8) bool {
@@ -70,7 +70,7 @@ pub func endsWith(data: []const u8, suffix: []const u8) bool {
 
 func isIn(byte: u8, set: []const u8) bool {
     var found = find(set, byte);
-    core.isSome(raw found)
+    core.isSome(found)
 }
 
 pub func trimStart(data: []const u8, cutset: []const u8) []const u8 {

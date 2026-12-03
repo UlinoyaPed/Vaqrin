@@ -496,7 +496,7 @@ class Generators(CompilerCase):
                     out(80);
                 }
                 var rejected = result.collectOwned<Resource>(bad());
-                if result.errorOf(raw rejected).unwrap() != Failure.Rejected {
+                if result.errorOf(rejected).unwrap() != Failure.Rejected {
                     panic("collection lost the iterator error");
                 }
             }

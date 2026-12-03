@@ -119,6 +119,7 @@ void help() {
                "  --dependencies FILE     List source inputs and directory probes for one .vqr\n"
                "  --timings              Report build stage durations on stderr\n"
                "  --audit-generic-copy   Audit generic Value signatures during semantic check\n"
+               "  --strict-raw-pointers  Require explicit raw pointer dereference in unsafe blocks\n"
                "  --package-path DIR      Search additional local package roots\n"
                "  --cc PROGRAM            C driver for linking\n"
                "  --ar PROGRAM            Archiver for static libraries\n"
@@ -143,6 +144,7 @@ Request arguments(int argc, char **argv) {
     }
     if (a == "--timings") { r.timings = true; continue; }
     if (a == "--audit-generic-copy") { r.options.auditGenericCopy = true; continue; }
+    if (a == "--strict-raw-pointers") { r.options.strictRawPointers = true; continue; }
     if (a == "--syntax-only") { r.syntaxOnly = true; continue; }
     if (a == "--diagnostics=json") continue;
     if (a == "--editor-hints") { r.editorHints = true; continue; }
@@ -219,6 +221,8 @@ Request arguments(int argc, char **argv) {
     fail({}, "--overlay and --dependencies require exactly one .vqr input", "E300");
   if (r.options.auditGenericCopy && (!r.options.check || r.syntaxOnly || r.options.emit == "ast"))
     fail({}, "--audit-generic-copy requires semantic check mode", "E300");
+  if (r.options.strictRawPointers && (r.syntaxOnly || r.options.emit == "ast"))
+    fail({}, "--strict-raw-pointers requires semantic analysis", "E300");
   if (r.syntaxOnly && (!r.options.check || r.editorHints || r.editorSymbols || r.workspaceSymbols || !r.dependencies.empty() || r.options.emit == "ast"))
     fail({}, "--syntax-only requires check mode and accepts source files and an optional overlay", "E300");
   if (!r.overlayMap.empty() && (!r.options.check || r.syntaxOnly || !r.overlay.empty()))

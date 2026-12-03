@@ -52,7 +52,7 @@ pub func percentEncode(data: []const u8, safe: []const u8) !string {
                          (48 <= byte && byte <= 57) || byte == 45 || byte == 46 ||
                          byte == 95 || byte == 126;
         var allowed = bytes.find(safe, byte);
-        if unreserved || (byte >= 32 && byte < 127 && byte != 37 && core.isSome(raw allowed)) {
+        if unreserved || (byte >= 32 && byte < 127 && byte != 37 && core.isSome(allowed)) {
             out.push(byte)!;
         } else {
             out.push(37)!;

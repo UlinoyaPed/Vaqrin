@@ -261,7 +261,7 @@ class ProtocolAcceptance(CompilerCase):
                                other.status().value() == 204 && reopened.status().value() == 204)!;
                     pool.close();
                     var closed = pool.get(FIRST);
-                    io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
+                    io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
                 }
             """.replace('URL_ONE', json.dumps(f"http://127.0.0.1:{first.getsockname()[1]}/one"))
                 .replace('URL_TWO', json.dumps(f"http://127.0.0.1:{first.getsockname()[1]}/two"))
@@ -396,7 +396,7 @@ class ProtocolAcceptance(CompilerCase):
                     client.setRootFile(CERT)!;
                     client.setTimeout(time.Duration.fromMillis(100));
                     var outcome = client.get(idleTarget);
-                    result.errorOf(raw outcome).unwrap() == io.IoError.DeadlineExceeded
+                    result.errorOf(outcome).unwrap() == io.IoError.DeadlineExceeded
                 };
                 var stalled = group.spawnOwned<void>(move(stall))!;
                 var timed = group.spawn<bool>(move(request))!;
@@ -420,14 +420,14 @@ class ProtocolAcceptance(CompilerCase):
                 var tcp = net.TcpStream.connect(address)!;
                 var fd = tcp.systemDescriptor()!;
                 var invalidName = config.connect(move(tcp), "");
-                io.println(result.errorOf(raw invalidName).unwrap() == tls.TlsError.InvalidName)!;
+                io.println(result.errorOf(invalidName).unwrap() == tls.TlsError.InvalidName)!;
                 io.println(unsafe { fcntl(fd, 1) } < 0)!;
 
                 var asynchronous = net.AsyncTcpStream.fromTcp(net.TcpStream.connect(address)!)!;
                 fd = asynchronous.systemDescriptor()!;
                 config.requireProtocol = true;
                 var invalidProtocol = config.connectAsync(move(asynchronous), "localhost", null);
-                io.println(result.errorOf(raw invalidProtocol).unwrap() == tls.TlsError.InvalidProtocol)!;
+                io.println(result.errorOf(invalidProtocol).unwrap() == tls.TlsError.InvalidProtocol)!;
                 io.println(unsafe { fcntl(fd, 1) } < 0)!;
             }
         """)
@@ -489,11 +489,11 @@ class ProtocolAcceptance(CompilerCase):
                     active.close()!;
                     active.close()!;
                     var closed = active.read(reply[:]);
-                    io.println(result.errorOf(raw closed).unwrap() == io.IoError.Closed)!;
+                    io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
                     var rejected = tls.TlsStream.connect(dial()!, "localhost", raw config);
-                    io.println(result.errorOf(raw rejected).unwrap() == tls.TlsError.MissingProtocol)!;
+                    io.println(result.errorOf(rejected).unwrap() == tls.TlsError.MissingProtocol)!;
                     var wrongHost = tls.TlsStream.connect(dial()!, "wrong.example", raw config);
-                    io.println(result.errorOf(raw wrongHost).unwrap() == tls.TlsError.Certificate)!;
+                    io.println(result.errorOf(wrongHost).unwrap() == tls.TlsError.Certificate)!;
                 }}
             """)
             self.process(VAQC, program, "-o", "client")
@@ -541,9 +541,9 @@ class ProtocolAcceptance(CompilerCase):
                 config.requireProtocol = true;
                 var acceptor = tls.TlsAcceptor.fromPem({json.dumps(str(cert))}, {json.dumps(str(key))}, move(config))!;
                 var rejected = acceptor.accept(take(raw listener)!);
-                io.println(result.errorOf(raw rejected).unwrap() == tls.TlsError.Handshake)!;
+                io.println(result.errorOf(rejected).unwrap() == tls.TlsError.Handshake)!;
                 var missing = acceptor.accept(take(raw listener)!);
-                io.println(result.errorOf(raw missing).unwrap() == tls.TlsError.MissingProtocol)!;
+                io.println(result.errorOf(missing).unwrap() == tls.TlsError.MissingProtocol)!;
                 var active = acceptor.accept(take(raw listener)!)!;
                 var chosen = active.negotiatedProtocol()!.unwrap();
                 io.writeAll(raw active, chosen.asConstSlice())!
@@ -591,7 +591,7 @@ class ProtocolAcceptance(CompilerCase):
                 io.println(data.kind == http2.EventKind.Data && data.stream == 3 &&
                            data.code == 17 && bytes.equal(data.payload(), "data".asBytes()))!;
                 var wrong = data.headers();
-                io.println(result.errorOf(raw wrong).unwrap() == http2.Http2Error.WrongEvent)!;
+                io.println(result.errorOf(wrong).unwrap() == http2.Http2Error.WrongEvent)!;
 
                 var block = http2.HeaderBlock();
                 block.addBytes("test", "value".asBytes(), true)!;
@@ -762,17 +762,17 @@ class ProtocolAcceptance(CompilerCase):
             func main() !void {
                 var short = [2]u8{0, 0};
                 var rejected = http2.FrameHeader.parse(short[:]);
-                io.println(result.errorOf(raw rejected).unwrap() == http2.Http2Error.Protocol)!;
+                io.println(result.errorOf(rejected).unwrap() == http2.Http2Error.Protocol)!;
                 var header = [9]u8{0, 1, 2, 10, 1, 128, 0, 0, 7};
                 var frame = http2.FrameHeader.parse(header[:])!;
                 io.println(frame.length == 258 && frame.stream == 7 && frame.kind == 10 && frame.flags == 1)!;
                 var connection = http2.Connection.open(http2.Role.Server, http2.Settings())!;
                 var bad = connection.ingest("invalid HTTP/2 client connection preface".asBytes());
-                io.println(result.errorOf(raw bad).unwrap() == http2.Http2Error.Protocol)!;
+                io.println(result.errorOf(bad).unwrap() == http2.Http2Error.Protocol)!;
                 var invalidOptions = http2.Settings();
                 invalidOptions.initialStreamWindow = 0xffffffffu32;
                 var badSize = http2.Connection.open(http2.Role.Client, invalidOptions);
-                io.println(result.errorOf(raw badSize).unwrap() == http2.Http2Error.InvalidArgument)!;
+                io.println(result.errorOf(badSize).unwrap() == http2.Http2Error.InvalidArgument)!;
             }
         """, "true\n" * 4)
 
@@ -1440,14 +1440,14 @@ class ProtocolAcceptance(CompilerCase):
                 bounded.useCompression(grpc.Compression.Gzip);
                 bounded.feed(wire[:])!;
                 var oversized = bounded.next();
-                io.println(result.errorOf(raw oversized).unwrap() == grpc.RpcError.MessageTooLarge)!;
+                io.println(result.errorOf(oversized).unwrap() == grpc.RpcError.MessageTooLarge)!;
 
                 var broken = grpc.MessageReader(32768);
                 broken.useCompression(grpc.Compression.Gzip);
                 var corrupt = [_]u8{{{vector(corrupt)}}};
                 broken.feed(corrupt[:])!;
                 var malformed = broken.next();
-                io.println(result.errorOf(raw malformed).unwrap() == grpc.RpcError.Protocol)!;
+                io.println(result.errorOf(malformed).unwrap() == grpc.RpcError.Protocol)!;
 
                 var full = grpc.MessageReader(32768);
                 full.useCompression(grpc.Compression.Gzip);
@@ -1478,12 +1478,12 @@ class ProtocolAcceptance(CompilerCase):
                 var invalid = [5]u8{1, 0, 0, 0, 0};
                 reader.feed(invalid[:])!;
                 var unsupported = reader.next();
-                io.println(result.errorOf(raw unsupported).unwrap() == grpc.RpcError.UnsupportedEncoding)!;
+                io.println(result.errorOf(unsupported).unwrap() == grpc.RpcError.UnsupportedEncoding)!;
                 var size = [5]u8{0, 0, 0, 0, 11};
                 var bounded = grpc.MessageReader(10);
                 bounded.feed(size[:])!;
                 var tooLong = bounded.next();
-                io.println(result.errorOf(raw tooLong).unwrap() == grpc.RpcError.MessageTooLarge)!;
+                io.println(result.errorOf(tooLong).unwrap() == grpc.RpcError.MessageTooLarge)!;
             }
         """, "true\n" * 5)
 

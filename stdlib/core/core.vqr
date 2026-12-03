@@ -6,10 +6,10 @@ pub type ResultOptional<T> = !?T;
 pub type OptionalResult<T> = ?!T;
 pub type NestedOptional<T> = ??T;
 
-pub func isSome<T>(value: *const ?T) bool { __vqr_optional_present(value) }
-pub func isNone<T>(value: *const ?T) bool { !isSome(value) }
-pub func isOk<T>(value: *const !T) bool { __vqr_result_ok(value) }
-pub func isErr<T>(value: *const !T) bool { !isOk(value) }
+pub func isSome<T>(value: in ?T) bool { __vqr_optional_present(ref value) }
+pub func isNone<T>(value: in ?T) bool { !isSome(value) }
+pub func isOk<T>(value: in !T) bool { __vqr_result_ok(ref value) }
+pub func isErr<T>(value: in !T) bool { !isOk(value) }
 
 // Copy the optional payload when present; invoke fallback only on absence.
 pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: func() T) T {

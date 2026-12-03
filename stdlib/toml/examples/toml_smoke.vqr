@@ -15,8 +15,8 @@ func main() !void {
     io.println(output)!;
 
     var duplicate = toml.parse("value = 1\nvalue = 2");
-    io.println(core.isErr(raw duplicate))!;
+    io.println(core.isErr(duplicate))!;
 
     var invalidDate = toml.parse("when = 2024-02-31");
-    io.println(core.isErr(raw invalidDate))!;
+    io.println(core.isErr(invalidDate))!;
 }

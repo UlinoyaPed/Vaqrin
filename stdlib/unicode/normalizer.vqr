@@ -86,10 +86,10 @@ func composeSegment(segment: []const u32) !coll.Vec<u32> {
     for cp in segment {
         var cls = combiningClass(__vqr_char(cp));
         var combined: ?u32 = null;
-        if core.isSome<usize>(raw starterIndex) && (lastClass < cls || lastClass == 0) {
+        if core.isSome<usize>(starterIndex) && (lastClass < cls || lastClass == 0) {
             combined = composePair(out[starterIndex.unwrap()], cp);
         }
-        if core.isSome<u32>(raw combined) {
+        if core.isSome<u32>(combined) {
             out[starterIndex.unwrap()] = combined.unwrap();
         } else {
             if cls == 0 { starterIndex = some(out.len()); }

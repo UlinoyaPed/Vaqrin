@@ -300,6 +300,74 @@ class Acceptance(CompilerCase):
             }
         ''', "42\n")
 
+    def test_v020_strict_raw_pointer_access(self):
+        prelude = """
+            interface Readable { const func get() i32; }
+            class Item {
+                #implements: Readable
+                pub var number: i32;
+                pub func init(n: i32) : number(n) {}
+                pub const func get() i32 { self.number }
+                pub const func nested() i32 { self.get() }
+            }
+        """
+        for body, diagnostic in (
+            ("var snapshot = *p;", b"requires an unsafe block"),
+            ("(*p).number = 7;", b"requires an unsafe block"),
+            ("var number = p.number;", b"requires explicit dereference"),
+            ("var number = p.get();", b"requires explicit dereference"),
+            ("unsafe { var number = p.number; }", b"requires explicit dereference"),
+            ("unsafe { var number = reader.get(); }", b"requires explicit dereference"),
+        ):
+            with self.subTest(body=body):
+                source = self.source("raw-access.vqr", prelude +
+                                     "func f(p: *Item, reader: *const Readable) void { " + body + " }")
+                error = self.process(VAQC, "check", "--strict-raw-pointers", source, good=False).stderr
+                self.assertIn(b"E240", error)
+                self.assertIn(diagnostic, error)
+        main = self.source("main.vqr", "package main\n" + prelude + """
+            func main() !i32 {
+                var item = Item(1);
+                var p = raw item;
+                unsafe { (*p).number = 40; }
+                var borrowed: ref Readable = item;
+                var count = borrowed.get();
+                var reader: *const Readable = raw item;
+                var loaded = unsafe { (*reader).get() };
+                var owned = new i32(2)!;
+                if count == loaded && item.nested() + *owned == 42 { 0 } else { 1 }
+            }
+        """)
+        self.process(VAQC, "run", "--strict-raw-pointers", main)
+        error = self.process(VAQC, "check", "--syntax-only", "--strict-raw-pointers", main, good=False).stderr
+        self.assertIn(b"--strict-raw-pointers requires semantic analysis", error)
+
+    def test_v020_wrapper_tag_queries_borrow_owned_payloads(self):
+        main = self.source("main.vqr", """
+            package main
+            import (core, result)
+            error ExampleError { Failed }
+            func main() !i32 {
+                var optional: ?^i32 = some(new i32(20)!);
+                var success: !^i32 = ok(new i32(22)!);
+                var failure: !^i32 = ExampleError.Failed;
+                if !core.isSome(optional) || !core.isNone<i32>(null) ||
+                   !core.isOk(success) || !result.isOk(success) ||
+                   !core.isErr(failure) || !result.isErr(failure) ||
+                   result.errorOf(success) != null ||
+                   result.errorOf(failure).unwrap() != ExampleError.Failed { return 1; }
+                var first = move(optional).unwrap();
+                var second = move(success)!;
+                if *first + *second == 42 { 0 } else { 1 }
+            }
+        """)
+        self.process(VAQC, "run", "--strict-raw-pointers", main)
+        invalid = self.source("invalid.vqr", """
+            import (core)
+            func f(p: *const ?i32) bool { core.isSome<i32>(p) }
+        """)
+        self.process(VAQC, "check", invalid, good=False)
+
     def test_v020_generic_call_infers_explicit_standalone_lambda(self):
         self.hosted("""
             func traced(value: i32) i32 { io.println(value) catch {}; value }
@@ -1430,6 +1498,64 @@ class Acceptance(CompilerCase):
                 self.assertEqual(self.process("./checked-view").stdout,
                                  b"label\n3\n7\n2\nowned\n111\n9\n")
 
+    def test_v020_byte_token_view_lifetime(self):
+        prelude = """
+            import (bufio, bytes, coll)
+            func makeToken() !bufio.ByteToken {
+                var data = coll.Vec<u8>();
+                data.push(97)!;
+                bufio.ByteToken(move(data), 0, 1)
+            }
+        """
+        for name, body, diagnostic in (
+            ("moved_token", "var token = makeToken()!; var view = token.bytes(); var moved = move(token);",
+             b"active borrow"),
+            ("temporary_token", "var view = (makeToken()!).bytes();", b"temporary"),
+        ):
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", prelude + "func f() !void {" + body + "}")
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(diagnostic, error)
+        self.hosted(prelude + """
+            func main() !void {
+                var token = makeToken()!;
+                {
+                    var view = token.bytes();
+                    if !bytes.equal(view, "a".asBytes()) { panic("incorrect byte token"); }
+                }
+                var moved = move(token);
+                if moved.bytes()[0] != 97 { panic("incorrect moved byte token"); }
+            }
+        """, "")
+
+    def test_v020_peek_buffered_borrows_reader(self):
+        source = self.source("reader.vqr", """
+            import (bufio, io)
+            func f(source: *io.Reader) !void {
+                var reader = bufio.BufferedReader(source, 4)!;
+                reader.preparePeek(2)!;
+                var view = reader.peekBuffered(2);
+                reader.discard(1)!;
+            }
+        """)
+        error = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"active borrow", error)
+        self.hosted("""
+            import (bufio, bytes)
+            func main() !void {
+                var input = io.MemoryReader("abcd".asBytes());
+                var reader = bufio.BufferedReader(raw input, 4)!;
+                if reader.peekBuffered(2) != null { panic("unexpected buffered bytes"); }
+                reader.preparePeek(2)!;
+                {
+                    var view = reader.peekBuffered(2).unwrap();
+                    if !bytes.equal(view, "ab".asBytes()) { panic("incorrect peek"); }
+                }
+                if reader.discard(1)! != 1 { panic("incorrect discard"); }
+                if reader.peekBuffered(1).unwrap()[0] != 98 { panic("peek consumed input"); }
+            }
+        """, "")
+
     def test_v020_checked_explicit_and_implicit_self_share_receiver_provenance(self):
         prelude = """
             class Owner {
@@ -2492,8 +2618,8 @@ class Acceptance(CompilerCase):
                 io.println(it.next().unwrap() == '🙂')!;
                 var optional: ?i32 = 41;
                 var result: !i32 = 42;
-                io.println(core.isSome(raw optional))!;
-                io.println(core.isOk(raw result))!;
+                io.println(core.isSome(optional))!;
+                io.println(core.isOk(result))!;
                 io.println(core.unwrapOr<i32>(null, seven))!;
                 var box: core.Box<i32> = new i32(4)!;
                 io.println(*box.asPtr())!;
@@ -2632,7 +2758,7 @@ class Acceptance(CompilerCase):
                 io.println(text.equal(decoded, "é"))!;
                 var bad = [_]u8{0xed, 0xa0, 0x80};
                 var invalid = text.fromBytes(bad[:]);
-                io.println(core.isOk(raw invalid))!;
+                io.println(core.isOk(invalid))!;
             }
         ''', "静态\n2\ntrue\n中🙂\ntrue\n7\nlatest\ntrue\nfalse\n", "-O2")
 
@@ -2674,13 +2800,13 @@ class Acceptance(CompilerCase):
                 for id in 1..=4 { vec.push(Probe(id))!; }
                 unsafe { fail_next(); }
                 var push = vec.push(Probe(99));
-                if core.isOk(raw push) || vec.len() != 4 { return 1; }
+                if core.isOk(push) || vec.len() != 4 { return 1; }
 
                 var builder = text.StringBuilder();
                 builder.append("持久")!;
                 unsafe { fail_next(); }
                 var failed = builder.build();
-                if core.isOk(raw failed) { return 2; }
+                if core.isOk(failed) { return 2; }
                 var value = builder.build()!;
                 var copied = value;
                 value = "";
@@ -3647,14 +3773,14 @@ func main() !void {
                 var present: ?i32 = some(21);
                 var missing: ?i32 = null;
                 var pointerCase = opt.okOrElse(missing, ordinaryReason);
-                io.println(result.errorOf(raw pointerCase).unwrap() == Lookup.Missing)!;
+                io.println(result.errorOf(pointerCase).unwrap() == Lookup.Missing)!;
                 calls := 0;
                 {
                     reason := [ref mut calls]() ErrorId => { calls++; Lookup.Missing };
                     var success: !i32 = opt.okOrElseMut(present, reason);
                     io.println(success!)!;
                     var failure: !i32 = opt.okOrElseMut(missing, reason);
-                    io.println(result.errorOf(raw failure).unwrap() == Lookup.Missing)!;
+                    io.println(result.errorOf(failure).unwrap() == Lookup.Missing)!;
                     io.println(opt.okOrElseMut(present, reason)!)!;
                 }
                 io.println(present.unwrap())!;
@@ -4691,7 +4817,7 @@ func main() !void {
                     (*pointer) += i32(index)!;
                 }
                 io.println(*items.last().unwrap())!;
-                io.println(core.isNone(raw o))!;
+                io.println(core.isNone(o))!;
             }
         """, "18\ntrue\n5\n5\n8\ntrue\ntrue\n8\n8\n12\n8\n2\n8\n23\n11\n12\n2\n8\n8\ntrue\n3\n14\ntrue\n")
 
@@ -4761,9 +4887,9 @@ func main() !void {
             func main() !void {
                 var original: !i32 = 2;
                 var failed: !i32 = Problem.Missing;
-                io.println(result.isOk(raw original))!;
-                io.println(result.isErr(raw failed))!;
-                io.println(result.errorOf(raw failed).unwrap() == Problem.Missing)!;
+                io.println(result.isOk(original))!;
+                io.println(result.isErr(failed))!;
+                io.println(result.errorOf(failed).unwrap() == Problem.Missing)!;
                 io.println(*result.okValue(raw original).unwrap())!;
                 io.println(result.map<i32, i32>(original, plus)!)!;
                 io.println(result.andThen<i32, i32>(original, twice)!)!;
@@ -4779,12 +4905,12 @@ func main() !void {
                 {
                     onError := [ref mut seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
                     var checked = result.inspectErrMut(failed, onError);
-                    io.println(result.isErr(raw checked))!;
+                    io.println(result.isErr(checked))!;
                 }
                 io.println(seen)!;
                 var missing: !?i32 = null;
                 var absent = result.transpose(missing);
-                io.println(core.isNone(raw absent))!;
+                io.println(core.isNone(absent))!;
                 var present: !?i32 = some(9);
                 io.println(result.transpose(present).unwrap()!)!;
                 var rejected: !?i32 = Problem.Missing;
@@ -4811,7 +4937,7 @@ func main() !void {
                 var failed: !i32 = Problem.Missing;
                 io.println(result.inspect(original, observer)!)!;
                 var copiedError = result.inspectErr(failed, checkError);
-                if result.errorOf(raw copiedError).unwrap() != Problem.Missing {
+                if result.errorOf(copiedError).unwrap() != Problem.Missing {
                     panic("inspectErr changed its error");
                 }
                 seen := 0;
@@ -4819,13 +4945,13 @@ func main() !void {
                     observe := [ref mut seen](item: in i32) void => { seen += item; };
                     io.println(result.inspectMut(original, observe)!)!;
                     var errorAgain = result.inspectMut(failed, observe);
-                    io.println(result.errorOf(raw errorAgain).unwrap() == Problem.Missing)!;
+                    io.println(result.errorOf(errorAgain).unwrap() == Problem.Missing)!;
                 }
                 {
                     onError := [ref mut seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
                     io.println(result.inspectErrMut(original, onError)!)!;
                     var errorAgain = result.inspectErrMut(failed, onError);
-                    io.println(result.errorOf(raw errorAgain).unwrap() == Problem.Missing)!;
+                    io.println(result.errorOf(errorAgain).unwrap() == Problem.Missing)!;
                 }
                 io.println(seen)!;
             }
@@ -4940,7 +5066,7 @@ func main() !void {
                 io.println(cmp.totalCmp(a, b) == cmp.Ordering.Less)!;
                 c := bitCast<f64>(0x7ff8000000000001u64);
                 var unordered = cmp.partialCmp(b, c);
-                io.println(core.isNone(raw unordered))!;
+                io.println(core.isNone(unordered))!;
                 io.println(cmp.totalCmp(b, c) == cmp.Ordering.Less)!;
                 io.println(cmp.minBy(3, 2, shorter))!;
                 io.println(cmp.clamp(8, 2, 5))!;
@@ -5012,7 +5138,7 @@ func main() !void {
                 io.println(bits.firstSet(128u8).unwrap())!;
                 io.println(bits.lastSet(130u8).unwrap())!;
                 var empty = bits.firstSet(0u8);
-                io.println(core.isNone(raw empty))!;
+                io.println(core.isNone(empty))!;
                 io.println(bits.clearBit(128u8, 7))!;
                 io.println(bits.toggleBit(0u8, 7))!;
                 io.println(bits.testBit(128u8, 7))!;
@@ -5029,7 +5155,7 @@ func main() !void {
                 var writer = bits.BitWriter(data[:], bits.BitOrder.MsbFirst);
                 writer.writeBits(5, 3)!;
                 var failed = writer.writeBits(0, 14);
-                io.println(core.isErr(raw failed))!;
+                io.println(core.isErr(failed))!;
                 writer.alignByte(true)!;
                 writer.writeBits(1, 8)!;
                 io.println(writer.writtenBytes())!;
@@ -5041,7 +5167,7 @@ func main() !void {
                 reader.alignByte();
                 io.println(reader.readBits(8)!.unwrap())!;
                 var eof = reader.readBits(1)!;
-                io.println(core.isNone(raw eof))!;
+                io.println(core.isNone(eof))!;
                 var little = bits.BitReader(data[:], bits.BitOrder.LsbFirst);
                 io.println(little.readBits(3)!.unwrap())!;
             }
@@ -5093,7 +5219,7 @@ func main() !void {
                 io.println(algo.findLast(values[:], raw key).unwrap())!;
                 io.println(algo.findIf(values[:], positive).unwrap())!;
                 var missing = algo.findIfNot(values[:], positive);
-                io.println(core.isNone(raw missing))!;
+                io.println(core.isNone(missing))!;
                 algo.heapify(values[:], less);
                 io.println(algo.isHeap(values[:], less))!;
                 algo.popHeap(values[:], less);
@@ -5152,7 +5278,7 @@ func main() !void {
                 n := 19;
                 var slot = atomic.AtomicPtr<i32>.new(null);
                 var empty = slot.swap(raw n);
-                io.println(core.isNone(raw empty))!;
+                io.println(core.isNone(empty))!;
                 io.println(*slot.load().unwrap())!;
                 var removed = slot.compareExchange(raw n, null);
                 io.println(*removed.old.unwrap())!; io.println(removed.exchanged)!;
@@ -5247,21 +5373,21 @@ func main() !void {
                 io.println(reader.readVarUint()!)!;
                 io.println(reader.readVarInt()!)!;
                 var rejected = reader.readLengthPrefixed(2);
-                io.println(core.isErr(raw rejected))!;
+                io.println(core.isErr(rejected))!;
                 io.println(reader.position())!;
                 var payloadRead = reader.readLengthPrefixed(3)!;
                 io.println(payloadRead[2])!;
                 var end = reader.readU8();
-                io.println(core.isErr(raw end))!;
+                io.println(core.isErr(end))!;
                 reader.seek(0)!;
                 io.println(reader.readI8()!)!;
                 var small = [_]u8{8};
                 var failedWrite = binary.writeVarUint(300, small[:]);
-                io.println(core.isErr(raw failedWrite))!;
+                io.println(core.isErr(failedWrite))!;
                 io.println(small[0])!;
                 var invalid = [_]u8{128, 0};
                 var bad = binary.readVarUint(invalid[:]);
-                io.println(core.isErr(raw bad))!;
+                io.println(core.isErr(bad))!;
                 var value = binary.u32ToBytes(0x01020304u32, binary.Endian.Little);
                 io.println(value[0])!;
                 io.println(binary.readU32(value[:], binary.Endian.Little)!)!;
@@ -5312,8 +5438,8 @@ func main() !void {
                 io.println(Selection<false>.selected())!;
                 var code = Code<4>.fromInt(5);
                 var missing = Code<4>.fromInt(6);
-                io.println(core.isSome(raw code))!;
-                io.println(core.isNone(raw missing))!;
+                io.println(core.isSome(code))!;
+                io.println(core.isNone(missing))!;
             }
         """, "3\n3\n3\n8\n10\n20\ntrue\ntrue\n")
 
@@ -5426,7 +5552,7 @@ func main() !void {
                 io.println(cursor.next().unwrap())!;
                 io.println(cursor.next().unwrap())!;
                 var end = cursor.next();
-                io.println(core.isNone(raw end))!;
+                io.println(core.isNone(end))!;
                 {
                     var probes = coll.FixedVec<Probe, 2>();
                     probes.push(Probe(11)); probes.push(Probe(12));
@@ -5468,9 +5594,9 @@ func main() !void {
                 var empty = mem.Layout.array<u64>(0)!;
                 io.println(empty.size())!;
                 var wrong = mem.Layout.fromSizeAlign(6, 3);
-                io.println(core.isErr(raw wrong))!;
+                io.println(core.isErr(wrong))!;
                 var overflow = mem.Layout.array<u64>(~usize(0));
-                io.println(core.isErr(raw overflow))!;
+                io.println(core.isErr(overflow))!;
                 var bytes = [_]u8{1, 2, 3, 4, 5, 6};
                 mem.moveBytes(bytes[0..4], bytes[1..5])!;
                 io.println(bytes[1])!;
@@ -5494,7 +5620,7 @@ func main() !void {
                     reg.clearBits(2);
                     io.println(reg.read())!;
                     var invalid = lhs.registerAt<u32>(1);
-                    io.println(core.isErr(raw invalid))!;
+                    io.println(core.isErr(invalid))!;
                     var flag = mmio.Volatile<u32>.new(raw word);
                     flag.store(9);
                     io.println(flag.load())!;
@@ -5791,7 +5917,7 @@ func main() !void {
                 io.println(heap.releases)!;
                 var address = raw heap;
                 var failed = unsafe { new(*address) Guarded(-1) };
-                io.println(core.isErr(raw failed))!;
+                io.println(core.isErr(failed))!;
                 io.println(heap.releases)!;
                 io.println(check(unsafe { mem.AllocatorRef.fromRaw(raw heap) })!)!;
                 io.println(heap.releases)!;
@@ -5880,7 +6006,7 @@ func main() !void {
                 io.println(gathered.extract(1))!;
                 var badIndices = [4]usize{1, 0, 2, 4};
                 var rejected = simd.scatter(input[:], badIndices, gathered);
-                io.println(core.isErr(raw rejected))!;
+                io.println(core.isErr(rejected))!;
                 io.println(input[1])!;
                 simd.store(input[:], gathered)!;
                 io.println(input[0])!;
@@ -5977,7 +6103,7 @@ func main() !void {
                 var fixed = io.FixedWriter(scratch[0..2]);
                 io.println(io.write(raw fixed, source[:])!)!;
                 var full = io.write(raw fixed, source[:]);
-                io.println(core.isErr(raw full))!;
+                io.println(core.isErr(full))!;
                 io.println(fixed.written()[1])!;
                 var short = ShortReader();
                 var partial = io.readExactProgress(raw short, scratch[:])!;
@@ -6001,7 +6127,7 @@ func main() !void {
                 io.println(list[7])!;
                 var tiny = io.MemoryReader(source[:]);
                 var oversize = io.readToEnd(raw tiny, 3);
-                io.println(core.isErr(raw oversize))!;
+                io.println(core.isErr(oversize))!;
                 var chars = "中文".asBytes();
                 var text = io.MemoryReader(chars);
                 var decoded = io.readToString(raw text, 6)!;
@@ -6041,7 +6167,7 @@ func main() !void {
                    replay<i16, i8>(-7i8)! != -7 { panic("representation changed"); }
                 var tooWide: u32 = 256;
                 var absent = convert.checkedCast<u8>(tooWide)!;
-                if !core.isNone(raw absent) || tooWide != 256 { panic("checked failure changed"); }
+                if !core.isNone(absent) || tooWide != 256 { panic("checked failure changed"); }
             }
         """)
         self.process(VAQC, "build", source, "-o", "convert-probe")
@@ -6064,20 +6190,20 @@ func main() !void {
                 io.println(convert.roundToInt<i32>(half + 1.0)!)!;
                 var nan = convert.bitCast<f64>(0x7ff8000000000001u64);
                 var rejected = convert.floorToInt<i32>(nan);
-                io.println(core.isErr(raw rejected))!;
+                io.println(core.isErr(rejected))!;
                 var max = 255u32;
                 io.println(convert.narrow<u8>(max)!)!;
                 io.println(convert.widen<u32>(17u8))!;
                 var missing = convert.checkedCast<u8>(max + 1)!;
-                io.println(core.isNone(raw missing))!;
+                io.println(core.isNone(missing))!;
                 io.println(convert.toFloat<f64>(max) == 255.0)!;
                 io.println(convert.fromChar('中'))!;
                 io.println(convert.toChar(20013)! == '中')!;
                 var surrogate = convert.toChar(0xd800);
-                io.println(core.isErr(raw surrogate))!;
+                io.println(core.isErr(surrogate))!;
                 io.println(convert.toBool(1)!)!;
                 var invalidBool = convert.toBool(2);
-                io.println(core.isErr(raw invalidBool))!;
+                io.println(core.isErr(invalidBool))!;
             }
         """, "-6\n-5\n5\n-6\n6\n2\n4\ntrue\n255\n17\ntrue\ntrue\n20013\ntrue\ntrue\ntrue\ntrue\n")
 
@@ -6168,16 +6294,16 @@ func main() !void {
                 var decoded = encoding.hexDecode("00Ffff")!;
                 io.println(decoded[1])!;
                 var odd = encoding.hexDecode("aba");
-                io.println(core.isErr(raw odd))!;
+                io.println(core.isErr(odd))!;
                 var malformed = encoding.hexDecode("0g");
-                io.println(core.isErr(raw malformed))!;
+                io.println(core.isErr(malformed))!;
                 io.println(encoding.percentEncode("a+/ 😀".asBytes(), "/".asBytes())!)!;
                 var unescaped = encoding.percentDecode("%E4%B8%AD+%2F")!;
                 io.println(text.fromBytes(unescaped.asConstSlice())!)!;
                 var high = [_]u8{0xe9};
                 io.println(encoding.latin1Decode(high[:])!)!;
                 var wrongAscii = encoding.asciiDecode(high[:]);
-                io.println(core.isErr(raw wrongAscii))!;
+                io.println(core.isErr(wrongAscii))!;
                 var latin = encoding.latin1Encode("é")!;
                 io.println(latin[0])!;
                 var utf16 = encoding.utf16Encode("中😀", meta.Endian.Little)!;
@@ -6189,10 +6315,10 @@ func main() !void {
                 io.println(encoding.utf16Decode(big.asConstSlice(), meta.Endian.Big)!)!;
                 var broken = [_]u8{0xd8, 0x00};
                 var rejected = encoding.utf16Decode(broken[:], meta.Endian.Big);
-                io.println(core.isErr(raw rejected))!;
+                io.println(core.isErr(rejected))!;
                 var overlong = [_]u8{0xc0, 0x80};
                 var invalid = encoding.utf8Validate(overlong[:]);
-                io.println(core.isErr(raw invalid))!;
+                io.println(core.isErr(invalid))!;
                 var opts = encoding.Base64Options(encoding.Base64Alphabet.Standard, true, 0, false);
                 io.println(encoding.base64EncodedLen(4)!)!;
                 io.println(encoding.base64Encode("f".asBytes(), opts)!)!;
@@ -6201,7 +6327,7 @@ func main() !void {
                 var base = encoding.base64Decode("Zm9v", opts)!;
                 io.println(text.fromBytes(base.asConstSlice())!)!;
                 var noncanonical = encoding.base64Decode("Zh==", opts);
-                io.println(core.isErr(raw noncanonical))!;
+                io.println(core.isErr(noncanonical))!;
                 opts.alphabet = encoding.Base64Alphabet.UrlSafe;
                 opts.padding = false;
                 opts.lineWidth = 0;
@@ -6214,7 +6340,7 @@ func main() !void {
                 var suffix = [_]u8{0xb8, 0xad};
                 streaming.push(leading[:])!;
                 var unfinished = streaming.finish();
-                io.println(core.isErr(raw unfinished))!;
+                io.println(core.isErr(unfinished))!;
                 streaming.push(suffix[:])!;
                 streaming.finish()!;
                 io.println(streaming.offset())!;
@@ -6336,7 +6462,7 @@ func main() !void {
                     var leaf = borrowed.map<i32>(view);
                     io.println(*leaf.get())!;
                     var conflict = storage.borrowMut();
-                    io.println(core.isErr(raw conflict))!;
+                    io.println(core.isErr(conflict))!;
                 }
                 {
                     var borrowed = storage.borrowMut()!;
@@ -6344,7 +6470,7 @@ func main() !void {
                     var x = leaf.get();
                     *x = 20;
                     var conflict = storage.tryBorrow();
-                    io.println(core.isNone(raw conflict))!;
+                    io.println(core.isNone(conflict))!;
                 }
                 var pair = cell.RefCell<Pair>.intoInner(move(storage));
                 io.println(pair.number)!;
@@ -6356,7 +6482,7 @@ func main() !void {
                 {
                     var fail = [ref mut tried]() !i32 => { tried++; Failure.Once };
                     var failed = once.getOrTryInitMut(fail);
-                    io.println(core.isErr(raw failed))!;
+                    io.println(core.isErr(failed))!;
                 }
                 {
                     var succeed = [ref mut tried]() !i32 => { tried++; 21 };
@@ -6375,7 +6501,7 @@ func main() !void {
                 var locked = cell.OnceLock<i32>.new();
                 var callbackFail = () !i32 => Failure.Once;
                 var lockFailure = locked.getOrTryInit(callbackFail);
-                io.println(core.isErr(raw lockFailure))!;
+                io.println(core.isErr(lockFailure))!;
                 io.println(*locked.getOrInit(twelve))!;
                 io.println(locked.set(4).unwrap())!;
                 io.println(*locked.get().unwrap())!;
@@ -6410,7 +6536,7 @@ func main() !void {
                         41
                     };
                     var failed = storage.getOrTryInitMut(make);
-                    if result.errorOf(raw failed).unwrap() != Failure.Retry || storage.get() != null {
+                    if result.errorOf(failed).unwrap() != Failure.Retry || storage.get() != null {
                         panic("failed initializer was published");
                     }
                     var first = storage.getOrTryInitMut(make)!;
@@ -6423,7 +6549,7 @@ func main() !void {
 
                 var legacy = cell.OnceCell<i32>.new();
                 var legacyFailure = legacy.getOrTryInit(reject);
-                if result.errorOf(raw legacyFailure).unwrap() != Failure.Retry { panic("legacy retry"); }
+                if result.errorOf(legacyFailure).unwrap() != Failure.Retry { panic("legacy retry"); }
                 var legacyFirst = legacy.getOrTryInit(accept)!;
                 if legacy.getOrTryInit(reject)! != legacyFirst || unsafe { *legacyFirst } != 27 {
                     panic("legacy factory should not run when ready");
@@ -6436,7 +6562,7 @@ func main() !void {
                     // The inner callback must never run while initialization is active.
                     var forbidden = () !i32 => { panic("ran a recursive initializer"); };
                     var rejected = unsafe { (*address).getOrTryInitMut(forbidden) };
-                    if result.errorOf(raw rejected).unwrap() != cell.CellError.RecursiveInitialization {
+                    if result.errorOf(rejected).unwrap() != cell.CellError.RecursiveInitialization {
                         panic("missed recursive initialization");
                     }
                     if unsafe { (*address).set(7) }.unwrap() != 7 ||
@@ -6768,7 +6894,7 @@ func main() !void {
                 {
                     var first = lock.lock()!;
                     var unavailable = lock.tryLock();
-                    io.println(core.isNone(raw unavailable))!;
+                    io.println(core.isNone(unavailable))!;
                     var entry = sync.MutexGuard<Pair>.map<i32>(move(first), choose);
                     var number = entry.get();
                     *number *= 4;
@@ -6946,13 +7072,13 @@ func main() !void {
                 }
                 unsafe { fail_next(); }
                 var rejectedCopy = mem.Shared<Counted>.new(seed);
-                if result.errorOf(raw rejectedCopy).unwrap() != mem.AllocationError.OutOfMemory ||
+                if result.errorOf(rejectedCopy).unwrap() != mem.AllocationError.OutOfMemory ||
                    seed.id != 1 { return 4; }
 
                 var resource = Owned{id: 3};
                 unsafe { fail_next(); }
                 var rejectedMove = mem.Shared<Owned>.new(move(resource));
-                if result.errorOf(raw rejectedMove).unwrap() != mem.AllocationError.OutOfMemory {
+                if result.errorOf(rejectedMove).unwrap() != mem.AllocationError.OutOfMemory {
                     return 5;
                 }
                 0
@@ -7024,7 +7150,7 @@ func main() !void {
                 unique.number = 7;
                 var observer = original.downgrade();
                 var aliased = original.getMut();
-                io.println(core.isNone<*Probe>(raw aliased))!;
+                io.println(core.isNone<*Probe>(aliased))!;
                 {
                     var duplicate = original;
                     var weakCopy = observer;
@@ -7035,13 +7161,13 @@ func main() !void {
                     var upgraded = observer.upgrade();
                     io.println(original.strongCount())!;
                     var failure = mem.Shared<Probe>.tryUnwrap(move(duplicate));
-                    io.println(core.isErr<Probe>(raw failure))!;
+                    io.println(core.isErr<Probe>(failure))!;
                 }
                 {
                     var final = mem.Shared<Probe>.tryUnwrap(move(original))!;
                     io.println(final.number)!;
                     var dead = observer.upgrade();
-                    io.println(core.isNone<mem.Shared<Probe>>(raw dead))!;
+                    io.println(core.isNone<mem.Shared<Probe>>(dead))!;
                     io.println(observer.weakCount())!;
                 }
                 var common = mem.Shared<sync.Mutex<u32>>.new(sync.Mutex<u32>.new(5))!;
@@ -7077,9 +7203,9 @@ func main() !void {
                 io.println(negative.mul(-3)!.div(2)!.toNanos()!)!;
                 var large = time.Duration.fromSeconds(9223372036854775807i64);
                 var overflow = large.mul(2);
-                io.println(core.isErr<time.Duration>(raw overflow))!;
+                io.println(core.isErr<time.Duration>(overflow))!;
                 var underflow = time.Duration.fromSeconds(-9223372036854775807i64 - 1).abs();
-                io.println(core.isErr<time.Duration>(raw underflow))!;
+                io.println(core.isErr<time.Duration>(underflow))!;
                 io.println(time.Duration.fromDays(9223372036854775807i64).seconds())!;
 
                 var epoch = time.Date.new(1970, 1, 1)!;
@@ -7093,12 +7219,12 @@ func main() !void {
                 io.println(leap.dayOfYear())!;
                 io.println(leap.isLeapYear())!;
                 var skippedLeap = time.Date.new(1900, 2, 29);
-                io.println(core.isErr<time.Date>(raw skippedLeap))!;
+                io.println(core.isErr<time.Date>(skippedLeap))!;
                 var early = time.Date.new(-400, 2, 29)!;
                 io.println(time.Date.fromOrdinal(early.toOrdinal())!.year())!;
                 var extreme = time.Date.new(2147483647, 12, 31)!;
                 var impossible = extreme.addDays(1);
-                io.println(core.isErr<time.Date>(raw impossible))!;
+                io.println(core.isErr<time.Date>(impossible))!;
                 var end = time.Date.new(2023, 1, 31)!;
                 io.println(end.addMonths(1, time.MonthPolicy.Clamp)!.day())!;
                 io.println(end.addMonths(1, time.MonthPolicy.Carry)!.month())!;
@@ -7127,7 +7253,7 @@ func main() !void {
                 var timer = time.Timer.after(time.Duration.zero())!;
                 timer.cancel();
                 var cancelled = timer.wait();
-                io.println(core.isErr<void>(raw cancelled))!;
+                io.println(core.isErr<void>(cancelled))!;
                 timer.reset(time.Duration.zero())!;
                 timer.wait()!;
                 var ticker = time.Ticker.every(time.Duration.fromMillis(1))!;
@@ -7257,17 +7383,17 @@ func main() !void {
                 }
                 for item in rx.drain() { io.println(item.marker)!; }
                 var empty = rx.recv()!;
-                io.println(core.isNone<Probe>(raw empty))!;
+                io.println(core.isNone<Probe>(empty))!;
 
                 inner, outer := channel.Channel<?i32>.bounded(1)!;
                 inner.send(null)!;
                 inner.close();
                 var nested = outer.recv()!;
                 var payload = nested.unwrap();
-                io.println(core.isSome<?i32>(raw nested))!;
-                io.println(core.isNone<i32>(raw payload))!;
+                io.println(core.isSome<?i32>(nested))!;
+                io.println(core.isNone<i32>(payload))!;
                 var terminal = outer.recv()!;
-                io.println(core.isNone<?i32>(raw terminal))!;
+                io.println(core.isNone<?i32>(terminal))!;
 
                 fast, slow := channel.unbounded<i32>()!;
                 for n in 0..4 { fast.send(n)!; }
@@ -7276,7 +7402,7 @@ func main() !void {
                 { var released = move(fast); }
                 for n in 2..100 { if slow.recv()!.unwrap() != n { panic("growing queue order"); } }
                 var end = slow.recv()!;
-                io.println(core.isNone<i32>(raw end))!;
+                io.println(core.isNone<i32>(end))!;
                 io.println(meta.isSendable<channel.Receiver<i32>>())!;
                 io.println(meta.isShareable<channel.Receiver<i32>>())!;
             }
@@ -7366,7 +7492,7 @@ func main() !void {
                 io.println(receiveReady(raw rx))!;
                 io.println(worker.join()!)!;
                 var finished = rx.recv()!;
-                io.println(core.isNone<i32>(raw finished))!;
+                io.println(core.isNone<i32>(finished))!;
 
                 out, incoming := channel.bounded<i32>(0)!;
                 var consumer = [move(incoming)]() !i32 => {
@@ -7621,7 +7747,7 @@ func main() !void {
                 fence.join()!;
                 waiting.cancel();
                 var outcome = waiting.join();
-                io.println(result.errorOf(raw outcome).unwrap() == channel.ChannelError.Cancelled)!;
+                io.println(result.errorOf(outcome).unwrap() == channel.ChannelError.Cancelled)!;
             }
         """, "48\n52\n63\ntrue\n")
 
@@ -7849,7 +7975,7 @@ func main() !void {
                 var other = definite.clone();
                 var waitForOther = [move(other)]() !i32 => {
                     var id = task.currentId();
-                    if core.isNone<task.TaskId>(raw id) { panic("missing task ID"); }
+                    if core.isNone<task.TaskId>(id) { panic("missing task ID"); }
                     while other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
                     44
                 };
@@ -7870,7 +7996,7 @@ func main() !void {
                 var waiting = () !i32 => { task.sleep(time.Duration.fromSeconds(30))!; 0 };
                 var sleeper = group.spawn<i32>(waiting)!;
                 var available = sleeper.tryJoin()!;
-                io.println(core.isNone<i32>(raw available))!;
+                io.println(core.isNone<i32>(available))!;
                 sleeper.cancel();
                 io.println(sleeper.join() catch (reason) {
                     if reason == task.TaskError.Cancelled { 2 } else { -2 }

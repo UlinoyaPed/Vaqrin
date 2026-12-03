@@ -277,17 +277,22 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (!live()) return neverValue();
     return {p.integer(32, false), read(value, n->span)};
   }
-  if (key == "__vqr_optional_present" || key == "__vqr_result_ok") {
+  if (key == "__vqr_optional_present" || key == "__vqr_result_ok" || key == "__vqr_result_error") {
     arity(1);
-    auto pointer = expression(n->children[1]);
+    auto reference = expression(n->children[1]);
     if (!live()) return neverValue();
     auto kind = key == "__vqr_optional_present" ? Kind::Optional : Kind::Result;
-    if (pointer.type->kind != Kind::Pointer || pointer.type->parts[0]->kind != kind)
-      fail(n->span, "tag inspection requires a pointer to the matching wrapper type");
-    auto *address = read(pointer, n->span);
-    auto *tag = ir.CreateStructGEP(pointer.type->parts[0]->ir, address, 0);
+    if (reference.type->kind != Kind::Reference || reference.type->parts[0]->kind != kind)
+      fail(n->span, "tag inspection requires a reference to the matching wrapper type");
+    auto wrapper = dereference(reference, n->span);
+    checkAccess(wrapper, false, n->span);
+    auto *tag = ir.CreateStructGEP(wrapper.type->ir, wrapper.address, 0);
     if (kind == Kind::Optional) return {p.boolTy, ir.CreateLoad(ir.getInt1Ty(), tag)};
-    return {p.boolTy, ir.CreateICmpEQ(ir.CreateLoad(ir.getInt32Ty(), tag), ir.getInt32(0))};
+    auto *error = ir.CreateLoad(ir.getInt32Ty(), tag);
+    auto *ok = ir.CreateIsNull(error);
+    if (key == "__vqr_result_ok") return {p.boolTy, ok};
+    auto *type = p.aggregate(Kind::Optional, {p.errorTy});
+    return {type, ir.CreateSelect(ok, Constant::getNullValue(type->ir), wrap(type, error, true).value)};
   }
   if (key == "__vqr_unreachable") {
     arity(0);
@@ -295,23 +300,22 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     ir.CreateUnreachable();
     return neverValue();
   }
-  if (key == "__vqr_optional_pointer" || key == "__vqr_result_pointer" || key == "__vqr_result_error") {
+  if (key == "__vqr_optional_pointer" || key == "__vqr_result_pointer") {
     arity(1);
     auto pointer = expression(n->children[1]);
     if (!live()) return neverValue();
     bool optional = key == "__vqr_optional_pointer";
-    bool error = key == "__vqr_result_error";
     if (pointer.type->kind != Kind::Pointer ||
         pointer.type->parts[0]->kind != (optional ? Kind::Optional : Kind::Result))
       fail(n->span, "payload access requires a pointer to the matching wrapper type");
     auto *wrapper = pointer.type->parts[0];
-    auto *element = error ? p.errorTy : p.pointer(wrapper->parts[0], pointer.type->readOnly);
+    auto *element = p.pointer(wrapper->parts[0], pointer.type->readOnly);
     auto *type = p.aggregate(Kind::Optional, {element});
     auto *address = read(pointer, n->span);
     auto *tag = ir.CreateLoad(optional ? ir.getInt1Ty() : ir.getInt32Ty(),
                               ir.CreateStructGEP(wrapper->ir, address, 0));
-    auto *valid = optional ? tag : error ? ir.CreateIsNotNull(tag) : ir.CreateIsNull(tag);
-    Value *payload = error ? static_cast<Value *>(tag) : ir.CreateStructGEP(wrapper->ir, address, 1);
+    auto *valid = optional ? tag : ir.CreateIsNull(tag);
+    auto *payload = ir.CreateStructGEP(wrapper->ir, address, 1);
     return {type, ir.CreateSelect(valid, wrap(type, payload, true).value,
                                   Constant::getNullValue(type->ir))};
   }

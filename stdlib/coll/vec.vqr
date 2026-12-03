@@ -137,7 +137,7 @@ pub class Vec<T: Movable> {
         }
 
         var i: usize = 0;
-        if __vqr_optional_present(raw data) {
+        if __vqr_optional_present(ref data) {
             var previous = data.unwrap();
             unsafe {
                 while i < length {

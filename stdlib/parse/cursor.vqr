@@ -27,7 +27,7 @@ pub class Cursor {
 
     pub func next() ?char {
         var value = peek();
-        if core.isSome(raw value) { advanceScalar(); }
+        if core.isSome(value) { advanceScalar(); }
         value
     }
 

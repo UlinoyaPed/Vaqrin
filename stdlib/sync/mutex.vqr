@@ -69,7 +69,7 @@ pub class MutexGuard<T> {
     pub unsafe static func fromLocked(word: *u32, value: *T) Self { MutexGuard<T>(word, value) }
 
     pub func get() *T {
-        if core.isNone<*u32>(raw word) { panic("the mutex guard has been released"); }
+        if core.isNone<*u32>(word) { panic("the mutex guard has been released"); }
         value
     }
 

@@ -48,7 +48,7 @@ class Job<T: Movable + Sendable, F: Movable + Sendable> {
         var ready = opt.take<F>(callback);
         var input = move(ready).unwrap();
         var outcome: !T = move(input)();
-        switch result.errorOf<T>(raw outcome) {
+        switch result.errorOf<T>(outcome) {
             some(reason) => { __vqr_task_record_error(reason); },
             null => {},
         }

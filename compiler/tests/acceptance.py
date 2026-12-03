@@ -644,6 +644,28 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", "--audit-generic-copy", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_v020_generic_copy_inference_in_nominal_and_callback_types(self):
+        prelude = """
+            class Slot<T, comptime N: usize> { pub var data: [N]T; }
+            enum Choice<T> { Empty, Some(T), }
+            func nested<U: Copyable>(x: in Slot<Choice<U>, 2>) void {}
+            func callback<U: Copyable>(f: func(in U) void) void {}
+            func factory<U: Copyable>(f: func() U) void {}
+        """
+        calls = {
+            "nominal": ("x: in Slot<Choice<T>, 2>", "nested(x)"),
+            "callback": ("x: func(in T) void", "callback(x)"),
+            "result": ("x: func() T", "factory(x)"),
+        }
+        for case, (parameter, call) in calls.items():
+            for bound in ("", ": Copyable"):
+                with self.subTest(case=case, bound=bound):
+                    source = self.source(case + ("-good" if bound else "-bad") + ".vqr", prelude +
+                                         f"func caller<T{bound}>({parameter}) void {{ {call}; }}")
+                    result = self.process(VAQC, "check", "--audit-generic-copy", source, good=bool(bound))
+                    if not bound:
+                        self.assertIn(b"generic call requires a declared Copyable proof", result.stderr)
+
     def test_v020_value_parameters_require_copyable_even_for_temporaries(self):
         cases = {
             "signature": "func f(x: ^i32) void {}",

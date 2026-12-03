@@ -1904,8 +1904,8 @@ void collectGenericAuditBindings(const Ast &node, GenericAuditBindings &bindings
 // Only compare syntax whose outer constructors have an established
 // correspondence. Alias expansion and implicit coercions belong to the
 // full semantic inference engine; skip those instead of guessing.
-void inferGenericAuditCopy(Program &program, const File &caller, const Ast &pattern,
-                           const Ast &actual, const GenericCopyFacts &facts,
+void inferGenericAuditCopy(Program &program, const File &callee, const Ast &pattern,
+                           const File &caller, const Ast &actual, const GenericCopyFacts &facts,
                            const std::set<std::string> &names, GenericCopyFacts &inferred) {
   if (!pattern || !actual) return;
   if (pattern->kind == NodeKind::TypeName && pattern->children.empty() &&
@@ -1918,17 +1918,34 @@ void inferGenericAuditCopy(Program &program, const File &caller, const Ast &patt
     return;
   }
   if (pattern->kind != actual->kind) return;
-  if (pattern->kind == NodeKind::TypePrefix && pattern->text == actual->text) {
-    inferGenericAuditCopy(program, caller, pattern->children.front(), actual->children.front(),
-                          facts, names, inferred);
-  } else if (pattern->kind == NodeKind::TypeArray) {
-    inferGenericAuditCopy(program, caller, pattern->children[1], actual->children[1],
-                          facts, names, inferred);
-  } else if (pattern->kind == NodeKind::TypeTuple && pattern->children.size() == actual->children.size()) {
-    for (std::size_t i = 0; i < pattern->children.size(); ++i)
-      inferGenericAuditCopy(program, caller, pattern->children[i], actual->children[i],
-                            facts, names, inferred);
+  auto infer = [&](const Ast &formal, const Ast &argument) {
+    inferGenericAuditCopy(program, callee, formal, caller, argument, facts, names, inferred);
+  };
+  if (pattern->kind == NodeKind::TypeArray) {
+    infer(pattern->children[1], actual->children[1]);
+    return;
   }
+  if (pattern->children.size() != actual->children.size()) return;
+  if (pattern->kind == NodeKind::TypeName && !pattern->children.empty()) {
+    auto formal = program.resolve(callee, pattern->text, pattern->span);
+    auto argument = program.resolve(caller, actual->text, actual->span);
+    if (formal.size() != 1 || argument.size() != 1 || formal[0].decl != argument[0].decl) return;
+    const auto &decl = *formal[0].decl;
+    if ((decl.kind != DeclKind::Class && decl.kind != DeclKind::Enum) ||
+        decl.generics.size() != pattern->children.size()) return;
+    for (std::size_t i = 0; i < decl.generics.size(); ++i)
+      if (!decl.generics[i].comptime) infer(pattern->children[i], actual->children[i]);
+    return;
+  }
+  if (pattern->text != actual->text) return;
+  if (pattern->kind == NodeKind::TypeFunction) {
+    if (pattern->names != actual->names) return;
+    infer(pattern->type, actual->type);
+  } else if (pattern->kind != NodeKind::TypeTuple && pattern->kind != NodeKind::TypePrefix) {
+    return;
+  }
+  for (std::size_t i = 0; i < pattern->children.size(); ++i)
+    infer(pattern->children[i], actual->children[i]);
 }
 
 Ast genericAuditActual(const Ast &argument, const Ast &parameter,
@@ -1997,7 +2014,7 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
       if (!actual || !pattern) continue;
       if (parameterMode(pattern) != ParameterMode::Value)
         pattern = pattern->children.front();
-      inferGenericAuditCopy(program, file, pattern, actual, facts, inferNames, inferred);
+      inferGenericAuditCopy(program, *def.file, pattern, file, actual, facts, inferNames, inferred);
     }
     bool missingBound = false;
     for (std::size_t i = 0; i < decl.generics.size(); ++i) {

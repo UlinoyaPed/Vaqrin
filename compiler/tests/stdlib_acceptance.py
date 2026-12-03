@@ -445,6 +445,47 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "ok\n")
 
+    def test_parallel_iterator_fuses_owned_stages(self):
+        self.hosted("""
+            import (debug, iter, parallel, result)
+            error StageError { Rejected }
+            class Output {
+                #copy: disabled
+                pub var value: i32;
+            }
+            func twice(value: i32) !i32 { value * 2 }
+            func large(value: *const i32) !bool { unsafe { *value > 3 } }
+            func add(left: i32, right: i32) !i32 { left + right }
+            func boxed(value: i32) !Output { Output{value: value} }
+            func check(value: move Output) !void { debug.assert(value.value > 3); }
+            func reject(value: i32) !i32 { if value == 3 { return StageError.Rejected; }; value }
+            func main() !void {
+                var data = [5]i32{3, 1, 5, -2, 2};
+                var source = iter.SliceIter<i32>(data[:]);
+                var options = parallel.ParallelOptions();
+                options.schedule = parallel.Schedule.Dynamic;
+                var input = parallel.fromIterator<i32>(source, options)!;
+                data[0] = 9;
+                var mapped = input.map<i32>(twice)!;
+                var stale = input.collectVec();
+                debug.assert(result.errorOf(raw stale).unwrap() == parallel.ParallelError.IteratorMoved);
+                var pipeline = mapped.filter(large)!;
+                var values = pipeline.collectVec()!;
+                debug.assert(values.len() == 3 && values[0] == 6 && values[1] == 10 && values[2] == 4);
+                debug.assert(pipeline.reduce(0, add)! == 20);
+                var owned = pipeline.map<Output>(boxed)!;
+                owned.forEach(check)!;
+                var objects = owned.collectVec()!;
+                debug.assert(objects.len() == 3 && objects[2].value == 4);
+                data[0] = 3;
+                var bad = parallel.fromSlice<i32>(data[:], options)!;
+                var withError = bad.map<i32>(reject)!;
+                var failure = withError.collectVec();
+                debug.assert(result.errorOf(raw failure).unwrap() == StageError.Rejected);
+                io.println("ok")!;
+            }
+        """, "ok\n")
+
     def test_context_propagates_cancellation_and_earliest_deadline(self):
         self.hosted("""
             import (cmp, context, result, thread, time)

@@ -164,3 +164,4 @@ libstdc++。
 - `testing.Property.findFailureShrunk` 返回带种子和迭代号的失败输入。收缩器按索引提供候选值，每采纳一个仍可复现失败的候选，便从该候选的第一个收缩项重试，直到用完预算或候选。`T.cleanup` 在测试退出时按后进先出执行。
 - `testing.F` 先按注册顺序执行种子语料，再按固定种子对字节执行变异。`findFailure` 返回可独立保留的字节、种子和试次。回调在运行器进程内执行，断言导致的进程终止由外部运行器处理。
 - `debug.Backtrace.symbolize()` 返回可独立保留的文本列表。本机符号可见时包含模块和符号信息，也可通过 `frames()` 获取地址。Windows 的格式化输出使用十六进制地址。
+- `parallel.fromSlice`、`fromVec` 和 `fromIterator` 构造拥有型流水线。输入元素可复制并可在线程间共享，映射可以产生仅可移动的结果。`map` 和 `filter` 转交旧流水线，`collectVec` 保持输入顺序，`forEach` 并行调用回调，`reduce` 按固定分块顺序归约可复制的结果。

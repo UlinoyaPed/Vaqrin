@@ -48,7 +48,7 @@
 | `thread` | 6 | 24 | 13 | 0 | 部分实现，已运行代表用例 | GNU/Linux、macOS 和 Windows MSVC 的原生线程、停止、join 与睡眠 | `atomic`, `core`, `opt`, `time` |
 | `task` | 11 | 47 | 15 | 0 | 部分实现，已运行代表用例 | 任务组、结果领取、计时与取消，任务上下文、阻塞适配和完整调度 API 待补 | `core`, `io`, `opt`, `reactor`, `result`, `time` |
 | `channel` | 12 | 38 | 9 | 0 | 部分实现，已运行代表用例 | MPSC 缓冲、rendezvous、轻量任务挂起、取消、超时和 select。Broadcast 与 Watch 待补 | `atomic`, `coll`, `core`, `mem`, `meta`, `num`, `opt`, `sync`, `time` |
-| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序。并行迭代器适配待补 | `algo`, `atomic`, `coll`, `core`, `task` |
+| `parallel` | 3 | 6 | 14 | 0 | 部分实现，已运行代表用例 | GNU/Linux 任务组上的静态、动态和引导分块，保序映射、过滤、归约、查询、前缀扫描及稳定或非稳定排序。拥有型流水线可融合映射和过滤 | `algo`, `atomic`, `coll`, `core`, `meta`, `opt`, `task` |
 | `errors` | 6 | 26 | 10 | 0 | 部分实现，已运行代表用例 | 错误身份、上下文、原因链与多错误聚合；错误名称反射与序列化待补 | `coll`, `core`, `io`, `log`, `text` |
 | `debug` | 4 | 4 | 18 | 0 | 部分实现，已运行代表用例 | 断言、构建模式、trap 和断点。GNU/Linux、macOS 支持本机栈回溯与符号描述，Windows MSVC 支持捕获和格式化地址。源码位置和 panic 钩子待补 | `coll`, `core`, `ffi`, `fmt`, `io`, `meta`, `text` |
 | `testing` | 11 | 38 | 17 | 0 | 部分实现，已运行代表用例 | 显式测试与基准清单、逆序清理及子测试、定种子性质测试与有界收缩、确定性字节模糊测试和快照比较。并行清单及故障进程隔离待补 | `binary`, `bytes`, `coll`, `convert`, `core`, `fs`, `io`, `random`, `text`, `time` |

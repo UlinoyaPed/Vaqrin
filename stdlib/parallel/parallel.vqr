@@ -1,7 +1,7 @@
 package parallel
 import (atomic, coll, core, task)
 
-pub error ParallelError { InvalidRange, InvalidOptions }
+pub error ParallelError { InvalidRange, InvalidOptions, IteratorMoved }
 pub enum Schedule { Static, Dynamic, Guided }
 
 pub class ParallelOptions {

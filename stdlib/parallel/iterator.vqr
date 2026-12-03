@@ -1,0 +1,121 @@
+package parallel
+import (coll, core, meta, opt)
+
+// Source stages are immutable while workers evaluate distinct indices.
+pub class IteratorInput<T: Copyable + Movable + Shareable> {
+    #copy: disabled
+    var values: coll.Vec<T>;
+    pub func init(values: move coll.Vec<T>) : values(move(values)) {}
+    pub const func len() usize { values.len() }
+    pub const func itemAt(index: usize) core.ResultOptional<T> { some(values[index]) }
+}
+
+pub class IteratorMap<I: Movable, T: Movable, U: Movable, F: Copyable + Shareable> {
+    #copy: disabled
+    var source: I;
+    var operation: F;
+    pub func init(source: move I, operation: F) : source(move(source)), operation(move(operation)) {}
+    pub const func len() usize { source.len() }
+    pub const func itemAt(index: usize) core.ResultOptional<U> {
+        var value: T = source.itemAt(index)! ?? { return null; };
+        some(operation(move(value))!)
+    }
+}
+
+pub class IteratorFilter<I: Movable, T: Movable, F: Copyable + Shareable> {
+    #copy: disabled
+    var source: I;
+    var predicate: F;
+    pub func init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
+    pub const func len() usize { source.len() }
+    pub const func itemAt(index: usize) core.ResultOptional<T> {
+        var value: T = source.itemAt(index)! ?? { return null; };
+        if predicate(raw value)! { some(move(value)) } else { null }
+    }
+}
+
+pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
+    #copy: disabled
+    var source: ?I;
+    var options: ParallelOptions;
+
+    // A custom source must permit concurrent const reads of distinct indices,
+    // including copying any value or callback shared by those reads.
+    pub unsafe func init(source: move I, options: ParallelOptions)
+        : source(some(move(source))), options(options) {}
+
+    pub func map<U: Movable + Sendable, F: Copyable + Shareable>(operation: F)
+                !ParallelIterator<IteratorMap<I, T, U, F>, U> {
+        var previous = opt.take<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var next = IteratorMap<I, T, U, F>(move(previous), move(operation));
+        unsafe { ParallelIterator<IteratorMap<I, T, U, F>, U>(move(next), options) }
+    }
+
+    pub func filter<F: Copyable + Shareable>(predicate: F) !ParallelIterator<IteratorFilter<I, T, F>, T> {
+        var previous = opt.take<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var next = IteratorFilter<I, T, F>(move(previous), move(predicate));
+        unsafe { ParallelIterator<IteratorFilter<I, T, F>, T>(move(next), options) }
+    }
+
+    // The source outlives parallelFor and is shared only through const reads.
+    pub const func forEach<F: Copyable + Movable + Sendable>(operation: F) !void {
+        var input = opt.asPtr<I>(raw source) ?? { return ParallelError.IteratorMoved; };
+        var sourceAddress = __vqr_pointer_address(input);
+        var run = [sourceAddress, operation](index: usize) !void => {
+            var stage = unsafe { ptrFromInt<*const I>(sourceAddress) };
+            var value: T = stage.itemAt(index)! ?? { return; };
+            operation(move(value))
+        };
+        parallelFor(0, input.len(), options, run)
+    }
+
+    pub const func collectVec() !coll.Vec<T> {
+        var input = opt.asPtr<I>(raw source) ?? { return ParallelError.IteratorMoved; };
+        validateOptions(options)!;
+        var length = input.len();
+        var output = coll.Vec<T>();
+        if length == 0 { return move(output); }
+        var slots = coll.Vec<?T>.withCapacity(length)!;
+        for index in usize(0)..length { slots.push(null)!; }
+        var sourceAddress = __vqr_pointer_address(input);
+        var targetAddress = __vqr_pointer_address(slots.getMutPtr(0).unwrap());
+        var run = [sourceAddress, targetAddress](index: usize) !void => {
+            var stage = unsafe { ptrFromInt<*const I>(sourceAddress) };
+            var value = stage.itemAt(index)!;
+            unsafe { *ptrFromInt<*?T>(targetAddress).offset(index) = move(value); }
+        };
+        parallelFor(0, length, options, run)!;
+        for slot in coll.Vec<?T>.intoIter(move(slots)) {
+            var item = move(slot) ?? { continue; };
+            output.push(move(item))!;
+        }
+        move(output)
+    }
+
+    comptime if meta.isCopyable<T>() {
+        pub const func reduce<F: Copyable + Movable + Sendable>(identity: T, operation: F) !T {
+            var values = collectVec()!;
+            parallelReduce<T>(values.asConstSlice(), identity, options, operation)
+        }
+    }
+}
+
+pub func fromVec<T: Copyable + Movable + Shareable + Sendable>(values: move coll.Vec<T>,
+                                 options: ParallelOptions) ParallelIterator<IteratorInput<T>, T> {
+    unsafe { ParallelIterator<IteratorInput<T>, T>(IteratorInput<T>(move(values)), options) }
+}
+
+pub func fromSlice<T: Copyable + Movable + Shareable + Sendable>(values: []const T,
+                                  options: ParallelOptions) !ParallelIterator<IteratorInput<T>, T> {
+    fromVec<T>(coll.Vec<T>.fromSlice(values)!, options)
+}
+
+pub func fromIterator<T: Copyable + Movable + Shareable + Sendable, I>(source: mut I,
+                                     options: ParallelOptions) !ParallelIterator<IteratorInput<T>, T> {
+    var values = coll.Vec<T>();
+    for {
+        var item: T = source.next() ?? { break; };
+        values.push(move(item))!;
+    }
+    fromVec<T>(move(values), options)
+}

@@ -37,9 +37,9 @@ bool scalar(Type *type) {
 bool cField(Program &program, Type *type, Span span) {
   if (scalar(type)) return type->kind != Kind::Float || type->bits == 32 || type->bits == 64;
   if (type->kind == Kind::Array) return type->count != 0 && cField(program, type->parts[0], span);
-  if (type->kind != Kind::Class || !type->cAbi) return false;
+  if (type->kind != Kind::Class) return false;
   program.ensureSized(type, span);
-  return !type->fields.empty() && !program.drops(type) && !program.customCopy(type) &&
+  return type->cAbi && !type->fields.empty() && !program.drops(type) && !program.customCopy(type) &&
          std::ranges::all_of(type->fields, [&](const auto &field) {
            return cField(program, field.type, span);
          });

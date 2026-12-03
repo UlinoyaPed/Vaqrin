@@ -136,6 +136,23 @@ void fail(Span span, std::string_view message, std::string_view code) {
   throw Diagnostic(span, std::string(code), std::string(message));
 }
 
+SourcePosition sourcePosition(Span span) {
+  if (!span.source) return {};
+  const auto &bytes = span.source->bytes;
+  const auto prefix = std::string_view(bytes).substr(0, span.begin);
+  const auto stop = prefix.size();
+  SourcePosition position{1, 1, 0};
+  for (auto newline = prefix.find_first_of("\r\n"); newline < stop;
+       newline = prefix.find_first_of("\r\n", position.lineStart)) {
+    ++position.line;
+    if (bytes[newline] == '\r' && newline + 1 < stop && bytes[newline + 1] == '\n') ++newline;
+    position.lineStart = newline + 1;
+  }
+  for (auto index = position.lineStart; index < stop; ++index)
+    if ((static_cast<unsigned char>(bytes[index]) & 0xc0) != 0x80) ++position.column;
+  return position;
+}
+
 void printDiagnostic(const Diagnostic &error) {
   const auto &s = error.span;
   if (!s.source) {
@@ -143,20 +160,12 @@ void printDiagnostic(const Diagnostic &error) {
     return;
   }
   const auto &bytes = s.source->bytes;
-  std::size_t line = 1, start = 0, column = 1;
-  for (std::size_t i = 0; i < s.begin; ++i) {
-    if (bytes[i] == '\n') {
-      ++line;
-      start = i + 1;
-      column = 1;
-    } else if ((static_cast<unsigned char>(bytes[i]) & 0xc0) != 0x80)
-      ++column;
-  }
+  const auto [line, column, start] = sourcePosition(s);
   std::cerr << s.source->path << ':' << line << ':' << column << ": error[" << error.code
             << "]: " << error.what() << '\n';
-  auto end = bytes.find('\n', start);
+  auto end = bytes.find_first_of("\r\n", start);
   std::cerr << bytes.substr(start, end - start) << '\n';
-  for (std::size_t i = start; i < s.begin; ++i) {
+  for (std::size_t i = start; i < std::min(s.begin, bytes.size()); ++i) {
     if ((static_cast<unsigned char>(bytes[i]) & 0xc0) != 0x80) std::cerr << (bytes[i] == '\t' ? '\t' : ' ');
   }
   std::cerr << "^\n";

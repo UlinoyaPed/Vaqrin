@@ -2915,6 +2915,20 @@ class Acceptance(CompilerCase):
         result = self.process(VAQC, "check", invalid, good=False)
         self.assertIn(b"#repr: C", result.stderr)
 
+    def test_c_field_offset_completes_unused_generic_layout(self):
+        self.hosted("""
+            import (ffi)
+            class Layout<T> {
+                #repr: C
+                pub var marker: u8;
+                pub var item: T;
+            }
+            func main() !void {
+                const offset = ffi.cFieldOffset<Layout<u64>, 1>();
+                io.println(offset)!;
+            }
+        """, "8\n")
+
     def test_c_layout_rejects_native_records_and_invalid_field_indices(self):
         invalid = self.source("invalid-layout.vqr", """
             import (ffi)
@@ -2949,9 +2963,20 @@ class Acceptance(CompilerCase):
             "func main() !void { report() }",
         ]
         column = lines[4].index("dbg.sourceLocation()") + 1
-        source = self.source("locations.vqr", "\n".join(lines))
-        self.process(VAQC, source, "-O2", "-o", "program")
-        self.assertEqual(self.process("./program").stdout, f"5\n{column}\nreport\ntrue\n3\n".encode())
+        expected = f"5\n{column}\nreport\ntrue\n3\n".encode()
+        source = self.root / "locations.vqr"
+        for newline in ("\n", "\r\n", "\r"):
+            with self.subTest(newline=repr(newline)):
+                source.write_bytes(newline.join(lines).encode())
+                self.process(VAQC, source, "-O2", "-o", "program")
+                self.assertEqual(self.process("./program").stdout, expected)
+
+    def test_source_diagnostics_handle_mixed_line_endings(self):
+        source = self.root / "invalid.vqr"
+        source.write_bytes(b"package probe\r\nfunc f() i32 {\r    0xG\r}")
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"invalid.vqr:3:5: error[E102]", result.stderr)
+        self.assertIn(b"    0xG\n    ^\n", result.stderr)
 
     def test_debug_panic_with_location_prints_call_site(self):
         source = self.source("panic-location.vqr", """package locations

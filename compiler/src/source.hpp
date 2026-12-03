@@ -19,6 +19,14 @@ struct Span {
   std::size_t end = 0;
 };
 
+struct SourcePosition {
+  std::size_t line = 0;
+  std::size_t column = 0;
+  std::size_t lineStart = 0;
+};
+
+SourcePosition sourcePosition(Span span);
+
 class Diagnostic : public std::runtime_error {
 public:
   Diagnostic(Span span, std::string code, std::string message);

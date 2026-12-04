@@ -416,6 +416,31 @@ class Acceptance(CompilerCase):
         """)
         self.assertIn(b"ambiguous overload", self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_inline_capturing_lambda_uses_callable_context(self):
+        program = """
+            func inspect<T, F: func(value: in T) i32>(value: in T, f: in F) i32 { f(value) }
+            func edit<F: mut func(value: in i32) i32 + Copyable>(f: F) i32 { f(2) }
+            func once<F: move func() i32>(f: move F) i32 { move(f)() }
+            func main() !void {
+                var number = 3;
+                io.println(inspect({ number = 5; number }, [number](value) => number + value))!;
+                io.println(inspect(number, [ref mut number](value) => number + value))!;
+                io.println(edit([number](value) => { number += value; number }))!;
+                io.println(number)!;
+                var owner = new i32(11)!;
+                io.println(once([move(owner)] () => owner.intoInner()))!;
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "10\n10\n7\n5\n11\n", optimization)
+        source = self.source("ambiguous.vqr", """
+            func choose<F: func(i32) i32 + Copyable>(callback: F) i32 { callback(1) }
+            func choose<F: func(bool) bool + Copyable>(callback: F) bool { callback(true) }
+            func bad() void { var captured = 0; choose([captured](value) => value); }
+        """)
+        self.assertIn(b"ambiguous overload for capturing lambda", self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''
             func read(n: in i32) i32 { n }

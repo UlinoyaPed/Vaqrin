@@ -509,7 +509,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     // Vec subscripting uses an asSlice overload. During argument
     // evaluation a reserved Vec is still readable, but cannot produce a
     // mutable slice while its receiver reservation is pending.
-    if (v.writable && hasReceiverReservation(v)) v.writable = false;
+    if (p.options.auditBorrows && v.writable && hasReceiverReservation(v)) v.writable = false;
     v = invoke(call, p.methods(t, "asSlice", false), {}, v, t);
     t = v.type;
   }
@@ -1157,6 +1157,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     std::vector<unsigned> ranks;
   };
   std::vector<Candidate> candidates;
+  std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
   const bool queryCallables = !typeOnly && hints && hints->callableContexts && n->span.source &&
                              n->span.source->path == hints->source;
@@ -1345,15 +1346,18 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       }
     }
     if (!consistent) continue;
-    // A captureless lambda can derive its concrete function type from a
-    // callable constraint once the other arguments have supplied its types.
+    // Resolve the callable context once the other arguments have supplied
+    // its types. Only lower a capturing lambda for a single candidate.
     for (std::size_t i = 0; i < d.params.size(); ++i) {
       const auto &lambda = n->children[i + 1];
-      if (lambda->kind != NodeKind::Lambda || !lambda->children.empty()) continue;
+      if (lambda->kind != NodeKind::Lambda) continue;
+      const bool capturing = !lambda->children.empty();
+      if (capturing && (typeOnly || parameterMode(d.params[i].type) == ParameterMode::Mut)) continue;
       const auto *generic = genericForParameter(d, i);
       if (!generic || subst.contains(generic->name)) continue;
       for (auto bound = generic->type; bound; bound = bound->tail) {
-        if (bound->kind != NodeKind::TypeFunction || bound->callableReceiver == ParameterMode::Move) continue;
+        if (bound->kind != NodeKind::TypeFunction ||
+            (!capturing && bound->callableReceiver == ParameterMode::Move)) continue;
         if (!typeReady(typeReady, bound)) continue;
         auto *signature = p.type(bound, *def.file, subst, constants);
         if (signature->cAbi || signature->parts.size() != lambda->parameters.size() + 1) continue;
@@ -1365,7 +1369,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           matches = parseType(annotation) == signature->parts[j] &&
                     (parameterMode(annotation) == ParameterMode::Move) == moves;
         }
-        if (matches) subst.emplace(generic->name, signature);
+        if (!matches) continue;
+        if (!capturing) {
+          subst.emplace(generic->name, signature);
+        } else if (defs.size() == 1) {
+          subst.emplace(generic->name, this->lambda(lambda, signature, true).type);
+        } else if (contextualClosures.empty() || contextualClosures.back().decl != def.decl) {
+          contextualClosures.push_back(def);
+        }
+        break;
       }
     }
     if (queryCallables)
@@ -1387,6 +1399,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     for (unsigned i = 0; i < d.params.size(); ++i) {
       auto *t = c.parameters[offset + i];
       auto a = n->children[i + 1];
+      if (a->kind == NodeKind::Lambda && !a->children.empty() &&
+          (t->parameterMode == ParameterMode::Value ? t : t->parts[0])->kind != Kind::Closure) {
+        valid = false;
+        break;
+      }
       auto *from = t->kind == Kind::Reference ? referenceHint(a) : hint(a);
       if (!from)
         from = standaloneLambdaType(p, a, [&](const Ast &type) { return parseType(type); });
@@ -1475,6 +1492,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       best = &a;
     }
   if (!best && typeOnly) return {};
+  if (!contextualClosures.empty()) {
+    if (!best && contextualClosures.size() == 1)
+      return invoke(n, contextualClosures, args, receiver, classType, delegation, defer);
+    fail(n->span, "ambiguous overload for capturing lambda", "E202");
+  }
   if (!best) {
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
@@ -1803,7 +1825,9 @@ void Body::bindCapture(const Capture &capture, Value *environment, Span span) {
   (void)span;
 }
 
-ValueAt Body::lambda(const Ast &n, Type *expected) {
+ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
+  if (auto plan = plannedClosures.find(n.get()); plan != plannedClosures.end())
+    return planOnly ? ValueAt{plan->second} : materializeClosure(n, plan->second);
   if (expected && expected->kind != Kind::Function) expected = nullptr;
   const bool hasCaptures = !n->children.empty();
   auto annotations = lambdaAnnotations(n, expected, [&](const Ast &type) { return parseType(type); });
@@ -1950,12 +1974,20 @@ ValueAt Body::lambda(const Ast &n, Type *expected) {
   t->callable = signature;
   t->moveParameters = std::move(moveParameters);
   t->callEntry = function;
+  if (planOnly) {
+    plannedClosures.emplace(n.get(), t);
+    return {t};
+  }
+  return materializeClosure(n, t);
+}
+
+ValueAt Body::materializeClosure(const Ast &n, Type *t) {
   Value *environment = Constant::getNullValue(t->ir);
   enter();
   std::vector<int> transfers;
   std::vector<CapturedLoan> capturedLoans;
-  for (unsigned i = 0; i < captures.size(); ++i) {
-    const auto &capture = captures[i];
+  for (unsigned i = 0; i < t->captures.size(); ++i) {
+    const auto &capture = t->captures[i];
     const auto &item = n->children[i];
     auto v = capture.reference
                  ? borrow(this->name(item->children.front()), capture.safeAlias, item->span, false)
@@ -1969,8 +2001,8 @@ ValueAt Body::lambda(const Ast &n, Type *expected) {
     if (capture.scoped) holdCaptureBorrow(capturedLoans, v, item->span);
     if (p.drops(v.type))
       transfers.push_back(bind(" <capture " + std::to_string(i) + ">", v.type, true, stored, n->span));
-    environment = ir.CreateInsertValue(environment, stored, captures[i].index);
-    environment = ir.CreateInsertValue(environment, ir.getTrue(), captures[i].index + 1);
+    environment = ir.CreateInsertValue(environment, stored, capture.index);
+    environment = ir.CreateInsertValue(environment, ir.getTrue(), capture.index + 1);
   }
   for (int i : transfers)
     setAlive(i, false);

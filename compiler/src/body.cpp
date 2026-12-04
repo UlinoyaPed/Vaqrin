@@ -416,6 +416,11 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   };
   if (v.origin.captures && !containsScopedClosure(containsScopedClosure, target))
     fail(span, "cannot borrow a projection through a scoped closure carrier", "E230");
+  if (target->kind == Kind::Closure && target->scopedBorrow && !v.address && materialize && t->readOnly) {
+    auto id = bind(" <borrowed closure>", v.type, false, read(v, span), span, temporaryScope);
+    recordBorrow(id, v, span);
+    v = {v.type, nullptr, locals[id].slot, false, id, true, true, locals[id].origin};
+  }
   if (containsScopedClosure(containsScopedClosure, target)) {
     const bool forwarding = scopedCallableInput(t) && v.local >= 0 && scopedCallableInput(locals[v.local].reference);
     if (v.local < 0 || (locals[v.local].reference && !forwarding) || locals[v.local].slot != v.address ||
@@ -486,6 +491,8 @@ ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
   if (scopedCallableInput(t)) {
     if (deferredCleanup)
       fail(n->span, "a scoped callable cannot be borrowed through a deferred block", "E230");
+    if (t->readOnly && n->kind == NodeKind::Lambda)
+      return borrow(expression(n, t->parts[0]), t, n->span, true);
     if (n->kind != NodeKind::Name || findLocal(n->text) < 0)
       fail(n->span, "a scoped callable argument must name its whole local environment", "E230");
     auto callable = name(n, true);

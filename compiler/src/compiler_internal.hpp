@@ -325,6 +325,7 @@ private:
   bool deferredCleanup = false;
   bool registeringDefer = false;
   std::map<int, bool> deferredCaptureWrites;
+  std::map<const Node *, Type *> plannedClosures;
   std::multiset<int> patternBorrows;
   std::vector<std::vector<int>> scopes;
   std::size_t temporaryScope = 0;
@@ -416,7 +417,8 @@ private:
                  bool delegation = false, DeferRegistration *defer = nullptr, bool typeOnly = false);
   ValueAt construct(const Ast &n, Type *t, const std::vector<Definition> &defs = {});
   ValueAt allocate(const Ast &n);
-  ValueAt lambda(const Ast &n, Type *expected);
+  ValueAt lambda(const Ast &n, Type *expected, bool planOnly = false);
+  ValueAt materializeClosure(const Ast &n, Type *type);
   void bindCapture(const Capture &capture, Value *environment, Span span);
   Value *allocateAligned(Value *alignment, Value *bytes);
   void freeAllocation(Value *address, bool aligned);

@@ -703,6 +703,54 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", "--audit-generic-copy", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_v020_generic_copy_audit_of_named_instance_methods(self):
+        self.source("workers/worker.vqr", """
+            package workers
+            import (meta)
+            pub class Worker<Tag> {
+                pub const func use<U: Copyable>(argument: in U) void {}
+                pub const func pair<A: Copyable, B: Copyable>(a: in A, b: in B) void {}
+                pub const func choose<U: Copyable>(argument: in U) void {}
+                pub const func choose<U>(argument: *const U) void {}
+                comptime if meta.isCopyable<Tag>() {
+                    pub const func conditional<U: Copyable>(argument: in U) void {}
+                } else {
+                    pub const func conditional<U>(argument: in U) void {}
+                }
+            }
+        """)
+        prelude = "import (workers as pkg)\n"
+        cases = {
+            "explicit": ("worker: in pkg.Worker<i32>, value: in T", "worker.use<T>(value)"),
+            "inferred": ("worker: in pkg.Worker<i32>, value: in T", "worker.use(value)"),
+            "partial": ("worker: ref pkg.Worker<i32>, value: in T", "worker.pair<i32>(1, value)"),
+        }
+        for case, (parameters, call) in cases.items():
+            for bound in ("", ": Copyable"):
+                with self.subTest(case=case, bound=bound):
+                    source = self.source(case + ("-good" if bound else "-bad") + ".vqr", prelude +
+                                         f"func caller<T{bound}>({parameters}) void {{ {call}; }}")
+                    result = self.process(VAQC, "check", "--audit-generic-copy", source, good=bool(bound))
+                    if not bound:
+                        self.assertIn(b"generic call requires a declared Copyable proof", result.stderr)
+
+        deferred = self.source("deferred.vqr", prelude + """
+            func fallback<T>(worker: in pkg.Worker<i32>, argument: *const T) void {
+                worker.choose<T>(argument);
+            }
+            func conditional<T, Tag>(worker: in pkg.Worker<Tag>, argument: in T) void {
+                worker.conditional<T>(argument);
+            }
+            func shadow<T>(worker: in pkg.Worker<i32>, argument: in T) void {
+                { var worker = 0; }
+                worker.use<T>(argument);
+            }
+            func unknown<T, F>(worker: in F, argument: in T) void {
+                worker.use<T>(argument);
+            }
+        """)
+        self.process(VAQC, "check", "--audit-generic-copy", deferred)
+
     def test_v020_generic_copy_inference_in_nominal_and_callback_types(self):
         prelude = """
             class Slot<T, comptime N: usize> { pub var data: [N]T; }

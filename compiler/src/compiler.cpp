@@ -1895,6 +1895,7 @@ void auditGenericCopyExpression(Program &program, const File &file, const Ast &n
 struct GenericAuditBindings {
   std::map<std::string, Ast> types;
   std::set<std::string> shadowed;
+  std::set<std::string> formals;
 
   void add(const std::string &name, const Ast &type = {}) {
     if (name.empty() || name == "_") return;
@@ -2003,6 +2004,46 @@ Ast genericAuditActual(const Ast &argument, const Ast &parameter,
   return actual;
 }
 
+std::vector<Definition> genericAuditInstanceMethods(Program &program, const File &file, const Ast &callee,
+                                                    const GenericCopyFacts &facts,
+                                                    const GenericAuditBindings &bindings) {
+  if (callee->kind != NodeKind::Member || !callee->names.empty()) return {};
+  const auto &base = callee->children.front();
+  // Formals are in scope throughout the body. An explicitly typed local
+  // would also need a lexical scope proof before it can identify a receiver.
+  if (base->kind != NodeKind::Name || !bindings.formals.contains(base->text)) return {};
+  auto syntax = bindings.typeOf(base->text);
+  if (!syntax) return {};
+  if (parameterMode(syntax) != ParameterMode::Value ||
+      (syntax->kind == NodeKind::TypePrefix && (syntax->text == "ref" || syntax->text == "ref mut")))
+    syntax = syntax->children.front();
+  if (syntax->kind != NodeKind::TypeName || syntax->text == "Self" || facts.contains(syntax->text))
+    return {};
+  auto types = program.resolve(file, syntax->text, syntax->span);
+  if (types.size() != 1 || types.front().decl->kind != DeclKind::Class ||
+      types.front().decl->generics.size() != syntax->children.size())
+    return {};
+
+  const auto &receiver = types.front();
+  std::vector<Definition> methods;
+  auto collect = [&](auto &&self, const std::vector<Decl> &members) -> bool {
+    for (const auto &member : members) {
+      // Promoted overloads would require resolving another receiver type.
+      if (member.embed) return false;
+      if (member.kind == DeclKind::Conditional) {
+        // Retain both branches so this pass cannot rule out an alternative
+        // overload on the basis of an unevaluated class layout.
+        if (!self(self, member.members) || !self(self, member.otherwise)) return false;
+      } else if (member.kind == DeclKind::Function && !member.associated && member.name == callee->text) {
+        methods.push_back({receiver.file, &member});
+      }
+    }
+    return true;
+  };
+  if (!collect(collect, receiver.decl->members)) return {};
+  return methods;
+}
+
 void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
                           const GenericCopyFacts &facts, const GenericAuditBindings &bindings,
                           bool implicitReceiver) {
@@ -2017,12 +2058,17 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
   if (target.empty()) return;
   auto dot = target.find('.');
   auto first = target.substr(0, dot);
-  if (bindings.contains(first) || facts.contains(first)) return;
-  // An unqualified call in a method may resolve to an implicit receiver
-  // member rather than a package function.
-  if (dot == target.npos ? implicitReceiver : program.import(file, first).empty()) return;
-  if (dot != target.npos && target.find('.', dot + 1) != target.npos) return;
-  auto definitions = program.resolve(file, target, callee->span);
+  std::vector<Definition> definitions;
+  if (bindings.contains(first)) {
+    definitions = genericAuditInstanceMethods(program, file, callee, facts, bindings);
+  } else {
+    if (facts.contains(first)) return;
+    // An unqualified call in a method may resolve to an implicit receiver
+    // member rather than a package function.
+    if (dot == target.npos ? implicitReceiver : program.import(file, first).empty()) return;
+    if (dot != target.npos && target.find('.', dot + 1) != target.npos) return;
+    definitions = program.resolve(file, target, callee->span);
+  }
   bool candidate = false, allMissing = true;
   Span missing = call->span;
   for (const auto &def : definitions) {
@@ -2147,7 +2193,10 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   auditGenericCopyExpression(program, file, decl.body, facts);
   if (program.options.auditGenericCopy && !facts.empty()) {
     GenericAuditBindings bindings;
-    for (const auto &parameter : decl.params) bindings.add(parameter.name, parameter.type);
+    for (const auto &parameter : decl.params) {
+      bindings.add(parameter.name, parameter.type);
+      if (!parameter.comptime) bindings.formals.insert(parameter.name);
+    }
     for (const auto &[name, value] : decl.initializers) collectGenericAuditBindings(value, bindings);
     collectGenericAuditBindings(decl.body, bindings);
     for (const auto &[name, value] : decl.initializers)

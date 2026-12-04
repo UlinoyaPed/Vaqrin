@@ -425,7 +425,7 @@ pub class Drain<T: Movable + Sendable> {
 
 pub func bounded<T: Movable + Sendable>(capacity: usize) !(Sender<T>, Receiver<T>) { Channel<T>.bounded(capacity) }
 pub func unbounded<T: Movable + Sendable>() !(Sender<T>, Receiver<T>) { Channel<T>.unbounded() }
-pub func send<T: Copyable + Movable + Sendable>(tx: *const Sender<T>, value: T) !void { tx.send(move(value)) }
-pub func recv<T: Movable + Sendable>(rx: *Receiver<T>) core.ResultOptional<T> { rx.recv() }
-pub func trySend<T: Copyable + Movable + Sendable>(tx: *const Sender<T>, value: T) TrySendResult<T> { tx.trySend(move(value)) }
-pub func tryRecv<T: Movable + Sendable>(rx: *Receiver<T>) TryRecv<T> { rx.tryRecv() }
+pub func send<T: Copyable + Movable + Sendable>(tx: in Sender<T>, value: T) !void { tx.send(move(value)) }
+pub func recv<T: Movable + Sendable>(rx: mut Receiver<T>) core.ResultOptional<T> { rx.recv() }
+pub func trySend<T: Copyable + Movable + Sendable>(tx: in Sender<T>, value: T) TrySendResult<T> { tx.trySend(move(value)) }
+pub func tryRecv<T: Movable + Sendable>(rx: mut Receiver<T>) TryRecv<T> { rx.tryRecv() }

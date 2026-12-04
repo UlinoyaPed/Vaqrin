@@ -8090,6 +8090,35 @@ func main() !void {
             }
         """, "48\n52\n63\ntrue\n")
 
+    def test_channel_helpers_borrow_their_endpoints(self):
+        source = self.source("channel.vqr", """
+            import (channel)
+            func main() !i32 {
+                tx, rx := channel.bounded<i32>(1)!;
+                channel.send(tx, 12)!;
+                if channel.recv(rx)!.unwrap() != 12 { return 1; }
+                switch channel.trySend(tx, 30) {
+                    channel.TrySendResult.Sent => {},
+                    else => { return 2; },
+                }
+                switch channel.tryRecv(rx) {
+                    channel.TryRecv.Value(item) => if item == 30 { 0 } else { 3 },
+                    else => 4,
+                }
+            }
+        """)
+        self.process(VAQC, "run", source)
+
+        raw = self.source("raw.vqr", """
+            import (channel)
+            func main() !void {
+                tx, rx := channel.bounded<i32>(1)!;
+                var item = unsafe { channel.tryRecv(raw rx) };
+            }
+        """)
+        rejected = self.process(VAQC, "check", raw, good=False)
+        self.assertIn(b"no accessible overload matches", rejected.stderr)
+
     def test_task_channel_single_worker(self):
         self.hosted(r"""
             import (channel, task, time)

@@ -29,6 +29,7 @@
 | --- | --- | --- |
 | `core.unwrapOr` | `unwrapOr` 复制可复制的可选值；`unwrapOrOwned` 消费不可复制的可选值，具名值需显式 `move`。两者仅在空值时调用原有的函数指针回退。 | [core.vqr](../../stdlib/core/core.vqr) |
 | `core` 和 `result` 状态查询 | `core.isSome/isNone/isOk/isErr` 和 `result.isOk/isErr/errorOf` 通过 `in` 共享借用检查标签，可查询持有不可复制载荷的值。调用由 `core.isOk(raw value)` 改为 `core.isOk(value)`。 | [core.vqr](../../stdlib/core/core.vqr)、[result.vqr](../../stdlib/result/result.vqr) |
+| `channel` 自由函数 | `send` 与 `trySend` 共享借用 Sender，`recv` 与 `tryRecv` 独占借用 Receiver。调用者直接传入端点，收发失败及队列语义沿用端点方法。 | [channel.vqr](../../stdlib/channel/channel.vqr) |
 | `channel.Receiver.drain` | 返回借用接收端的 `Drain<T>`，无需裸指针或拥有权转移。迭代器通过原邮箱锁非阻塞地取出元素；迭代期间禁止关闭、移动或再次可变借用接收端，循环耗尽或提前退出后即可继续接收。单独保存的迭代器不能超出接收端作用域。 | [channel.vqr](../../stdlib/channel/channel.vqr) |
 | `opt` | `asRef<T>(value: in ?T) ?ref T`；`asMutRef<T>(value: mut ?T) ?ref mut T`。使用可检查的借用，而非旧式指针形参。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
 | `opt` 查询与插入 | `isSome/isNone/contains` 共享借用输入；`insert/getOrInsert/getOrInsertWith` 通过 `mut ?T` 借用槽位，返回 `ref mut T from slot`。引用存活时不能改写原槽或再次借用。仅空槽会调用工厂。具名非 Copyable 值的转移替换仍通过 `Storage<T>.replace`；`asPtr/asMutPtr` 仍是底层迁移边界。 | [opt.vqr](../../stdlib/opt/opt.vqr) |

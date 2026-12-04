@@ -104,7 +104,7 @@ bool Borrow::overlaps(int owner, const Borrow &access) const {
 
 bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
-      checkedView != other.checkedView)
+      checkedView != other.checkedView || canProjectFields != other.canProjectFields)
     return false;
   return (alternatives == other.alternatives ||
           (alternatives && other.alternatives && *alternatives == *other.alternatives)) &&
@@ -175,6 +175,7 @@ Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
     merged.alternatives = std::make_shared<const std::vector<int>>(std::move(roots));
   }
   merged.checkedView = left.checkedView && right.checkedView;
+  merged.canProjectFields = false;
   return merged;
 }
 
@@ -1309,11 +1310,15 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
         source.local >= 0 && !locals[source.local].refCapture &&
         source.address == locals[source.local].slot) {
       origin = {source.local, -1, false, {}, {i}};
-    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer)
+    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer) {
       origin = {};
-    else if ((source.type->kind == Kind::Class || source.type->kind == Kind::Tuple) &&
-             !p.hasReference(source.type) && !origin.alternatives && !origin.raw)
+    } else if (source.type->kind == Kind::Array) {
+      origin.canProjectFields = false;
+    } else if ((source.type->kind == Kind::Class || source.type->kind == Kind::Tuple) &&
+               !p.hasReference(source.type) && !origin.alternatives && !origin.raw &&
+               origin.canProjectFields) {
       origin.fields.push_back(i);
+    }
     return {t,     nullptr, address, source.writable, source.local, source.borrowed, source.temporaryBorrow,
             origin};
   }
@@ -1981,7 +1986,8 @@ ValueAt Body::loop(const Ast &n) {
           // parameter, projection, or unproven address.
           const auto &origin = array.origin;
           if (origin.root < 0 || origin.raw || origin.alternatives || origin.captures ||
-              !origin.fields.empty() || locals[origin.root].reference || locals[origin.root].refCapture ||
+              !origin.canProjectFields || !origin.fields.empty() ||
+              locals[origin.root].reference || locals[origin.root].refCapture ||
               locals[origin.root].type != array.type || locals[origin.root].slot != array.address)
             fail(range->span, "reference iteration through an alias requires a proven owned local fixed array", "E230");
           iterationSource = origin;

@@ -147,6 +147,9 @@ struct Borrow {
   // Closure payloads preserve the authority, projection and mode of each
   // capture. The root/alternatives summary still serves escape checks.
   std::shared_ptr<const std::vector<CapturedLoan>> captures{};
+  // Once a projection loses precision, fields describe the last known
+  // storage enclosing the place. A later field access cannot refine it.
+  bool canProjectFields = true;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;

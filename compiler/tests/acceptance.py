@@ -1471,6 +1471,41 @@ class Acceptance(CompilerCase):
                 source = self.source(name + ".vqr", prelude + "func f() void { " + body + " }")
                 self.assertIn(b"active borrow", self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_read_fields_after_indexing_and_joining_borrows(self):
+        self.hosted("""
+            class Item {
+                pub var count: i32;
+                pub func init(count: i32) : count(count) {}
+            }
+            class Inventory {
+                pub var items: [2]Item;
+                pub var visits: i32;
+                pub func init() : items([2]Item{Item(12), Item(30)}), visits(0) {}
+            }
+            class Choices {
+                pub var primary: Item;
+                pub var secondary: Item;
+                pub func init() : primary(Item(12)), secondary(Item(30)) {}
+            }
+            func printCount(first: bool) !void {
+                var inventory = Inventory();
+                var index: usize = if first { 0 } else { 1 };
+                {
+                    ref count = inventory.items[index].count;
+                    inventory.visits++;
+                    io.println(count)!;
+                }
+                var choices = Choices();
+                var selected: ref Item = if first { ref choices.primary } else { ref choices.secondary };
+                ref count = selected.count;
+                io.println(count + inventory.visits)!;
+            }
+            func main() !void {
+                printCount(true)!;
+                printCount(false)!;
+            }
+        """, "12\n13\n30\n31\n")
+
     def test_v020_receiver_reservation_preserves_order_and_nested_reads(self):
         source = self.source("receiver-order.vqr", """
             package main;

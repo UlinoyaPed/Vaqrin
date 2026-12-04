@@ -550,6 +550,7 @@ ValueAt Body::index(const Ast &n) {
     Borrow origin;
     if (t->kind == Kind::Array) {
       origin = v.origin;
+      origin.canProjectFields = false;
     } else if (t->readOnly && v.origin.checkedView && v.origin.root >= 0 && !v.origin.raw) {
       // Scoped view inputs also accept ordinary slice descriptors. Their
       // parameter slots do not prove the lifetime of the storage underneath.

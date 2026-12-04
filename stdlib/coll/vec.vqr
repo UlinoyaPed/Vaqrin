@@ -43,7 +43,7 @@ pub class Vec<T: Movable> {
 
     // Copies each element; this method is available when T is Copyable.
     comptime if meta.isCopyable<T>() {
-        pub static func fromSlice(values: []const T) !Self {
+        pub static func fromSlice(values: in []const T) !Self {
             var out = Vec<T>.withCapacity(values.len())!;
             for item in values { out.push(move(item))!; }
             move(out)

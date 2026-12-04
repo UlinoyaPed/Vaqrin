@@ -80,7 +80,7 @@ pub class ServerStream {
         headers.add("grpc-accept-encoding", "identity,gzip")!;
         if compression == Compression.Gzip { headers.add("grpc-encoding", "gzip")!; }
         initial.writeTo(raw headers)!;
-        session.respond(id, raw headers, false)!;
+        session.respond(id, headers, false)!;
         acknowledged = true;
         flush()
     }
@@ -120,7 +120,7 @@ pub class ServerStream {
             var trailers = http2.HeaderBlock();
             trailing.writeTo(raw trailers)!;
             encodeStatus(raw trailers, raw result)!;
-            session.sendTrailers(id, raw trailers)!;
+            session.sendTrailers(id, trailers)!;
         } else {
             var headers = core.Exchange<Metadata>.replace(initial, Metadata());
             var trailers = core.Exchange<Metadata>.replace(trailing, Metadata());

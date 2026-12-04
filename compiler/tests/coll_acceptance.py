@@ -87,15 +87,17 @@ class ContainerAcceptance(CompilerCase):
                     var element = ref all[0];
                     io.println(sum(tail) + element)!;
                 }
+                var copy = coll.Vec<i32>.fromSlice(owner.borrowSlice())!;
                 owner.reserve(128)!;
                 io.println(owner.remove(0).unwrap())!;
                 io.println(sum(owner.borrowSlice()))!;
+                io.println(sum(copy.borrowSlice()))!;
                 io.println(coll.Vec<i32>().borrowSlice().len())!;
             }
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "0\n8\n3\n5\n0\n", level)
+                self.hosted(program, "0\n8\n3\n5\n8\n0\n", level)
 
         cases = {
             "growth": ("var view = owner.borrowSlice(); owner.reserve(128)!;", "active borrow"),

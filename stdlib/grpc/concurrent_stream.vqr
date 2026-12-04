@@ -169,7 +169,7 @@ class PendingStream {
             var trailers = http2.HeaderBlock();
             var result = status(code, "");
             encodeStatus(raw trailers, raw result)!;
-            session.sendTrailers(id, raw trailers)
+            session.sendTrailers(id, trailers)
         } else {
             sendError(session, id, code)
         }
@@ -199,7 +199,7 @@ class PendingStream {
                         receive(session)
                     },
                     StreamOperation.Headers(headers) => {
-                        session.respond(id, raw headers, false)!;
+                        session.respond(id, headers, false)!;
                         headersSent = true;
                         reply(StreamResult.Sent)
                     },
@@ -207,7 +207,7 @@ class PendingStream {
                         outbound = some(move(bytes));
                     },
                     StreamOperation.Finish(trailers) => {
-                        session.sendTrailers(id, raw trailers)!;
+                        session.sendTrailers(id, trailers)!;
                         reply(StreamResult.Sent)!;
                         replyable = false;
                     },

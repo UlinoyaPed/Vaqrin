@@ -409,7 +409,7 @@ func sendResponse(session: *http2.Connection, stream: i32,
             if response.initial.items().len() == 0 {
                 response.trailing.writeTo(raw headers)!;
                 encodeStatus(raw headers, raw response.status)!;
-                return session.respond(stream, raw headers, true);
+                return session.respond(stream, headers, true);
             }
         },
         some(ref body) => {
@@ -421,7 +421,7 @@ func sendResponse(session: *http2.Connection, stream: i32,
     var trailers = http2.HeaderBlock();
     response.trailing.writeTo(raw trailers)!;
     encodeStatus(raw trailers, raw response.status)!;
-    session.respond(stream, raw headers, false)!;
+    session.respond(stream, headers, false)!;
     switch response.body {
         some(ref body) => {
             var payload = frameMessage(body.asConstSlice(), limit, compression)!;
@@ -429,5 +429,5 @@ func sendResponse(session: *http2.Connection, stream: i32,
         },
         null => {},
     };
-    session.sendTrailers(stream, raw trailers)
+    session.sendTrailers(stream, trailers)
 }

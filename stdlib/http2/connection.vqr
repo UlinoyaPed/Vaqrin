@@ -166,8 +166,8 @@ pub class Connection {
         if stream <= 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_consume_stream(handle, stream, count) })
     }
-    pub func request(headers: *const HeaderBlock, end: bool) !i32 { sendHeaders(-1, headers, end) }
-    pub func respond(stream: i32, headers: *const HeaderBlock, end: bool) !void {
+    pub func request(headers: in HeaderBlock, end: bool) !i32 { sendHeaders(-1, headers, end) }
+    pub func respond(stream: i32, headers: in HeaderBlock, end: bool) !void {
         if stream <= 0 { return Http2Error.InvalidArgument; }
         sendHeaders(stream, headers, end)!;
     }
@@ -188,7 +188,7 @@ pub class Connection {
         checkStatus(pending)!;
         pending != 0
     }
-    pub func sendTrailers(stream: i32, headers: *const HeaderBlock) !void {
+    pub func sendTrailers(stream: i32, headers: in HeaderBlock) !void {
         checkOpen()!;
         var data = headers.encoded();
         if stream <= 0 || data.len() == 0 { return Http2Error.InvalidArgument; }
@@ -215,7 +215,7 @@ pub class Connection {
     const func checkOpen() !void {
         if handle == 0 || broken { return Http2Error.ConnectionClosed; }
     }
-    func sendHeaders(stream: i32, headers: *const HeaderBlock, end: bool) !i32 {
+    func sendHeaders(stream: i32, headers: in HeaderBlock, end: bool) !i32 {
         checkOpen()!;
         var data = headers.encoded();
         if data.len() == 0 { return Http2Error.InvalidArgument; }

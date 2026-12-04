@@ -39,11 +39,11 @@ func main() !void {
                     var headers = http2.HeaderBlock();
                     headers.add(":status", "200")!;
                     headers.add("x-server", "Vaqrin")!;
-                    connection.respond(event.stream, raw headers, false)!;
+                    connection.respond(event.stream, headers, false)!;
                     connection.sendData(event.stream, "hello from Vaqrin".asBytes(), false)!;
                     var trailers = http2.HeaderBlock();
                     trailers.add("x-end", "done")!;
-                    connection.sendTrailers(event.stream, raw trailers)!;
+                    connection.sendTrailers(event.stream, trailers)!;
                 },
                 http2.EventKind.Closed => {
                     if event.code == 8 { reset = true; }

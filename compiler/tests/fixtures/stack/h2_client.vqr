@@ -32,8 +32,8 @@ func main() !void {
 
     var first = headers("/one")!;
     var second = headers("/two")!;
-    var one = connection.request(raw first, false)!;
-    var two = connection.request(raw second, false)!;
+    var one = connection.request(first, false)!;
+    var two = connection.request(second, false)!;
     require(one == 1 && two == 3)!;
     var request = coll.Vec<u8>.withCapacity(70000)!;
     for i in usize(0)..70000 { request.push(65)!; }

@@ -103,7 +103,7 @@ pub class ClientConn {
         }
         options.metadata.writeTo(raw headers)!;
         active.reserve(active.len() + 1)!;
-        var stream = connection.request(raw headers, false)!;
+        var stream = connection.request(headers, false)!;
         serial +%= 1;
         active.push(ActiveCall(stream, serial))!;
         Call.withCompression(stream, options.deadline, serial, limit, options.compression)

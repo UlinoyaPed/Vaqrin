@@ -327,8 +327,8 @@ pub class Vec<T: Movable> {
     }
 
     // Reserves first, then transfers elements. On allocation failure both vectors are unchanged.
-    pub func append(other: *Self) !void {
-        if self == other || other.length == 0 { return; }
+    pub func append(other: mut Self) !void {
+        if other.length == 0 { return; }
         reserveAdditional(other.length)!;
         var source = other.data.unwrap();
         var target = data.unwrap();

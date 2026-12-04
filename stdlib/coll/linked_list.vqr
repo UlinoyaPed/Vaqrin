@@ -349,12 +349,12 @@ pub class LinkedList<T: Movable> {
         }
     }
 
-    pub func append(other: *Self) !void {
-        if self == other || other.length == 0 { return; }
+    pub func append(other: mut Self) !void {
+        if other.length == 0 { return; }
         if other.length > ~usize(0) - length { return CapacityError.Overflow; }
 
         var base = nodes.len();
-        nodes.append(raw other.nodes)!;
+        nodes.append(other.nodes)!;
         for i := base; i < nodes.len(); i++ {
             (*nodes.getMutPtr(i).unwrap()).asPtr().ownerIndex = i;
         }

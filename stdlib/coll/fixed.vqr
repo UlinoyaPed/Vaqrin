@@ -148,8 +148,8 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func append(other: *Self) !void {
-        if self == other || other.length == 0 { return; }
+    pub func append(other: mut Self) !void {
+        if other.length == 0 { return; }
         if other.length > N - length { return CapacityError.Overflow; }
         var base = length;
         while other.length > 0 {

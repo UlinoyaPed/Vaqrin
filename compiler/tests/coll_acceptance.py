@@ -128,6 +128,43 @@ class ContainerAcceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_container_append_requires_exclusive_source_storage(self):
+        self.hosted("""
+            import (coll)
+            func main() !void {
+                var target = coll.FixedVec<i32, 1>();
+                target.push(10);
+                var source = coll.FixedVec<i32, 1>();
+                source.push(20);
+                target.append(source) catch (reason) {
+                    if reason != coll.CapacityError.Overflow { return reason; }
+                    io.println(target.pop().unwrap())!;
+                };
+                target.append(source)!;
+                io.println(target.pop().unwrap())!;
+                io.println(source.len())!;
+            }
+        """, "10\n20\n0\n")
+
+        types = {
+            "vec": "Vec<i32>",
+            "fixed_vec": "FixedVec<i32, 1>",
+            "deque": "VecDeque<i32>",
+            "fixed_deque": "FixedDeque<i32, 1>",
+            "linked_list": "LinkedList<i32>",
+        }
+        for name, ty in types.items():
+            with self.subTest(type=ty):
+                source = self.source(name + ".vqr", f"""
+                    import (coll)
+                    func main() !void {{
+                        var both = coll.{ty}();
+                        both.append(both)!;
+                    }}
+                """)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"active borrow", result.stderr)
+
     def test_optional_storage_checked_ownership_and_raw_admission(self):
         definitions = """
             import (opt)
@@ -1226,7 +1263,7 @@ class ContainerAcceptance(CompilerCase):
                     panic("ring traversal order");
                 }
                 var suffix = ring.splitOff(2)!;
-                ring.append(raw suffix)!;
+                ring.append(suffix)!;
                 var out = ring.remove(1);
                 var removed = move(out).unwrap();
                 if removed.id != 4 { panic("wrapped remove"); }
@@ -1392,7 +1429,7 @@ class ContainerAcceptance(CompilerCase):
                 var tail = list.splitOff(2)!;
                 if tail.getMut(1).unwrap() != stable { panic("node moved"); }
                 tail.reverse();
-                list.append(raw tail)!;
+                list.append(tail)!;
                 if list.remove(2).unwrap() != 5 || list.getMut(2).unwrap() != stable {
                     panic("list splice order");
                 }

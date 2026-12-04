@@ -190,7 +190,7 @@ def main() -> int:
           "deque swap must address initialized logical elements", errors)
     check("if N == 0 { return 0; }" in deque,
           "FixedDeque physical-index mapping lacks N=0 guard", errors)
-    check("func append(other: *Self) !void" in deque and
+    check("func append(other: mut Self) !void" in deque and
           "func splitOff(index: usize) !Self" in deque,
           "FixedDeque transfer operations are missing", errors)
 
@@ -198,7 +198,7 @@ def main() -> int:
           "LinkedList lacks explicit Box ownership tracking", errors)
     check("(*nodes.getMutPtr(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex" in linked,
           "LinkedList swap-removal does not repair the moved node index", errors)
-    check("nodes.append(raw other.nodes)!" in linked,
+    check("nodes.append(other.nodes)!" in linked,
           "LinkedList append does not transfer Box ownership", errors)
 
     check("var less: func(*const T, *const T) bool" in adapters,

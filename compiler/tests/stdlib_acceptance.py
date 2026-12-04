@@ -281,8 +281,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var firstLength = joined.len();
                 var empty = compress.gzip("".asBytes())!;
                 var last = compress.gzip("second".asBytes())!;
-                joined.append(raw empty)!;
-                joined.append(raw last)!;
+                joined.append(empty)!;
+                joined.append(last)!;
                 var data = joined.asConstSlice();
                 var expanded = compress.gunzipMembers(data, 11)!;
                 debug.assert(expanded.len() == 11 && expanded[5] == 115);

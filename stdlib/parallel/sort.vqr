@@ -1,14 +1,14 @@
 package parallel
 import (algo)
 
-func sortChunk<T: Movable, F: Copyable + Movable>(values: []T, stable: bool, less: F) void {
+func sortChunk<T: Movable, F: mut func(left: in T, right: in T) bool + Copyable + Movable>(values: []T, stable: bool, less: F) void {
     if stable { algo.stableSortBy<T>(values, less); }
     else { algo.sortBy<T>(values, less); }
 }
 
 // Each worker operates on an exclusive subrange. A merge round starts only
 // after all of the previous round's tasks have completed.
-func sortRuns<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+func sortRuns<T: Movable + Sendable, F: mut func(left: in T, right: in T) bool + Copyable + Movable + Sendable>(
               values: []T, options: ParallelOptions, stable: bool, less: F) !void {
     validateOptions(options)!;
     var length = values.len();
@@ -48,12 +48,12 @@ func sortRuns<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
 // The slice must remain live and exclusive. The comparator may read only
 // its two elements, must implement strict weak ordering, and must not retain
 // their addresses. The slice stays initialized if task creation fails.
-pub unsafe func parallelSort<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+pub unsafe func parallelSort<T: Movable + Sendable, F: mut func(left: in T, right: in T) bool + Copyable + Movable + Sendable>(
                             values: []T, options: ParallelOptions, less: F) !void {
     sortRuns<T>(values, options, false, less)
 }
 
-pub unsafe func parallelStableSort<T: Movable + Sendable, F: Copyable + Movable + Sendable>(
+pub unsafe func parallelStableSort<T: Movable + Sendable, F: mut func(left: in T, right: in T) bool + Copyable + Movable + Sendable>(
                                   values: []T, options: ParallelOptions, less: F) !void {
     sortRuns<T>(values, options, true, less)
 }

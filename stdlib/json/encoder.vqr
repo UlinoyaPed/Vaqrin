@@ -103,7 +103,7 @@ pub class Encoder {
             for index in usize(0)..count {
                 keys.push(ObjectKey{key: items.keyAt(index).unwrap(), index: index})!;
             }
-            var less = (a, b: *const ObjectKey) bool =>
+            var less = (a, b: in ObjectKey) bool =>
                 bytes.compare(a.key.asBytes(), b.key.asBytes()) == cmp.Ordering.Less;
             algo.sortBy(keys.asSlice(), less);
         }

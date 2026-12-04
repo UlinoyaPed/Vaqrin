@@ -413,7 +413,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 pub var key: i32;
                 pub var order: usize;
             }
-            func less(left, right: *const Item) bool { left.key < right.key }
+            func less(left, right: in Item) bool { left.key < right.key }
             func sum(left: i32, right: i32) !i32 { left + right }
             func main() !void {
                 var options = parallel.ParallelOptions();
@@ -1370,14 +1370,14 @@ class StandardLibraryAcceptance(CompilerCase):
                 var values = [5]Entry{
                     Entry{id: 1}, Entry{id: 2}, Entry{id: 3}, Entry{id: 4}, Entry{id: 5}
                 };
-                var even = (entry: *const Entry) bool => entry.id % 2 == 0;
+                var even = (entry: in Entry) bool => entry.id % 2 == 0;
                 io.println(algo.isPartitioned(values[:], even))!;
                 io.println(algo.stablePartition(values[:], even)!)!;
                 io.println(algo.isPartitioned(values[:], even))!;
                 io.println(algo.partitionPoint(values[:], even))!;
                 for index in usize(0)..values.len() { io.println(values[index].id)!; }
 
-                var odd = (entry: *const Entry) bool => entry.id % 2 != 0;
+                var odd = (entry: in Entry) bool => entry.id % 2 != 0;
                 io.println(algo.partition(values[:], odd))!;
                 io.println(algo.isPartitioned(values[:], odd))!;
                 io.println(algo.partitionPoint(values[0..0], odd))!;
@@ -1385,8 +1385,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(algo.partitionPoint(values[3..5], odd))!;
                 io.println(algo.stablePartition(values[0..0], odd)!)!;
                 io.println(algo.partition(values[0..0], odd))!;
+                var calls = 0;
+                var takeFirstTwo = [calls](entry: in Entry) bool => { calls++; calls <= 2 };
+                io.println(algo.stablePartition(values[:], takeFirstTwo)!)!;
             }
-        ''', "false\n2\ntrue\n2\n2\n4\n1\n3\n5\n3\ntrue\n0\n3\n0\n0\n0\n")
+        ''', "false\n2\ntrue\n2\n2\n4\n1\n3\n5\n3\ntrue\n0\n3\n0\n0\n0\n2\n")
 
     def test_recursive_layout_rejects_invalid_types(self):
         direct = self.source("direct.vqr", "class Node { var child: Node; }\nfunc f(x: Node) void {}")

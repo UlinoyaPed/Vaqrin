@@ -5940,9 +5940,10 @@ func main() !void {
     def test_slice_search_and_heap(self):
         self.hosted("""
             import (algo, core)
-            func less(a, b: *const i32) bool { *a < *b }
-            func equal(a, b: *const i32) bool { *a == *b }
-            func positive(value: *const i32) bool { *value > 0 }
+            func less(a, b: in i32) bool { a < b }
+            func pointerLess(a, b: *const i32) bool { unsafe { *a < *b } }
+            func equal(a, b: in i32) bool { a == b }
+            func positive(value: in i32) bool { value > 0 }
             func main() !void {
                 var values = [_]i32{7, 3, 2, 3, 4};
                 var key = 3;
@@ -5964,18 +5965,18 @@ func main() !void {
                 io.println(values[0])!;
                 algo.sortHeap(values[:], less);
                 io.println(algo.isSorted(values[:], less))!;
-                lo, hi := algo.equalRange(values[:], raw key, less);
+                lo, hi := algo.equalRange(values[:], raw key, pointerLess);
                 io.println(lo)!; io.println(hi)!;
-                io.println(algo.lowerBound(values[:], raw key, less))!;
-                io.println(algo.upperBound(values[:], raw key, less))!;
-                io.println(algo.binarySearch(values[:], raw key, less).unwrap())!;
+                io.println(algo.lowerBound(values[:], raw key, pointerLess))!;
+                io.println(algo.upperBound(values[:], raw key, pointerLess))!;
+                io.println(algo.binarySearch(values[:], raw key, pointerLess).unwrap())!;
                 io.println(algo.adjacentFind(values[:], equal).unwrap())!;
                 algo.rotate(values[:], 2);
                 io.println(values[4])!;
                 algo.reverse(values[:]);
                 io.println(values[0])!;
                 offset := -1;
-                descending := [offset](a, b: *const i32) bool => *a * offset < *b * offset;
+                descending := [offset](a, b: in i32) bool => a * offset < b * offset;
                 algo.sortBy(values[:], move(descending));
                 io.println(values[0])!;
                 algo.sort(values[:]);

@@ -756,7 +756,7 @@ class ContainerAcceptance(CompilerCase):
                 pub var key: i32;
                 pub var ordinal: i32;
             }
-            func less(a: *const Item, b: *const Item) bool { a.key < b.key }
+            func less(a: in Item, b: in Item) bool { a.key < b.key }
             func intLess(a: *const i32, b: *const i32) bool { *a < *b }
             func main() !void {
                 var data = coll.Vec<Item>();

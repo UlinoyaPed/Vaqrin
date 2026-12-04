@@ -4337,7 +4337,8 @@ func main() !void {
         for name, body in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", view + body)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if name in ("move", "temporary") else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 diagnostic = b"assignment requires a writable location" if name == "rebind" else b"E230"
                 self.assertIn(diagnostic, result.stderr, result.stderr.decode())
 
@@ -4556,7 +4557,8 @@ func main() !void {
         for name, body in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", view + body)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if name in ("owner_change", "mutable_capture", "mixed_capture") else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
     def test_readonly_reference_tuples(self):
@@ -4605,7 +4607,8 @@ func main() !void {
         for index, source in enumerate(cases):
             with self.subTest(index=index):
                 path = self.source(f"tuple-{index}/main.vqr", source)
-                result = self.process(VAQC, "check", path, good=False)
+                audit = ("--audit-borrows",) if index == 0 else ()
+                result = self.process(VAQC, "check", *audit, path, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
     def test_local_reference_tuple_scalar_slot_provenance(self):
@@ -4709,7 +4712,8 @@ func main() !void {
         for name, text in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"array-{name}/main.vqr", text)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if name in ("mutation", "write_in_loop") else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
     def test_scoped_enums_and_empty_borrow_branches(self):
@@ -4768,7 +4772,8 @@ func main() !void {
         for index, text in enumerate(cases):
             with self.subTest(index=index):
                 source = self.source(f"enum-{index}/main.vqr", text)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if index == 0 else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
     def test_indirect_reference_return_contract(self):

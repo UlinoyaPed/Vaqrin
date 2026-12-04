@@ -23,6 +23,8 @@
 
 ## 已实现的迁移
 
+- `ParallelIterator.forEach` 和 `collectVec` 通过 `opt.asRef` 保持对源阶段的共享借用，直到工作任务汇合。传给任务的地址显式由 `toRaw()` 派生，任务只在 `unsafe` 中读取各自索引。跨任务的借用区域仍由汇合契约保证。
+
 | 模块 | 已实现的变化 | 实现来源 |
 | --- | --- | --- |
 | `core.unwrapOr` | `unwrapOr` 复制可复制的可选值；`unwrapOrOwned` 消费不可复制的可选值，具名值需显式 `move`。两者仅在空值时调用原有的函数指针回退。 | [core.vqr](../../stdlib/core/core.vqr) |

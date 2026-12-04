@@ -1279,15 +1279,22 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           infer(infer, parameter, t);
     }
     if (!consistent) continue;
+    auto typeReady = [&](auto &&self, const Ast &node) -> bool {
+      if (!node) return true;
+      if (node->kind == NodeKind::TypeName && typeNames.contains(node->text) && !subst.contains(node->text))
+        return false;
+      return self(self, node->type) &&
+             std::ranges::all_of(node->children, [&](const Ast &child) { return self(self, child); });
+    };
     for (unsigned i = 0; i < d.generics.size(); ++i) {
       const auto &g = d.generics[i];
       if (!g.comptime) {
         if (i < args.size()) subst[g.name] = parseType(args[i]);
-        if (!subst.contains(g.name)) {
-          consistent = false;
-          break;
-        }
         continue;
+      }
+      if (!typeReady(typeReady, g.type)) {
+        consistent = false;
+        break;
       }
       auto *t = p.type(g.type, *def.file, subst, constants);
       if (t->kind != Kind::Int && t->kind != Kind::Bool && t->kind != Kind::Float && t->kind != Kind::Char)
@@ -1315,6 +1322,35 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       }
     }
     if (!consistent) continue;
+    // A captureless lambda can derive its concrete function type from a
+    // callable constraint once the other arguments have supplied its types.
+    for (std::size_t i = 0; i < d.params.size(); ++i) {
+      const auto &lambda = n->children[i + 1];
+      if (lambda->kind != NodeKind::Lambda || !lambda->children.empty()) continue;
+      auto parameter = d.params[i].type;
+      if (parameterMode(parameter) != ParameterMode::Value) parameter = parameter->children.front();
+      if (parameter->kind != NodeKind::TypeName || !parameter->children.empty() || subst.contains(parameter->text))
+        continue;
+      const auto generic = std::ranges::find(d.generics, parameter->text, &Parameter::name);
+      if (generic == d.generics.end() || generic->comptime) continue;
+      for (auto bound = generic->type; bound; bound = bound->tail) {
+        if (bound->kind != NodeKind::TypeFunction || bound->callableReceiver == ParameterMode::Move) continue;
+        if (!typeReady(typeReady, bound)) continue;
+        auto *signature = p.type(bound, *def.file, subst, constants);
+        if (signature->cAbi || signature->parts.size() != lambda->parameters.size() + 1) continue;
+        bool matches = !lambda->type || parseType(lambda->type) == signature->parts.back();
+        for (std::size_t j = 0; matches && j < lambda->parameters.size(); ++j) {
+          const auto &annotation = lambda->parameters[j].type;
+          if (!annotation) continue;
+          const bool moves = std::ranges::find(signature->moveParameters, j) != signature->moveParameters.end();
+          matches = parseType(annotation) == signature->parts[j] &&
+                    (parameterMode(annotation) == ParameterMode::Move) == moves;
+        }
+        if (matches) subst.emplace(generic->name, signature);
+      }
+    }
+    if (std::ranges::any_of(d.generics, [&](const Parameter &g) { return !g.comptime && !subst.contains(g.name); }))
+      continue;
     bool valid = true;
     for (const auto &g : d.generics)
       if (g.type && !g.comptime) valid &= p.satisfies(subst.at(g.name), g.type, *def.file, subst, constants);

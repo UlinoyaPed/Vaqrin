@@ -503,10 +503,11 @@ ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
       fail(n->span, "a borrow parameter does not consume its argument", "E230");
     llvm::SaveAndRestore guard(explicitBorrowDepth, explicitBorrowDepth + 1);
     auto *hinted = referenceHint(n);
-    const bool contextualLiteral = target->kind == Kind::Int || target->kind == Kind::Float ||
-                                   (target->kind == Kind::Optional && n->kind == NodeKind::Null);
+    const bool useTargetContext = target->kind == Kind::Int || target->kind == Kind::Float ||
+                                  (target->kind == Kind::Optional && n->kind == NodeKind::Null) ||
+                                  (target->kind == Kind::Function && n->kind == NodeKind::Lambda);
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
-                    : !hinted && contextualLiteral ? target : nullptr;
+                    : !hinted && useTargetContext ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
     auto value = expression(n, context);

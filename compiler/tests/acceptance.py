@@ -388,6 +388,34 @@ class Acceptance(CompilerCase):
                 source = self.source(name + ".vqr", code)
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_captureless_lambda_uses_generic_callable_context(self):
+        self.hosted("""
+            class Edge {
+                pub var distance: i32;
+                pub func init(distance: i32) : distance(distance) {}
+                pub const func evaluate<F: func(distance: in i32) i32>(weight: in F) i32 {
+                    weight(distance)
+                }
+            }
+            func measure<T, F: func(item: in T) i32>(measure: in F, item: in T) i32 { measure(item) }
+            func combine<F: mut func(left: in i32, right: in i32) i32 + Copyable>(operation: F) i32 {
+                operation(5, 8)
+            }
+            func main() !void {
+                var edge = Edge(7);
+                io.println(measure(item => item.distance * 2, edge))!;
+                io.println(measure<Edge>(item => item.distance + 3, edge))!;
+                io.println(edge.evaluate(distance => distance + 4))!;
+                io.println(combine((left, right) => left + right))!;
+            }
+        """, "14\n10\n11\n13\n", "-O2")
+        source = self.source("ambiguous.vqr", """
+            func choose<F: func(i32) i32 + Copyable>(callback: F) i32 { callback(1) }
+            func choose<F: func(bool) bool + Copyable>(callback: F) bool { callback(true) }
+            func bad() void { choose(value => value); }
+        """)
+        self.assertIn(b"ambiguous overload", self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''
             func read(n: in i32) i32 { n }

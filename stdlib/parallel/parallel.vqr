@@ -35,14 +35,16 @@ func chunkStart(length: usize, count: usize, index: usize) usize {
 // a fraction of the remaining indices, bounded below by minimumChunk.
 func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
            divisor: usize) (usize, usize) {
-    var left = cursor.load(atomic.Order.Relaxed);
+    var left = unsafe { (*cursor).load(atomic.Order.Relaxed) };
     while left < end {
         var remaining = end - left;
         var width = if divisor == 0 { minimum } else { remaining / divisor };
         if width < minimum { width = minimum; }
         if width > remaining { width = remaining; }
         var right = left + width;
-        var result = cursor.compareExchangeWeak(left, right, atomic.Order.Relaxed, atomic.Order.Relaxed);
+        var result = unsafe {
+            (*cursor).compareExchangeWeak(left, right, atomic.Order.Relaxed, atomic.Order.Relaxed)
+        };
         if result.exchanged { return (left, right); }
         left = result.old;
     }
@@ -51,10 +53,10 @@ func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
 
 func runRange<F: Copyable>(left: usize, right: usize, stop: *atomic.AtomicFlag, operation: F) !void {
     for index in left..right {
-        if stop.test(atomic.Order.Relaxed) { return; }
+        if unsafe { (*stop).test(atomic.Order.Relaxed) } { return; }
         task.checkCancelled()!;
         operation(index) catch (reason) {
-            stop.testAndSet(atomic.Order.Relaxed);
+            unsafe { (*stop).testAndSet(atomic.Order.Relaxed); }
             return reason;
         };
     }
@@ -89,7 +91,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
             var run = [cursorAddress, stopAddress, end, minimum, divisor, operation]() !void => {
                 var next = unsafe { ptrFromInt<*atomic.Atomic<usize>>(cursorAddress) };
                 var stopped = unsafe { ptrFromInt<*atomic.AtomicFlag>(stopAddress) };
-                while !stopped.test(atomic.Order.Relaxed) {
+                while !(unsafe { (*stopped).test(atomic.Order.Relaxed) }) {
                     first, last := claim(next, end, minimum, divisor);
                     if first == last { break; }
                     runRange(first, last, stopped, operation)!;
@@ -114,7 +116,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
 // Each task writes only its assigned output slots. The input and slots live
 // until parallelFor has joined every worker, including on error.
 pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
-                    F: Copyable + Movable + Sendable>(input: []const T,
+                    F: Copyable + Movable + Sendable>(input: in []const T,
                     options: ParallelOptions, transform: F) !coll.Vec<U> {
     validateOptions(options)!;
     var output = coll.Vec<U>.withCapacity(input.len())!;
@@ -135,7 +137,7 @@ pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
 
 
 pub func parallelForEach<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
-                        input: []const T, options: ParallelOptions, operation: F) !void {
+                        input: in []const T, options: ParallelOptions, operation: F) !void {
     var source = if input.len() == 0 { usize(0) } else { __vqr_pointer_address(raw input[0]) };
     var apply = [source, operation](index: usize) !void => {
         var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
@@ -145,7 +147,7 @@ pub func parallelForEach<T: Copyable + Sendable, F: Copyable + Movable + Sendabl
 }
 
 pub func parallelFilter<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
-                        input: []const T, options: ParallelOptions, predicate: F) !coll.Vec<T> {
+                        input: in []const T, options: ParallelOptions, predicate: F) !coll.Vec<T> {
     var mask = parallelMap<T, bool>(input, options, predicate)!;
     var output = coll.Vec<T>();
     for index in usize(0)..input.len() {
@@ -158,7 +160,7 @@ pub func parallelFilter<T: Copyable + Movable + Sendable, F: Copyable + Movable 
 // chunk order keeps the grouping independent of task scheduling.
 pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
                      F: Copyable + Movable + Sendable, G: Copyable>(
-                     input: []const T, identity: A, options: ParallelOptions, fold: F, combine: G) !A {
+                     input: in []const T, identity: A, options: ParallelOptions, fold: F, combine: G) !A {
     validateOptions(options)!;
     if input.len() == 0 { return identity; }
     var count = chunkCount(input.len(), options);
@@ -187,7 +189,7 @@ pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
 }
 
 pub func parallelReduce<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
-                        input: []const T, identity: T, options: ParallelOptions, operation: F) !T {
+                        input: in []const T, identity: T, options: ParallelOptions, operation: F) !T {
     parallelFold<T, T>(input, identity, options, operation, operation)
 }
 
@@ -206,15 +208,15 @@ pub unsafe func parallelForEachMut<T: Sendable, F: Copyable + Movable + Sendable
 // Matches at smaller indices always win. Work already in progress can
 // still complete or fail after a match has been published.
 pub func parallelFind<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
-                     input: []const T, options: ParallelOptions, predicate: F) core.ResultOptional<usize> {
+                     input: in []const T, options: ParallelOptions, predicate: F) core.ResultOptional<usize> {
     var best = atomic.Atomic<usize>(input.len());
     var base = if input.len() == 0 { usize(0) } else { __vqr_pointer_address(raw input[0]) };
     var bestAddress = __vqr_pointer_address(raw best);
     var check = [base, bestAddress, predicate](index: usize) !void => {
         var match = unsafe { ptrFromInt<*atomic.Atomic<usize>>(bestAddress) };
-        if index >= match.load(atomic.Order.Relaxed) { return; }
+        if index >= (unsafe { (*match).load(atomic.Order.Relaxed) }) { return; }
         var value = unsafe { *ptrFromInt<*const T>(base).offset(index) };
-        if predicate(value)! { match.fetchMin(index, atomic.Order.Relaxed); }
+        if predicate(value)! { unsafe { (*match).fetchMin(index, atomic.Order.Relaxed); } }
     };
     parallelFor(0, input.len(), options, check)!;
     var first = best.load();
@@ -222,12 +224,12 @@ pub func parallelFind<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
 }
 
 pub func parallelAny<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
-                    input: []const T, options: ParallelOptions, predicate: F) !bool {
+                    input: in []const T, options: ParallelOptions, predicate: F) !bool {
     parallelFind<T>(input, options, predicate)! != null
 }
 
 pub func parallelAll<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
-                    input: []const T, options: ParallelOptions, predicate: F) !bool {
+                    input: in []const T, options: ParallelOptions, predicate: F) !bool {
     var negate = [predicate](value: T) !bool => { !predicate(value)! };
     parallelFind<T>(input, options, negate)! == null
 }

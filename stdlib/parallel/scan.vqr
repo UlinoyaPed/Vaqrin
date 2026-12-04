@@ -4,7 +4,7 @@ import (coll, task)
 // Inclusive prefix scan, using a fixed chunk grouping. The operation must
 // be associative. Each pass joins its workers before reading their results.
 pub func parallelScan<T: Copyable + Movable + Sendable, F: Copyable + Movable + Sendable>(
-                     input: []const T, options: ParallelOptions, operation: F) !coll.Vec<T> {
+                     input: in []const T, options: ParallelOptions, operation: F) !coll.Vec<T> {
     validateOptions(options)!;
     var output = coll.Vec<T>.fromSlice(input)!;
     var length = output.len();

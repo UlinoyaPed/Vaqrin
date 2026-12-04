@@ -174,7 +174,7 @@ class StandardLibraryAcceptance(CompilerCase):
 
     def test_parallel_schedules_and_fold(self):
         self.hosted("""
-            import (debug, parallel, result)
+            import (coll, debug, parallel, result)
             error WorkError { Rejected }
             func twice(value: i32) !i32 { value * 2 }
             func add(a: i32, b: i32) !i32 { a + b }
@@ -192,7 +192,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 for index in usize(0)..input.len() { debug.assert(mapped[index] == input[index] * 2); }
                 var filtered = parallel.parallelFilter<i32>(input[:], options, positive)!;
                 debug.assert(filtered.len() == 9 && filtered[0] == 1 && filtered[2] == 4 && filtered[8] == 12);
-                debug.assert(parallel.parallelReduce<i32>(input[:], 0, options, add)! == 58);
+                var owner = coll.Vec<i32>.fromSlice(input[:])!;
+                debug.assert(parallel.parallelReduce<i32>(owner.borrowSlice(), 0, options, add)! == 58);
                 var failed = parallel.parallelMap<i32, i32>(input[:], options, reject);
                 debug.assert(result.errorOf(failed).unwrap() == WorkError.Rejected);
                 parallel.parallelForEach<i32>(input[0..5], options, check)!;

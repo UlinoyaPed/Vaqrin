@@ -109,7 +109,7 @@ pub func fromVec<T: Copyable + Movable + Shareable + Sendable>(values: move coll
     unsafe { ParallelIterator<IteratorInput<T>, T>(IteratorInput<T>(move(values)), options) }
 }
 
-pub func fromSlice<T: Copyable + Movable + Shareable + Sendable>(values: []const T,
+pub func fromSlice<T: Copyable + Movable + Shareable + Sendable>(values: in []const T,
                                   options: ParallelOptions) !ParallelIterator<IteratorInput<T>, T> {
     fromVec<T>(coll.Vec<T>.fromSlice(values)!, options)
 }

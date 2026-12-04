@@ -27,8 +27,8 @@ embedded-field    = "embed", ( data-type | identifier, ":", data-type ),
                     [ "=", expression ], ";" ;
 interface         = "interface", identifier, [ generic-parameters ], "{",
                     { attribute }, { interface-member }, "}", [ ";" ] ;
-interface-member  = { attribute }, [ "pub" ], [ "unsafe" ], [ receiver-mode ],
-                    ( "func", callable-name | "operator", overload-operator ),
+interface-member  = { attribute }, [ "pub" ], [ "unsafe" ],
+                    ( instance-head, callable-name | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, ";" ;
 enum               = "enum", identifier, [ generic-parameters ], "{",
                      { attribute }, [ enum-item, { ",", enum-item }, [ "," ] ],
@@ -50,8 +50,9 @@ function          = [ "comptime" ], [ "unsafe" ],
                       [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ) ;
 generator         = [ "unsafe" ], "generator", identifier, [ generic-parameters ],
                     parameter-list, data-type, block, [ ";" ] ;
-method            = [ "comptime" ], [ "unsafe" ], [ "static" | receiver-mode ],
-                    ( "func", callable-name | "operator", overload-operator ),
+method            = [ "comptime" ], [ "unsafe" ],
+                    ( "static", "func", callable-name | instance-head, callable-name
+                      | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ;
 constructor       = "func", "init", [ generic-parameters ], parameter-list,
                     [ result-type ], [ ":", initializer, { ",", initializer } ], block, [ ";" ] ;
@@ -63,17 +64,18 @@ parameter-group   = [ "comptime" ], identifier-or-ignore, { ",", identifier-or-i
 identifier-or-ignore = identifier | "_" ;
 parameter-type    = [ "in" | "mut" | "move" ], data-type ;
 result-type       = data-type ;
-receiver-mode     = "mut" | "move" ;
+instance-head     = "func", [ "#" ] | "move", "func" ;
 generic-parameters = "<", generic-parameter, { ",", generic-parameter }, [ "," ], ">" ;
 generic-parameter = identifier, [ ":", constraint ]
                   | "comptime", identifier, ":", data-type ;
 constraint        = constraint-item, { "+", constraint-item } ;
 constraint-item   = data-type | receiver-callable-constraint ;
-receiver-callable-constraint = [ "unsafe" ], receiver-mode, function-signature ;
+receiver-callable-constraint = [ "unsafe" ],
+                    ( "func", "#" | "move", "func" ), function-signature-tail ;
 (* In constraint position a bare function-type specifies read-only callable
-   capability, not equality with a function-value type. mut func requires
-   writable receiver access; move func requires consuming receiver access.
-   These two prefixes are permitted only in constraint position. Parameter
+   capability, not equality with a function-value type. func# requires writable
+   receiver access; move func requires consuming receiver access. As type
+   expressions these forms are permitted only in constraint position. Parameter
    modes, result, unsafe contract, receiver permissions and Move eligibility
    are checked semantically. See specification-draft.md section 5.1. *)
 generic-arguments = "<", generic-argument, { ",", generic-argument }, [ "," ], ">" ;
@@ -83,7 +85,7 @@ generic-argument  = data-type | literal-comptime-argument | "(", expression, ")"
 
 data-type         = "?", data-type | "!", data-type | "^", data-type
                   | "*", [ "const" ], data-type
-                  | "ref", [ "mut" ], data-type
+                  | "ref", [ "#" ], data-type
                   | "[", "]", [ "const" ], data-type
                   | "[", expression, "]", data-type
                   | "(", data-type, [ ",", data-type, { ",", data-type }, [ "," ] ], ")"
@@ -91,7 +93,8 @@ data-type         = "?", data-type | "!", data-type | "^", data-type
                   | qualified-name, [ generic-arguments ] ;
 data-type-list    = data-type, { ",", data-type }, [ "," ] ;
 function-type     = [ "unsafe" ], [ "extern", c-abi ], function-signature ;
-function-signature = "func", "(",
+function-signature = "func", function-signature-tail ;
+function-signature-tail = "(",
                     [ function-type-parameter, { ",", function-type-parameter }, [ "," ] ],
                     ")", data-type ;
 function-type-parameter = [ identifier, ":" ], parameter-type ;
@@ -119,7 +122,7 @@ simple-statement  = binding | ref-binding | short-binding | assignment
 tail              = expression ;
 binding           = ( "var" | "const" | "comptime", "const" ),
                     identifier-or-ignore, binding-spec ;
-ref-binding       = "ref", [ "mut" ], identifier, "=", place ;
+ref-binding       = "ref", [ "#" ], identifier, "=", place ;
 short-binding     = identifier-or-ignore, { ",", identifier-or-ignore }, ":=", expression ;
 assignment        = place, assignment-operator, expression | place, update-operator ;
 assignment-operator = "=" | "+=" | "-=" | "*=" | "/=" | "%="
@@ -129,7 +132,7 @@ update-operator   = "++" | "--" ;
 return-expression = "return", [ expression ] ;
 jump              = ( "break" | "continue" ), [ label-use ] ;
 label-use         = identifier ;
-defer-statement   = "defer", ( [ "mut" ], call-expression, ";" | block, [ ";" ] ) ;
+defer-statement   = "defer", ( call-expression, ";" | block, [ ";" ] ) ;
 yield-statement   = "yield", expression, ";" ;
 
 (* yield is restricted to generator statement blocks.
@@ -146,14 +149,14 @@ for-loop          = "for", ( block
                             [ simple-statement ], block ) ;
 while-loop        = "while", header-expression, block ;
 iteration-binding = identifier-or-ignore, { ",", identifier-or-ignore }
-                  | "ref", [ "mut" ], identifier ;
+                  | "ref", [ "#" ], identifier ;
 header-expression = expression ;
 
 switch-expression = "switch", header-expression, "{",
                     [ switch-arm, { ",", switch-arm }, [ "," ] ], "}" ;
 switch-arm        = pattern, { ",", pattern }, "=>", expression ;
 pattern           = "_" | "null" | identifier
-                  | "ref", [ "mut" ], identifier
+                  | "ref", [ "#" ], identifier
                   | "(", pattern, [ ",", pattern, { ",", pattern }, [ "," ] ], ")"
                   | qualified-case-name, [ "(", [ pattern-list ], ")" ]
                   | identifier, "(", [ pattern-list ], ")"
@@ -168,8 +171,8 @@ value-pattern     = range-expression ;
 
 select-expression = "select", "{", select-arm, { ",", select-arm }, [ "," ], "}" ;
 select-arm        = ( "else"
-                    | [ identifier, ":=" ], [ "mut" ], postfix-expression, ".", "recv", "(", ")"
-                    | [ "mut" ], postfix-expression, ".", "send", "(", argument, ")"
+                    | [ identifier, ":=" ], postfix-expression, ".", "recv", [ "#" ], "(", ")"
+                    | postfix-expression, ".", "send", [ "#" ], "(", argument, ")"
                     | "after", "(", expression, ")" ), "=>", expression ;
 
 (* Call targets, places and headers are contextual forms. A header must
@@ -201,23 +204,23 @@ sum-expression    = product-expression,
 product-expression = prefix-expression,
                     { ( "*" | "/" | "%" | "*%" ), prefix-expression } ;
 prefix-expression = ( "!" | "-" | "~" | "*" ), prefix-expression
-                  | "raw", ref-source | "ref", [ "mut" ], ref-source
+                  | "raw", ref-source | "ref", [ "#" ], ref-source
                   | "move", prefix-expression
-                  | "mut", postfix-expression
                   | postfix-expression ;
 ref-source        = ( identifier | "self" ), { postfix-suffix }
                   | "*", prefix-expression | "(", expression, ")" ;
 postfix-expression = atom, { postfix-suffix } ;
-postfix-suffix    = arguments | generic-call-suffix
+postfix-suffix    = arguments | generic-call-suffix | writable-call-suffix
                   | ".", member-name
                   | "[", ( ":" | expression ), "]" | "!" | "?" ;
 generic-call-suffix = generic-arguments ;
+writable-call-suffix = "#", [ generic-arguments ], arguments ;
 member-name       = callable-name | unsigned-integer-token ;
 arguments         = "(", [ argument-list ], ")" ;
 argument-list     = argument, { ",", argument }, [ "," ] ;
 argument          = [ "in" | "mut" ], expression ;
 expression-list   = expression, { ",", expression }, [ "," ] ;
-call-expression   = postfix-expression, arguments ;
+call-expression   = postfix-expression, ( arguments | writable-call-suffix ) ;
 place             = prefix-expression ;
 atom              = literal | identifier | "self"
                   | "(", expression, [ ",", expression, { ",", expression }, [ "," ] ], ")"
@@ -231,7 +234,7 @@ lambda            = identifier, "=>", expression
                     [ "," ] ], ")", [ data-type ], "=>", expression ;
 lambda-parameter  = identifier-or-ignore, [ ":", parameter-type ] ;
 captures          = "[", [ capture, { ",", capture }, [ "," ] ], "]" ;
-capture           = identifier | "ref", [ "mut" ], identifier
+capture           = identifier | "ref", [ "#" ], identifier
                   | "move", identifier ;
 
 (* Catch and ?? associate to the right; other repeated binary levels to
@@ -243,13 +246,17 @@ capture           = identifier | "ref", [ "mut" ], identifier
    disambiguated by grouping or separate logical comparisons.
    Calls and postfix operators apply left to right. The sequence ?. is ? then
    . with ordinary postfix precedence; ?? is a coalescing token. Both ! and ?
-   unwrap exactly one layer; ?? and catch handle matching lexical signals or
-   an outer wrapper as specified in section 7. No whitespace-sensitive
-   distinction for raw/ref/move. A prefix mut marks the outermost call of
-   its postfix operand, optionally followed by propagation suffixes. Its
-   operand must actually be a mutable call. Group earlier mutable calls.
-   At the start of an argument in/mut denotes its argument mode; parenthesize
-   a mutable call used as an ordinary value argument. Move is prefix; group
+   unwrap exactly one layer; ?? and catch handle matching lexical signals
+   and unwrap one corresponding outer wrapper of the normal left result.
+   They never recursively flatten wrappers. See specification section 7.
+   No whitespace-sensitive distinction for raw/ref/move/#. A # call suffix
+   marks exactly that call, before optional generic arguments: f#<T>(x).
+   It requires a writable receiver and a static func# call contract, including
+   a generic constraint even when the concrete callable is read-only.
+   # is not a standalone expression or a post-generic marker. In an argument
+   list in/mut are argument modes; in is optional for in parameters and mut
+   is required for mut parameters. f(obj.update#()) and f(mut obj.update#())
+   differ only in argument mode. Move is prefix; group
    it before subsequent calls or propagation: (move f)(x), (move value)!.
    move(x) parses as move applied to a grouped operand; simple operands
    canonically omit parentheses. select headers describe candidate operations,
@@ -292,7 +299,10 @@ identifier-continue = "_" | unicode-xid-continue ;
    standalone _ are excluded from identifier. raw, ref, mut, move, in,
    let, while and other grammar keywords are reserved. The explicit
    callable-name exceptions select/new apply only in declared positions.
-   from is no longer a return-source keyword.
+   from is no longer a return-source keyword. # is a punctuation token,
+   used for writable refs, method/callable heads and call suffixes, or
+   declaration attributes in attribute context. Canonical ref#, func#,
+   f#<T>() have no space before #; spacing does not change token meaning.
    Strings distinguish escapes from raw scalars; decoder checks scalar/byte
    ranges according to the literal's type. Whitespace (except in bounded
    attribute/label contexts) and // and non-nesting /* */ comments separate

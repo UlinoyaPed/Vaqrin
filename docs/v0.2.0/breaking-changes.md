@@ -32,15 +32,17 @@
 | --- | --- |
 | `var z: const i32`、任意独立 `const T` | 禁止；const 只用于绑定、编译期常量和明确的只读目标构造 |
 | `(x,)` | 禁止单元素元组（类型、值、模式）；至少两个元素 |
-| `f(x)` 隐式匹配借用形参 | `f(in x)` / `f(mut x)` 必须与签名匹配；普通值传递无标记 |
+| 隐式借用实参 | `f(mut x)` 强制可写借用标记；`f(in x)` 或 `f(x)` 均匹配 in 参数，暂不强制 in；普通值传递无标记 |
 | 函数式 `move(x)`、`[move(x)]` | 前缀 `move x`、`[move x]`；`(move x)!`、`(move f)(args)` 明确先移动；普通分组不因空格改变语义 |
-| `const func get() T`、默认可写方法 | `func get() T` 默认只读；`mut func` 可写，`move func` 消费；调用 `mut obj.method()` / `(move obj).method()` |
+| `ref mut T` 及引用绑定、表达式、捕获、迭代、模式 | `ref# T`、`ref# x = value`、`ref# value`、`[ref# x]`、`for ref# x in xs`、`some(ref# x)`；只读仍为 ref |
+| `const func`、默认可写方法、上一稿 `mut func` | `func` 默认只读；`func#` 可写（方法、接口、可调用约束），`move func` 消费 |
+| 前缀 `mut obj.method()`、`mut f(args)` | `obj.method#()`、`f#(args)`、`obj.method#<T>()`；普通实参 `mut` 不变，消费调用继续 `(move obj).method()` / `(move f)(args)` |
 | 上下文关键字 raw/ref | 保留关键字；`raw(*p)` 与 `raw (*p)` 等义 |
 | 普通裸指针解引用必须 unsafe | 普通显式解引用无需 unsafe；越过类型、初始化、所有权契约或危险调用仍须授权 |
-| 危险函数不携带函数类型权限 | `unsafe func(...) R`、`F: unsafe mut func(...) R`，危险契约不丢失 |
+| 危险函数不携带函数类型权限 | `unsafe func(...) R`、`F: unsafe func#(...) R`，危险契约不丢失 |
 | `from name` / `from self` | 删除（包括函数类型、Lambda、接口）；API 文档说明有效性 |
 | 独立条件访问 `?.` | 删除 token，`user?.name` 为 `(user?).name`；成功不重新包装 |
-| `?` / `!` 一律直接传播至函数 | 最近适用的词法 `??` / `catch` 处理；没有处理器则传播至相容返回通道 |
+| `?` / `!` 一律直接传播至函数；上一稿处理器有信号时保留正常包装 | 最近适用的词法 `??` / `catch` 同时捕获信号与正常结果的对应外层包装（最多一层）；无处理器则传播至相容返回通道 |
 | 复杂包装堆叠 | 完整透明别名 `core.Optional<T>`、`core.Result<T>` 及既有组合别名 |
 | `switch` 中 `else` | 使用 `_`；显式具名常量模式 `=LIMIT`，裸名总是绑定 |
 | 位运算低于比较 | 位运算高于范围、比较；保留 AND 高于 OR |

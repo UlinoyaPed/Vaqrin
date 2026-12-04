@@ -1,5 +1,7 @@
 #include "compiler_internal.hpp"
 
+#include <llvm/IR/CFG.h>
+
 #include <charconv>
 
 namespace vqr::detail {
@@ -117,7 +119,7 @@ Type *Body::hint(const Ast &n) {
     auto *left = hint(n->children[0]);
     if (operation == "catch" || operation == "??")
       return left && left->kind == (operation == "catch" ? Kind::Result : Kind::Optional)
-                 ? left->parts[0] : nullptr;
+                 ? left->parts[0] : left;
     if (operation == ".." || operation == "..=") return nullptr;
     if (operation.starts_with("<<") || operation == ">>")
       return left && left->kind == Kind::Int ? left : nullptr;
@@ -636,31 +638,38 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     return dereference(v, n->span);
   }
   if (op == "post!" || op == "post?") {
-    if (deferredCleanup)
-      fail(n->span, "deferred cleanup cannot propagate; handle the result or absence locally", "E231");
-    if (generatorItem)
-      fail(n->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
     const bool optional = op == "post?";
+    auto chosen = std::ranges::find_if(propagationHandlers.rbegin(), propagationHandlers.rend(),
+                                     [&](const auto *scope) { return scope->catchesErrors != optional; });
+    auto *handler = chosen == propagationHandlers.rend() ? nullptr : *chosen;
+    if (!handler) {
+      if (deferredCleanup)
+        fail(n->span, "deferred cleanup cannot propagate; handle the result or absence locally", "E231");
+      if (generatorItem)
+        fail(n->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
+    }
     Type *emptyChannel = nullptr;
     if (optional) {
       if (v.type->kind != Kind::Optional)
         fail(n->span, "postfix '?' requires an Optional operand, found '" + v.type->name + "'", "E201");
-      if (!result)
-        fail(n->span, "postfix '?' requires an explicit or contextual Optional return type",
-             evaluating ? "E220" : "E201");
-      emptyChannel = result->kind == Kind::Result ? result->parts[0] : result;
-      if (emptyChannel->kind != Kind::Optional) {
-        if (result->kind == Kind::Result)
-          fail(n->span,
-               "postfix '?' requires '?U' or '!?U'; use 'value ?? { return LookupError.NotFound; }' to map "
-               "absence to an error",
-               "E201");
-        fail(n->span, "postfix '?' requires an Optional return channel ('?U' or '!?U')", "E201");
+      if (!handler) {
+        if (!result)
+          fail(n->span, "postfix '?' requires an explicit or contextual Optional return type",
+               evaluating ? "E220" : "E201");
+        emptyChannel = result->kind == Kind::Result ? result->parts[0] : result;
+        if (emptyChannel->kind != Kind::Optional) {
+          if (result->kind == Kind::Result)
+            fail(n->span,
+                 "postfix '?' requires '?U' or '!?U'; use 'value ?? { return LookupError.NotFound; }' to map "
+                 "absence to an error",
+                 "E201");
+          fail(n->span, "postfix '?' requires an Optional return channel ('?U' or '!?U')", "E201");
+        }
       }
       if (v.borrowed && !p.copyable(v.type->parts[0]))
         fail(n->span, "cannot copy the Optional payload; use '(move value)?' to consume a movable owner",
              "E230");
-    } else if (v.type->kind != Kind::Result || !result || result->kind != Kind::Result) {
+    } else if (v.type->kind != Kind::Result || (!handler && (!result || result->kind != Kind::Result))) {
       fail(n->span, "error propagation requires a result and a fallible function");
     }
     auto *raw = read(v, n->span, false);
@@ -668,7 +677,9 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     auto *success = block("try.ok"), *failure = block(optional ? "try.null" : "try.error");
     ir.CreateCondBr(optional ? tag : ir.CreateICmpEQ(tag, ir.getInt32(0)), success, failure);
     ir.SetInsertPoint(failure);
-    if (optional) {
+    if (handler) {
+      propagateTo(*handler, tag);
+    } else if (optional) {
       auto *empty = Constant::getNullValue(emptyChannel->ir);
       emitReturn(emptyChannel == result ? ValueAt{result, empty} : wrap(result, empty, true), n->span);
     } else {
@@ -889,53 +900,116 @@ ValueAt Body::chain(const Ast &n) {
   return {p.boolTy, phi};
 }
 
+void Body::propagateTo(PropagationHandler &handler, Value *error) {
+  clean(handler.depth);
+  if (handler.error) handler.error->addIncoming(error, ir.GetInsertBlock());
+  handler.states.push_back(initialized);
+  ir.CreateBr(handler.target);
+}
+
+static bool reachesHandler(BasicBlock *entry, BasicBlock *handler) {
+  SmallVector<BasicBlock *> pending{entry};
+  SmallPtrSet<BasicBlock *, 16> visited;
+  while (!pending.empty()) {
+    auto *block = pending.pop_back_val();
+    if (block == handler) return true;
+    if (!visited.insert(block).second) continue;
+    auto *terminator = block->getTerminator();
+    if (!terminator) continue;
+    if (auto *branch = dyn_cast<BranchInst>(terminator); branch && branch->isConditional()) {
+      if (auto *condition = dyn_cast<ConstantInt>(branch->getCondition())) {
+        pending.push_back(branch->getSuccessor(condition->isZero() ? 1 : 0));
+        continue;
+      }
+    }
+    llvm::append_range(pending, successors(block));
+  }
+  return false;
+}
+
 ValueAt Body::fallback(const Ast &n, Type *expected) {
-  (void)expected;
-  bool caught = n->text == "catch";
-  const auto &handler = n->children[1];
-  if (deferredCleanup && caught && handler->kind == NodeKind::Block &&
-      handler->children.empty() && !handler->tail)
-    fail(handler->span, "deferred cleanup must explicitly handle errors; empty catch discards them", "E231");
-  auto v = expression(n->children[0]);
-  if (v.type == p.neverTy) return v;
-  if (v.type->kind != (caught ? Kind::Result : Kind::Optional))
-    fail(n->span, "invalid left operand for '" + n->text + "'");
-  auto *data = read(v, n->span, false);
-  auto *tag = ir.CreateExtractValue(data, 0);
-  auto *ok = block("fallback.value"), *no = block("fallback.other"), *end = block("fallback.end");
-  auto *inner = v.type->parts[0];
-  auto initial = initialized;
-  ir.CreateCondBr(caught ? ir.CreateICmpEQ(tag, ir.getInt32(0)) : tag, ok, no);
-  ir.SetInsertPoint(ok);
-  auto *value = read(payload(v, 1, inner), n->span);
-  auto *good = ir.GetInsertBlock();
-  ir.CreateBr(end);
-  ir.SetInsertPoint(no);
+  const bool caught = n->text == "catch";
+  const auto &alternative = n->children[1];
+  if (deferredCleanup && caught && alternative->kind == NodeKind::Block &&
+      alternative->children.empty() && !alternative->tail)
+    fail(alternative->span, "deferred cleanup must explicitly handle errors; empty catch discards them", "E231");
+
+  const auto initialSize = initialized.size();
+  auto *other = block("fallback.other");
+  PropagationHandler handler{caught, scopes.size(), other, nullptr, {}};
+  if (caught) {
+    IRBuilder<> destination(other);
+    handler.error = destination.CreatePHI(p.errorTy->ir, 2, "fallback.error");
+  }
+  auto *leftEntry = ir.GetInsertBlock();
+  propagationHandlers.push_back(&handler);
+  auto normal = expression(n->children[0]);
+  propagationHandlers.pop_back();
+
+  const auto wrapper = caught ? Kind::Result : Kind::Optional;
+  const bool wrapped = live() && normal.type->kind == wrapper;
+  if (wrapped) {
+    auto *tag = ir.CreateExtractValue(read(normal, n->span, false), 0);
+    auto *present = block("fallback.present"), *missing = block("fallback.missing");
+    ir.CreateCondBr(caught ? ir.CreateICmpEQ(tag, ir.getInt32(0)) : tag, present, missing);
+    ir.SetInsertPoint(missing);
+    propagateTo(handler, tag);
+    ir.SetInsertPoint(present);
+    normal = payload(normal, 1, normal.type->parts[0]);
+  }
+  if (!wrapped && (handler.states.empty() || !reachesHandler(leftEntry, other)))
+    fail(n->span, "invalid left operand for '" + n->text + "'; expected a matching wrapper or propagation");
+
+  auto *end = block("fallback.end");
+  std::vector<std::vector<bool>> states;
+  std::vector<std::pair<Value *, BasicBlock *>> edges;
+  Borrow origin{};
+  bool borrowPayload = false;
+  bool temporaryBorrow = false;
+  auto complete = [&](ValueAt value, bool cleanAlternative) {
+    if (!live()) return;
+    if (p.hasReference(value.type) || p.checkedViewResult(value.type)) {
+      mergeValueBorrow(origin, borrowPayload, value, n->span);
+    } else if (edges.empty()) {
+      origin = value.origin;
+    } else if (!(origin == value.origin)) {
+      origin = {};
+    }
+    temporaryBorrow |= value.temporaryBorrow;
+    auto *data = read(value, n->span);
+    if (cleanAlternative) leave();
+    edges.emplace_back(data, ir.GetInsertBlock());
+    states.push_back(initialized);
+    ir.CreateBr(end);
+  };
+
+  auto *type = live() ? normal.type : expected;
+  complete(normal, false);
+  ir.SetInsertPoint(other);
+  merge(handler.states, initialSize);
   enter();
   if (!n->names.empty()) {
-    auto id = bind(n->names[0], p.errorTy, false, tag, n->span);
+    auto id = bind(n->names[0], p.errorTy, false, handler.error, n->span);
     indexLocal(id, n->bindingSpans[0]);
   }
-  auto alt = expression(n->children[1], inner);
-  Value *other = live() ? read(alt, n->span) : nullptr;
-  leave();
-  auto *bad = ir.GetInsertBlock();
-  if (other) ir.CreateBr(end);
-  ir.SetInsertPoint(end);
-  auto *phi = ir.CreatePHI(p.storage(inner), 2);
-  phi->addIncoming(value, good);
-  if (other) phi->addIncoming(other, bad);
-  merge(other ? std::vector{initial, initialized} : std::vector<std::vector<bool>>{initial}, initial.size());
-  Borrow origin = v.origin;
-  const bool reference = p.hasReference(inner);
-  const bool view = p.wrappedReadonlyView(v.type);
-  bool borrowPayload = (reference && v.hasBorrowPayload()) || (view && v.hasViewPayload());
-  if (other) {
-    if (reference || view) mergeValueBorrow(origin, borrowPayload, alt, n->span);
-    else if (!(v.origin == alt.origin)) origin = {};
+  auto fallback = expression(alternative, type);
+  if (live()) {
+    if (!type) type = fallback.type;
+    complete(fallback, true);
+  } else {
+    leave();
   }
-  return trackView({inner, phi, nullptr, false, -1, false,
-                    v.temporaryBorrow || alt.temporaryBorrow, origin, reference && !borrowPayload}, n->span);
+  ir.SetInsertPoint(end);
+  if (edges.empty()) {
+    ir.CreateUnreachable();
+    return neverValue();
+  }
+  merge(states, initialSize);
+  if (type == p.voidTy) return voidValue();
+  auto *phi = ir.CreatePHI(p.storage(type), edges.size());
+  for (auto [data, block] : edges) phi->addIncoming(data, block);
+  return trackView({type, phi, nullptr, false, -1, false, temporaryBorrow, origin,
+                    (p.hasReference(type) || p.wrappedReadonlyView(type)) && !borrowPayload}, n->span);
 }
 
 ValueAt Body::castNumber(Type *to, const Ast &arg, Span span) {

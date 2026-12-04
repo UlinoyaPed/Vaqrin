@@ -398,6 +398,125 @@ class Acceptance(CompilerCase):
                 self.hosted(program, "6\n11\n7\n10\n10\n13\n26\n20\n21\n30\n40\n70\n50\n51\n60\n61\n"
                                      "80\n88\n8\n90\n99\n9\n10\n", optimization)
 
+    def test_v020_lexical_handlers_catch_signals_and_one_normal_wrapper(self):
+        program = """
+            import (core)
+            error Fault { First, Second }
+            func optional(value: ?i32, present: bool) i32 {
+                (if present { value?; some(1) } else { null }) ?? 0
+            }
+            func errorValue(flag: bool) !i32 {
+                if flag { Fault.First } else { ok(4) }
+            }
+            func nestedError(outer: core.Result<core.Result<i32>>) !i32 {
+                outer catch (reason) { if reason == Fault.Second { 20 } else { 21 } }
+            }
+            func absent() ?i32 { null }
+            func away(value: ?i32) i32 { (value? ?? absent()?) ?? 10 }
+            func separately(value: core.Result<core.Optional<i32>>) !i32 { value!? ?? 9 }
+            func ordinaryReturn(value: ?i32) i32 {
+                { if value == null { return 70; } value? } ?? 71
+            }
+            func counted(calls: mut i32, value: ?i32) ?i32 { calls++; value }
+            generator produce(value: ?i32) i32 { yield value? ?? 40; }
+            func deferred(value: ?i32) void { defer { report(value? ?? 41); } }
+            func cleanup(value: ?i32) i32 {
+                {
+                    var first = Probe(30);
+                    defer report(31);
+                    var last = Probe(32);
+                    value?;
+                    report(33);
+                    5
+                } ?? { report(34); 6 }
+            }
+            func report(code: i32) void { io.println(code) catch {}; }
+            class Probe {
+                var code: i32;
+                pub func init(value: i32) : code(value) {}
+                func deinit() void { report(code); }
+            }
+            func main() !void {
+                report(optional(some(2), true));
+                report(optional(null, true));
+                report(optional(some(2), false));
+                var x: core.Optional<core.Optional<i32>> = some(null);
+                report(if (x ?? some(7)) == null { 2 } else { 12 });
+                report(x? ?? 3);
+                var v: core.Result<core.Result<i32>> = ok(Fault.First);
+                report(nestedError(v) catch (reason) { if reason == Fault.First { 5 } else { 15 } });
+                report(v! catch (reason) { if reason == Fault.First { 6 } else { 16 } });
+                v = Fault.Second;
+                report(nestedError(v) catch { 99 });
+                report(errorValue(true)! catch (reason) { if reason == Fault.First { 7 } else { 17 } });
+                report(errorValue(false)! catch { 99 });
+                report(away(null));
+                report(away(some(8)));
+                report(separately(ok(null))!);
+                report(separately(Fault.First) catch (reason) { if reason == Fault.First { 11 } else { 12 } });
+                report(ordinaryReturn(null));
+                var calls = 0;
+                report((counted(mut calls, null)? + counted(mut calls, some(1))?) ?? 50);
+                report(calls);
+                var stream = produce(null);
+                report(stream.next().unwrap());
+                deferred(null);
+                report(cleanup(null));
+                report(cleanup(some(2)));
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "1\n0\n0\n2\n3\n5\n6\n20\n7\n4\n10\n8\n9\n11\n70\n50\n1\n40\n41\n"
+                                     "32\n31\n30\n34\n6\n33\n32\n31\n30\n5\n", optimization)
+
+    def test_v020_lexical_handlers_keep_channel_boundaries_and_move_state(self):
+        cases = {
+            "wrong_kind": (
+                "func f(value: !i32) i32 { value! ?? 0 }",
+                "error propagation requires a result and a fallible function",
+            ),
+            "ineffective": (
+                "func f(value: i32) i32 { value ?? 0 }",
+                "expected a matching wrapper or propagation",
+            ),
+            "unreachable_signal": (
+                "func f(value: ?i32) i32 { (if false { value? } else { 1 }) ?? 2 }",
+                "expected a matching wrapper or propagation",
+            ),
+            "own_alternative": (
+                "func f(value: ?i32) i32 { value ?? value? }",
+                "requires an Optional return channel",
+            ),
+            "lambda_boundary": (
+                "func f(value: ?i32) i32 { { var read = [value]() i32 => value?; read() } ?? 0 }",
+                "requires an Optional return channel",
+            ),
+            "states": (
+                """
+                func consume(value: move ^i32) void {}
+                func f(value: move ^i32, guard: ?i32) void {
+                    var ignored = { consume(move value); guard? } ?? *value;
+                }
+                """,
+                "not initialized",
+            ),
+            "partial_initialization": (
+                """
+                func f(gate: ?i32) i32 {
+                    var value: i32;
+                    var ignored = { gate?; value = 9; 1 } ?? 0;
+                    value
+                }
+                """,
+                "not initialized",
+            ),
+        }
+        for name, (program, message) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", program)
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_writable_receiver_markers_are_independent_of_arguments(self):
         setup = """
             class Counter {

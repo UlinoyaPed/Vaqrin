@@ -329,7 +329,12 @@ void Parser::genericParameters(Decl &d) {
 
 // Propagate suspension permission only through statement control flow. A
 // block evaluated as an operand cannot suspend a partially evaluated expression.
-void checkYieldContext(const Ast &node, bool generator, bool statement) {
+struct HandledPropagation {
+  bool missing = false;
+  bool error = false;
+};
+
+void checkYieldContext(const Ast &node, bool generator, bool statement, HandledPropagation handled = {}) {
   if (!node) return;
   const auto kind = node->kind;
   if (kind == NodeKind::Yield && (!generator || !statement))
@@ -338,7 +343,8 @@ void checkYieldContext(const Ast &node, bool generator, bool statement) {
          "E231");
   if (generator && kind == NodeKind::Return && !node->children.empty())
     fail(node->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
-  if (generator && kind == NodeKind::Unary && (node->text == "post!" || node->text == "post?"))
+  if (generator && kind == NodeKind::Unary &&
+      ((node->text == "post!" && !handled.error) || (node->text == "post?" && !handled.missing)))
     fail(node->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
   const bool ownBody = generator && kind != NodeKind::Lambda && kind != NodeKind::Defer;
   for (std::size_t i = 0; i < node->children.size(); ++i) {
@@ -346,9 +352,14 @@ void checkYieldContext(const Ast &node, bool generator, bool statement) {
         (kind == NodeKind::Block || (kind == NodeKind::If && i > 0) ||
          (kind == NodeKind::Switch && i > 0) || kind == NodeKind::Unsafe ||
          ((kind == NodeKind::For || kind == NodeKind::ForIn) && i + 1 == node->children.size()));
-    checkYieldContext(node->children[i], ownBody, nestedStatement);
+    auto childHandlers = handled;
+    if (i == 0 && kind == NodeKind::Binary) {
+      childHandlers.missing |= node->text == "??";
+      childHandlers.error |= node->text == "catch";
+    }
+    checkYieldContext(node->children[i], ownBody, nestedStatement, childHandlers);
   }
-  checkYieldContext(node->tail, ownBody, statement && (kind == NodeKind::Block || kind == NodeKind::Arm));
+  checkYieldContext(node->tail, ownBody, statement && (kind == NodeKind::Block || kind == NodeKind::Arm), handled);
 }
 
 Decl Parser::declaration(bool member, bool iface) {

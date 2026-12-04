@@ -345,6 +345,14 @@ private:
   std::size_t temporaryScope = 0;
   std::vector<bool> initialized;
   std::vector<Loop> loops;
+  struct PropagationHandler {
+    bool catchesErrors;
+    std::size_t depth;
+    BasicBlock *target;
+    PHINode *error;
+    std::vector<std::vector<bool>> states;
+  };
+  std::vector<PropagationHandler *> propagationHandlers;
   bool constructing = false;
   int returnRoot = -1;
   bool checkedViewReturn = false;
@@ -416,6 +424,7 @@ private:
   ValueAt operate(std::string_view op, ValueAt left, ValueAt right, Span span);
   ValueAt chain(const Ast &n);
   ValueAt conditional(const Ast &n, Type *expected);
+  void propagateTo(PropagationHandler &handler, Value *error);
   ValueAt fallback(const Ast &n, Type *expected);
   ValueAt loop(const Ast &n);
   ValueAt call(const Ast &n, Type *expected, DeferRegistration *defer = nullptr);

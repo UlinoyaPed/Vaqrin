@@ -2,6 +2,9 @@ package core
 import (meta)
 
 pub type Box<T> = ^T;
+pub type Optional<T> = ?T;
+pub type Result<T> = !T;
+
 pub type ResultOptional<T> = !?T;
 pub type OptionalResult<T> = ?!T;
 pub type NestedOptional<T> = ??T;

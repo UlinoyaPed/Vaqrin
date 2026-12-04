@@ -430,9 +430,9 @@ class Generators(CompilerCase):
                 yield 2;
                 yield 3;
             }
-            func odd(item: *const i64) bool { unsafe { *item % 2 == 1 } }
+            func odd(item: in i64) bool { item % 2 == 1 }
             func double(item: i64) ?i64 { some(item * 2) }
-            func observe(item: *const i64) void { unsafe { out(*item + 1000); } }
+            func observe(item: in i64) void { out(item + 1000); }
             func until(item: i64) ?i64 { if item > 3 { return null; } some(item) }
             func main() void {
                 var resource = Resource(7);
@@ -456,8 +456,9 @@ class Generators(CompilerCase):
             generator source() i64 { yield 1; yield 2; yield 3; }
             generator last() i64 { yield 8; }
             func checked(item: i64) !i64 { if item == 2 { return Failed.Item; } item * 10 }
-            func accepted(item: *const i64) !bool {
-                unsafe { if *item == 2 { return Failed.Item; }; *item == 3 }
+            func accepted(item: in i64) !bool {
+                if item == 2 { return Failed.Item; }
+                item == 3
             }
             func main() void {
                 var skipped = iter.skipOwned<i64>(source(), 2);
@@ -474,6 +475,17 @@ class Generators(CompilerCase):
                 out((filtered.next() catch { panic("unexpected error"); }).unwrap());
             }
         """, "3\n8\n10\n99\n0\n30\n77\n3\n", "io, iter")
+
+    def test_iterator_filter_requires_a_readonly_element_parameter(self):
+        source = self.source("raw-predicate.vqr", """
+            import (iter)
+            generator values() i32 { yield 1; }
+            func predicate(item: *const i32) bool { true }
+            func check() void { var filtered = iter.filterOwned<i32>(values(), predicate); }
+        """)
+        diagnostic = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"no accessible overload matches the argument types and receiver", diagnostic)
+        self.assertIn(b"candidate filterOwned", diagnostic)
 
     def test_collect_owned_releases_partial_results_on_error(self):
         self.both(RESOURCE + """

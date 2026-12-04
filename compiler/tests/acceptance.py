@@ -3180,7 +3180,6 @@ class Acceptance(CompilerCase):
         self.hosted('''
             import (std/core, std/text, coll as seq, iter)
             func twice(x: i32) i32 { x * 2 }
-            func even(x: *const i32) bool { *x % 2 == 0 }
             func seven() i32 { 7 }
 
             func main() !void {
@@ -3194,7 +3193,9 @@ class Acceptance(CompilerCase):
                 var array = [_]i32{1, 2, 3};
                 for i, value in iter.enumerate<iter.SliceIter<i32>, i32>(iter.iter(array[:])) { io.println(value)!; }
                 for value in iter.map<iter.SliceIter<i32>, i32, i32>(iter.iter(array[:]), twice) { io.println(value)!; }
-                for value in iter.filter<iter.SliceIter<i32>, i32>(iter.iter(array[:]), even) { io.println(value)!; }
+                for value in iter.filter<iter.SliceIter<i32>, i32>(iter.iter(array[:]), x => x % 2 == 0) {
+                    io.println(value)!;
+                }
                 for x, y in iter.zip<iter.SliceIter<i32>, iter.SliceIter<i32>, i32, i32>(iter.iter(array[:]), copy.iter()) { io.println(x + y)!; }
                 for value in iter.take<iter.SliceIter<i32>, i32>(iter.iter(array[:]), 2) { io.println(value)!; }
                 for value in iter.skip<iter.SliceIter<i32>, i32>(iter.iter(array[:]), 2) { io.println(value)!; }

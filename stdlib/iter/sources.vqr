@@ -32,7 +32,7 @@ pub class RepeatIter<T: Copyable + Movable> {
     pub func next() ?T { some(item) }
 }
 
-pub class FromFnIter<T, F: Movable> {
+pub class FromFnIter<T, F: mut func() ?T + Movable> {
     var callback: F;
     comptime if meta.isCopyable<F>() {
         pub func init(callback: F) : callback(move(callback)) {}
@@ -44,8 +44,10 @@ pub class FromFnIter<T, F: Movable> {
 
 pub func empty<T>() EmptyIter<T> { EmptyIter<T>() }
 pub func repeat<T: Copyable + Movable>(value: T) RepeatIter<T> { RepeatIter<T>(move(value)) }
-pub func fromFn<T, F: Movable + Copyable>(callback: F) FromFnIter<T, F> { FromFnIter<T, F>(move(callback)) }
+pub func fromFn<T, F: mut func() ?T + Movable + Copyable>(callback: F) FromFnIter<T, F> {
+    FromFnIter<T, F>(move(callback))
+}
 
-pub func fromFnOwned<T, F: Movable>(callback: move F) FromFnIter<T, F> {
+pub func fromFnOwned<T, F: mut func() ?T + Movable>(callback: move F) FromFnIter<T, F> {
     FromFnIter<T, F>(move(callback))
 }

@@ -17,9 +17,9 @@
 
 ## 更多拥有入口
 
-filterOwned<Item>、filterMapOwned<Item, Output>、tryMapOwned<Item, Output>、tryFilterOwned<Item>、mapWhileOwned<Item, Output> 和 inspectOwned<Item> 支持不可复制源及可复制回调。筛选和观察回调沿用只读元素指针参数。回调仅在调用期间使用该地址，保留裸指针仍须遵守现有安全规则。
+filterOwned<Item>、filterMapOwned<Item, Output>、tryMapOwned<Item, Output>、tryFilterOwned<Item>、mapWhileOwned<Item, Output> 和 inspectOwned<Item> 支持不可复制源及可复制回调。筛选和观察通过 `item: in Item` 读取当前元素。元素仍由迭代器管理，借用只在本次回调期间有效。
 
-skipOwned<Item> 跳过前缀，fuseOwned<Item> 将首次空值固定为结束，chainOwned<Item> 顺序消费两个源，revOwned<Item> 消费提供 nextBack() 的源。fromFnOwned<Item> 接收不可复制回调，每次调用得到一个可空元素。mapWithOwnedCallback<Item, Output> 同时接收不可复制源和回调。
+skipOwned<Item> 跳过前缀，fuseOwned<Item> 将首次空值固定为结束，chainOwned<Item> 顺序消费两个源，revOwned<Item> 消费提供 nextBack() 的源。fromFnOwned<Item> 接管不可复制的 `mut func() ?Item` 回调，可以重复调用它以取得下一项。mapWithOwnedCallback<Item, Output> 同时接收不可复制源和回调。
 
 拥有入口的 move 参数要求不可复制类型。zipOwned 和 chainOwned 两侧均使用该模式。混合可复制源时，可在泛型消费者内构造 ZipIter<I, J, A, B> 或 ChainIter<I, J, T>，构造器按各侧的 Copyable 属性分别选择按值或 move 参数。具名的不可复制源和回调须显式 move，工厂临时对象可直接传入。
 

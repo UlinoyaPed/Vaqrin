@@ -546,7 +546,7 @@ ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
   return expression(n, t);
 }
 
-static std::string bindingType(Type *type, const Source *source) {
+std::string bindingType(Type *type, const Source *source) {
   auto arguments = [&](const auto &parts) {
     std::string list;
     for (auto *part : parts) {
@@ -615,7 +615,7 @@ void Body::indexLocal(int id, Span declaration) {
 
 void Body::hintBinding(Span span, Type *type, EditorHints::BindingKind kind) {
   auto *hints = p.options.editorHints;
-  if (hints && !hints->symbols && span.source && span.source->path == hints->source)
+  if (hints && !hints->symbols && !hints->callableContexts && span.source && span.source->path == hints->source)
     hints->bindings.push_back({span.begin, span.end, bindingType(type, span.source), kind});
 }
 

@@ -23,8 +23,19 @@ struct EditorHints {
     std::string type;
     BindingKind kind;
   };
+  struct Callable {
+    std::size_t opening;
+    unsigned argument;
+    ParameterMode passing, receiver;
+    std::vector<std::pair<std::string, std::string>> parameters;
+    std::string result;
+    std::size_t source;
+    bool selected;
+  };
   std::string source;
   std::vector<Binding> bindings;
+  std::vector<Callable> callables;
+  bool callableContexts = false;
   bool symbols = false;
   bool workspace = false;
   // Byte ranges for each occurrence and its declaration in the selected source.

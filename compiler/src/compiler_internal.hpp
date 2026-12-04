@@ -233,6 +233,7 @@ struct Loop {
 };
 
 class Program;
+std::string bindingType(Type *type, const Source *source);
 
 // During mutually recursive factory lowering, a temporary can refer to an
 // identified frame type whose body is not yet finalized. Avoid asking LLVM's

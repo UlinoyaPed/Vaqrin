@@ -85,6 +85,7 @@ struct Request {
   fs::path output, sysroot, linkerScript, entry, overlay, overlayMap, dependencies;
   bool timings = false;
   bool editorHints = false;
+  bool editorCallables = false;
   bool editorSymbols = false;
   bool workspaceSymbols = false;
   bool syntaxOnly = false;
@@ -150,6 +151,7 @@ Request arguments(int argc, char **argv) {
     if (a == "--syntax-only") { r.syntaxOnly = true; continue; }
     if (a == "--diagnostics=json") continue;
     if (a == "--editor-hints") { r.editorHints = true; continue; }
+    if (a == "--editor-callables") { r.editorCallables = true; continue; }
     if (a == "--editor-symbols") { r.editorSymbols = true; continue; }
     if (a == "--editor-workspace-symbols") { r.workspaceSymbols = true; continue; }
     if (a == "--check") {
@@ -227,17 +229,19 @@ Request arguments(int argc, char **argv) {
     fail({}, "--audit-borrows requires semantic check mode", "E300");
   if (r.options.strictRawPointers && (r.syntaxOnly || r.options.emit == "ast"))
     fail({}, "--strict-raw-pointers requires semantic analysis", "E300");
-  if (r.syntaxOnly && (!r.options.check || r.editorHints || r.editorSymbols || r.workspaceSymbols || !r.dependencies.empty() || r.options.emit == "ast"))
+  if (r.syntaxOnly && (!r.options.check || r.editorHints || r.editorCallables || r.editorSymbols ||
+                       r.workspaceSymbols || !r.dependencies.empty() || r.options.emit == "ast"))
     fail({}, "--syntax-only requires check mode and accepts source files and an optional overlay", "E300");
   if (!r.overlayMap.empty() && (!r.options.check || r.syntaxOnly || !r.overlay.empty()))
     fail({}, "--overlay-map requires semantic check mode and is exclusive with --overlay", "E300");
   if (!r.overlay.empty() && !r.options.check) fail({}, "--overlay requires check mode", "E300");
-  if ((r.editorHints || r.editorSymbols) && (!r.options.check || r.options.emit == "ast" || r.inputs.size() != 1 ||
+  if ((r.editorHints || r.editorCallables || r.editorSymbols) &&
+      (!r.options.check || r.options.emit == "ast" || r.inputs.size() != 1 ||
                         r.inputs.front().extension() != ".vqr" || fs::is_directory(r.inputs.front())))
     fail({}, "editor output requires semantic check mode and one .vqr input", "E300");
   if (r.workspaceSymbols && (!r.options.check || r.options.emit == "ast"))
     fail({}, "--editor-workspace-symbols requires semantic check mode", "E300");
-  if (static_cast<int>(r.editorHints) + r.editorSymbols + r.workspaceSymbols > 1)
+  if (static_cast<int>(r.editorHints) + r.editorCallables + r.editorSymbols + r.workspaceSymbols > 1)
     fail({}, "editor output modes are mutually exclusive", "E300");
   if (r.options.profile != "hosted" && r.options.profile != "freestanding")
     fail({}, "unknown target profile '" + r.options.profile + "'", "E300");
@@ -912,6 +916,30 @@ void printEditorHints(const EditorHints &hints) {
   }
   llvm::outs() << llvm::json::Value(std::move(bindings)) << '\n';
 }
+
+void printEditorCallables(const EditorHints &hints) {
+  auto mode = [](ParameterMode access) -> const char * {
+    switch (access) {
+    case ParameterMode::Value: return "value";
+    case ParameterMode::In: return "in";
+    case ParameterMode::Mut: return "mut";
+    case ParameterMode::Move: return "move";
+    }
+    llvm_unreachable("invalid parameter mode");
+  };
+  llvm::json::Array callables;
+  for (const auto &callable : hints.callables) {
+    llvm::json::Array parameters;
+    for (const auto &[name, type] : callable.parameters)
+      parameters.emplace_back(llvm::json::Object{{"name", name}, {"type", type}});
+    callables.emplace_back(
+        llvm::json::Object{{"opening", callable.opening}, {"argument", callable.argument},
+                          {"passing", mode(callable.passing)}, {"receiver", mode(callable.receiver)},
+                          {"parameters", std::move(parameters)}, {"result", callable.result},
+                          {"source", callable.source}, {"selected", callable.selected}});
+  }
+  llvm::outs() << llvm::json::Value(std::move(callables)) << '\n';
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -980,8 +1008,9 @@ int main(int argc, char **argv) {
     stage("inputs");
     auto machine = makeTarget(request.options);
     stage("target");
-    if (request.editorHints || request.editorSymbols || request.workspaceSymbols) {
+    if (request.editorHints || request.editorCallables || request.editorSymbols || request.workspaceSymbols) {
       hints.source = fs::weakly_canonical(fs::absolute(request.inputs.front())).string();
+      hints.callableContexts = request.editorCallables;
       hints.symbols = request.editorSymbols || request.workspaceSymbols;
       hints.workspace = request.workspaceSymbols;
       request.options.editorHints = &hints;
@@ -1017,10 +1046,12 @@ int main(int argc, char **argv) {
     if (!dependencies.empty()) writeDependencies(dependencies, *inputs);
     if (request.run) return runProgram(request.output, request.programArguments);
     if (request.editorHints) printEditorHints(hints);
+    if (request.editorCallables) printEditorCallables(hints);
     if (request.editorSymbols || request.workspaceSymbols) printEditorSymbols(hints);
     return 0;
   } catch (const Diagnostic &error) {
     if (!hints.bindings.empty()) printEditorHints(hints);
+    if (hints.callableContexts) printEditorCallables(hints);
     if (jsonDiagnostics) printJsonDiagnostic(error);
     else printDiagnostic(error);
   } catch (const fs::filesystem_error &error) {

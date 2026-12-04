@@ -1157,6 +1157,29 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     std::vector<unsigned> ranks;
   };
   std::vector<Candidate> candidates;
+  auto *hints = p.options.editorHints;
+  const bool queryCallables = !typeOnly && hints && hints->callableContexts && n->span.source &&
+                             n->span.source->path == hints->source;
+  auto genericForParameter = [](const Decl &decl, std::size_t index) -> const Parameter * {
+    auto syntax = decl.params[index].type;
+    if (parameterMode(syntax) != ParameterMode::Value) syntax = syntax->children.front();
+    if (syntax->kind != NodeKind::TypeName || !syntax->children.empty()) return nullptr;
+    auto generic = std::ranges::find(decl.generics, syntax->text, &Parameter::name);
+    return generic != decl.generics.end() && !generic->comptime ? &*generic : nullptr;
+  };
+  auto recordCallable = [&](unsigned index, const Ast &bound, Type *signature, ParameterMode passing,
+                            bool selected) {
+    EditorHints::Callable info{n->span.begin, index, passing, bound->callableReceiver, {},
+                               bindingType(signature->parts.back(), n->span.source), signature->count, selected};
+    for (std::size_t i = 0; i + 1 < signature->parts.size(); ++i) {
+      auto name = bound->parameters[i].name;
+      auto type = bindingType(signature->parts[i], n->span.source);
+      if (std::ranges::find(signature->moveParameters, i) != signature->moveParameters.end())
+        type = "move " + type;
+      info.parameters.emplace_back(std::move(name), std::move(type));
+    }
+    hints->callables.push_back(std::move(info));
+  };
   for (auto def : defs) {
     const auto &d = *def.decl;
     if (d.kind != DeclKind::Function || d.params.size() + 1 != n->children.size()) continue;
@@ -1327,12 +1350,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     for (std::size_t i = 0; i < d.params.size(); ++i) {
       const auto &lambda = n->children[i + 1];
       if (lambda->kind != NodeKind::Lambda || !lambda->children.empty()) continue;
-      auto parameter = d.params[i].type;
-      if (parameterMode(parameter) != ParameterMode::Value) parameter = parameter->children.front();
-      if (parameter->kind != NodeKind::TypeName || !parameter->children.empty() || subst.contains(parameter->text))
-        continue;
-      const auto generic = std::ranges::find(d.generics, parameter->text, &Parameter::name);
-      if (generic == d.generics.end() || generic->comptime) continue;
+      const auto *generic = genericForParameter(d, i);
+      if (!generic || subst.contains(generic->name)) continue;
       for (auto bound = generic->type; bound; bound = bound->tail) {
         if (bound->kind != NodeKind::TypeFunction || bound->callableReceiver == ParameterMode::Move) continue;
         if (!typeReady(typeReady, bound)) continue;
@@ -1349,6 +1368,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         if (matches) subst.emplace(generic->name, signature);
       }
     }
+    if (queryCallables)
+      for (unsigned i = 0; i < d.params.size(); ++i)
+        if (const auto *generic = genericForParameter(d, i))
+          for (auto bound = generic->type; bound; bound = bound->tail)
+            if (bound->kind == NodeKind::TypeFunction && typeReady(typeReady, bound))
+              recordCallable(i, bound, p.type(bound, *def.file, subst, constants),
+                             parameterMode(d.params[i].type), false);
     if (std::ranges::any_of(d.generics, [&](const Parameter &g) { return !g.comptime && !subst.contains(g.name); }))
       continue;
     bool valid = true;
@@ -1465,6 +1491,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
+  if (queryCallables)
+    for (unsigned i = 0; i < d.params.size(); ++i)
+      if (const auto *generic = genericForParameter(d, i))
+        for (auto bound = generic->type; bound; bound = bound->tail)
+          if (bound->kind == NodeKind::TypeFunction)
+            recordCallable(i, bound, p.type(bound, *best->definition.file, best->substitutions, best->constants),
+                           parameterMode(d.params[i].type), true);
   if (auto *hints = p.options.editorHints; !typeOnly && hints && hints->workspace && !classType &&
       !best->definition.file->standard && !d.external && !d.exported && d.name != "main") {
     auto callee = n->children.front();

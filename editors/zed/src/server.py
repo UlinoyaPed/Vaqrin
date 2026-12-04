@@ -916,22 +916,56 @@ class Server:
                                               detail=f"func {name}({', '.join(types)}) {result}".rstrip()))
         return signatures
 
-    def signature_help(self, params):
-        model, offset = self.editor_position(params)
-        if not model:
-            return None
+    @staticmethod
+    def open_arguments(model, offset):
         stack = []
         for symbol, position in call_tokens(model.code):
             if position >= offset:
                 break
             if symbol in "([{":
-                stack.append([symbol, position, 0])
+                stack.append([symbol, position, 0, position + 1])
             elif symbol in ")]}":
                 if stack:
                     stack.pop()
             elif stack:
                 stack[-1][2] += 1
-        for bracket, opening, argument in reversed(stack):
+                stack[-1][3] = position + 1
+        return reversed(stack)
+
+    def callback_context(self, model, opening, argument, start, offset):
+        text = model.text
+        if not model.code[start:offset].strip() and not text[start:offset].strip():
+            remaining = model.text[offset:].lstrip()
+            if remaining.startswith((")", ",")):
+                text = text[:offset] + "null" + text[offset:]
+            elif remaining.startswith((";", "}")):
+                text = text[:offset] + "null)" + text[offset:]
+        _, candidates = self.check_text(model.file.as_uri(), text, callables=True)
+        opening = len(model.text[:opening].encode("utf-8"))
+        matches = [item for item in candidates or ()
+                   if item["opening"] == opening and item["argument"] == argument]
+        preferred = [item for item in matches if item["selected"]] or matches
+        unique = {json.dumps({key: value for key, value in item.items() if key != "selected"}, sort_keys=True)
+                  for item in preferred}
+        if len(unique) == 1:
+            return preferred[0]
+
+    @staticmethod
+    def callback_signature(context):
+        parameters = [f"{item['name'] or f'value{index + 1}'}: {item['type']}"
+                      for index, item in enumerate(context["parameters"])]
+        arguments = "(" + ", ".join(parameters) + ")"
+        receiver = {"in": "func", "mut": "mut func", "move": "move func"}[context["receiver"]]
+        signature = f"{receiver}{arguments} {context['result']}"
+        if context["source"]:
+            signature += " from " + parameters[context["source"] - 1].split(":", 1)[0]
+        return signature, arguments
+
+    def signature_help(self, params):
+        model, offset = self.editor_position(params)
+        if not model:
+            return None
+        for bracket, opening, argument, start in self.open_arguments(model, offset):
             if bracket == "(" and (functions := self.call_signatures(model, opening)):
                 break
         else:
@@ -964,13 +998,14 @@ class Server:
         signatures = []
         for item in functions:
             labels = ", ".join(item.parameters)
-            start = item.detail.find(f"({labels})") + 1
+            label_start = item.detail.find(f"({labels})") + 1
             parameters = []
             for parameter in item.parameters:
-                end = start + len(parameter)
-                label = [columns(item.detail[:start]), columns(item.detail[:end])] if self.signature_offsets else parameter
+                end = label_start + len(parameter)
+                label = ([columns(item.detail[:label_start]), columns(item.detail[:end])]
+                         if self.signature_offsets else parameter)
                 parameters.append({"label": label})
-                start = end + 2
+                label_start = end + 2
             signature = {"label": item.detail, "parameters": parameters}
             if argument < len(parameters):
                 signature["activeParameter"] = argument
@@ -979,6 +1014,14 @@ class Server:
         result = {"signatures": signatures, "activeSignature": active}
         if "activeParameter" in signatures[active]:
             result["activeParameter"] = argument
+            if (any(item.type_parameters for item in functions) and
+                    (context := self.callback_context(model, opening, argument, start, offset))):
+                signature, _ = self.callback_signature(context)
+                text = f"Expected callback: `{signature}`. Parameter passing: `{context['passing']}`."
+                if context["receiver"] == "move":
+                    text += " Invoke it with `move(callback)(...)`."
+                documentation = {"kind": "markdown", "value": text}
+                signatures[active]["parameters"][argument]["documentation"] = documentation
         return result
 
     def complete(self, uri, position):
@@ -1018,7 +1061,22 @@ class Server:
             if item["kind"] == KINDS["func"] and self.snippets and not followed_by_call:
                 item["insertTextFormat"] = 2
                 item["insertText"] = name + "($0)"
-        return [item for _, item in sorted(items.items())]
+        completions = [item for _, item in sorted(items.items())]
+        if self.snippets and not qualifier:
+            for bracket, opening, argument, start in self.open_arguments(model, offset):
+                if bracket != "(" or model.text[start:offset].strip():
+                    continue
+                signatures = self.call_signatures(model, opening)
+                if not any(item.type_parameters for item in signatures):
+                    continue
+                context = self.callback_context(model, opening, argument, start, offset)
+                if context and context["receiver"] != "move" and context["passing"] in ("value", "in"):
+                    signature, arguments = self.callback_signature(context)
+                    completions.insert(0, {"label": "Lambda", "kind": 15, "detail": signature,
+                                           "insertTextFormat": 2, "sortText": "0",
+                                           "insertText": f"{arguments} {context['result']} => {{ $0 }}"})
+                break
+        return completions
 
     def publish(self, uri, diagnostics, version=None):
         params = {"uri": uri, "diagnostics": diagnostics}
@@ -1045,7 +1103,7 @@ class Server:
                     self.refresh_id += 1
                     self.send(id=f"vaqrin-inlays-{self.refresh_id}", method="workspace/inlayHint/refresh")
 
-    def check_text(self, uri, text, *, symbols=False, workspace=False, replacements=None):
+    def check_text(self, uri, text, *, symbols=False, workspace=False, replacements=None, callables=False):
         def diagnostic(message, code=None, row=0, start=0, end=0, severity=1):
             return {"message": message, "source": "vaqc", "code": code, "severity": severity,
                     "range": {"start": {"line": row, "character": start},
@@ -1058,7 +1116,7 @@ class Server:
         if not compiler:
             return [diagnostic("Build vaqc or set VAQC/PATH to enable compiler diagnostics.", severity=2)], None
         try:
-            if not symbols:
+            if not symbols and not callables:
                 syntax = subprocess.run(
                     [compiler, "check", "--syntax-only", "--diagnostics=json", "-"],
                     input=text.encode("utf-8"), cwd=self.root, capture_output=True, timeout=20)
@@ -1108,6 +1166,8 @@ class Server:
                 if symbols:
                     flag = "--editor-workspace-symbols" if workspace else "--editor-symbols"
                     result = run(flag, "--diagnostics=json")
+                elif callables:
+                    result = run("--editor-callables", "--diagnostics=json")
                 else:
                     result = run("--editor-hints", "--diagnostics=json")
                     if "unknown option '--diagnostics=json'" in result.stderr:
@@ -1120,7 +1180,7 @@ class Server:
             bindings = json.loads(result.stdout) if result.stdout else None
         except ValueError:
             bindings = None
-        if result.returncode == 0:
+        if result.returncode == 0 or callables:
             return [], bindings
         if symbols:
             return [], None

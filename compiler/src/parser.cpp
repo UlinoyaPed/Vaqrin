@@ -578,14 +578,16 @@ Ast Parser::type(bool inferArray) {
     require("func");
     require("(");
     std::vector<Ast> types;
-    std::vector<std::string> parameters;
+    std::vector<Parameter> parameters;
     list(")", [&] {
-      std::string parameter;
+      Parameter parameter{};
       if (current().kind == TokenKind::Name && current(1).text == ":") {
-        parameter = take().text;
+        auto label = take();
+        parameter.name = label.text;
+        parameter.span = label.span;
         require(":");
-        if (std::ranges::find(parameters, parameter) != parameters.end())
-          fail(current().span, "duplicate function type parameter", "E110");
+        if (std::ranges::find(parameters, parameter.name, &Parameter::name) != parameters.end())
+          fail(label.span, "duplicate function type parameter", "E110");
       }
       parameters.push_back(std::move(parameter));
       types.push_back(parameterType());
@@ -596,7 +598,7 @@ Ast Parser::type(bool inferArray) {
     n->type = type();
     if (eatWord("from")) {
       auto source = name();
-      auto parameter = std::ranges::find(parameters, source.text);
+      auto parameter = std::ranges::find(parameters, source.text, &Parameter::name);
       if (!n->names.empty() || parameter == parameters.end())
         fail(source.span, "from must identify one named function type parameter", "E110");
       auto index = static_cast<std::size_t>(parameter - parameters.begin());
@@ -606,6 +608,7 @@ Ast Parser::type(bool inferArray) {
       n->names.push_back(std::to_string(index + 1));
       n->bindingSpans.push_back(source.span);
     }
+    n->parameters = std::move(parameters);
     return n;
   }
   auto id = name();

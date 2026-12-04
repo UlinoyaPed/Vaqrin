@@ -94,6 +94,32 @@ func example() void {
         result = self.process(VAQC, "check", "--editor-hints", source)
         self.assertEqual([entry["type"] for entry in json.loads(result.stdout)], ["i32", "ref i32"])
 
+    def test_compiler_reports_resolved_callable_contexts(self):
+        source = self.source("callables.vqr", """
+            func inspect<T, F: func(item: in T) ref T from item>(item: in T, f: in F) ref T from item {
+                f(item)
+            }
+            func update<F: mut func(item: in i32) i32>(f: mut F) i32 { f(1) }
+            func once<F: move func() i32>(f: move F) i32 { move(f)() }
+            func check() !i32 {
+                var number = 3;
+                var a = inspect(number, item => item);
+                var counter = [number](item: in i32) i32 => { number += item; number };
+                var b = update(counter);
+                var box = new i32(5)!;
+                var consumer = [move(box)]() i32 => box.intoInner();
+                a + b + once(move(consumer))
+            }
+        """)
+        result = self.process(VAQC, "check", "--editor-callables", source)
+        contexts = [item for item in json.loads(result.stdout) if item["selected"]]
+        self.assertEqual([(item["argument"], item["receiver"], item["passing"], item["result"], item["source"])
+                          for item in contexts],
+                         [(1, "in", "in", "ref i32", 1), (0, "mut", "mut", "i32", 0),
+                          (0, "move", "move", "i32", 0)])
+        self.assertEqual([item["parameters"] for item in contexts],
+                         [[{"name": "item", "type": "in i32"}], [{"name": "item", "type": "in i32"}], []])
+
     def test_formatter_preserves_callable_receiver_and_argument_modes(self):
         source = self.source("constraints.vqr", """func read<F:func(item: in i32) ref i32 from item+Copyable>() void {}
 func write<F:mut   func(item: in i32) i32+Movable>() void {}
@@ -559,6 +585,26 @@ func test() !i32 {
             self.assertEqual((active, parameter_labels(signature)), (1, ["i32", "i32"]))
             active, signature = signature_at(11, "13)")
             self.assertEqual((active, parameter_labels(signature)), (1, ["left: i32", "right: i32"]))
+
+            source = """func measure<T, F: func(item: in T) i32>(item: in T, callback: in F) i32 { callback(item) }
+func f() i32 {
+    var number = 7;
+    /* 📚 */ measure(number, )
+}
+"""
+            send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 12},
+                                           "contentChanges": [{"text": source}]})
+            self.assertTrue(receive()["params"]["diagnostics"])
+            active, signature = signature_at(3, ")")
+            self.assertEqual(active, 1)
+            documentation = signature["parameters"][active]["documentation"]["value"]
+            self.assertIn("func(item: in i32) i32", documentation)
+            self.assertIn("Parameter passing: `in`", documentation)
+            column = source.splitlines()[3].split(")")[0]
+            completions = request("completion", position={"line": 3,
+                                                          "character": len(column.encode("utf-16-le")) // 2})
+            item = next(item for item in completions if item["label"] == "Lambda")
+            self.assertEqual(item["insertText"], "(item: in i32) i32 => { $0 }")
 
             send("shutdown", identifier=3)
             self.assertEqual(receive()["id"], 3)

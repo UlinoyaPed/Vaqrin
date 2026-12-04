@@ -1127,10 +1127,9 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
       auto arguments = args(")");
       arguments.insert(arguments.begin(), base);
       base = make(NodeKind::Call, t.span, "", std::move(arguments));
-    } else if (eat(".") || eat("?.")) {
+    } else if (eat(".")) {
       auto member = (at("new") || at("select") || current().kind == TokenKind::Number) ? take() : name();
       base = make(NodeKind::Member, member.span, member.text, {base});
-      if (t.text == "?.") base->names.push_back("optional");
     } else if (eat("!") || eat("?")) {
       base = make(NodeKind::Unary, t.span, t.text == "!" ? "post!" : "post?", {base});
     } else if (eat("[")) {

@@ -548,7 +548,7 @@ func f() i32 {
     var item = helper.Boxed<i32>(4);
     var maybe = some(item);
     var other = helper.Other{size: 5};
-    item.measure() + item.size + maybe?.size.unwrap() + other.size
+    item.measure() + item.size + (maybe?.size ?? 0) + other.size
 }
 """
             send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 10},

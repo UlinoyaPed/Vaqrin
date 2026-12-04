@@ -132,30 +132,35 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var item = Item(7);
                 var value = some(item);
-                io.println(value?.number.unwrap())!;
-                io.println(value?.get().unwrap())!;
+                io.println(value?.number ?? 0)!;
+                io.println(value?.get() ?? 0)!;
                 var pointer = some(raw item);
                 if let some(p) = pointer { unsafe { io.println((*p).get())!; } }
-                var advanced = unsafe { pointer?.offset(0) }.unwrap();
+                var advanced = unsafe { pointer?.offset(0) } ?? { return; };
                 unsafe { io.println((*advanced).get())!; }
                 var boxed = some(new Item(8)!);
-                if let some(ref owner) = boxed { io.println((*owner).get())!; }
-                var address = boxed?.asPtr().unwrap();
-                unsafe { io.println((*address).get())!; }
+                if let some(ref owner) = boxed {
+                    io.println((*owner).get())!;
+                    var address = owner.asPtr();
+                    unsafe { io.println((*address).get())!; }
+                }
             }
         """, "7\n7\n7\n7\n8\n8\n")
-        for base in ("some(raw item)", "some(new Item(8)!)"):
+        for base, message in (
+            ("some(raw item)", b"raw pointer member access requires explicit dereference"),
+            ("some(new Item(8)!)", b"cannot copy the Optional payload"),
+        ):
             for member in ("number", "get()"):
                 with self.subTest(base=base, member=member):
                     entry = self.source("optional.vqr", setup + f"""
                         func main() !void {{
                             var item = Item(7);
                             var indirect = {base};
-                            unsafe {{ var value = indirect?.{member}; }}
+                            unsafe {{ var value = indirect?.{member} ?? 0; }}
                         }}
                     """)
                     diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                    self.assertIn(b"optional member access cannot implicitly dereference", diagnostic)
+                    self.assertIn(message, diagnostic)
 
     def test_v020_select_requires_explicit_dereference(self):
         program = """
@@ -413,6 +418,9 @@ class Acceptance(CompilerCase):
             }
             func absent() ?i32 { null }
             func away(value: ?i32) i32 { (value? ?? absent()?) ?? 10 }
+            class User { pub var age: ?i32; }
+            func ageOf(user: ?User) i32 { user?.age ?? 0 }
+            func ageOfExplicit(user: ?User) i32 { user? .age? ?? 0 }
             func separately(value: core.Result<core.Optional<i32>>) !i32 { value!? ?? 9 }
             func ordinaryReturn(value: ?i32) i32 {
                 { if value == null { return 70; } value? } ?? 71
@@ -452,6 +460,10 @@ class Acceptance(CompilerCase):
                 report(errorValue(false)! catch { 99 });
                 report(away(null));
                 report(away(some(8)));
+                report(ageOf(null));
+                report(ageOf(some(User{age: null})));
+                report(ageOf(some(User{age: some(25)})));
+                report(ageOfExplicit(some(User{age: some(26)})));
                 report(separately(ok(null))!);
                 report(separately(Fault.First) catch (reason) { if reason == Fault.First { 11 } else { 12 } });
                 report(ordinaryReturn(null));
@@ -467,7 +479,7 @@ class Acceptance(CompilerCase):
         """
         for optimization in ("-O0", "-O2"):
             with self.subTest(optimization=optimization):
-                self.hosted(program, "1\n0\n0\n2\n3\n5\n6\n20\n7\n4\n10\n8\n9\n11\n70\n50\n1\n40\n41\n"
+                self.hosted(program, "1\n0\n0\n2\n3\n5\n6\n20\n7\n4\n10\n8\n0\n0\n25\n26\n9\n11\n70\n50\n1\n40\n41\n"
                                      "32\n31\n30\n34\n6\n33\n32\n31\n30\n5\n", optimization)
 
     def test_v020_lexical_handlers_keep_channel_boundaries_and_move_state(self):
@@ -3108,7 +3120,7 @@ class Acceptance(CompilerCase):
                 var pointer: *const ((i32, i32), i32) = raw tuple;
                 io.println(pointer.0.1)!;
                 var optional = some(tuple.0);
-                io.println(optional?.1.unwrap())!;
+                io.println(optional?.1 ?? 0)!;
                 var moveOnly = some(Owned{value: 40});
                 io.println(null != moveOnly)!;
                 io.println(move(moveOnly) == null)!;
@@ -4588,8 +4600,8 @@ func main() !void {
                 { var readOnly: ref i32 = ref a; io.println(readOnly)!; }
                 io.println(b)!;
                 c := C{n: 9}; maybe := some(c);
-                var nested: ?!i32 = maybe?.value();
-                io.println(nested.unwrap()!)!;
+                var nested = some(maybe?.value()) ?? { return; };
+                io.println(nested!)!;
                 i := 0;
                 while i < 3 { i++; }
                 io.println(if i == 3 { liveValue(true) } else { 0 })!;
@@ -4798,7 +4810,8 @@ func main() !void {
                     var both = View<i32>{first: ref number, second: ref alternate, tag: 99};
                     io.println(*both.first + *both.second + both.tag)!;
                     var included: ?View<i32> = some(both);
-                    switch included?.first { some(item) => { io.println(item)!; }, null => {} }
+                    var first: ref i32 = included?.first ?? { return; };
+                    io.println(first)!;
                 }
                 number++;
                 var borrow: ref i32 = number;

@@ -30,6 +30,9 @@ pub func inspect(x: mut i32) ref i32 from x {
     log.write#<i32>();
      // ^ function.method
           // ^ operator
+    log?.write();
+     // ^ punctuation.delimiter
+      // ^ function.method
     var raw = 0;
      // ^ variable
     var ref = 0;

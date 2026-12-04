@@ -186,7 +186,7 @@ Type *Body::hint(const Ast &n) {
       return p.type(definition.decl->type, *definition.file, types,
                     declaring ? declaring->comptimeArguments : Constants{});
     };
-    if (callee->kind == NodeKind::Member && callee->names.empty()) {
+    if (callee->kind == NodeKind::Member) {
       auto source = callee->children[0];
       auto *receiver = hint(source);
       if (receiver && receiver->kind == Kind::Optional && callee->text == "unwrap") return receiver->parts[0];
@@ -363,51 +363,6 @@ ValueAt Body::member(const Ast &n) {
       fail(n->span, "tuple field index is out of range");
     return index;
   };
-  if (!n->names.empty()) {
-    auto optional = expression(base);
-    if (optional.type == p.neverTy) return optional;
-    if (optional.type->kind != Kind::Optional) fail(n->span, "?. requires an optional receiver");
-    if (!optional.borrowed && p.drops(optional.type))
-      fail(n->span, "bind a resource-owning temporary before projecting one of its fields", "E290");
-    auto *source = read(optional, n->span, false);
-    auto *some = block("optional.some"), *none = block("optional.null"), *end = block("optional.end");
-    auto state = initialized;
-    ir.CreateCondBr(ir.CreateExtractValue(source, 0), some, none);
-    ir.SetInsertPoint(some);
-    enter();
-    auto inner = payload(optional, 1, optional.type->parts[0]);
-    if (inner.type->kind == Kind::Pointer || inner.type->kind == Kind::Box)
-      fail(n->span, "optional member access cannot implicitly dereference raw pointers or Box", "E230");
-    Type *obj = inner.type;
-    p.ensureSized(obj, n->span);
-    unsigned index;
-    Type *fieldType;
-    if (obj->kind == Kind::Tuple) {
-      index = tupleIndex(obj);
-      fieldType = obj->parts[index];
-    } else {
-      auto f = std::ranges::find_if(obj->fields, [&](const Field &f) { return f.decl->name == n->text; });
-      if (f == obj->fields.end()) fail(n->span, "unknown field '" + n->text + "'");
-      if (!f->decl->visible && owner != obj) fail(n->span, "field is private");
-      indexField(n->span, obj, *f->decl);
-      index = f->index;
-      fieldType = f->type;
-    }
-    auto field = payload(inner, index, fieldType);
-    auto *type = p.aggregate(Kind::Optional, {fieldType});
-    auto value = wrap(type, read(field, n->span), true);
-    leave();
-    auto *from = ir.GetInsertBlock();
-    ir.CreateBr(end);
-    ir.SetInsertPoint(none);
-    ir.CreateBr(end);
-    ir.SetInsertPoint(end);
-    auto *phi = ir.CreatePHI(type->ir, 2);
-    phi->addIncoming(value.value, from);
-    phi->addIncoming(Constant::getNullValue(type->ir), none);
-    merge({state, initialized}, state.size());
-    return {type, phi, nullptr, false, -1, false, field.temporaryBorrow, field.origin};
-  }
   auto target = base->kind == NodeKind::Generic ? base->children[0] : base;
   auto basePath = path(target);
   if (!basePath.empty() && findLocal(basePath.substr(0, basePath.find('.'))) < 0) {
@@ -460,6 +415,8 @@ ValueAt Body::member(const Ast &n) {
   } else
     v = expression(base);
   if (v.type == p.neverTy) return v;
+  if (base->kind == NodeKind::Unary && base->text == "post?" && v.type->kind == Kind::Pointer)
+    fail(n->span, "raw pointer member access requires explicit dereference", "E230");
   if (v.type->kind == Kind::Box)
     fail(n->span, "Box payload member access requires explicit dereference", "E230");
   if (!v.borrowed && p.drops(v.type))
@@ -2436,7 +2393,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       leave();
       return {t, value, nullptr, false, -1, false, false, origin, t->scopedBorrow && origin.root < 0};
     }
-    if (callee->text == "toRaw" && callee->names.empty() && n->children.size() == 1) {
+    if (callee->text == "toRaw" && n->children.size() == 1) {
       auto *reference = referenceHint(base);
       if (reference && reference->kind == Kind::Reference) {
         rejectWritableMarker(n);
@@ -2451,119 +2408,86 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto v = expression(base);
     if (!live()) return neverValue();
     auto member = callee->text;
-    bool guarded = !callee->names.empty();
-    if (defer && guarded) fail(n->span, "optional method calls cannot be deferred directly", "E290");
-    BasicBlock *none = nullptr, *end = nullptr;
-    std::vector<bool> initial;
-    if (guarded) {
-      if (v.type->kind != Kind::Optional) fail(n->span, "?. requires an optional receiver");
-      auto *some = block("optional.call");
-      none = block("optional.skip");
-      end = block("optional.end");
-      initial = initialized;
-      auto *tag = ir.CreateExtractValue(read(v, n->span, false), 0);
-      ir.CreateCondBr(tag, some, none);
-      ir.SetInsertPoint(some);
-      v = payload(v, 1, v.type->parts[0]);
+    if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
+        v.type->kind != Kind::Generator && v.type->kind != Kind::Reference &&
+        (v.type->kind != Kind::Pointer || v.type->ir->isPointerTy()))
+      rejectWritableMarker(n);
+    if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1) {
+      auto *inner = v.type->parts[0];
+      if (!p.movable(inner)) fail(n->span, "Box.intoInner requires a movable payload", "E230");
+      if (v.borrowed && (v.local < 0 || locals[v.local].refCapture || !v.writable ||
+                         locals[v.local].slot != v.address || locals[v.local].type != v.type))
+        fail(n->span, "Box.intoInner requires a complete owning Box", "E230");
+      checkAccess(v, true, n->span);
+      auto *box = read(v, n->span, false);
+      auto *address = ir.CreateExtractValue(box, 0);
+      auto *value = inner == p.voidTy ? nullptr : ir.CreateLoad(p.storage(inner), address);
+      if (v.borrowed) {
+        // This is an ownership transfer just like 'move capture'. Mark
+        // the closure consuming before clearing the captured Box's slot.
+        if (locals[v.local].captureFlag) closure->callableReceiver = ParameterMode::Move;
+        invalidateOwnedAddresses(v);
+        setAlive(v.local, false);
+      }
+      releaseBox(address, ir.CreateExtractValue(box, 1));
+      return value ? ValueAt{inner, value} : voidValue();
     }
-    auto invokeMember = [&]() -> ValueAt {
-      if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
-          v.type->kind != Kind::Generator && v.type->kind != Kind::Reference &&
-          (v.type->kind != Kind::Pointer || v.type->ir->isPointerTy()))
-        rejectWritableMarker(n);
-      if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1) {
-        auto *inner = v.type->parts[0];
-        if (!p.movable(inner)) fail(n->span, "Box.intoInner requires a movable payload", "E230");
-        if (v.borrowed && (v.local < 0 || locals[v.local].refCapture || !v.writable ||
-                           locals[v.local].slot != v.address || locals[v.local].type != v.type))
-          fail(n->span, "Box.intoInner requires a complete owning Box", "E230");
-        checkAccess(v, true, n->span);
-        auto *box = read(v, n->span, false);
-        auto *address = ir.CreateExtractValue(box, 0);
-        auto *value = inner == p.voidTy ? nullptr : ir.CreateLoad(p.storage(inner), address);
-        if (v.borrowed) {
-          // This is an ownership transfer just like 'move capture'. Mark
-          // the closure consuming before clearing the captured Box's slot.
-          if (locals[v.local].captureFlag) closure->callableReceiver = ParameterMode::Move;
-          invalidateOwnedAddresses(v);
-          setAlive(v.local, false);
-        }
-        releaseBox(address, ir.CreateExtractValue(box, 1));
-        return value ? ValueAt{inner, value} : voidValue();
-      }
-      if (v.type->kind == Kind::Box && member == "asPtr" && n->children.size() == 1) {
-        if (!v.borrowed) fail(n->span, "bind the Box before taking a pointer to its contents", "E290");
-        return asPointer(dereference(v, n->span), n->span);
-      }
-      if (v.type->kind == Kind::Optional && member == "unwrap" && n->children.size() == 1) {
-        checkUnwrap(ir.CreateExtractValue(read(v, n->span, false), 0), callee->span);
-        auto out = payload(v, 1, v.type->parts[0]);
-        return {out.type, read(out, n->span), nullptr, false, -1, false, out.temporaryBorrow, out.origin};
-      }
-      if ((v.type == p.textTy || v.type == p.viewTy || v.type->kind == Kind::Slice ||
-           v.type->kind == Kind::Array) &&
-          (member == "len" || member == "byteLen") && n->children.size() == 1) {
-        if ((member == "byteLen") != (v.type == p.textTy || v.type == p.viewTy))
-          fail(n->span, "method is unavailable for this receiver");
-        Value *length = v.type->kind == Kind::Array ? ConstantInt::get(p.sizeTy->ir, v.type->count)
-                                                    : ir.CreateExtractValue(read(v, n->span, false), 1);
-        disposeTemporary(v, n->span);
-        return {p.sizeTy, length};
-      }
-      if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1)
-        return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
-                          v.temporaryBorrow, viewOrigin(v, v.type == p.textTy)}, n->span);
-      if (v.type->kind == Kind::Pointer && member == "offset" && n->children.size() == 2) {
-        if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");
-        if (!v.type->ir->isPointerTy()) fail(n->span, "interface views do not support pointer arithmetic");
-        auto *address = read(v, n->span);
-        auto amount = expression(n->children[1],
-                                 mathInteger(n->children[1]) ? p.integer(p.pointerBits(), true) : nullptr);
-        if (!live()) return neverValue();
-        if (amount.type->kind != Kind::Int || amount.type->bits > p.pointerBits())
-          fail(n->span, "pointer offset requires an address-width integer");
-        auto *index =
-            ir.CreateIntCast(read(amount, n->span), p.integer(p.pointerBits(), true)->ir, amount.type->sign);
-        return {v.type, ir.CreateGEP(p.storage(v.type->parts[0]), address, index)};
-      }
-      if (guarded && (v.type->kind == Kind::Pointer || v.type->kind == Kind::Box))
-        fail(callee->span, "optional member access cannot implicitly dereference raw pointers or Box", "E230");
-      if (v.type->kind == Kind::Box)
-        fail(callee->span, "Box payload method calls require explicit dereference", "E230");
-      if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
-        v = dereference(v, n->span, true);
-      if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
-        fail(n->span, "unknown method '" + member + "'");
-      if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);
-      requireInit(v, n->span);
-      if (member == "init" || member == "deinit")
-        fail(n->span, "lifecycle method cannot be called explicitly");
-      if (!v.address) {
-        auto local = bind(" <receiver " + std::to_string(locals.size()) + ">", v.type, true,
-                          read(v, n->span), n->span, temporaryScope);
-        auto r = invoke(n, p.methods(v.type, member, false), types,
-                        ValueAt{v.type, nullptr, locals[local].slot, true, local, true, true}, v.type, false, defer);
-        r.temporaryBorrow = carriesBorrow(r.type);
-        return r;
-      }
-      return invoke(n, p.methods(v.type, member, false), types, v, v.type, false, defer);
-    };
-    auto result = invokeMember();
-    if (!guarded) return result;
-    rejectViewEscape(result, n->span);
-    if (!live()) fail(n->span, "optional method call needs a normally completing invocation", "E290");
-    auto *optional = p.aggregate(Kind::Optional, {result.type});
-    auto some = wrap(optional, read(result, n->span), true);
-    auto *from = ir.GetInsertBlock();
-    ir.CreateBr(end);
-    ir.SetInsertPoint(none);
-    ir.CreateBr(end);
-    ir.SetInsertPoint(end);
-    auto *phi = ir.CreatePHI(optional->ir, 2);
-    phi->addIncoming(some.value, from);
-    phi->addIncoming(Constant::getNullValue(optional->ir), none);
-    merge({initial, initialized}, initial.size());
-    return {optional, phi, nullptr, false, -1, false, result.temporaryBorrow, result.origin};
+    if (v.type->kind == Kind::Box && member == "asPtr" && n->children.size() == 1) {
+      if (!v.borrowed) fail(n->span, "bind the Box before taking a pointer to its contents", "E290");
+      return asPointer(dereference(v, n->span), n->span);
+    }
+    if (v.type->kind == Kind::Optional && member == "unwrap" && n->children.size() == 1) {
+      checkUnwrap(ir.CreateExtractValue(read(v, n->span, false), 0), callee->span);
+      auto out = payload(v, 1, v.type->parts[0]);
+      return {out.type, read(out, n->span), nullptr, false, -1, false, out.temporaryBorrow, out.origin};
+    }
+    if ((v.type == p.textTy || v.type == p.viewTy || v.type->kind == Kind::Slice ||
+         v.type->kind == Kind::Array) &&
+        (member == "len" || member == "byteLen") && n->children.size() == 1) {
+      if ((member == "byteLen") != (v.type == p.textTy || v.type == p.viewTy))
+        fail(n->span, "method is unavailable for this receiver");
+      Value *length = v.type->kind == Kind::Array ? ConstantInt::get(p.sizeTy->ir, v.type->count)
+                                                  : ir.CreateExtractValue(read(v, n->span, false), 1);
+      disposeTemporary(v, n->span);
+      return {p.sizeTy, length};
+    }
+    if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1)
+      return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
+                        v.temporaryBorrow, viewOrigin(v, v.type == p.textTy)}, n->span);
+    if (v.type->kind == Kind::Pointer && member == "offset" && n->children.size() == 2) {
+      if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");
+      if (!v.type->ir->isPointerTy()) fail(n->span, "interface views do not support pointer arithmetic");
+      auto *address = read(v, n->span);
+      auto amount = expression(n->children[1],
+                               mathInteger(n->children[1]) ? p.integer(p.pointerBits(), true) : nullptr);
+      if (!live()) return neverValue();
+      if (amount.type->kind != Kind::Int || amount.type->bits > p.pointerBits())
+        fail(n->span, "pointer offset requires an address-width integer");
+      auto *index =
+          ir.CreateIntCast(read(amount, n->span), p.integer(p.pointerBits(), true)->ir, amount.type->sign);
+      return {v.type, ir.CreateGEP(p.storage(v.type->parts[0]), address, index)};
+    }
+    if (base->kind == NodeKind::Unary && base->text == "post?" && v.type->kind == Kind::Pointer)
+      fail(callee->span, "raw pointer member access requires explicit dereference", "E230");
+    if (v.type->kind == Kind::Box)
+      fail(callee->span, "Box payload method calls require explicit dereference", "E230");
+    if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
+      v = dereference(v, n->span, true);
+    if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
+      fail(n->span, "unknown method '" + member + "'");
+    if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);
+    requireInit(v, n->span);
+    if (member == "init" || member == "deinit")
+      fail(n->span, "lifecycle method cannot be called explicitly");
+    if (!v.address) {
+      auto local = bind(" <receiver " + std::to_string(locals.size()) + ">", v.type, true,
+                        read(v, n->span), n->span, temporaryScope);
+      auto r = invoke(n, p.methods(v.type, member, false), types,
+                      ValueAt{v.type, nullptr, locals[local].slot, true, local, true, true}, v.type, false, defer);
+      r.temporaryBorrow = carriesBorrow(r.type);
+      return r;
+    }
+    return invoke(n, p.methods(v.type, member, false), types, v, v.type, false, defer);
   }
   const int calleeLocal = callee->kind == NodeKind::Name ? findLocal(callee->text) : -1;
   const bool scopedParameter = calleeLocal >= 0 && scopedCallableInput(locals[calleeLocal].reference);

@@ -73,7 +73,7 @@
 
 ; A member name after a dot remains an identifier even when its spelling
 ; also matches a contextual keyword in the surrounding flat token stream.
-(source_file [(delimiter ".") (operator "?.")] . (identifier) @property)
-(source_file [(delimiter ".") (operator "?.")] . (identifier) @function.method . (bracket "("))
-(source_file [(delimiter ".") (operator "?.")] . (identifier) @function.method . (operator "#") .
+(source_file (delimiter ".") . (identifier) @property)
+(source_file (delimiter ".") . (identifier) @function.method . (bracket "("))
+(source_file (delimiter ".") . (identifier) @function.method . (operator "#") .
   [(bracket "(") (operator "<")])

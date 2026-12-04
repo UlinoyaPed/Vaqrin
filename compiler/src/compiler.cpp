@@ -6,7 +6,7 @@ namespace vqr::detail {
 
 std::string path(const Ast &n) {
   if (n->kind == NodeKind::Name || n->kind == NodeKind::TypeName) return n->text;
-  if (n->kind == NodeKind::Member && n->names.empty()) {
+  if (n->kind == NodeKind::Member) {
     auto base = path(n->children[0]);
     if (!base.empty()) return base + "." + n->text;
   }
@@ -2021,7 +2021,7 @@ Ast genericAuditActual(const Ast &argument, const Ast &parameter,
 std::vector<Definition> genericAuditInstanceMethods(Program &program, const File &file, const Ast &callee,
                                                     const GenericCopyFacts &facts,
                                                     const GenericAuditBindings &bindings) {
-  if (callee->kind != NodeKind::Member || !callee->names.empty()) return {};
+  if (callee->kind != NodeKind::Member) return {};
   const auto &base = callee->children.front();
   if (base->kind != NodeKind::Name || !bindings.visibleReceivers.contains(base->text)) return {};
   auto syntax = bindings.typeOf(base->text);

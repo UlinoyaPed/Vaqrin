@@ -66,7 +66,12 @@ result-type       = data-type, [ "from", ( identifier | "self" ) ] ;
 generic-parameters = "<", generic-parameter, { ",", generic-parameter }, [ "," ], ">" ;
 generic-parameter = identifier, [ ":", constraint ]
                   | "comptime", identifier, ":", data-type ;
-constraint        = data-type, { "+", data-type } ;
+constraint        = constraint-item, { "+", constraint-item } ;
+constraint-item   = data-type ;
+(* In constraint position a function-type specifies a callable capability,
+   not equality with a function-value type. Parameter modes, result and
+   source contract are checked semantically. No new receiver-mode syntax
+   is specified yet. See specification-draft.md section 5.1. *)
 generic-arguments = "<", generic-argument, { ",", generic-argument }, [ "," ], ">" ;
 generic-argument  = data-type | literal-comptime-argument | "(", expression, ")" ;
 

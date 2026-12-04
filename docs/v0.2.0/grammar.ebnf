@@ -27,7 +27,7 @@ embedded-field    = "embed", ( data-type | identifier, ":", data-type ),
                     [ "=", expression ], ";" ;
 interface         = "interface", identifier, [ generic-parameters ], "{",
                     { attribute }, { interface-member }, "}", [ ";" ] ;
-interface-member  = { attribute }, [ "pub" ], [ "const" ],
+interface-member  = { attribute }, [ "pub" ], [ "unsafe" ], [ receiver-mode ],
                     ( "func", callable-name | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, ";" ;
 enum               = "enum", identifier, [ generic-parameters ], "{",
@@ -46,11 +46,11 @@ attribute-end     = ";" | attribute-newline | before-closing-brace ;
 function          = [ "comptime" ], [ "unsafe" ],
                     ( "extern", c-abi, "func", callable-name, [ generic-parameters ],
                       parameter-list, result-type, ";"
-                    | [ "export", c-abi ], [ "const" ], "func", callable-name,
+                    | [ "export", c-abi ], "func", callable-name,
                       [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ) ;
 generator         = [ "unsafe" ], "generator", identifier, [ generic-parameters ],
                     parameter-list, data-type, block, [ ";" ] ;
-method            = [ "comptime" ], [ "unsafe" ], [ "static" ], [ "const" ],
+method            = [ "comptime" ], [ "unsafe" ], [ "static" | receiver-mode ],
                     ( "func", callable-name | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ;
 constructor       = "func", "init", [ generic-parameters ], parameter-list,
@@ -62,18 +62,19 @@ parameter-group   = [ "comptime" ], identifier-or-ignore, { ",", identifier-or-i
                     ":", parameter-type ;
 identifier-or-ignore = identifier | "_" ;
 parameter-type    = [ "in" | "mut" | "move" ], data-type ;
-result-type       = data-type, [ "from", ( identifier | "self" ) ] ;
+result-type       = data-type ;
+receiver-mode     = "mut" | "move" ;
 generic-parameters = "<", generic-parameter, { ",", generic-parameter }, [ "," ], ">" ;
 generic-parameter = identifier, [ ":", constraint ]
                   | "comptime", identifier, ":", data-type ;
 constraint        = constraint-item, { "+", constraint-item } ;
 constraint-item   = data-type | receiver-callable-constraint ;
-receiver-callable-constraint = ( "mut" | "move" ), function-type ;
+receiver-callable-constraint = [ "unsafe" ], receiver-mode, function-signature ;
 (* In constraint position a bare function-type specifies read-only callable
    capability, not equality with a function-value type. mut func requires
    writable receiver access; move func requires consuming receiver access.
    These two prefixes are permitted only in constraint position. Parameter
-   modes, result, source contract, receiver permissions and Move eligibility
+   modes, result, unsafe contract, receiver permissions and Move eligibility
    are checked semantically. See specification-draft.md section 5.1. *)
 generic-arguments = "<", generic-argument, { ",", generic-argument }, [ "," ], ">" ;
 generic-argument  = data-type | literal-comptime-argument | "(", expression, ")" ;
@@ -83,16 +84,16 @@ generic-argument  = data-type | literal-comptime-argument | "(", expression, ")"
 data-type         = "?", data-type | "!", data-type | "^", data-type
                   | "*", [ "const" ], data-type
                   | "ref", [ "mut" ], data-type
-                  | "const", data-type
                   | "[", "]", [ "const" ], data-type
                   | "[", expression, "]", data-type
-                  | "(", data-type, [ ",", [ data-type-list ] ], ")"
+                  | "(", data-type, [ ",", data-type, { ",", data-type }, [ "," ] ], ")"
                   | function-type
                   | qualified-name, [ generic-arguments ] ;
 data-type-list    = data-type, { ",", data-type }, [ "," ] ;
-function-type     = [ "extern", c-abi ], "func", "(",
+function-type     = [ "unsafe" ], [ "extern", c-abi ], function-signature ;
+function-signature = "func", "(",
                     [ function-type-parameter, { ",", function-type-parameter }, [ "," ] ],
-                    ")", data-type, [ "from", identifier ] ;
+                    ")", data-type ;
 function-type-parameter = [ identifier, ":" ], parameter-type ;
 
 (* In a parameter, result or field type, including an enum payload and a
@@ -101,7 +102,10 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    A single type expression may spell at most two adjacent wrappers;
    greater nesting composes aliases. ? and > may consume parts of a longer
    punctuation token only in a type context, unlike expression ?? and >>.
-   The mode in/mut/move is not a data-type prefix. *)
+   The mode in/mut/move is not a data-type prefix. Standalone const T is
+   invalid; *const and []const qualify the target access path. Tuples have
+   at least two elements; a singleton group cannot have a trailing comma.
+   There is no return source annotation. *)
 
 (* ---------- Blocks, statements, and control ---------- *)
 
@@ -125,7 +129,7 @@ update-operator   = "++" | "--" ;
 return-expression = "return", [ expression ] ;
 jump              = ( "break" | "continue" ), [ label-use ] ;
 label-use         = identifier ;
-defer-statement   = "defer", ( call-expression, ";" | block, [ ";" ] ) ;
+defer-statement   = "defer", ( [ "mut" ], call-expression, ";" | block, [ ";" ] ) ;
 yield-statement   = "yield", expression, ";" ;
 
 (* yield is restricted to generator statement blocks.
@@ -147,19 +151,25 @@ header-expression = expression ;
 
 switch-expression = "switch", header-expression, "{",
                     [ switch-arm, { ",", switch-arm }, [ "," ] ], "}" ;
-switch-arm        = ( "else" | pattern, { ",", pattern } ), "=>", expression ;
+switch-arm        = pattern, { ",", pattern }, "=>", expression ;
 pattern           = "_" | "null" | identifier
                   | "ref", [ "mut" ], identifier
-                  | "(", [ pattern-list ], ")"
-                  | qualified-name, [ "(", [ pattern-list ], ")" ]
-                  | value-pattern ;
+                  | "(", pattern, [ ",", pattern, { ",", pattern }, [ "," ] ], ")"
+                  | qualified-case-name, [ "(", [ pattern-list ], ")" ]
+                  | identifier, "(", [ pattern-list ], ")"
+                  | "=", range-expression | value-pattern ;
+qualified-case-name = identifier, ".", identifier, { ".", identifier } ;
 pattern-list      = pattern, { ",", pattern }, [ "," ] ;
 value-pattern     = range-expression ;
+(* Bare identifiers always bind. Qualified enum cases and builtin wrapper
+   constructors are case patterns. Value patterns starting with a name
+   require an explicit = prefix; literal/range patterns are retained.
+   _ is the sole switch catch-all; else is reserved for if/select. *)
 
 select-expression = "select", "{", select-arm, { ",", select-arm }, [ "," ], "}" ;
 select-arm        = ( "else"
-                    | [ identifier, ":=" ], postfix-expression, ".", "recv", "(", ")"
-                    | postfix-expression, ".", "send", "(", expression, ")"
+                    | [ identifier, ":=" ], [ "mut" ], postfix-expression, ".", "recv", "(", ")"
+                    | [ "mut" ], postfix-expression, ".", "send", "(", argument, ")"
                     | "after", "(", expression, ")" ), "=>", expression ;
 
 (* Call targets, places and headers are contextual forms. A header must
@@ -178,40 +188,42 @@ catch-expression  = coalesce-expression,
                     [ "catch", ( "(", identifier, ")", block | catch-expression ) ] ;
 coalesce-expression = or-expression, [ "??", coalesce-expression ] ;
 or-expression     = and-expression, { "||", and-expression } ;
-and-expression    = bit-or-expression, { "&&", bit-or-expression } ;
-bit-or-expression = bit-xor-expression, { "|", bit-xor-expression } ;
-bit-xor-expression = bit-and-expression, { "^", bit-and-expression } ;
-bit-and-expression = equality-expression, { "&", equality-expression } ;
+and-expression    = equality-expression, { "&&", equality-expression } ;
 equality-expression = ordered-expression, [ ( "==" | "!=" ), ordered-expression ] ;
 ordered-expression = range-expression, { ( "<" | "<=" | ">" | ">=" ), range-expression } ;
-range-expression  = shift-expression, [ ( ".." | "..=" ), shift-expression ] ;
+range-expression  = bit-or-expression, [ ( ".." | "..=" ), bit-or-expression ] ;
+bit-or-expression = bit-xor-expression, { "|", bit-xor-expression } ;
+bit-xor-expression = bit-and-expression, { "^", bit-and-expression } ;
+bit-and-expression = shift-expression, { "&", shift-expression } ;
 shift-expression  = sum-expression, { ( "<<" | ">>" | "<<%" ), sum-expression } ;
 sum-expression    = product-expression,
                     { ( "+" | "-" | "+%" | "-%" ), product-expression } ;
 product-expression = prefix-expression,
                     { ( "*" | "/" | "%" | "*%" ), prefix-expression } ;
 prefix-expression = ( "!" | "-" | "~" | "*" ), prefix-expression
-                  | "raw", raw-source | "ref", [ "mut" ], ref-source
+                  | "raw", ref-source | "ref", [ "mut" ], ref-source
+                  | "move", prefix-expression
+                  | "mut", postfix-expression
                   | postfix-expression ;
 ref-source        = ( identifier | "self" ), { postfix-suffix }
-                  | "*", prefix-expression ;
-raw-source        = ref-source | "(", expression, ")" ;
+                  | "*", prefix-expression | "(", expression, ")" ;
 postfix-expression = atom, { postfix-suffix } ;
 postfix-suffix    = arguments | generic-call-suffix
-                  | ( "." | "?." ), member-name
+                  | ".", member-name
                   | "[", ( ":" | expression ), "]" | "!" | "?" ;
 generic-call-suffix = generic-arguments ;
 member-name       = callable-name | unsigned-integer-token ;
-arguments         = "(", [ expression-list ], ")" ;
+arguments         = "(", [ argument-list ], ")" ;
+argument-list     = argument, { ",", argument }, [ "," ] ;
+argument          = [ "in" | "mut" ], expression ;
 expression-list   = expression, { ",", expression }, [ "," ] ;
 call-expression   = postfix-expression, arguments ;
 place             = prefix-expression ;
 atom              = literal | identifier | "self"
-                  | "(", expression, [ ",", [ expression-list ] ], ")"
+                  | "(", expression, [ ",", expression, { ",", expression }, [ "," ] ], ")"
                   | array-literal | block-expression | select-expression | lambda
-                  | "move", "(", expression, ")"
                   | "new", data-type, arguments
-                  | loop | return-expression | jump ;
+                  | return-expression | jump ;
 array-literal     = "[", ( "_" | expression ), "]", data-type,
                     "{", [ expression-list ], "}" ;
 lambda            = identifier, "=>", expression
@@ -220,19 +232,28 @@ lambda            = identifier, "=>", expression
 lambda-parameter  = identifier-or-ignore, [ ":", parameter-type ] ;
 captures          = "[", [ capture, { ",", capture }, [ "," ] ], "]" ;
 capture           = identifier | "ref", [ "mut" ], identifier
-                  | "move", "(", identifier, ")" ;
+                  | "move", identifier ;
 
 (* Catch and ?? associate to the right; other repeated binary levels to
    the left. Equality and range are nonassociative without grouping.
    Ordered comparisons may chain and evaluate each tested operand once.
-   A generic expression suffix must resolve as a type/comptime argument
-   list and appear before call/member access. Otherwise < and > can be
-   comparison operators. Reserved member spellings and operator declarations
-   are validated in their own positions. Calls and postfix operators apply
-   left to right. A bare ref/raw keyword-looking identifier is not an
-   operator unless the contextual operand form matches. For a grouped raw
-   place, separate raw from the opening parenthesis (raw (*p), not raw(*p));
-   the unseparated form is an ordinary call to an identifier. *)
+   A syntactically complete generic suffix followed by call/member access
+   commits to generic parsing independently of name lookup; invalid generic
+   targets are errors, not a fallback comparison parse. Comparisons can be
+   disambiguated by grouping or separate logical comparisons.
+   Calls and postfix operators apply left to right. The sequence ?. is ? then
+   . with ordinary postfix precedence; ?? is a coalescing token. Both ! and ?
+   unwrap exactly one layer; ?? and catch handle matching lexical signals or
+   an outer wrapper as specified in section 7. No whitespace-sensitive
+   distinction for raw/ref/move. A prefix mut marks the outermost call of
+   its postfix operand, optionally followed by propagation suffixes. Its
+   operand must actually be a mutable call. Group earlier mutable calls.
+   At the start of an argument in/mut denotes its argument mode; parenthesize
+   a mutable call used as an ordinary value argument. Move is prefix; group
+   it before subsequent calls or propagation: (move f)(x), (move value)!.
+   move(x) parses as move applied to a grouped operand; simple operands
+   canonically omit parentheses. select headers describe candidate operations,
+   not ordinary eager calls. All these contracts are checked semantically. *)
 
 (* ---------- Lexical terminals ---------- *)
 
@@ -268,8 +289,10 @@ identifier-continue = "_" | unicode-xid-continue ;
 (* EOF, the Unicode XID properties, an unescaped scalar permitted by the
    enclosing quote, and attribute token/boundary terminals are lexical
    categories. The c-abi string must decode to C. Reserved words and
-   standalone _ are excluded from identifier. Contextual let, while,
-   ref, mut, raw and from are recognized in their complete constructs.
+   standalone _ are excluded from identifier. raw, ref, mut, move, in,
+   let, while and other grammar keywords are reserved. The explicit
+   callable-name exceptions select/new apply only in declared positions.
+   from is no longer a return-source keyword.
    Strings distinguish escapes from raw scalars; decoder checks scalar/byte
    ranges according to the literal's type. Whitespace (except in bounded
    attribute/label contexts) and // and non-nesting /* */ comments separate
@@ -278,7 +301,7 @@ identifier-continue = "_" | unicode-xid-continue ;
 
 overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" ;
 
-(* Compiler crosswalk at 3f4d6e8:
+(* Historical compiler crosswalk at 3f4d6e8 (before semantic explicitness revision):
    source.cpp: UTF-8, lexing, normalization, punctuation.
    parser.cpp: file/declaration/members and type/parameterType;
    checkWrapperSyntax verifies complete committed type syntax;
@@ -287,6 +310,8 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
    inputs.cpp resolves file/package identities and explicit build entry;
    compiler.cpp, body.cpp, expressions.cpp, patterns.cpp, select.cpp and
    generic_interface.cpp enforce types, regions, ownership and lowering.
+   This snapshot does not implement the revised call markers, method modes,
+   prefix move, lexical handlers, reserved words or narrowed unsafe contract.
    Compatibility parsing in this snapshot also accepts some removed forms,
    notably a field-list class construction, legacy indirect patterns and
    legacy for-& binding. They are not alternate normative productions.

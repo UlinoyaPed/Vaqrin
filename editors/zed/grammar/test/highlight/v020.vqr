@@ -48,3 +48,9 @@ class Legacy {
     public:
  // ^ variable
 }
+func withWriter<F: Copyable + mut func(item: in i32) void>() void {}
+                           // ^ keyword
+func withOwner<F: move func(item: move ^i32) void>() void {}
+               // ^ keyword
+func choose<F: func(item: in i32) ref i32 from item + Copyable>() void {}
+                                       // ^ keyword

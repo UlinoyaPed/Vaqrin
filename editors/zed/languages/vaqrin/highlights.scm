@@ -34,6 +34,13 @@
   [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
  (#eq? @keyword "mut"))
 
+; Callable bounds can begin after the colon or a trait intersection.
+((source_file
+   [(delimiter ":") (operator "+")] .
+   [(line_comment) (block_comment)]* . (identifier) @keyword .
+   [(line_comment) (block_comment)]* . (keyword "func"))
+ (#eq? @keyword "mut"))
+
 ; Reference types, borrow expressions and patterns, and local aliases.
 ; At a token boundary, an operand must follow; e.g. ref(), x.ref and
 ; a binding named ref do not match. Operators/keywords cover expression starts.
@@ -60,7 +67,7 @@
 ; The borrow source clause follows a return type and names a parameter or self.
 ((source_file
   (identifier) @keyword . [(identifier) (keyword "self")] .
-  [(bracket ["{" ")"]) (delimiter [":" ";" ","])])
+  [(bracket ["{" ")"]) (delimiter [":" ";" ","]) (operator ["+" ">" ">>"])])
  (#eq? @keyword "from"))
 
 ; Loop headers follow a block/statement boundary or an explicit label.

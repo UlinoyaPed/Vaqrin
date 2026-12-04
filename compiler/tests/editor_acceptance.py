@@ -94,6 +94,19 @@ func example() void {
         result = self.process(VAQC, "check", "--editor-hints", source)
         self.assertEqual([entry["type"] for entry in json.loads(result.stdout)], ["i32", "ref i32"])
 
+    def test_formatter_preserves_callable_receiver_and_argument_modes(self):
+        source = self.source("constraints.vqr", """func read<F:func(item: in i32) ref i32 from item+Copyable>() void {}
+func write<F:mut   func(item: in i32) i32+Movable>() void {}
+func take<F:Movable+move   func(item: move ^i32) void>() void {}
+""")
+        self.process(VAQC, "fmt", "--write", source)
+        self.assertEqual(source.read_text(), """func read<F: func(item: in i32) ref i32 from item + Copyable>() void {}
+func write<F: mut func(item: in i32) i32 + Movable>() void {}
+func take<F: Movable + move func(item: move ^i32) void>() void {}
+""")
+        self.process(VAQC, "fmt", "--check", source)
+        self.process(VAQC, "check", "--syntax-only", source)
+
     def test_generator_diagnostics_and_inferred_binding(self):
         source = self.source("generator.vqr", """
             generator pair() (i64, i64) { yield (1, 2); }

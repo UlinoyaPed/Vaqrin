@@ -82,6 +82,9 @@ char closing(char opener) {
 struct Layout {
   std::set<std::size_t> operators;
   std::set<std::size_t> calls;
+  std::set<std::size_t> firstBounds;
+  std::set<std::size_t> callableBounds;
+  std::set<std::size_t> followingBounds;
 
   void visit(const Ast &node) {
     if (!node) return;
@@ -103,7 +106,15 @@ struct Layout {
     visit(decl.type);
     visit(decl.body);
     for (const auto &parameter : decl.params) visit(parameter.type);
-    for (const auto &parameter : decl.generics) visit(parameter.type);
+    for (const auto &parameter : decl.generics) {
+      visit(parameter.type);
+      if (parameter.comptime || !parameter.type) continue;
+      firstBounds.insert(parameter.type->span.begin);
+      for (auto bound = parameter.type; bound; bound = bound->tail) {
+        if (bound != parameter.type) followingBounds.insert(bound->span.begin);
+        if (bound->kind == NodeKind::TypeFunction) callableBounds.insert(bound->span.begin);
+      }
+    }
     for (const auto &init : decl.initializers) visit(init.second);
     for (const auto &member : decl.members) visit(member);
     for (const auto &member : decl.otherwise) visit(member);
@@ -116,6 +127,9 @@ std::string_view tokenGap(const Token &prior, const Token &next, std::string_vie
   if (!horizontal(gap)) return gap;
   if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
   if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
+  if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
+      (next.text == "func" && layout.callableBounds.contains(prior.span.begin)))
+    return " ";
   if (prior.kind == TokenKind::Punctuation && prior.text == "," &&
       !(next.kind == TokenKind::Punctuation &&
         (next.text == ")" || next.text == "]" || next.text == "}" || next.text.starts_with(">"))))
@@ -169,9 +183,14 @@ std::string format(const Source &source, Indentation indent) {
   Layout layout;
   for (const auto &decl : file.declarations) layout.visit(decl);
   auto tokens = lex(source);
-  for (const auto &token : tokens)
+  for (std::size_t i = 0; i < tokens.size(); ++i) {
+    const auto &token = tokens[i];
     if (token.kind == TokenKind::Punctuation && (token.text == "=" || token.text == ":="))
       layout.operators.insert(token.span.begin);
+    if (token.kind == TokenKind::Punctuation && token.text == "+" && i + 1 < tokens.size() &&
+        layout.followingBounds.contains(tokens[i + 1].span.begin))
+      layout.operators.insert(token.span.begin);
+  }
   std::string_view code = source.bytes;
   auto comments = blockComments(code, tokens);
   std::string expected, out;

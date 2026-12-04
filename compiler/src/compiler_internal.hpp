@@ -214,6 +214,7 @@ struct Local {
   bool relocatedDeferLoan = false;
   bool staticGeneratorView = false;
   Value *patternSubject = nullptr;
+  bool borrowedParameter = false;
 };
 struct Loop {
   BasicBlock *leave, *next;

@@ -1837,6 +1837,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected) {
     body.indexLocal(id, param.span);
     parameterLocals.push_back(id);
     if (p.hasReference(signature[i])) body.locals[id].origin.root = id;
+    body.locals[id].borrowedParameter = signature[i]->kind == Kind::Reference;
     body.locals[id].origin.checkedView = p.scopedViewInput(signature[i]);
   }
   auto source = result ? p.functionBorrow(signature, result, expected ? expected->count : 0, n->span) : 0;

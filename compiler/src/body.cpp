@@ -1611,6 +1611,7 @@ void Body::build(FunctionEntry &entry) {
       auto id = bind(param.name, t, true, arg, param.span);
       indexLocal(id, param.span);
       if (p.hasReference(t)) locals[id].origin.root = id;
+      locals[id].borrowedParameter = t->kind == Kind::Reference;
       locals[id].origin.checkedView = p.scopedViewInput(t);
       if (borrowArgument == static_cast<int>(index) - 1) returnRoot = id;
       debugLocal(id, param.span, runtime);
@@ -1981,15 +1982,16 @@ ValueAt Body::loop(const Ast &n) {
                             "or a checked readonly slice", "E230");
         const auto &binding = locals[array.local];
         if (binding.reference) {
-          // A checked alias is eligible only when the checker can identify
-          // the exact whole local array slot, not just a type-compatible
-          // parameter, projection, or unproven address.
+          // Require a whole array slot, established by owned local storage
+          // or by the caller's checked reference argument.
           const auto &origin = array.origin;
           if (origin.root < 0 || origin.raw || origin.alternatives || origin.captures ||
-              !origin.canProjectFields || !origin.fields.empty() ||
-              locals[origin.root].reference || locals[origin.root].refCapture ||
-              locals[origin.root].type != array.type || locals[origin.root].slot != array.address)
-            fail(range->span, "reference iteration through an alias requires a proven owned local fixed array", "E230");
+              !origin.canProjectFields || !origin.fields.empty())
+            fail(range->span, "reference iteration requires a proven whole fixed array", "E230");
+          const auto &storage = locals[origin.root];
+          if ((!storage.borrowedParameter && (storage.reference || storage.refCapture)) ||
+              storage.type != array.type || storage.slot != array.address)
+            fail(range->span, "reference iteration requires a proven whole fixed array", "E230");
           iterationSource = origin;
         } else {
           if (binding.refCapture || binding.slot != array.address)

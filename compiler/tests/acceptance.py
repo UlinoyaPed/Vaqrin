@@ -3548,8 +3548,6 @@ func main() !void {
         """, "8\n8\n5\n")
 
         cases = {
-            "parameter": ("func check(values: mut [2]i32) void { for ref mut item in values {} }",
-                          "requires a proven owned local fixed array"),
             "readonly": ("func check() void { var values = [2]i32{1, 2}; "
                          "ref alias = values; for ref mut item in alias {} }", "read-only array"),
             "alias_access": ("func check() void { var values = [2]i32{1, 2}; "
@@ -3566,6 +3564,43 @@ func main() !void {
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_reference_iteration_borrows_fixed_array_parameters(self):
+        self.hosted("""
+            func sum(values: in [3]i32) i32 {
+                var total = 0;
+                for ref item in values { total += item; }
+                total
+            }
+            func increment(values: mut [3]i32) void {
+                ref mut alias = values;
+                for ref mut item in alias { item++; }
+            }
+            func main() !void {
+                var values = [3]i32{10, 20, 30};
+                io.println(sum(values))!;
+                increment(values);
+                var bump: func(mut [3]i32) void = (items: mut [3]i32) void => {
+                    for ref mut item in items { item += 2; }
+                };
+                bump(values);
+                io.println(sum(values))!;
+            }
+        """, "60\n69\n")
+
+        cases = {
+            "read_only": ("values: in [2]i32", "for ref mut item in values {}", "read-only array"),
+            "overlap": ("values: mut [2]i32", "for ref mut item in values { values[0]++; }",
+                        "conflicts with active borrow"),
+            "escape": ("values: mut [2]i32",
+                       "for ref item in values { return ref item; }\nreturn ref values[0];",
+                       "returned reference must borrow from its declared source"),
+        }
+        for name, (parameter, body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                result = "ref i32 from values" if name == "escape" else "void"
+                source = self.source(name + ".vqr", f"func check({parameter}) {result} {{ {body} }}")
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
     def test_v020_iteration_requires_explicit_reference_binding(self):

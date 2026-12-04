@@ -36,6 +36,8 @@ build/host/vaqc build -O2 -g examples/hello.vqr -o build/hello
 
 `vaqc run file.vqr` 在临时目录构建宿主可执行文件。程序继承终端输入和输出，退出时返回程序的退出码并清理临时产物。用 `--` 分隔传给程序的参数。
 
+用 `vaqc check --audit-borrows FILE` 可检查活动借用的保守冲突。审计可能报告合法别名，也无法验证所有引用的生命周期。普通语义检查允许 `in` 和 `mut` 访问路径重叠，并继续检查访问权限、初始化及可确定的来源违例。
+
 v0.2.0 迁移期间，可对 `check`、`build` 和 `run` 启用 `--strict-raw-pointers`。读取或写入裸指针目标需要 `unsafe { *p }`，访问字段或调用方法需要 `unsafe { (*p).member }` 或 `unsafe { (*p).method() }`。检查也覆盖本次编译的标准包代码和泛型实例。默认模式保留旧式访问供尚未迁移的代码使用。
 
 `check --syntax-only` 逐个检查源文件的语法，单个文件出错后继续检查其他文件。加上

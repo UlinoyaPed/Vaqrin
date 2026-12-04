@@ -181,7 +181,7 @@ Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
 
 void Body::checkAccess(ValueAt v, bool write, Span span) {
   // Payload loans protect referents, not the carrier's own bytes.
-  // Whole local reads must also respect an active loan on its own slot.
+  // Check the carrier's own slot independently of its referents.
   if (v.local >= 0 && (v.type->kind == Kind::Tuple || v.type->scopedBorrow) &&
       p.hasReference(v.type) &&
       !locals[v.local].reference && v.address == locals[v.local].slot && v.origin.root != v.local)
@@ -227,6 +227,7 @@ void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int c
   }
   if (locals[root].deferOuter >= 0)
     deferredCaptureWrites[locals[root].deferOuter] |= write;
+  if (!p.options.auditBorrows) return;
   for (const auto &scope : scopes)
     for (int id : scope) {
       const auto &loan = locals[id];

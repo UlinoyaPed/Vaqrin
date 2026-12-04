@@ -125,7 +125,8 @@ class ContainerAcceptance(CompilerCase):
                     func unchecked(view: []const i32) void {}
                     func conflict(view: in []const i32, owner: mut coll.Vec<i32>) void {}
                 """ + body + "var owner = coll.Vec<i32>(); " + code + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_container_append_requires_exclusive_source_storage(self):
@@ -162,7 +163,7 @@ class ContainerAcceptance(CompilerCase):
                         both.append(both)!;
                     }}
                 """)
-                result = self.process(VAQC, "check", source, good=False)
+                result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
                 self.assertIn(b"active borrow", result.stderr)
 
     def test_optional_storage_checked_ownership_and_raw_admission(self):
@@ -205,7 +206,8 @@ class ContainerAcceptance(CompilerCase):
                         var slot: ?Owned = null;
                         var value = Owned(21);
                 """ + operation + "\n}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", entry, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, entry, good=False).stderr)
 
     def test_checked_replacement_copies_or_consumes_and_returns_previous_owner(self):
         definitions = """
@@ -268,7 +270,8 @@ class ContainerAcceptance(CompilerCase):
                         var owner = Owned(3);
                         var incoming = Owned(4);
                 """ + body + "\n}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", entry, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, entry, good=False).stderr)
 
     def test_manual_storage_ownership_modes(self):
         definitions = """

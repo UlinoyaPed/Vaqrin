@@ -1668,7 +1668,8 @@ class StandardLibraryAcceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + f"func main() void {{ {body} }}")
-                failure = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                failure = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), failure.stderr)
 
     def test_spawn_child_pipes_and_file_redirection(self):
@@ -1751,7 +1752,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var moved = move(child);
             }
         """)
-        result = self.process(VAQC, "check", source, good=False)
+        result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
         self.assertIn(b"active borrow", result.stderr)
 
     def test_network_addresses_and_loopback(self):
@@ -1912,7 +1913,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     import (io, linalg)
                     func main() !void {
                 """ + program + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
                 self.assertIn(b"error[E230]: access conflicts with active borrow", result.stderr)
 
     def test_linalg_readonly_slices_track_the_matrix_and_vector(self):
@@ -1957,7 +1958,8 @@ class StandardLibraryAcceptance(CompilerCase):
                         var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                         var vector = linalg.Vector<f64>.zeros(2)!;
                 """ + code + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_linalg_nullable_row_keeps_owner(self):
@@ -2003,7 +2005,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     func main() !void {
                         var m = linalg.Matrix<f64>.zeros(2, 2)!;
                 """ + code + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_checked_optional_view_joins_and_propagates(self):
@@ -2412,7 +2415,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     import (io, json)
                     func main() !void {
                 """ + program + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic, result.stderr)
 
     def test_json_value_insert_and_serde_transfer_ownership(self):
@@ -2723,7 +2727,8 @@ class StandardLibraryAcceptance(CompilerCase):
                         var table = toml.Document();
                         table.insertUnique("item", toml.Value.Integer(1))!;
                 """ + statement + "}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if b"active borrow" in expected else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(expected, result.stderr)
 
     def test_toml_dom_mutation_takes_value_ownership(self):

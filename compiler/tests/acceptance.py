@@ -220,12 +220,60 @@ class Acceptance(CompilerCase):
                 self.process(VAQC, "build", optimization, "-g", source, "-o", "modes")
                 self.assertEqual(self.process("./modes").stdout, b"11\n10\n11\n11\n42\n13\n14\n")
 
+    def test_v020_mut_and_in_are_access_path_permissions(self):
+        source = self.source("aliases.vqr", """
+            package main;
+            import (io);
+
+            func edit(a: mut i32, b: mut i32) i32 {
+                a += 2;
+                b *= 3;
+                a + b
+            }
+            func observe(a: in i32, b: mut i32) i32 {
+                var before = a;
+                b++;
+                a - before
+            }
+            class Counter {
+                pub var value: i32;
+                pub func init() : value(0) {}
+                pub func update(other: mut i32) void { value++; other++; }
+            }
+            func main() !void {
+                var n = 1;
+                io.println(edit(n, n))!;
+                var editAgain: func(mut i32, mut i32) i32 = edit;
+                ref mut first = n;
+                ref mut second = n;
+                ref reader = n;
+                io.println(editAgain(first, second))!;
+                io.println(observe(reader, first))!;
+                io.println(second)!;
+                var counter = Counter();
+                counter.update(counter.value);
+                io.println(counter.value)!;
+            }
+        """)
+        self.process(VAQC, "check", source)
+        audit = self.process(VAQC, "check", "--audit-borrows", source, good=False)
+        self.assertIn(b"access conflicts with active borrow", audit.stderr)
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.process(VAQC, "build", optimization, source, "-o", "aliases")
+                self.assertEqual(self.process("./aliases").stdout, b"18\n66\n1\n34\n2\n")
+        self.process(VAQC, "build", "-O0", "--emit=llvm-ir", source, "-o", "aliases.ll")
+        ir = (self.root / "aliases.ll").read_text()
+        for function in ("edit", "observe", "update"):
+            with self.subTest(function=function):
+                signature = next(line for line in ir.splitlines()
+                                 if line.startswith("define ") and f".{function}" in line)
+                self.assertNotIn("noalias", signature)
+
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''
             func read(n: in i32) i32 { n }
             func edit(n: mut i32) void { n++; }
-            func mixed(a: in i32, b: mut i32) void { b += a; }
-            func same(a: mut i32, b: mut i32) void { a++; b++; }
             func identity(n: in i32) ref i32 { n }
             func take(box: move ^i32) void {}
         '''
@@ -236,12 +284,11 @@ class Acceptance(CompilerCase):
             "implicit_pointer": ("var n = 1; var p = raw n; read(p);", "no accessible overload"),
             "raw_access": ("var n = 1; var p = raw n; edit(*p);", "requires unsafe"),
             "implicit_box": ("var b = new i32(1)!; edit(b);", "no accessible overload"),
-            "read_and_write": ("var n = 1; mixed(n, n);", "active borrow"),
-            "two_writes": ("var n = 1; same(n, n);", "active borrow"),
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
-            "live_box_borrow": ("var b = new i32(1)!; var r = ref *b; b.intoInner();", "active borrow"),
+            "moved_box_borrow": ("var b = new i32(1)!; var r = ref *b; b.intoInner(); read(r);",
+                                 "borrowed owner is no longer initialized"),
             "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
             "exclusive_pattern": ("const n = some(1); if let some(ref mut r) = n {}", "writable storage"),
             "temporary_pattern_escape": ("""
@@ -1027,7 +1074,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", "func run() !void { " + body + " }")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic, result.stderr, result.stderr.decode())
 
     def test_v020_deferred_calls_capture_and_unwind(self):
@@ -1154,7 +1202,8 @@ class Acceptance(CompilerCase):
         for name, (body, message) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", prefix + "func main() !void { " + body + " }")
-                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in message else ()
+                self.assertIn(message.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_defer_raw_access_requires_explicit_unsafe(self):
         prelude = '''
@@ -1316,7 +1365,8 @@ class Acceptance(CompilerCase):
         for name, (body, message) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", prefix + "func main() !void { " + body + " }")
-                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in message else ()
+                self.assertIn(message.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_deferred_closures_keep_their_environment(self):
         program = """
@@ -1362,7 +1412,7 @@ class Acceptance(CompilerCase):
                 var moved = move(callback);
             }
         """)
-        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", invalid, good=False).stderr)
+        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
         invalid = self.source("mutable_callback_capture.vqr", """
             func main() void {
                 var number = 1;
@@ -1371,7 +1421,7 @@ class Acceptance(CompilerCase):
                 callback();
             }
         """)
-        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", invalid, good=False).stderr)
+        self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
 
     def test_v020_defer_checked_reference_captures(self):
         program = """
@@ -1431,7 +1481,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + "func main() void { " + body + " }")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_closure_environment_mutation_preserves_shared_referents(self):
         self.hosted("""
@@ -1473,7 +1524,7 @@ class Acceptance(CompilerCase):
                 update();
             }
         """)
-        self.assertIn(b"active borrow of 'update'", self.process(VAQC, "check", invalid, good=False).stderr)
+        self.assertIn(b"active borrow of 'update'", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
 
     def test_v020_return_borrow_sources_require_actual_borrow_modes(self):
         self.hosted("""
@@ -1541,7 +1592,7 @@ class Acceptance(CompilerCase):
         }.items():
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", prelude + "func f() void { " + body + " }")
-                self.assertIn(b"active borrow", self.process(VAQC, "check", source, good=False).stderr)
+                self.assertIn(b"active borrow", self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr)
 
     def test_v020_read_fields_after_indexing_and_joining_borrows(self):
         self.hosted("""
@@ -1642,7 +1693,7 @@ class Acceptance(CompilerCase):
         for name, body in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", prelude + "func main() !void { " + body + " }")
-                self.assertIn(b"active borrow", self.process(VAQC, "check", source, good=False).stderr)
+                self.assertIn(b"active borrow", self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr)
 
     def test_v020_checked_readonly_view_contracts(self):
         source = self.source("views.vqr", """
@@ -1704,7 +1755,8 @@ class Acceptance(CompilerCase):
         ):
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + "func f() !void {" + body + "}")
-                error = self.process(VAQC, "check", source, good=False).stderr
+                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
+                error = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(diagnostic, error)
         self.hosted(prelude + """
             func main() !void {
@@ -1730,7 +1782,7 @@ class Acceptance(CompilerCase):
                         reader.discard(1)!;
                     }}
                 """)
-                error = self.process(VAQC, "check", source, good=False).stderr
+                error = self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr
                 self.assertIn(b"active borrow", error)
         self.hosted("""
             import (bufio, bytes)
@@ -1786,7 +1838,8 @@ class Acceptance(CompilerCase):
         )):
             with self.subTest(code=code):
                 source = self.source(f"self-negative/{index}.vqr", prelude + "func main() void {" + code + "}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_checked_slice_element_references(self):
         prelude = """
@@ -1833,7 +1886,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_checked_slice_reference_iteration(self):
@@ -1891,7 +1945,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_checked_view_rejects_unproven_origins_and_escapes(self):
@@ -1942,7 +1997,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_checked_optional_text_view_contracts(self):
         prelude = """
@@ -2005,7 +2061,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_readonly_view_reborrows_mut_parameter(self):
@@ -2049,7 +2106,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + body)
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_result_view_contracts(self):
         prelude = """
@@ -2109,7 +2167,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + body)
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_checked_view_consumers_are_scoped(self):
         self.hosted("""
@@ -2147,7 +2206,8 @@ class Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_run_single_file(self):
         source = self.source("test run.vqr", '''
@@ -3666,7 +3726,8 @@ func main() !void {
                     }}
                     func f() void {{ values := [_]i32{{1, 2}}; {code} }}
                 """)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_reference_iteration_reborrows_owned_array_alias(self):
@@ -3712,7 +3773,8 @@ func main() !void {
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", body)
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_reference_iteration_borrows_fixed_array_parameters(self):
         self.hosted("""
@@ -3749,7 +3811,8 @@ func main() !void {
             with self.subTest(name=name):
                 result = "ref i32 from values" if name == "escape" else "void"
                 source = self.source(name + ".vqr", f"func check({parameter}) {result} {{ {body} }}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_v020_iteration_requires_explicit_reference_binding(self):
         for header in ("for &item in items", "for index, &item in enumerate(items)",
@@ -3853,7 +3916,8 @@ func main() !void {
              "access conflicts with active borrow"),
         ):
             source = self.source("bad-borrow.vqr", f"func f() !i32 {{ {body} }}")
-            result = self.process(VAQC, "check", source, good=False)
+            audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+            result = self.process(VAQC, "check", *audit, source, good=False)
             self.assertIn(diagnostic.encode(), result.stderr)
 
         self.hosted("""
@@ -3973,7 +4037,8 @@ func main() !void {
         ):
             with self.subTest(source=code):
                 f = self.source("test.vqr", code)
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", f, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, f, good=False).stderr)
 
     def test_borrowing_and_control_flow(self):
         self.hosted("""
@@ -4189,7 +4254,7 @@ func main() !void {
                     view
                 }}
             """)
-            error = self.process(VAQC, "check", source, good=False)
+            error = self.process(VAQC, "check", "--audit-borrows", source, good=False)
             self.assertIn(b"access conflicts with active borrow", error.stderr)
 
     def test_scoped_borrow_fields(self):
@@ -4366,7 +4431,8 @@ func main() !void {
                         var callback = [ref mut state]() void => { state++; };
                 """ + statement + "\n}"
                 source = self.source(name + "/main.vqr", code)
-                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                audit = ("--audit-borrows",) if "active borrow" in expected else ()
+                diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(expected.encode(), diagnostic)
         for name, source_code, expected in (
             ("forward_as_value", """
@@ -4419,7 +4485,8 @@ func main() !void {
         ):
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", source_code)
-                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                audit = ("--audit-borrows",) if "active borrow" in expected else ()
+                diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(expected.encode(), diagnostic)
 
     def test_scoped_closure_captures_pin_referents(self):
@@ -4579,7 +4646,8 @@ func main() !void {
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", "func f() void { " + body + " }")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_readonly_reference_arrays_index_and_iterate(self):
         self.hosted(r"""
@@ -4862,7 +4930,8 @@ func main() !void {
         ]:
             with self.subTest(code=code):
                 bad = self.source("bad-reference.vqr", "import (coll)\n" + code)
-                self.assertIn(diagnostic, self.process(VAQC, "check", bad, good=False).stderr.decode())
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic, self.process(VAQC, "check", *audit, bad, good=False).stderr.decode())
 
     def test_unchecked_storage_replacement_apis_removed(self):
         for package in ("core", "mem"):
@@ -5092,7 +5161,8 @@ func main() !void {
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", setup + "func main() void { var slot: ?i32 = null; "
                                      + statement + " }")
-                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                audit = ("--audit-borrows",) if b"active borrow" in reason else ()
+                diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(reason, diagnostic, diagnostic.decode())
 
         source = self.source("escape/main.vqr", setup + """
@@ -7798,7 +7868,7 @@ func main() !void {
                     func main() !void {
                         tx, rx := channel.bounded<i32>(2)!;
                 """ + body + "}\n")
-                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                diagnostic = self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr
                 self.assertIn(b"E230", diagnostic, diagnostic.decode())
                 self.assertIn(b"access conflicts with active borrow", diagnostic, diagnostic.decode())
 

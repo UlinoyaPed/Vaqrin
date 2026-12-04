@@ -83,6 +83,7 @@ struct Options {
   EditorHints *editorHints = nullptr;
   CompileTimings *compileTimings = nullptr;
   bool auditGenericCopy = false;
+  bool auditBorrows = false;
   bool strictRawPointers = false;
 };
 

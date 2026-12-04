@@ -620,7 +620,8 @@ class Generators(CompilerCase):
         for name, (code, message) in cases.items():
             with self.subTest(case=name):
                 src = self.source(name + ".vqr", code)
-                diagnostic = self.process(VAQC, "check", src, good=False).stderr.decode()
+                audit = ("--audit-borrows",) if "active borrow" in message else ()
+                diagnostic = self.process(VAQC, "check", *audit, src, good=False).stderr.decode()
                 self.assertIn(message, diagnostic)
 
     def test_syntax_cache_formatter_and_ast(self):

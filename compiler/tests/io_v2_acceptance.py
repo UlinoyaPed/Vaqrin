@@ -37,7 +37,8 @@ class IoV2Acceptance(CompilerCase):
         for name, (body, diagnostic) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", prelude + body)
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
     def test_copy_uses_open_file_identity_and_reports_failures(self):
         original = self.root / "source"
@@ -303,7 +304,8 @@ class IoV2Acceptance(CompilerCase):
                         io.writeAll(raw writer, "payload".asBytes(), """ + argument + """)!;
                     }
                 """)
-                result = self.process(VAQC, "check", source, good=False)
+                audit = ("--audit-borrows",) if b"active borrow" in expected else ()
+                result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(expected, result.stderr)
 
     def test_copy_resumes_its_pending_scratch(self):

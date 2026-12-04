@@ -1530,9 +1530,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   std::vector<int> deferredLoans;
   int receiverReservation = -1;
   enter();
-  if (receiver && !defer) {
-    // The receiver has already been evaluated. Keep its storage alive while
-    // arguments are evaluated, but allow nested reads until the call starts.
+  if (receiver && !defer && p.options.auditBorrows) {
+    // In the optional audit, reserve the evaluated receiver while arguments
+    // are evaluated. Reads are allowed until the receiver access begins.
     auto loan = *receiver;
     if (scopedReceiver && !locals[loan.local].reference) loan.origin = {loan.local};
     else if (loan.origin.root < 0) loan.origin.root = loan.local;
@@ -1544,9 +1544,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
   }
   if (defer && receiver) {
-    // An argument could replace a Box (or another owning receiver) after
-    // evaluating its address. Reserve the receiver before evaluating arguments,
-    // and give the loan the defer scope only after registration succeeds.
+    // Give the loan the defer scope only after registration succeeds. The
+    // audit also checks for interfering accesses while evaluating arguments.
     auto loan = borrow(*receiver, p.reference(receiver->type, d.readOnly), n->span, false);
     validateDeferredBorrow(loan, n->span, defer->scope);
     deferredLoans.push_back(pinBorrow(loan, n->span, scopes.size() - 1));
@@ -1586,8 +1585,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
   }
   if (receiver) {
-    // Activate the real receiver access. Any loans held by the arguments
-    // still participate in this check; only our own reservation is released.
+    // Recheck initialization after evaluating arguments. The audit still
+    // considers loans held by the arguments after releasing the reservation.
     if (receiverReservation >= 0) initialized[receiverReservation] = false;
     if (!defer) checkAccess(*receiver, !d.readOnly, n->span);
     if (!d.readOnly) invalidateOwnedAddresses(*receiver);

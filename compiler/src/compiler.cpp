@@ -119,6 +119,8 @@ Type *Program::reference(Type *t, bool readOnly, ParameterMode mode) {
   auto *ref = add(Kind::Reference, pointer(t, readOnly)->ir, key, {t});
   ref->readOnly = readOnly;
   ref->parameterMode = mode;
+  ref->scopedCallableLoan = t->kind == Kind::Closure && t->scopedBorrow &&
+                           (mode == ParameterMode::Mut || (mode == ParameterMode::In && !copyable(t)));
   return ref;
 }
 

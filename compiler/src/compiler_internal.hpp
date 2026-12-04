@@ -114,6 +114,7 @@ struct Type {
   ParameterMode callableReceiver = ParameterMode::In;
   std::vector<Ast> patterns;
   ParameterMode parameterMode = ParameterMode::Value;
+  bool scopedCallableLoan = false;
   std::vector<unsigned> moveParameters;
   FunctionEntry *generatorFactory = nullptr;
   Function *generatorResume = nullptr;
@@ -122,9 +123,7 @@ struct Type {
 
 // A scoped callable loan permits immediate invocation of the entire environment.
 inline bool scopedCallableInput(const Type *type) {
-  return type && type->kind == Kind::Reference &&
-         (type->parameterMode == ParameterMode::In || type->parameterMode == ParameterMode::Mut) &&
-         type->parts[0]->kind == Kind::Closure && type->parts[0]->scopedBorrow;
+  return type && type->scopedCallableLoan;
 }
 
 struct CapturedLoan {
@@ -362,6 +361,8 @@ private:
   void validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, bool closureEnvironment = false);
   void retainDeferredLocal(int index, std::size_t scope);
   void requireInit(ValueAt v, Span span);
+  bool requireLiveRoot(int root, bool raw, Span span);
+  void recheckCallBorrow(const Borrow &origin, Span span);
   void checkAccess(ValueAt v, bool write, Span span);
   bool hasReceiverReservation(const ValueAt &v) const;
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);

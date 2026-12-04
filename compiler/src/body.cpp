@@ -217,14 +217,26 @@ bool Body::hasReceiverReservation(const ValueAt &v) const {
   return false;
 }
 
-void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier) {
+bool Body::requireLiveRoot(int root, bool raw, Span span) {
   const auto scope = locals[root].scope;
   const bool inScope = scope < scopes.size() && std::ranges::find(scopes[scope], root) != scopes[scope].end();
   if (!initialized[root] || !inScope) {
-    if (origin.raw) return;
+    if (raw) return false;
     if (!inScope) fail(span, "reference would outlive its owner", "E230");
     fail(span, "borrowed owner is no longer initialized", "E230");
   }
+  return true;
+}
+
+void Body::recheckCallBorrow(const Borrow &origin, Span span) {
+  // Later arguments can move the owner of an already evaluated argument.
+  // Recheck a known owner at the call boundary without reserving any alias.
+  if (origin.root >= 0 && !origin.raw && !origin.alternatives && !origin.captures)
+    requireLiveRoot(origin.root, false, span);
+}
+
+void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier) {
+  if (!requireLiveRoot(root, origin.raw, span)) return;
   if (locals[root].deferOuter >= 0)
     deferredCaptureWrites[locals[root].deferOuter] |= write;
   if (write && locals[root].lambdaCapture && closure->callableReceiver == ParameterMode::In)

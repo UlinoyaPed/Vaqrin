@@ -2450,11 +2450,33 @@ class Acceptance(CompilerCase):
             result = self.process(VAQC, "check", source, good=False)
             self.assertIn(b"error[E100]: invalid UTF-8", result.stderr)
 
+    def test_v020_call_rechecks_known_borrow_sources_after_arguments(self):
+        for callee in ("read", "indirect"):
+            with self.subTest(callee=callee):
+                source = self.source(f"{callee}.vqr", f"""
+                    func read(value: in i32, unused: i32) i32 {{ value }}
+                    func take(owner: move ^i32) i32 {{ owner.intoInner() }}
+                    func check() !i32 {{
+                        var owner = new i32(1)!;
+                        var indirect: func(in i32, i32) i32 = read;
+                        {callee}(*owner, take(move(owner)))
+                    }}
+                """)
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"borrowed owner is no longer initialized", diagnostic)
+
     def test_persistent_standard_library_syntax_cache(self):
         source = self.source("run.vqr", "import (fixture)\nfunc main() i32 { fixture.value() }\n")
         package = self.source("stdlib/fixture/module.vqr",
                               "package fixture\n" + " // cached source\n" * 2200 +
-                              "pub func value() i32 { 19 }\n")
+                              """
+                              func apply<F: mut func() i32>(callback: mut F) i32 { callback() }
+                              pub func value() i32 {
+                                  var count = 0;
+                                  var callback = [count]() i32 => { count++; 19 };
+                                  apply(callback)
+                              }
+                              """)
         cache = self.root / "syntax"
         with patch.dict(os.environ, VAQRIN_AST_CACHE=str(cache),
                         VAQRIN_STDLIB_DIR=str(package.parents[1]),
@@ -2472,7 +2494,7 @@ class Acceptance(CompilerCase):
             self.assertEqual(self.process("./after-corruption", good=False).returncode, 19)
             self.assertGreater(entry.stat().st_size, 64)
 
-            package.write_text(package.read_text().replace("{ 19 }", "{ 27 }"), encoding="utf-8")
+            package.write_text(package.read_text().replace("count++; 19", "count++; 27"), encoding="utf-8")
             self.process(VAQC, source, "-o", "after-edit")
             self.assertEqual(self.process("./after-edit", good=False).returncode, 27)
             self.assertEqual(len(list(cache.glob("*.ast"))), 2)
@@ -4318,7 +4340,8 @@ func main() !void {
             ("comptime const n = some(2)?;", "error[E220]"),
             ("func read(x: in i32) ?ref i32 { x } "
              "func leak() ?i32 { var view = read(5)?; view }", "temporary"),
-            ("import (opt) func f(v: ?i32, wrong: func() i32) !i32 { opt.okOrElse(v, wrong) }", "expected 'ErrorId'"),
+            ("import (opt) func f(v: ?i32, wrong: func() i32) !i32 { opt.okOrElse(v, wrong) }",
+             "no accessible overload matches the argument types and receiver"),
         ]:
             with self.subTest(code=code):
                 source = self.source("invalid.vqr", code)

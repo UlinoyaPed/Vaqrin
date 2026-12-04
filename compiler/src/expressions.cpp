@@ -1562,6 +1562,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     values.push_back(address);
   }
   std::vector<int> transfers;
+  SmallVector<int, 4> borrowedArguments;
   bool temporaryBorrow = receiver && receiver->temporaryBorrow;
   std::vector<int> deferredLoans;
   int receiverReservation = -1;
@@ -1612,7 +1613,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       if (write) invalidateOwnedAddresses(value);
       auto loan = bind(" <loan " + std::to_string(i) + ">", t, false, raw, n->span);
       locals[loan].origin = value.origin;
-      if (defer && value.hasBorrowPayload()) deferredLoans.push_back(loan);
+      if (value.hasBorrowPayload()) {
+        if (defer) deferredLoans.push_back(loan);
+        borrowedArguments.push_back(loan);
+      }
     }
     values.push_back(raw);
     if (p.drops(t)) {
@@ -1627,6 +1631,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!defer) checkAccess(*receiver, !d.readOnly, n->span);
     if (!d.readOnly) invalidateOwnedAddresses(*receiver);
   }
+  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
   for (auto i : transfers)
     setAlive(i, false);
   if (entry) p.lower(*entry, evaluating);
@@ -2403,6 +2408,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   std::vector<Value *> values;
   std::vector<llvm::Type *> irTypes;
   std::vector<int> drops, deferredLoans;
+  SmallVector<int, 4> borrowedArguments;
   int deferredEnvironment = -1;
   enter();
   if (closureCall) {
@@ -2466,13 +2472,21 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       if (write) invalidateOwnedAddresses(v);
       auto loan = bind(" <loan " + std::to_string(i) + ">", parts[i], false, value, n->span);
       locals[loan].origin = v.origin;
-      if (defer && v.hasBorrowPayload()) deferredLoans.push_back(loan);
+      if (v.hasBorrowPayload()) {
+        if (defer) deferredLoans.push_back(loan);
+        borrowedArguments.push_back(loan);
+      }
     }
     if (p.drops(v.type))
       drops.push_back(bind(" <argument " + std::to_string(i) + ">", v.type, true, value, n->span));
     values.push_back(value);
     irTypes.push_back(p.storage(parts[i]));
   }
+  if (closureCall) {
+    requireInit(target, callee->span);
+    recheckCallBorrow(target.origin, callee->span);
+  }
+  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
   for (auto i : drops)
     setAlive(i, false);
   auto *ret = parts.back();

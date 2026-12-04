@@ -2463,7 +2463,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     fail(n->span, "expression is not callable");
   if (target.type->cAbi && !unsafeDepth)
     fail(n->span, "external function pointer call requires unsafe", "E240");
-  if (closureCall && target.type->callableReceiver == ParameterMode::Move && target.borrowed)
+  if (closureCall && target.type->callableReceiver == ParameterMode::Move && callee->kind != NodeKind::Move)
     fail(n->span, "this closure must be consumed with move", "E230");
   Value *address = closureCall ? target.type->callEntry : read(target, n->span);
   auto &parts = closureCall ? target.type->callable : target.type->parts;

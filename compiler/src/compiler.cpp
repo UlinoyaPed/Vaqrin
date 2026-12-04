@@ -2272,6 +2272,19 @@ void checkCallableBody(const Decl &decl) {
             if (signature->callableReceiver == ParameterMode::Mut && passing == ParameterMode::In)
               fail(node->span, "a mutable callable requires a writable receiver", "E230");
           }
+          for (std::size_t i = 0; i < signature->children.size(); ++i) {
+            const auto &argument = node->children[i + 1];
+            const auto mode = parameterMode(signature->children[i]);
+            if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
+              fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
+            if (argument->kind != NodeKind::Name || shadowed.contains(argument->text)) continue;
+            auto input = std::ranges::find(decl.params, argument->text, &Parameter::name);
+            if (input == decl.params.end()) continue;
+            if (mode == ParameterMode::Mut && parameterMode(input->type) == ParameterMode::In)
+              fail(argument->span, "a mutable callable parameter requires a writable argument", "E230");
+            if (mode == ParameterMode::Move)
+              fail(argument->span, "a callable move parameter requires an explicit move of a named argument", "E230");
+          }
         }
       }
     }

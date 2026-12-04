@@ -148,8 +148,9 @@ Borrow Body::captureBorrow(std::vector<CapturedLoan> loans, int carrier) {
 
 Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
   if (left == right) return left;
-  if (left.root < 0 || right.root < 0 || left.raw || right.raw || !p.copyable(type))
-    fail(span, "reference alternatives must have compatible read-only borrow sources", "E230");
+  if (left.root < 0 || right.root < 0 || left.raw || right.raw ||
+      (type->kind != Kind::Reference && !p.copyable(type)))
+    fail(span, "reference alternatives must have compatible borrow sources", "E230");
   if (left.captures || right.captures) {
     std::vector<CapturedLoan> loans;
     appendCapturePaths(loans, left, false);

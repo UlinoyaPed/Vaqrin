@@ -371,6 +371,15 @@ class Acceptance(CompilerCase):
             "incorrect_arity": ("""
                 func bad<F: func(i32) void>(f: in F) void { f(); }
             """, "argument count does not match the callable constraint"),
+            "read_only_callback_argument": ("""
+                func bad<F: func(mut i32) void>(f: in F, value: in i32) void { f(value); }
+            """, "a mutable callable parameter requires a writable argument"),
+            "move_into_callback_borrow": ("""
+                func bad<F: func(in i32) void>(f: in F, value: i32) void { f(move(value)); }
+            """, "a callable borrow parameter does not consume its argument"),
+            "implicit_move_callback_argument": ("""
+                func bad<F: func(move ^i32) void>(f: in F, owner: move ^i32) void { f(owner); }
+            """, "a callable move parameter requires an explicit move"),
             "copyable_consume": ("""
                 func apply<F: move func() void>(f: in F) void {}
                 func callback() void {}
@@ -466,6 +475,56 @@ class Acceptance(CompilerCase):
             func bad() void { var captured = 0; choose([captured](value) => value); }
         """)
         self.assertIn(b"ambiguous overload for capturing lambda", self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_mutable_reference_joins_keep_permissions_and_sources(self):
+        program = """
+            class Inner {
+                pub var value: i32;
+            }
+            class Pair {
+                pub var left: Inner;
+                pub var right: Inner;
+            }
+            func edit(flag: bool) i32 {
+                var a = 7;
+                var b = 8;
+                var picked: ref mut i32 = if flag { ref mut a } else { ref mut b };
+                picked++;
+                a * 10 + b
+            }
+            func project(flag: bool) i32 {
+                var pair = Pair{left: Inner{value: 7}, right: Inner{value: 8}};
+                var picked: ref mut Inner = if flag { ref mut pair.left } else { ref mut pair.right };
+                picked.value++;
+                pair.left.value * 10 + pair.right.value
+            }
+            func main() !void {
+                io.println(edit(true))!;
+                io.println(edit(false))!;
+                io.println(project(true))!;
+                io.println(project(false))!;
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "88\n79\n88\n79\n", optimization)
+        cases = (
+            ("permission", """
+                func bad(flag: bool, a: mut i32, b: in i32) void {
+                    var picked: ref mut i32 = if flag { ref mut a } else { ref mut b };
+                }
+            """, "cannot borrow a read-only object mutably"),
+            ("source", """
+                func bad(flag: bool, a: mut i32) ref mut i32 from a {
+                    var local = 0;
+                    if flag { ref mut a } else { ref mut local }
+                }
+            """, "returned reference must borrow from its declared source"),
+        )
+        for name, code, message in cases:
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", code)
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''

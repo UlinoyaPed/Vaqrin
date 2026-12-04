@@ -172,7 +172,7 @@ bool Program::canAdaptViewInput(Type *from, Type *target) const {
 }
 
 bool Program::viewContractSource(Type *parameter) const {
-  if (parameter->kind != Kind::Reference || parameter->parameterMode != ParameterMode::In) return false;
+  if (!returnBorrowSource(parameter)) return false;
   auto *source = parameter->parts[0];
   return source == textTy || source->kind == Kind::Array || source->kind == Kind::Class;
 }
@@ -213,7 +213,7 @@ std::size_t Program::functionBorrow(ArrayRef<Type *> parameters, Type *result, s
     if (!explicitSource) return 0;
     if (!checkedViewResult(result) || explicitSource > parameters.size() ||
         !viewContractSource(parameters[explicitSource - 1]))
-      fail(span, "checked readonly view requires a named 'in' source with owning storage", "E230");
+      fail(span, "checked readonly view requires a named 'in' or 'mut' source with owning storage", "E230");
     return explicitSource;
   }
   if (explicitSource != 0) {

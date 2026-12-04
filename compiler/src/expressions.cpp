@@ -491,7 +491,7 @@ Value *Body::arrayStorage(ValueAt array, Span span, std::size_t scope) {
   return storage;
 }
 
-ValueAt Body::index(const Ast &n) {
+ValueAt Body::index(const Ast &n, Type *expected) {
   auto v = expression(n->children[0]);
   if (v.type == p.neverTy) return v;
   requireInit(v, n->span);
@@ -595,7 +595,12 @@ ValueAt Body::index(const Ast &n) {
     guard(ir, valid);
     lo = ir.CreateZExtOrTrunc(wide, p.sizeTy->ir);
   }
-  auto *slice = p.slice(element, !writable);
+  // Form a shared view directly from the array place when returning under
+  // a checked contract. An intermediate mutable slice would lose its owner.
+  const bool checkedReadonly = checkedViewReturn && t->kind == Kind::Array &&
+                               expected && expected->kind == Kind::Slice &&
+                               p.readonlyView(expected) && expected->parts[0] == element;
+  auto *slice = p.slice(element, !writable || checkedReadonly);
   auto *out = ir.CreateInsertValue(Constant::getNullValue(slice->ir), offset(lo), 0);
   auto origin = p.readonlyView(slice) ? viewOrigin(v, t->kind == Kind::Array) : Borrow{};
   return trackView({slice, ir.CreateInsertValue(out, ir.CreateSub(hi, lo), 1), nullptr, false, -1,

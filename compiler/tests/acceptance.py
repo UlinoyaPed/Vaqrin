@@ -2008,6 +2008,49 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_v020_readonly_view_reborrows_mut_parameter(self):
+        prelude = """
+            func prepare(owner: mut [2]u8) []const u8 from owner {
+                owner[0]++;
+                owner[:]
+            }
+        """
+        self.hosted(prelude + """
+            func main() !void {
+                var owner = [2]u8{10, 30};
+                {
+                    var first = prepare(owner);
+                    io.println(first[0])!;
+                }
+                var prepareAgain: func(value: mut [2]u8) []const u8 from value = prepare;
+                {
+                    var second = prepareAgain(owner);
+                    io.println(second[0])!;
+                }
+                owner[0] = 100;
+                io.println(owner[0])!;
+            }
+        """, "11\n12\n100\n")
+
+        cases = {
+            "overwrite": ("""func bad() void {
+                var owner = [2]u8{1, 2};
+                var view = prepare(owner);
+                owner[0]++;
+            }""", "access conflicts with active borrow"),
+            "descriptor": ("""func bad(source: mut []u8) []const u8 from source {
+                source
+            }""", "requires a valid borrow source"),
+            "readonly": ("""func bad() void {
+                const owner = [2]u8{1, 2};
+                var view = prepare(owner);
+            }""", "read-only"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", prelude + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_result_view_contracts(self):
         prelude = """
             error Lookup { Missing }

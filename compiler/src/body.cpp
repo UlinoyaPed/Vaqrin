@@ -2430,7 +2430,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     break;
   case NodeKind::Index:
   case NodeKind::Slice:
-    v = index(n);
+    v = index(n, literal);
     break;
   case NodeKind::Unary:
     v = unary(n, literal);

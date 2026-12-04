@@ -384,7 +384,7 @@ private:
   ValueAt name(const Ast &n, bool useScopedCallable = false);
   ValueAt numeric(const Ast &n, Type *expected);
   ValueAt member(const Ast &n);
-  ValueAt index(const Ast &n);
+  ValueAt index(const Ast &n, Type *expected);
   Value *arrayStorage(ValueAt array, Span span, std::size_t scope);
   int pinBorrow(ValueAt value, Span span, std::size_t scope);
   ValueAt unary(const Ast &n, Type *expected);

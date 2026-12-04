@@ -171,7 +171,8 @@ pub class Connection {
         if stream <= 0 { return Http2Error.InvalidArgument; }
         sendHeaders(stream, headers, end)!;
     }
-    pub func sendData(stream: i32, data: []const u8, end: bool) !void {
+    // The native queue copies bytes synchronously before this call returns.
+    pub func sendData(stream: i32, data: in []const u8, end: bool) !void {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         var flag = if end { 1 } else { 0 };

@@ -180,7 +180,7 @@ pub class Server {
         for {
             var queuedWrite = false;
             if !pendingTlsWrite && drainDeadline == null && stop != null && stop.unwrap().requested()! {
-                opt.asMutPtr<CompletionWatch>(raw watched).unwrap().stopWatchingShutdown()!;
+                opt.asMutRef<CompletionWatch>(watched).unwrap().stopWatchingShutdown()!;
                 session.goAway(lastProcessed, 0)!;
                 drainDeadline = some(time.Deadline.after(options.shutdownTimeout)!);
             }
@@ -220,7 +220,7 @@ pub class Server {
                         continue;
                     }
                     if interest != null {
-                        var wake = opt.asMutPtr<CompletionWatch>(raw watched).unwrap();
+                        var wake = opt.asMutRef<CompletionWatch>(watched).unwrap();
                         wake.wait(calls.nextDeadline(idle)) catch (reason) {
                             if reason != io.IoError.DeadlineExceeded { return reason; }
                             if drainDeadline != null && drainDeadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
@@ -425,7 +425,7 @@ func sendResponse(session: *http2.Connection, stream: i32,
     switch response.body {
         some(ref body) => {
             var payload = frameMessage(body.asConstSlice(), limit, compression)!;
-            session.sendData(stream, payload.asConstSlice(), false)!;
+            session.sendData(stream, payload.borrowSlice(), false)!;
         },
         null => {},
     };

@@ -112,7 +112,7 @@ pub class ClientConn {
         requireActive(call)!;
         if call.sentEnd { return RpcError.CallClosed; }
         var encoded = frameMessage(message, limit, call.sendCompression())!;
-        connection.sendData(call.stream, encoded.asConstSlice(), false)!;
+        connection.sendData(call.stream, encoded.borrowSlice(), false)!;
         updateTimeout(call)!;
         connection.flush(raw wire)
     }

@@ -518,7 +518,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
     auto mode = parameterMode(n);
     if (mode == ParameterMode::Move) {
       ensureSized(inner, n->span);
-      if (!movable(inner) || copyable(inner) || hasReference(inner))
+      if (!movable(inner) || copyable(inner) || (hasReference(inner) && inner->kind != Kind::Closure))
         fail(n->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
       return inner;
     }
@@ -963,7 +963,7 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
           t->moveParameters != signature->moveParameters || t->count != signature->count)
         return false;
       if (item->callableReceiver == ParameterMode::Move) {
-        if (copyable(t) || !movable(t) || hasReference(t)) return false;
+        if (copyable(t) || !movable(t)) return false;
       } else if (t->callableReceiver == ParameterMode::Move ||
                  (t->callableReceiver == ParameterMode::Mut && item->callableReceiver == ParameterMode::In)) {
         return false;

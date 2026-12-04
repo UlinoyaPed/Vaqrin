@@ -284,6 +284,10 @@ class Acceptance(CompilerCase):
             func invokeOnce<F: move func() i32>(callback: move F) i32 {
                 move(callback)()
             }
+            func invokeIndirect<F: move func() i32>(callback: move F) i32 {
+                var invoke: func(move F) i32 = (f: move F) i32 => move(f)();
+                invoke(move(callback))
+            }
             func tryOnce<F: move func() !i32>(callback: move F) !i32 { move(callback)() }
             func findOnce<F: move func() ?i32>(callback: move F) ?i32 { move(callback)() }
             error Stop { Failure }
@@ -331,12 +335,26 @@ class Acceptance(CompilerCase):
                     emptyResource.id
                 };
                 io.println(findOnce(move(empty)) ?? 61)!;
+                var held = Ticket(80);
+                var moveWithBorrow = [move(held), ref mut total]() i32 => {
+                    total++;
+                    finish(move(held)) + total
+                };
+                io.println(invokeOnce(move(moveWithBorrow)))!;
+                io.println(total)!;
+                var indirectHeld = Ticket(90);
+                var indirectWithBorrow = [move(indirectHeld), ref mut total]() i32 => {
+                    total++;
+                    finish(move(indirectHeld)) + total
+                };
+                io.println(invokeIndirect(move(indirectWithBorrow)))!;
+                io.println(total)!;
             }
         """
         for optimization in ("-O0", "-O2"):
             with self.subTest(optimization=optimization):
-                self.hosted(program, "6\n11\n7\n10\n10\n13\n26\n20\n21\n30\n40\n70\n50\n51\n60\n61\n10\n",
-                            optimization)
+                self.hosted(program, "6\n11\n7\n10\n10\n13\n26\n20\n21\n30\n40\n70\n50\n51\n60\n61\n"
+                                     "80\n88\n8\n90\n99\n9\n10\n", optimization)
 
     def test_v020_callable_receiver_constraint_rejections(self):
         cases = {
@@ -382,6 +400,14 @@ class Acceptance(CompilerCase):
                     apply(move(callback));
                 }
             """, "not initialized"),
+            "scoped_environment_escape": ("""
+                func bad<F: move func() void>(f: move F, source: in i32) F from source { move(f) }
+                func check() void {
+                    var number = 1;
+                    var callback = [ref mut number]() void => { number++; };
+                    var escaped = bad(move(callback), number);
+                }
+            """, "returned reference must borrow from its declared source"),
         }
         for name, (code, message) in cases.items():
             with self.subTest(case=name):

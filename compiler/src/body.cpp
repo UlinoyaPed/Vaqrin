@@ -288,12 +288,17 @@ void Body::recordBorrow(int id, ValueAt v, Span span) {
   if (p.hasReference(v.type) || locals[id].reference || carriesBorrow(v.type)) locals[id].origin = v.origin;
 }
 
-int Body::pinBorrow(ValueAt value, Span span, std::size_t scope) {
+int Body::borrowSlot(Type *type, std::size_t scope) {
   // The loan needs a lexical slot in the checker, but no copy in native storage.
   const auto local = static_cast<int>(locals.size());
-  locals.push_back({" <borrow loan>", value.type, nullptr, nullptr, nullptr, false, scope, false});
+  locals.push_back({" <borrow loan>", type, nullptr, nullptr, nullptr, false, scope, false});
   scopes[scope].push_back(local);
   initialized.push_back(true);
+  return local;
+}
+
+int Body::pinBorrow(ValueAt value, Span span, std::size_t scope) {
+  const auto local = borrowSlot(value.type, scope);
   recordBorrow(local, value, span);
   return local;
 }
@@ -1633,7 +1638,10 @@ void Body::build(FunctionEntry &entry) {
       arg->setName(param.name);
       auto id = bind(param.name, t, true, arg, param.span);
       indexLocal(id, param.span);
-      if (p.hasReference(t)) locals[id].origin.root = id;
+      // A moved closure owns its environment. Its captured referents live
+      // outside this parameter slot, even after moving the environment again.
+      if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
+        locals[id].origin.root = id;
       locals[id].borrowedParameter = t->kind == Kind::Reference;
       locals[id].origin.checkedView = p.scopedViewInput(t);
       if (borrowArgument == static_cast<int>(index) - 1) returnRoot = id;

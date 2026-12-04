@@ -1666,7 +1666,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       const bool write = !p.copyable(t);
       checkAccess(value, write, n->span);
       if (write) invalidateOwnedAddresses(value);
-      auto loan = bind(" <loan " + std::to_string(i) + ">", t, false, raw, n->span);
+      auto loan = borrowSlot(t, scopes.size() - 1);
       locals[loan].origin = value.origin;
       if (value.hasBorrowPayload()) {
         if (defer) deferredLoans.push_back(loan);
@@ -1942,7 +1942,9 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
     auto id = body.bind(param.name, signature[i], true, value, param.span);
     body.indexLocal(id, param.span);
     parameterLocals.push_back(id);
-    if (p.hasReference(signature[i])) body.locals[id].origin.root = id;
+    const bool movedClosure = signature[i]->kind == Kind::Closure &&
+                              std::ranges::find(moveParameters, i) != moveParameters.end();
+    if (p.hasReference(signature[i]) && !movedClosure) body.locals[id].origin.root = id;
     body.locals[id].borrowedParameter = signature[i]->kind == Kind::Reference;
     body.locals[id].origin.checkedView = p.scopedViewInput(signature[i]);
   }
@@ -2535,7 +2537,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       const bool write = !p.copyable(parts[i]);
       checkAccess(v, write, n->span);
       if (write) invalidateOwnedAddresses(v);
-      auto loan = bind(" <loan " + std::to_string(i) + ">", parts[i], false, value, n->span);
+      auto loan = borrowSlot(parts[i], scopes.size() - 1);
       locals[loan].origin = v.origin;
       if (v.hasBorrowPayload()) {
         if (defer) deferredLoans.push_back(loan);

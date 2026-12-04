@@ -7032,7 +7032,7 @@ func main() !void {
                 io.println(meta.isSendable<thread.Thread<Record>>())!;
                 io.println(thread.stopRequested())!;
             }
-        ''', 'true\nfalse\n42\n-2\n17\n-3\ntrue\ntrue\nfalse\n')
+        ''', 'true\nfalse\n42\n-2\n17\n-3\ntrue\ntrue\nfalse\n', '--strict-raw-pointers')
         source = self.source("borrowed.vqr", '''
             import (thread)
             func launch() !void {

@@ -46,6 +46,7 @@
 | `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；标量 `asSlice()` 及 Matrix 的 `row()` 已保留只读借用；`row()` 越界仍返回 `null`。可写切片尚未迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
 | 容器 `append` | Vec、FixedVec、两种 deque 和 LinkedList 通过 `mut Self` 独占借用来源并转移元素。成功后来源清空，容量不足时保留两个容器，重叠的来源和目标在编译期拒绝。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
 | `coll` | Vec 的追加、插入和替换，以及 HashMap、BTreeMap 的已迁移插入接口，按类型的 `Copyable` 能力选择复制或显式转移。单个实例不会仅靠参数模式区分多个同名入口。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
+| 任务和原生线程的结果槽 | 工作线程写入和 join 后提取均在 `unsafe` 中显式解引用。原生线程的停止通知及完成标志同样使用明确的原子访问。并行调度与原生线程的定向用例通过严格裸指针模式。 | [task.vqr](../../stdlib/task/task.vqr)、[thread.vqr](../../stdlib/thread/thread.vqr) |
 | `task` 提交工作 | `TaskGroup.spawn` 接收 Copyable 函数或闭包，`spawnOwned` 转移非 Copyable 且可跨任务交付的闭包；具名所有者写 `move(callback)`。这两个任务 API 不是额外参数模式。两者共用排队、取消、回收路径，不保留对调用者捕获的借用。自由函数 `task.spawn` 走复制入口，直接传入可写的组。 | [task.vqr](../../stdlib/task/task.vqr) |
 | `cmp` | `partialCmp`、`compare`、`totalCmp` 和 `between` 的操作数使用 `in T`。只读借用支持变量、临时值和安全引用，调用方不再传 `raw x`。`min/max/minBy/maxBy/clamp` 按值复制操作数，`minBy/maxBy` 也按值复制比较器，均声明相应的 `Copyable` 约束。`eq`、`ne`、接口和回调形参的裸指针契约不变。 | [cmp.vqr](../../stdlib/cmp/cmp.vqr) |
 | `mem` 原址初始化 | `write` 复制可复制的输入；`writeOwned` 消费不可复制的值，具名值须显式 `move`。两个入口均为 `unsafe`，只初始化对齐、有效且可独占访问的空槽，不会清理已有值。 | [layout.vqr](../../stdlib/mem/layout.vqr) |

@@ -20,7 +20,7 @@ class State<T: Movable + Sendable> {
 }
 
 func release<T: Movable + Sendable>(state: *State<T>) void {
-    if state.references.fetchSub(1, atomic.Order.AcqRel) == 1 {
+    if unsafe { (*state).references.fetchSub(1, atomic.Order.AcqRel) } == 1 {
         var owned = unsafe { Box<State<T>>.fromRaw(state) };
     }
 }
@@ -34,14 +34,14 @@ class Work<T: Movable + Sendable, F: Movable + Sendable> {
         var shared = state;
         {
             var owned = unsafe { Box<Work<T, F>>.fromRaw(self) };
-            __vqr_thread_set_stop(raw shared.stop);
+            unsafe { __vqr_thread_set_stop(raw (*shared).stop); }
             var ready = opt.take<F>(callback);
             var call = move(ready).unwrap();
             var outcome: !T = move(call)();
-            shared.result = some(move(outcome));
+            unsafe { (*shared).result = some(move(outcome)); }
         }
         __vqr_thread_clear_stop();
-        shared.finished.store(1, atomic.Order.Release);
+        unsafe { (*shared).finished.store(1, atomic.Order.Release); }
         release<T>(shared);
     }
 }
@@ -83,14 +83,14 @@ pub class Thread<T: Movable + Sendable> {
 
     pub const func isFinished() bool {
         switch state {
-            some(ptr) => ptr.finished.load(atomic.Order.Acquire) != 0,
+            some(ptr) => unsafe { (*ptr).finished.load(atomic.Order.Acquire) != 0 },
             null => true,
         }
     }
 
     pub const func requestStop() void {
         switch state {
-            some(ptr) => { ptr.stop.store(1, atomic.Order.Release); },
+            some(ptr) => unsafe { (*ptr).stop.store(1, atomic.Order.Release); },
             null => {},
         }
     }
@@ -101,7 +101,7 @@ pub class Thread<T: Movable + Sendable> {
         if __vqr_thread_join(handle) != 0 { return ThreadError.JoinFailed; }
         state = null;
         // Native join succeeded, so this handle is the sole remaining result reader.
-        var result = unsafe { opt.takeRaw<!T>(raw current.result) };
+        var result = unsafe { opt.takeRaw<!T>(raw (*current).result) };
         release<T>(current);
         move(result) ?? ThreadError.MissingResult
     }
@@ -131,7 +131,7 @@ pub func sleep(duration: time.Duration) !void { time.sleep(duration) }
 
 pub func stopRequested() bool {
     switch __vqr_thread_stop<atomic.Atomic<u8>>() {
-        some(flag) => flag.load(atomic.Order.Acquire) != 0,
+        some(flag) => unsafe { (*flag).load(atomic.Order.Acquire) != 0 },
         null => false,
     }
 }

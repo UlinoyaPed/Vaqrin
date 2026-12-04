@@ -209,7 +209,7 @@ pub func contains<T>(value: in ?T, needle: in T) bool {
     switch value { null => false, some(ref item) => item == needle }
 }
 
-pub func take<T: Movable>(slot: mut ?T) ?T { core.Exchange<?T>.replace(slot, null) }
+pub func take<T: Movable>(slot: mut ?T) ?T { core.Exchange<?T>.replace(mut slot, null) }
 
 // slot must address a live, aligned and initialized optional with exclusive
 // read/write access for this call. Used at lock/join boundaries.
@@ -224,29 +224,29 @@ pub unsafe func takeRaw<T: Movable>(slot: *?T) ?T {
 pub class Storage<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub static func replace(slot: mut ?T, value: T) ?T {
-            core.Exchange<?T>.replace(slot, some(move(value)))
+            core.Exchange<?T>.replace(mut slot, some(move(value)))
         }
     } else {
         pub static func replace(slot: mut ?T, value: move T) ?T {
-            core.Exchange<?T>.replace(slot, some(move(value)))
+            core.Exchange<?T>.replace(mut slot, some(move(value)))
         }
     }
 }
 
 pub func insert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
-    var previous = Storage<T>.replace(slot, move(value));
-    asMutRef<T>(slot).unwrap()
+    var previous = Storage<T>.replace(mut slot, move(value));
+    asMutRef<T>(mut slot).unwrap()
 }
 
 pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
-    if isNone<T>(slot) { return insert(slot, move(value)); }
-    asMutRef<T>(slot).unwrap()
+    if isNone<T>(slot) { return insert(mut slot, move(value)); }
+    asMutRef<T>(mut slot).unwrap()
 }
 
 pub func getOrInsertWith<T: Copyable + Movable, F: func#() T + Copyable + Movable>(
         slot: mut ?T, factory: F) ref# T from slot {
-    if isNone<T>(slot) { return insert(slot, factory#()); }
-    asMutRef<T>(slot).unwrap()
+    if isNone<T>(slot) { return insert(mut slot, factory#()); }
+    asMutRef<T>(mut slot).unwrap()
 }
 
 // Lift an optional into an owning collection. For non-Copyable payloads,
@@ -264,7 +264,7 @@ pub class Collection<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub static func toVec(value: ?T) !coll.Vec<T> {
             var source = iterator.OnceOptional<T>(move(value));
-            Self.collect(source)
+            Self.collect(mut source)
         }
         pub static func intoIter(value: ?T) iterator.OnceOptional<T> {
             iterator.OnceOptional<T>(move(value))
@@ -272,7 +272,7 @@ pub class Collection<T: Movable> {
     } else {
         pub static func toVec(value: move ?T) !coll.Vec<T> {
             var source = iterator.OnceOptional<T>(move(value));
-            Self.collect(source)
+            Self.collect(mut source)
         }
         pub static func intoIter(value: move ?T) iterator.OnceOptional<T> {
             iterator.OnceOptional<T>(move(value))

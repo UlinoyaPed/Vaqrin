@@ -123,7 +123,7 @@ pub class SecretBytes {
         bytes.clear();
     }
     pub static func intoBytes(secret: move Self) coll.Vec<u8> {
-        core.Exchange<coll.Vec<u8>>.replace(secret.bytes, coll.Vec<u8>())
+        core.Exchange<coll.Vec<u8>>.replace(mut secret.bytes, coll.Vec<u8>())
     }
     func deinit() void { clear(); }
 }

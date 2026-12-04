@@ -2279,8 +2279,7 @@ void checkCallableBody(const Decl &decl) {
           for (std::size_t i = 0; i < signature->children.size(); ++i) {
             const auto &syntax = node->children[i + 1];
             const auto mode = parameterMode(signature->children[i]);
-            if (!argumentModeMatches(syntax, mode))
-              fail(syntax->span, "explicit '" + syntax->text + "' argument requires a matching parameter mode", "E230");
+            if (!argumentModeMatches(syntax, mode)) rejectArgumentMode(syntax);
             const auto &argument = argumentExpression(syntax);
             if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
               fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");

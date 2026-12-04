@@ -1552,9 +1552,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   if (!best) {
     if (receiverMismatch) rejectWritableMarker(n);
-    if (mismatchedMarker)
-      fail(mismatchedMarker->span, "explicit '" + mismatchedMarker->text +
-                                      "' argument requires a matching parameter mode", "E230");
+    if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
       const auto &candidate = *definition.decl;

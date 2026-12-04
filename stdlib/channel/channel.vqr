@@ -30,7 +30,7 @@ class Mailbox<T: Movable + Sendable> {
 
     pub func receiveQueue() TryRecv<T> {
         if offer == Offer.Committed || (offer == Offer.Pending && !closed && !hasExpired(sendDeadline)) {
-            var item = opt.take<T>(handoff);
+            var item = opt.take<T>(mut handoff);
             offer = if offer == Offer.Pending { Offer.Claimed } else { Offer.Empty };
             return TryRecv<T>.Value((move item).unwrap());
         }
@@ -76,7 +76,7 @@ class Mailbox<T: Movable + Sendable> {
         if choices == null { return false; }
         var guard = ChoiceLock();
         var receiver = findChoice(false, null) ?? { return false; };
-        receiver.value = opt.take<T>(value);
+        receiver.value = opt.take<T>(mut value);
         receiver.choice.index = receiver.index;
         true
     }
@@ -85,7 +85,7 @@ class Mailbox<T: Movable + Sendable> {
 
     pub func deliver(pending: mut ?T, state: Offer, deadline: ?time.Deadline) void {
         offer = state;
-        handoff = some(opt.take<T>(pending).unwrap());
+        handoff = some(opt.take<T>(mut pending).unwrap());
         sendDeadline = deadline;
         receiverWaiting = false;
     }
@@ -178,41 +178,41 @@ pub class Sender<T: Movable + Sendable> {
     comptime if meta.isCopyable<T>() {
         pub const func send(value: T) !void {
             var pending: ?T = some(move(value));
-            discardRefusal(pending)
+            discardRefusal(mut pending)
         }
         pub const func trySend(value: T) TrySendResult<T> {
             var pending: ?T = some(move(value));
-            trySendPending(pending)
+            trySendPending(mut pending)
         }
         pub const func sendPreserving(value: T) SendResult<T> {
             var pending: ?T = some(move(value));
-            sendBefore(pending, null)
+            sendBefore(mut pending, null)
         }
         pub const func sendTimeout(value: T, timeout: time.Duration) SendResult<T> {
             var pending: ?T = some(move(value));
-            sendWithTimeout(pending, timeout)
+            sendWithTimeout(mut pending, timeout)
         }
     } else {
         pub const func send(value: move T) !void {
             var pending: ?T = some(move(value));
-            discardRefusal(pending)
+            discardRefusal(mut pending)
         }
         pub const func trySend(value: move T) TrySendResult<T> {
             var pending: ?T = some(move(value));
-            trySendPending(pending)
+            trySendPending(mut pending)
         }
         pub const func sendPreserving(value: move T) SendResult<T> {
             var pending: ?T = some(move(value));
-            sendBefore(pending, null)
+            sendBefore(mut pending, null)
         }
         pub const func sendTimeout(value: move T, timeout: time.Duration) SendResult<T> {
             var pending: ?T = some(move(value));
-            sendWithTimeout(pending, timeout)
+            sendWithTimeout(mut pending, timeout)
         }
     }
 
     const func discardRefusal(pending: mut ?T) !void {
-        switch sendBefore(pending, null) {
+        switch sendBefore(mut pending, null) {
             SendResult.Sent => {},
             SendResult.Closed(item) => { return ChannelError.Closed; },
             SendResult.Cancelled(item) => { return ChannelError.Cancelled; },
@@ -224,25 +224,25 @@ pub class Sender<T: Movable + Sendable> {
         var state = shared.asPtr();
         var guard = state.lock();
         var data = guard.get();
-        if data.closed { return TrySendResult<T>.Closed(opt.take<T>(pending).unwrap()); }
+        if data.closed { return TrySendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
         if data.queue.isRendezvous() {
-            if data.offer != Offer.Empty { return TrySendResult<T>.Full(opt.take<T>(pending).unwrap()); }
-            if data.readyReceiver() { data.deliver(pending, Offer.Committed, null); }
+            if data.offer != Offer.Empty { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
+            if data.readyReceiver() { data.deliver(mut pending, Offer.Committed, null); }
             else {
-                if !data.deliverToChoice(pending) { return TrySendResult<T>.Full(opt.take<T>(pending).unwrap()); }
+                if !data.deliverToChoice(mut pending) { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
             }
         } else {
-            if data.queue.isFull() { return TrySendResult<T>.Full(opt.take<T>(pending).unwrap()); }
-            data.queue.prepare() catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(pending).unwrap()); };
-            data.queue.push(pending);
+            if data.queue.isFull() { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
+            data.queue.prepare() catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+            data.queue.push(mut pending);
         }
         state.notifyAll();
         TrySendResult<T>.Sent
     }
 
     const func sendWithTimeout(pending: mut ?T, timeout: time.Duration) SendResult<T> {
-        var alarm = time.Deadline.after(timeout) catch { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); };
-        sendBefore(pending, some(alarm))
+        var alarm = time.Deadline.after(timeout) catch { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); };
+        sendBefore(mut pending, some(alarm))
     }
 
     const func sendBefore(pending: mut ?T, deadline: ?time.Deadline) SendResult<T> {
@@ -250,19 +250,19 @@ pub class Sender<T: Movable + Sendable> {
         var guard = state.lock();
         var initial = guard.get();
         if initial.queue.isRendezvous() {
-            return sendRendezvous(state, move(guard), pending, deadline);
+            return sendRendezvous(state, move(guard), mut pending, deadline);
         }
         for {
             var data = guard.get();
-            if data.closed { return SendResult<T>.Closed(opt.take<T>(pending).unwrap()); }
-            if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); }
+            if data.closed { return SendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
+            if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             if !data.queue.isFull() {
-                data.queue.prepare() catch { return SendResult<T>.OutOfMemory(opt.take<T>(pending).unwrap()); };
-                data.queue.push(pending);
+                data.queue.prepare() catch { return SendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+                data.queue.push(mut pending);
                 state.notifyAll();
                 return SendResult<T>.Sent;
             }
-            if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); }
+            if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             guard = state.wait(move(guard), deadline);
         }
     }
@@ -296,24 +296,24 @@ pub class Sender<T: Movable + Sendable> {
         SendResult<T> {
         for {
             var data = guard.get();
-            if data.closed { return SendResult<T>.Closed(opt.take<T>(pending).unwrap()); }
-            if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); }
+            if data.closed { return SendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
+            if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             if data.offer == Offer.Empty {
                 if data.readyReceiver() {
-                    data.deliver(pending, Offer.Committed, null);
+                    data.deliver(mut pending, Offer.Committed, null);
                     state.notifyAll();
                     return SendResult<T>.Sent;
                 }
-                if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); }
-                if data.deliverToChoice(pending) {
+                if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
+                if data.deliverToChoice(mut pending) {
                     state.notifyAll();
                     return SendResult<T>.Sent;
                 }
-                data.deliver(pending, Offer.Pending, deadline);
+                data.deliver(mut pending, Offer.Pending, deadline);
                 state.notifyAll();
                 return waitForClaim(state, move(guard), deadline);
             }
-            if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(pending).unwrap()); }
+            if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             guard = state.wait(move(guard), deadline);
         }
     }

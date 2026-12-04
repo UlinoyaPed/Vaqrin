@@ -177,7 +177,10 @@ private:
         auto mode = take();
         items.push_back(make(NodeKind::Argument, mode.span, mode.text, {expression()}));
       } else {
-        items.push_back(expression());
+        auto start = current().span;
+        auto item = expression();
+        if (end == ")") item->argumentStart = start;
+        items.push_back(std::move(item));
       }
     });
     return items;

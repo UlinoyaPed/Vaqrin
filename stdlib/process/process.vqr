@@ -352,7 +352,7 @@ pub class Command {
         var argv = argumentBlock()!;
         var cwd = directoryBlock()!;
         var overrides = coll.Vec<u8>();
-        for index in usize(0)..environment.len() { appendCString(overrides, environment[index])!; }
+        for index in usize(0)..environment.len() { appendCString(mut overrides, environment[index])!; }
         overrides.push(0)!;
         var modes = [3]i32{mode(inputMode, defaultInput)!,
                            mode(outputMode, defaultOutput)!, mode(errorMode, defaultOutput)!};
@@ -368,13 +368,13 @@ pub class Command {
         var name = program.asString();
         if name.byteLen() == 0 || containsNul(name) { return ProcessError.InvalidProgram; }
         var result = coll.Vec<u8>();
-        appendCString(result, name)!;
-        for index in usize(0)..arguments.len() { appendCString(result, arguments[index])!; }
+        appendCString(mut result, name)!;
+        for index in usize(0)..arguments.len() { appendCString(mut result, arguments[index])!; }
         move(result)
     }
     const func directoryBlock() !coll.Vec<u8> {
         var result = coll.Vec<u8>();
-        appendCString(result, directory.asString())!;
+        appendCString(mut result, directory.asString())!;
         move(result)
     }
 }

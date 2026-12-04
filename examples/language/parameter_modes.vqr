@@ -26,12 +26,12 @@ func main() !void {
 
     {
         ref# view = score;
-        increment(view);
+        increment(mut view);
         io.println(read(view))!;
     }
 
     var box = new i32(20)!;
-    increment(*box);
+    increment(mut *box);
     io.println(take(move(box)))!;
 
     var choice = first(score, 0);

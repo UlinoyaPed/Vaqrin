@@ -154,7 +154,7 @@ class Ticket<T: Movable + Sendable> {
     }
 
     pub func deinit() void { unlink(); }
-    pub func take() ?T { opt.take<T>(node.value) }
+    pub func take() ?T { opt.take<T>(mut node.value) }
 
     pub func probe() void {
         var channel = state.asPtr();
@@ -177,12 +177,12 @@ class Ticket<T: Movable + Sendable> {
                 return true;
             };
             var pending = some(takeOffered<T>(raw node));
-            box.queue.push(pending);
+            box.queue.push(mut pending);
         } else {
             if box.offer != Offer.Empty { return false; }
             if box.readyReceiver() {
                 var pending = some(takeOffered<T>(raw node));
-                box.deliver(pending, Offer.Committed, null);
+                box.deliver(mut pending, Offer.Committed, null);
             } else {
                 var receiver = box.findChoice(false, some(node.choice)) ?? { return false; };
                 receiver.value = some(takeOffered<T>(raw node));

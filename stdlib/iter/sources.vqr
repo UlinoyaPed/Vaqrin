@@ -8,7 +8,7 @@ pub class OnceOptional<T: Movable> {
     } else {
         pub func init(value: move ?T) : item(move(value)) {}
     }
-    pub func next() ?T { core.Exchange<?T>.replace(item, null) }
+    pub func next() ?T { core.Exchange<?T>.replace(mut item, null) }
 }
 
 pub class OnceIter<T: Movable> {

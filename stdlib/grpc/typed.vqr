@@ -30,9 +30,9 @@ pub func decodeResponse<T>(value: move UnaryResponse, codec: *protobuf.Codec<T>,
         some(ref bytes) => { message = some(protobuf.decode<T>(bytes.asConstSlice(), codec, limits)!); },
         null => {},
     };
-    TypedResponse<T>{initial: core.Exchange<Metadata>.replace(value.initial, Metadata()),
-        trailing: core.Exchange<Metadata>.replace(value.trailing, Metadata()),
-        status: core.Exchange<Status>.replace(value.status, status(StatusCode.Unknown, "")), message: move(message)}
+    TypedResponse<T>{initial: core.Exchange<Metadata>.replace(mut value.initial, Metadata()),
+        trailing: core.Exchange<Metadata>.replace(mut value.trailing, Metadata()),
+        status: core.Exchange<Status>.replace(mut value.status, status(StatusCode.Unknown, "")), message: move(message)}
 }
 
 pub func encodeResponse<T>(value: move TypedResponse<T>, codec: *protobuf.Codec<T>, maxBytes: usize) !UnaryResponse {
@@ -42,9 +42,9 @@ pub func encodeResponse<T>(value: move TypedResponse<T>, codec: *protobuf.Codec<
         null => {},
     };
     UnaryResponse(
-        core.Exchange<Metadata>.replace(value.initial, Metadata()),
-        core.Exchange<Metadata>.replace(value.trailing, Metadata()),
-        core.Exchange<Status>.replace(value.status, status(StatusCode.Unknown, "")),
+        core.Exchange<Metadata>.replace(mut value.initial, Metadata()),
+        core.Exchange<Metadata>.replace(mut value.trailing, Metadata()),
+        core.Exchange<Status>.replace(mut value.status, status(StatusCode.Unknown, "")),
         move(data)
     )
 }

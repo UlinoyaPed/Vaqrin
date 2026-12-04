@@ -123,19 +123,19 @@ pub class CsvReader {
                 null => {
                     if inQuotes { return CsvError.UnterminatedQuote; }
                     if !sawInput { return null; }
-                    finishField(fields, field)!;
+                    finishField(mut fields, mut field)!;
                     break;
                 },
                 some(byte) => {
                     sawInput = true;
-                    countRecordByte(recordBytes)!;
+                    countRecordByte(mut recordBytes)!;
                     if inQuotes {
                         if byte == options.quote {
                             var lookahead = nextByte()!;
                             switch move(lookahead) {
                                 some(other) => {
                                     if other == options.quote {
-                                        countRecordByte(recordBytes)!;
+                                        countRecordByte(mut recordBytes)!;
                                         field.push(options.quote)!;
                                     } else {
                                         inQuotes = false;
@@ -150,21 +150,21 @@ pub class CsvReader {
                         }
                     } else if afterQuote {
                         if byte == options.delimiter {
-                            finishField(fields, field)!;
+                            finishField(mut fields, mut field)!;
                             afterQuote = false;
                         } else if byte == 10 {
-                            finishField(fields, field)!;
+                            finishField(mut fields, mut field)!;
                             break;
                         } else if byte == 13 {
                             var lookahead = nextByte()!;
                             switch move(lookahead) {
                                 some(other) => {
-                                    if other == 10 { countRecordByte(recordBytes)!; }
+                                    if other == 10 { countRecordByte(mut recordBytes)!; }
                                     else { pendingByte = some(other); }
                                 },
                                 null => {},
                             }
-                            finishField(fields, field)!;
+                            finishField(mut fields, mut field)!;
                             break;
                         } else {
                             return CsvError.UnexpectedAfterQuote;
@@ -173,20 +173,20 @@ pub class CsvReader {
                         if field.len() != 0 { return CsvError.InvalidQuote; }
                         inQuotes = true;
                     } else if byte == options.delimiter {
-                        finishField(fields, field)!;
+                        finishField(mut fields, mut field)!;
                     } else if byte == 10 {
-                        finishField(fields, field)!;
+                        finishField(mut fields, mut field)!;
                         break;
                     } else if byte == 13 {
                         var lookahead = nextByte()!;
                         switch move(lookahead) {
                             some(other) => {
-                                if other == 10 { countRecordByte(recordBytes)!; }
+                                if other == 10 { countRecordByte(mut recordBytes)!; }
                                 else { pendingByte = some(other); }
                             },
                             null => {},
                         }
-                        finishField(fields, field)!;
+                        finishField(mut fields, mut field)!;
                         break;
                     } else {
                         field.push(byte)!;

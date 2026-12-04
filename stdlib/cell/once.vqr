@@ -7,9 +7,9 @@ pub class Cell<T: Copyable + Movable> {
     pub static func new(value: T) Self { Cell<T>(move(value)) }
     pub const func get() T { slot.unwrap() }
     pub func set(value: T) void { slot = some(move(value)); }
-    pub func replace(value: T) T { opt.Storage<T>.replace(slot, move(value)).unwrap() }
+    pub func replace(value: T) T { opt.Storage<T>.replace(mut slot, move(value)).unwrap() }
     pub func update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set(transform#(get())); }
-    pub static func intoInner(value: Self) T { opt.take<T>(value.slot).unwrap() }
+    pub static func intoInner(value: Self) T { opt.take<T>(mut value.slot).unwrap() }
 }
 
 pub class OnceCell<T: Movable> {
@@ -37,7 +37,7 @@ pub class OnceCell<T: Movable> {
 
     pub func take() ?T {
         if initializing { return null; }
-        opt.take<T>(slot)
+        opt.take<T>(mut slot)
     }
 
     pub func getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {

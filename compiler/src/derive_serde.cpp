@@ -45,6 +45,7 @@ void anchor(Ast &node, Span at, const std::vector<Field> &fields) {
     }
   }
   node->span = at;
+  if (node->argumentStart.source) node->argumentStart = at;
   for (auto &span : node->bindingSpans) span = at;
   for (auto &child : node->children) anchor(child, at, fields);
   for (auto &parameter : node->parameters) {

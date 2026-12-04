@@ -156,7 +156,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 tx.close();
                 var stream = asyncstream.fromChannel<i32>(move(rx));
                 var buffered = asyncstream.buffer<i32>(move(stream), 1)!;
-                var items = asyncstream.collect<i32>(buffered)!;
+                var items = asyncstream.collect<i32>(mut buffered)!;
                 buffered.close()!;
                 debug.assert(items.len() == 2 && items[1] == 11);
                 txLeft, rxLeft := channel.bounded<i32>(1)!;
@@ -166,7 +166,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 txLeft.close();
                 txRight.close();
                 var both = asyncstream.merge<i32>(move(rxLeft), move(rxRight));
-                var merged = asyncstream.collect<i32>(both)!;
+                var merged = asyncstream.collect<i32>(mut both)!;
                 debug.assert(merged.len() == 2 && merged[0] + merged[1] == 42);
                 io.println("ok")!;
             }
@@ -264,7 +264,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var probe = testing.Property<u64, func(*random.Pcg64) !u64, func(*const u64) !bool>(generate, predicate);
                 probe.seed(7);
                 var step = shrink;
-                var failure = probe.findFailureShrunk(2, 20, step)!.unwrap();
+                var failure = probe.findFailureShrunk(2, 20, mut step)!.unwrap();
                 debug.assert(failure.seed == 7 && failure.iteration == 0 && failure.value == 3);
                 var suite = testing.Runner();
                 suite.add(testing.TestCase("clean", testcase)!)!;
@@ -282,8 +282,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var firstLength = joined.len();
                 var empty = compress.gzip("".asBytes())!;
                 var last = compress.gzip("second".asBytes())!;
-                joined.append(empty)!;
-                joined.append(last)!;
+                joined.append(mut empty)!;
+                joined.append(mut last)!;
                 var data = joined.asConstSlice();
                 var expanded = compress.gunzipMembers(data, 11)!;
                 debug.assert(expanded.len() == 11 && expanded[5] == 115);
@@ -451,13 +451,13 @@ class StandardLibraryAcceptance(CompilerCase):
                 var oversized = runner.addInt(200);
                 debug.assert(result.errorOf(oversized).unwrap() == testing.TestError.FuzzInputLimit);
                 var predicate = intact;
-                var first = runner.findFailure(2, predicate)!.unwrap();
-                var again = runner.findFailure(2, predicate)!.unwrap();
+                var first = runner.findFailure(2, mut predicate)!.unwrap();
+                var again = runner.findFailure(2, mut predicate)!.unwrap();
                 debug.assert(first.seed == 1234 && first.iteration == 1);
                 debug.assert(first.value.len() == again.value.len());
                 for i in usize(0)..first.value.len() { debug.assert(first.value[i] == again.value[i]); }
                 debug.assert(!intact(first.value.asConstSlice())!);
-                var failed = runner.fuzz(2, predicate);
+                var failed = runner.fuzz(2, mut predicate);
                 debug.assert(result.errorOf(failed).unwrap() == testing.TestError.FuzzFailed);
                 io.println("ok")!;
             }
@@ -470,8 +470,8 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var runner = testing.F(321, 4);
                 var predicate = shorterThanFour;
-                var found = runner.findFailure(256, predicate)!.unwrap();
-                var repeated = runner.findFailure(256, predicate)!.unwrap();
+                var found = runner.findFailure(256, mut predicate)!.unwrap();
+                var repeated = runner.findFailure(256, mut predicate)!.unwrap();
                 debug.assert(found.value.len() == 4 && found.iteration == repeated.iteration);
                 for index in usize(0)..found.value.len() {
                     debug.assert(found.value[index] == repeated.value[index]);
@@ -501,7 +501,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var source = iter.SliceIter<i32>(data[:]);
                 var options = parallel.ParallelOptions();
                 options.schedule = parallel.Schedule.Dynamic;
-                var input = parallel.fromIterator<i32>(source, options)!;
+                var input = parallel.fromIterator<i32>(mut source, options)!;
                 data[0] = 9;
                 var mapped = input.map<i32>(twice)!;
                 var stale = input.collectVec();

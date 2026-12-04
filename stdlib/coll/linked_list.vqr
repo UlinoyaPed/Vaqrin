@@ -354,7 +354,7 @@ pub class LinkedList<T: Movable> {
         if other.length > ~usize(0) - length { return CapacityError.Overflow; }
 
         var base = nodes.len();
-        nodes.append(other.nodes)!;
+        nodes.append(mut other.nodes)!;
         for i := base; i < nodes.len(); i++ {
             (*nodes.getMutPtr(i).unwrap()).asPtr().ownerIndex = i;
         }

@@ -131,7 +131,7 @@ pub class Document {
     }
     pub const func stringify() !string {
         var builder = text.StringBuilder();
-        writeDocument(builder, "", 0, 64)!;
+        writeDocument(mut builder, "", 0, 64)!;
         builder.build()
     }
 
@@ -143,10 +143,10 @@ pub class Document {
             switch value {
                 Value.Table(_) => {},
                 _ => {
-                    appendKey(builder, keyAt(index).unwrap())!;
-                    appendRaw(builder, " = ")!;
-                    writeValue(value, builder, depth, maxDepth)!;
-                    appendRaw(builder, "\n")!;
+                    appendKey(mut builder, keyAt(index).unwrap())!;
+                    appendRaw(mut builder, " = ")!;
+                    writeValue(value, mut builder, depth, maxDepth)!;
+                    appendRaw(mut builder, "\n")!;
                 },
             }
         }
@@ -156,15 +156,15 @@ pub class Document {
                 Value.Table(ref table) => {
                     var pathBuilder = text.StringBuilder();
                     if prefix.byteLen() != 0 {
-                        appendRaw(pathBuilder, prefix)!;
-                        appendRaw(pathBuilder, ".")!;
+                        appendRaw(mut pathBuilder, prefix)!;
+                        appendRaw(mut pathBuilder, ".")!;
                     }
-                    appendKey(pathBuilder, keyAt(index).unwrap())!;
+                    appendKey(mut pathBuilder, keyAt(index).unwrap())!;
                     var path = pathBuilder.build()!;
-                    appendRaw(builder, "\n[")!;
-                    appendRaw(builder, path)!;
-                    appendRaw(builder, "]\n")!;
-                    table.writeDocument(builder, path, depth + 1, maxDepth)!;
+                    appendRaw(mut builder, "\n[")!;
+                    appendRaw(mut builder, path)!;
+                    appendRaw(mut builder, "]\n")!;
+                    table.writeDocument(mut builder, path, depth + 1, maxDepth)!;
                 },
                 _ => {},
             }
@@ -225,7 +225,7 @@ func nextStatement(data: []const u8, position: mut usize, output: mut coll.Vec<u
     var curly: usize = 0;
     while position < data.len() {
         var start = position;
-        if quote.skip(data, position) {
+        if quote.skip(data, mut position) {
             for byte in data[start..position] { output.push(byte)!; }
             continue;
         }
@@ -336,7 +336,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
     var index = stringStart(data, multiline);
     while index < stop {
         if data[index] != 92 {
-            appendStringByte(data, index, stop, multiline, 34, output)!;
+            appendStringByte(data, mut index, stop, multiline, 34, mut output)!;
             continue;
         }
         index++;
@@ -372,7 +372,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
                     scalar = (scalar << 4) | digit;
                 }
                 index += digits;
-                appendScalar(output, scalar)!;
+                appendScalar(mut output, scalar)!;
             },
             _ => return TomlError.InvalidString,
         }
@@ -388,7 +388,7 @@ func parseLiteralString(value: str, allowMultiline: bool) !string {
     var stop = data.len() - (if multiline { usize(3) } else { usize(1) });
     var output = coll.Vec<u8>();
     var index = stringStart(data, multiline);
-    while index < stop { appendStringByte(data, index, stop, multiline, 39, output)!; }
+    while index < stop { appendStringByte(data, mut index, stop, multiline, 39, mut output)!; }
     text.fromBytes(output.asConstSlice()) catch { return TomlError.InvalidString; }
 }
 
@@ -401,7 +401,7 @@ func splitTopLevel(value: str, delimiter: u8) !coll.Vec<string> {
     var square: usize = 0;
     var curly: usize = 0;
     while index < data.len() {
-        if quote.skip(data, index) { continue; }
+        if quote.skip(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
         else if byte == 93 {
@@ -429,7 +429,7 @@ func findTopLevel(value: str, delimiter: u8) ?usize {
     var square: usize = 0;
     var curly: usize = 0;
     while index < data.len() {
-        if quote.skip(data, index) { continue; }
+        if quote.skip(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
         else if byte == 93 && square != 0 { square--; }
@@ -620,7 +620,7 @@ func cleanInteger(value: str, radix: mut u8) !string {
     var digits = coll.Vec<u8>();
     if sign != 0 { digits.push(sign)!; }
     var digitStart = position;
-    var digitCount = parseDigitRun(data, position, radix)!;
+    var digitCount = parseDigitRun(data, mut position, radix)!;
     if position != data.len() { return TomlError.InvalidNumber; }
     if radix == 10 && data[digitStart] == 48 && digitCount > 1 {
         return TomlError.InvalidNumber;
@@ -640,14 +640,14 @@ func validateFloat(value: str) !void {
     if data[position] == 43 || data[position] == 45 { position++; }
     if position >= data.len() { return TomlError.InvalidNumber; }
     var start = position;
-    var integerDigits = parseDigitRun(data, position, 10)!;
+    var integerDigits = parseDigitRun(data, mut position, 10)!;
     if integerDigits > 1 && data[start] == 48 { return TomlError.InvalidNumber; }
     var hasFraction = false;
     var hasExponent = false;
     if position < data.len() && data[position] == 46 {
         hasFraction = true;
         position++;
-        parseDigitRun(data, position, 10)!;
+        parseDigitRun(data, mut position, 10)!;
     }
     if position < data.len() && (data[position] == 101 || data[position] == 69) {
         hasExponent = true;
@@ -655,7 +655,7 @@ func validateFloat(value: str) !void {
         if position < data.len() && (data[position] == 43 || data[position] == 45) {
             position++;
         }
-        parseDigitRun(data, position, 10)!;
+        parseDigitRun(data, mut position, 10)!;
     }
     if !hasFraction && !hasExponent { return TomlError.InvalidNumber; }
     if position != data.len() { return TomlError.InvalidNumber; }
@@ -812,7 +812,7 @@ func parseValue(value: str, depth: usize, options: in TomlOptions) !Value {
         return Value.Float(text.fromBytes(data)!);
     }
     var radix: u8 = 10;
-    var clean = cleanInteger(source, radix)!;
+    var clean = cleanInteger(source, mut radix)!;
     var integer = numberParser.parseInt<i64>(clean, radix) catch { return TomlError.InvalidNumber; };
     Value.Integer(integer)
 }
@@ -857,7 +857,7 @@ pub func parseWithOptions(value: str, options: TomlOptions) !Document {
     var statement = coll.Vec<u8>();
     var position: usize = 0;
     while position < source.len() {
-        nextStatement(source, position, statement)!;
+        nextStatement(source, mut position, mut statement)!;
         var line = trim(unsafe { __vqr_text_borrow_utf8(statement.asConstSlice()) });
         if line.byteLen() == 0 { continue; }
         var data = line.asBytes();
@@ -907,7 +907,7 @@ func appendByte(builder: mut text.StringBuilder, byte: u8) !void {
 func appendRaw(builder: mut text.StringBuilder, value: str) !void { builder.append(value) }
 
 func appendQuoted(builder: mut text.StringBuilder, value: str) !void {
-    appendRaw(builder, "\"")!;
+    appendRaw(mut builder, "\"")!;
     var data = value.asBytes();
     var start: usize = 0;
     for index in usize(0)..data.len() {
@@ -917,30 +917,30 @@ func appendQuoted(builder: mut text.StringBuilder, value: str) !void {
         if !special { continue; }
         if index > start {
             var raw = unsafe { __vqr_text_borrow_utf8(data[start..index]) };
-            appendRaw(builder, raw)!;
+            appendRaw(mut builder, raw)!;
         }
         switch byte {
-            34 => appendRaw(builder, "\\\"")!,
-            92 => appendRaw(builder, "\\\\")!,
-            8 => appendRaw(builder, "\\b")!,
-            9 => appendRaw(builder, "\\t")!,
-            10 => appendRaw(builder, "\\n")!,
-            12 => appendRaw(builder, "\\f")!,
-            13 => appendRaw(builder, "\\r")!,
+            34 => appendRaw(mut builder, "\\\"")!,
+            92 => appendRaw(mut builder, "\\\\")!,
+            8 => appendRaw(mut builder, "\\b")!,
+            9 => appendRaw(mut builder, "\\t")!,
+            10 => appendRaw(mut builder, "\\n")!,
+            12 => appendRaw(mut builder, "\\f")!,
+            13 => appendRaw(mut builder, "\\r")!,
             _ => {
                 var digits = "0123456789abcdef".asBytes();
-                appendRaw(builder, "\\u00")!;
-                appendByte(builder, digits[usize(byte >> 4)])!;
-                appendByte(builder, digits[usize(byte & 15)])!;
+                appendRaw(mut builder, "\\u00")!;
+                appendByte(mut builder, digits[usize(byte >> 4)])!;
+                appendByte(mut builder, digits[usize(byte & 15)])!;
             },
         }
         start = index + 1;
     }
     if start < data.len() {
         var raw = unsafe { __vqr_text_borrow_utf8(data[start..data.len()]) };
-        appendRaw(builder, raw)!;
+        appendRaw(mut builder, raw)!;
     }
-    appendRaw(builder, "\"")
+    appendRaw(mut builder, "\"")
 }
 
 func bareKey(value: str) bool {
@@ -955,8 +955,8 @@ func bareKey(value: str) bool {
 }
 
 func appendKey(builder: mut text.StringBuilder, value: str) !void {
-    if bareKey(value) { appendRaw(builder, value) }
-    else { appendQuoted(builder, value) }
+    if bareKey(value) { appendRaw(mut builder, value) }
+    else { appendQuoted(mut builder, value) }
 }
 
 func integerText(value: i64) !string {
@@ -978,37 +978,37 @@ func integerText(value: i64) !string {
 func writeValue(value: in Value, builder: mut text.StringBuilder, depth: usize, maxDepth: usize) !void {
     if depth > maxDepth { return TomlError.DepthLimit; }
     switch value {
-        Value.String(ref item) => appendQuoted(builder, item),
+        Value.String(ref item) => appendQuoted(mut builder, item),
         Value.Integer(item) => {
             var raw = integerText(item)!;
-            appendRaw(builder, raw)
+            appendRaw(mut builder, raw)
         },
         Value.Float(ref item) => {
             validateFloat(item)!;
-            appendRaw(builder, item)
+            appendRaw(mut builder, item)
         },
-        Value.Bool(item) => appendRaw(builder, if item { "true" } else { "false" }),
+        Value.Bool(item) => appendRaw(mut builder, if item { "true" } else { "false" }),
         Value.DateTime(ref item) => {
             validateDateTime(item)!;
-            appendRaw(builder, item)
+            appendRaw(mut builder, item)
         },
         Value.Array(ref items) => {
-            appendRaw(builder, "[")!;
+            appendRaw(mut builder, "[")!;
             for index in usize(0)..items.len() {
-                if index != 0 { appendRaw(builder, ", ")!; }
-                writeValue(items.get(index).unwrap(), builder, depth + 1, maxDepth)!;
+                if index != 0 { appendRaw(mut builder, ", ")!; }
+                writeValue(items.get(index).unwrap(), mut builder, depth + 1, maxDepth)!;
             }
-            appendRaw(builder, "]")
+            appendRaw(mut builder, "]")
         },
         Value.Table(ref table) => {
-            appendRaw(builder, "{")!;
+            appendRaw(mut builder, "{")!;
             for index in usize(0)..table.len() {
-                if index != 0 { appendRaw(builder, ", ")!; }
-                appendKey(builder, table.keyAt(index).unwrap())!;
-                appendRaw(builder, " = ")!;
-                writeValue(table.valueRefAt(index).unwrap(), builder, depth + 1, maxDepth)!;
+                if index != 0 { appendRaw(mut builder, ", ")!; }
+                appendKey(mut builder, table.keyAt(index).unwrap())!;
+                appendRaw(mut builder, " = ")!;
+                writeValue(table.valueRefAt(index).unwrap(), mut builder, depth + 1, maxDepth)!;
             }
-            appendRaw(builder, "}")
+            appendRaw(mut builder, "}")
         },
     }
 }

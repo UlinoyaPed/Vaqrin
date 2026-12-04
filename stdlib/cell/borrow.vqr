@@ -56,14 +56,14 @@ pub class RefCell<T: Movable> {
         pub static func new(value: T) Self { RefCell<T>(move(value)) }
         pub func replace(replacement: T) !T {
             if count != 0 { return CellError.Borrowed; }
-            opt.Storage<T>.replace(value, move(replacement)).unwrap()
+            opt.Storage<T>.replace(mut value, move(replacement)).unwrap()
         }
     } else {
         func init(initial: move T) : value(some(move(initial))), count(0) {}
         pub static func new(value: move T) Self { RefCell<T>(move(value)) }
         pub func replace(replacement: move T) !T {
             if count != 0 { return CellError.Borrowed; }
-            opt.Storage<T>.replace(value, move(replacement)).unwrap()
+            opt.Storage<T>.replace(mut value, move(replacement)).unwrap()
         }
     }
 
@@ -99,6 +99,6 @@ pub class RefCell<T: Movable> {
 
     pub static func intoInner(inner: move Self) T {
         if inner.count != 0 { panic("ref cell still borrowed"); }
-        opt.take<T>(inner.value).unwrap()
+        opt.take<T>(mut inner.value).unwrap()
     }
 }

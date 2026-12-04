@@ -105,7 +105,7 @@ func example() void {
                 var number = 3;
                 var a = inspect(number, item => item);
                 var counter = [number](item: in i32) i32 => { number += item; number };
-                var b = update(counter);
+                var b = update(mut counter);
                 var box = new i32(5)!;
                 var consumer = [move box]() i32 => box.intoInner();
                 a + b + once(move(consumer))

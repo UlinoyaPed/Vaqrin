@@ -108,7 +108,7 @@ class ContainerAcceptance(CompilerCase):
             "temporary": ("var view = coll.Vec<i32>().borrowSlice();", "bind the owner first"),
             "wrong_return_source": ("return owner.borrowSlice();", "declared source"),
             "untracked_callee": ("var view = owner.borrowSlice(); unchecked(view);", "untracked"),
-            "competing_call": ("conflict(owner.borrowSlice(), owner);", "active borrow"),
+            "competing_call": ("conflict(owner.borrowSlice(), mut owner);", "active borrow"),
             "mutating_index": ("var view = owner.borrowSlice(); owner[0]++;", "active borrow"),
             "outlives_owner": ("var outer: []const i32; { var inner = coll.Vec<i32>(); "
                                "outer = inner.borrowSlice(); }", "outlive"),
@@ -137,11 +137,11 @@ class ContainerAcceptance(CompilerCase):
                 target.push(10);
                 var source = coll.FixedVec<i32, 1>();
                 source.push(20);
-                target.append(source) catch (reason) {
+                target.append(mut source) catch (reason) {
                     if reason != coll.CapacityError.Overflow { return reason; }
                     io.println(target.pop().unwrap())!;
                 };
-                target.append(source)!;
+                target.append(mut source)!;
                 io.println(target.pop().unwrap())!;
                 io.println(source.len())!;
             }
@@ -160,7 +160,7 @@ class ContainerAcceptance(CompilerCase):
                     import (coll)
                     func main() !void {{
                         var both = coll.{ty}();
-                        both.append(both)!;
+                        both.append(mut both)!;
                     }}
                 """)
                 result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
@@ -180,13 +180,13 @@ class ContainerAcceptance(CompilerCase):
             func main() !void {
                 var integers: ?i32 = some(3);
                 var copy = 4;
-                if opt.Storage<i32>.replace(integers, copy).unwrap() != 3 || copy != 4 ||
-                   opt.take(integers).unwrap() != 4 || integers != null { panic("wrong copy/take"); }
+                if opt.Storage<i32>.replace(mut integers, copy).unwrap() != 3 || copy != 4 ||
+                   opt.take(mut integers).unwrap() != 4 || integers != null { panic("wrong copy/take"); }
 
                 var slot: ?Owned = some(Owned(11));
                 var value = Owned(12);
-                var old = opt.Storage<Owned>.replace(slot, move(value)).unwrap();
-                var owned = opt.take(slot).unwrap();
+                var old = opt.Storage<Owned>.replace(mut slot, move(value)).unwrap();
+                var owned = opt.take(mut slot).unwrap();
                 if old.id != 11 || owned.id != 12 || slot != null { panic("wrong ownership"); }
                 slot = some(Owned(13));
                 var rawOwned = unsafe { opt.takeRaw(raw slot) }.unwrap();
@@ -195,10 +195,10 @@ class ContainerAcceptance(CompilerCase):
         """)
         self.assertEqual(sorted(map(int, result)), [11, 12, 13])
         for operation, diagnostic in (
-            ("opt.take(raw slot);", "no accessible overload"),
+            ("opt.take(mut raw slot);", "no accessible overload"),
             ("opt.takeRaw(raw slot);", "requires an unsafe block"),
-            ("opt.Storage<Owned>.replace(slot, value);", "move parameter requires 'move object'"),
-            ("var other = ref slot; opt.take(slot);", "active borrow"),
+            ("opt.Storage<Owned>.replace(mut slot, value);", "move parameter requires 'move object'"),
+            ("var other = ref slot; opt.take(mut slot);", "active borrow"),
         ):
             with self.subTest(operation=operation):
                 entry = self.source("opt-storage.vqr", "import (io)\n" + definitions + """
@@ -230,25 +230,25 @@ class ContainerAcceptance(CompilerCase):
             error Refusal { NoReplacement }
             func rejected() !Owned { Refusal.NoReplacement }
             func tryReplace(target: mut Owned) !void {
-                core.Exchange<Owned>.replace(target, rejected()!);
+                core.Exchange<Owned>.replace(mut target, rejected()!);
             }
         """
         result = self.run_container(definitions + """
             func main() !void {
                 var target = Counted(1);
                 var replacement = Counted(2);
-                var previous = core.Exchange<Counted>.replace(target, replacement);
+                var previous = core.Exchange<Counted>.replace(mut target, replacement);
                 if previous.id != 1 || target.id != 2 || replacement.id != 2 {
                     panic("wrong Copyable replacement");
                 }
                 var owner = Owned(3);
                 var incoming = Owned(4);
-                var extracted = core.Exchange<Owned>.replace(owner, move(incoming));
-                var again = core.Exchange<Owned>.replace(owner, Owned(5));
+                var extracted = core.Exchange<Owned>.replace(mut owner, move(incoming));
+                var again = core.Exchange<Owned>.replace(mut owner, Owned(5));
                 if extracted.id != 3 || again.id != 4 || owner.id != 5 {
                     panic("wrong owning replacement");
                 }
-                tryReplace(owner) catch (reason) {
+                tryReplace(mut owner) catch (reason) {
                     if reason != Refusal.NoReplacement || owner.id != 5 {
                         panic("failed replacement expression changed the old owner");
                     }
@@ -259,10 +259,10 @@ class ContainerAcceptance(CompilerCase):
         """)
         self.assertEqual(sorted(map(int, result)), [1, 2, 2, 3, 4, 5, 102])
         for body, diagnostic in (
-            ("core.Exchange<Owned>.replace(owner, incoming);", "move parameter requires 'move object'"),
-            ("core.Exchange<Owned>.replace(raw owner, move(incoming));", "no accessible overload"),
-            ("var loan = ref owner; core.Exchange<Owned>.replace(owner, move(incoming));", "active borrow"),
-            ("core.Exchange<Owned>.replace(owner, { owner = Owned(6); Owned(7) });", "active borrow"),
+            ("core.Exchange<Owned>.replace(mut owner, incoming);", "move parameter requires 'move object'"),
+            ("core.Exchange<Owned>.replace(mut raw owner, move(incoming));", "no accessible overload"),
+            ("var loan = ref owner; core.Exchange<Owned>.replace(mut owner, move(incoming));", "active borrow"),
+            ("core.Exchange<Owned>.replace(mut owner, { owner = Owned(6); Owned(7) });", "active borrow"),
         ):
             with self.subTest(body=body):
                 entry = self.source("invalid-exchange.vqr", "import (core, io)\n" + definitions + """
@@ -1266,7 +1266,7 @@ class ContainerAcceptance(CompilerCase):
                     panic("ring traversal order");
                 }
                 var suffix = ring.splitOff(2)!;
-                ring.append(suffix)!;
+                ring.append(mut suffix)!;
                 var out = ring.remove(1);
                 var removed = (move out).unwrap();
                 if removed.id != 4 { panic("wrapped remove"); }
@@ -1432,7 +1432,7 @@ class ContainerAcceptance(CompilerCase):
                 var tail = list.splitOff(2)!;
                 if tail.getMut(1).unwrap() != stable { panic("node moved"); }
                 tail.reverse();
-                list.append(tail)!;
+                list.append(mut tail)!;
                 if list.remove(2).unwrap() != 5 || list.getMut(2).unwrap() != stable {
                     panic("list splice order");
                 }

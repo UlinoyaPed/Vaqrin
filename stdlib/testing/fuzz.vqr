@@ -47,7 +47,7 @@ pub class F {
     }
 
     pub const func fuzz<P>(trials: usize, predicate: mut P) !void {
-        var failure = findFailure(trials, predicate)!;
+        var failure = findFailure(trials, mut predicate)!;
         if failure != null { return TestError.FuzzFailed; }
     }
 

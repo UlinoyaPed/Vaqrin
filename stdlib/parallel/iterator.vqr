@@ -49,13 +49,13 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
 
     pub func map<U: Movable + Sendable, F: Copyable + Shareable>(operation: F)
                 !ParallelIterator<IteratorMap<I, T, U, F>, U> {
-        var previous = opt.take<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var previous = opt.take<I>(mut source) ?? { return ParallelError.IteratorMoved; };
         var next = IteratorMap<I, T, U, F>(move(previous), move(operation));
         unsafe { ParallelIterator<IteratorMap<I, T, U, F>, U>(move(next), options) }
     }
 
     pub func filter<F: Copyable + Shareable>(predicate: F) !ParallelIterator<IteratorFilter<I, T, F>, T> {
-        var previous = opt.take<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var previous = opt.take<I>(mut source) ?? { return ParallelError.IteratorMoved; };
         var next = IteratorFilter<I, T, F>(move(previous), move(predicate));
         unsafe { ParallelIterator<IteratorFilter<I, T, F>, T>(move(next), options) }
     }

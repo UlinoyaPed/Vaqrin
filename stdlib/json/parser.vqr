@@ -135,7 +135,7 @@ pub class Parser {
                 110 => output.push(10)!,
                 114 => output.push(13)!,
                 116 => output.push(9)!,
-                117 => appendUnicodeEscape(output)!,
+                117 => appendUnicodeEscape(mut output)!,
                 _ => return JsonError.InvalidEscape,
             }
         }
@@ -170,7 +170,7 @@ pub class Parser {
         } else if 0xdc00 <= first && first <= 0xdfff {
             return JsonError.InvalidUnicode;
         }
-        appendScalar(output, scalar)
+        appendScalar(mut output, scalar)
     }
 
     func parseArray() !Value {

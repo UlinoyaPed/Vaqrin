@@ -44,7 +44,7 @@ pub class Mutex<T: Movable + Sendable> {
     }
 
     pub static func intoInner(value: move Self) T {
-        var item = opt.take<T>(value.value);
+        var item = opt.take<T>(mut value.value);
         (move item).unwrap()
     }
 

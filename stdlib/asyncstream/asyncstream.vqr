@@ -159,11 +159,11 @@ class Producer<T: Movable + Sendable, S: Movable + Sendable> {
     var sender: ?channel.Sender<T>;
 
     pub func init(pending: mut ?S, sender: channel.Sender<T>)
-        : source(opt.take<S>(pending).unwrap()), sender(some(move(sender))) {}
+        : source(opt.take<S>(mut pending).unwrap()), sender(some(move(sender))) {}
 
     pub func run() !void {
-        var tx = opt.take<channel.Sender<T>>(sender).unwrap();
-        toChannel<T>(source, tx)
+        var tx = opt.take<channel.Sender<T>>(mut sender).unwrap();
+        toChannel<T>(mut source, tx)
     }
 }
 
@@ -182,18 +182,18 @@ pub class StreamBuffer<T: Movable + Sendable> {
 
     pub static func start<S: Movable + Sendable>(source: move S, capacity: usize) !Self {
         var pending: ?S = some(move(source));
-        Self.launch<S>(pending, capacity)
+        Self.launch<S>(mut pending, capacity)
     }
 
     pub static func startCopy<S: Copyable + Movable + Sendable>(source: S, capacity: usize) !Self {
         var pending: ?S = some(move(source));
-        Self.launch<S>(pending, capacity)
+        Self.launch<S>(mut pending, capacity)
     }
 
     static func launch<S: Movable + Sendable>(pending: mut ?S, capacity: usize) !Self {
         tx, rx := channel.bounded<T>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
-        var input = Producer<T, S>(pending, move(tx));
+        var input = Producer<T, S>(mut pending, move(tx));
         var produce = [move input]() !void => {
             var producer = move(input);
             producer.run()

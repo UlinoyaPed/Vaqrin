@@ -17,8 +17,8 @@ func stablePartitionRange<T: Movable, F: func#(value: in T) bool>(values: []T, p
     if values.len() == 1 { return if predicate#(values[0]) { 1 } else { 0 }; }
 
     var middle = values.len() / 2;
-    var left = stablePartitionRange<T, F>(values[0..middle], predicate);
-    var right = stablePartitionRange<T, F>(values[middle..values.len()], predicate);
+    var left = stablePartitionRange<T, F>(values[0..middle], mut predicate);
+    var right = stablePartitionRange<T, F>(values[middle..values.len()], mut predicate);
     // Move the accepted right prefix before the rejected left suffix.
     if left < middle && right != 0 {
         rotate<T>(values[left..middle + right], middle - left);
@@ -27,7 +27,7 @@ func stablePartitionRange<T: Movable, F: func#(value: in T) bool>(values: []T, p
 }
 
 pub func stablePartition<T: Movable, F: func#(value: in T) bool + Movable + Copyable>(values: []T, predicate: F) !usize {
-    stablePartitionRange<T, F>(values, predicate)
+    stablePartitionRange<T, F>(values, mut predicate)
 }
 
 pub func isPartitioned<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {

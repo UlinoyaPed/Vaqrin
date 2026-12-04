@@ -18,7 +18,7 @@ func main() !void {
     var p: *i32 = raw n;
     {
         ref# x = n;
-        increment(x);
+        increment(mut x);
         var ro: ref i32 = identity(x);
         io.println(readStrict(ro))!;
     }
@@ -41,7 +41,7 @@ func main() !void {
     {
         var optional: ?*i32 = some(p);
         switch optional {
-            some(value) => { unsafe { increment(*value); } },
+            some(value) => { unsafe { increment(mut *value); } },
             null => {},
         }
     }

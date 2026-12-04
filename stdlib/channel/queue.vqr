@@ -28,7 +28,7 @@ class Queue<T: Movable> {
         var expanded = coll.Vec<?T>.withCapacity(size)!;
         for position in usize(0)..used {
             var offset = index(position);
-            var item = opt.take<T>(slots.getMut(offset).unwrap());
+            var item = opt.take<T>(mut slots.getMut(offset).unwrap());
             expanded.push(move(item)) catch { panic("reserved channel buffer could not accept an item"); };
         }
         for position in used..size {
@@ -40,13 +40,13 @@ class Queue<T: Movable> {
 
     // The caller has checked capacity and owns the populated pending slot.
     pub func push(pending: mut ?T) void {
-        slots[index(used)] = some(opt.take<T>(pending).unwrap());
+        slots[index(used)] = some(opt.take<T>(mut pending).unwrap());
         used++;
     }
 
     pub func pop() ?T {
         if used == 0 { return null; }
-        var item = opt.take<T>(slots.getMut(head).unwrap());
+        var item = opt.take<T>(mut slots.getMut(head).unwrap());
         head++;
         if head == slots.len() { head = 0; }
         used--;
@@ -56,7 +56,7 @@ class Queue<T: Movable> {
     pub func takeBuffer() coll.Vec<?T> {
         used = 0;
         head = 0;
-        core.Exchange<coll.Vec<?T>>.replace(slots, coll.Vec<?T>())
+        core.Exchange<coll.Vec<?T>>.replace(mut slots, coll.Vec<?T>())
     }
     const func index(offset: usize) usize {
         var beforeWrap = slots.len() - head;

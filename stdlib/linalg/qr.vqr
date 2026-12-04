@@ -52,7 +52,7 @@ pub class QR<T: Copyable + Movable> {
                 reflectors.set(i, k, reflectors.at(i, k) / length);
             }
             factors.set(k, k, -sign * norm);
-            applyReflector<T>(factors, reflectors, k, k + 1)!;
+            applyReflector<T>(mut factors, reflectors, k, k + 1)!;
         }
 
         var q = Matrix<T>.zeros(rows, cols)!;
@@ -65,7 +65,7 @@ pub class QR<T: Copyable + Movable> {
         while k != 0 {
             k--;
             if reflectors.at(k, k) != T(0) {
-                applyReflector<T>(q, reflectors, k, 0)!;
+                applyReflector<T>(mut q, reflectors, k, 0)!;
             }
         }
         QR<T>(move(q), move(r))

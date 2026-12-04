@@ -83,6 +83,7 @@ struct Node {
   std::vector<Span> bindingSpans;
   IterationBinding iterationBinding = IterationBinding::Value;
   ParameterMode callableReceiver = ParameterMode::In;
+  Span argumentStart{};
 };
 
 inline ParameterMode parameterMode(const Ast &syntax) {
@@ -104,7 +105,15 @@ inline const Ast &argumentExpression(const Ast &syntax) {
 
 inline bool argumentModeMatches(const Ast &syntax, ParameterMode parameter) {
   const auto declared = argumentMode(syntax);
+  if (parameter == ParameterMode::Mut) return declared == ParameterMode::Mut;
   return declared == ParameterMode::Value || declared == parameter;
+}
+
+[[noreturn]] inline void rejectArgumentMode(const Ast &syntax) {
+  if (syntax->kind != NodeKind::Argument)
+    fail(syntax->argumentStart.source ? syntax->argumentStart : syntax->span,
+         "writable argument must be marked 'mut'", "E230");
+  fail(syntax->span, "explicit '" + syntax->text + "' argument requires a matching parameter mode", "E230");
 }
 
 struct Attribute {

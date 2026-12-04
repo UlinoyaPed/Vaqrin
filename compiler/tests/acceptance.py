@@ -199,7 +199,7 @@ class Acceptance(CompilerCase):
                 {
                     ref# alias = value;
                     var update: func(mut i32) void = increment;
-                    update(alias);
+                    update(mut alias);
                     var inspectAgain: func(in i32) i32 = (x: in i32) i32 => x;
                     io.println(inspectAgain(alias))!;
                 }
@@ -211,9 +211,9 @@ class Acceptance(CompilerCase):
                 }
                 io.println(*identity(42))!;
                 var pointer = raw value;
-                unsafe { increment(*pointer); }
+                unsafe { increment(mut *pointer); }
                 var box = new i32(value)!;
-                increment(*box);
+                increment(mut *box);
                 var consume: func(move ^i32) i32 = take;
                 io.println(consume(move(box)))!;
                 box = new i32(14)!;
@@ -247,16 +247,16 @@ class Acceptance(CompilerCase):
             }
             func main() !void {
                 var n = 1;
-                io.println(edit(n, n))!;
+                io.println(edit(mut n, mut n))!;
                 var editAgain: func(mut i32, mut i32) i32 = edit;
                 ref# first = n;
                 ref# second = n;
                 ref reader = n;
-                io.println(editAgain(first, second))!;
-                io.println(observe(reader, first))!;
+                io.println(editAgain(mut first, mut second))!;
+                io.println(observe(reader, mut first))!;
                 io.println(second)!;
                 var counter = Counter();
-                counter.update(counter.value);
+                counter.update(mut counter.value);
                 io.println(counter.value)!;
             }
         """)
@@ -309,6 +309,29 @@ class Acceptance(CompilerCase):
                 func change(x: mut i32) void { x++; }
                 func f() void { const x = 1; change(mut x); }
             """, "cannot borrow a read-only object mutably"),
+            "missing_direct": ("""
+                func change(x: mut i32) void { x++; }
+                func f() void { var x = 1; change(x); }
+            """, "writable argument must be marked 'mut'"),
+            "missing_indirect": ("""
+                func change(x: mut i32) void { x++; }
+                func f() void { var x = 1; var callback: func(mut i32) void = change; callback(x); }
+            """, "writable argument must be marked 'mut'"),
+            "missing_constructor": ("""
+                class Counter { pub func init(x: mut i32) { x++; } }
+                func f() void { var x = 1; var counter = Counter(x); }
+            """, "writable argument must be marked 'mut'"),
+            "missing_method": ("""
+                class Counter { pub func update(x: mut i32) void { x++; } }
+                func f() void { var counter = Counter(); var x = 1; counter.update(x); }
+            """, "writable argument must be marked 'mut'"),
+            "missing_generic_callback_argument": ("""
+                func apply<F: func(mut i32) void>(f: in F, x: mut i32) void { f(x); }
+            """, "writable argument must be marked 'mut'"),
+            "missing_defer": ("""
+                func change(x: mut i32) void { x++; }
+                func f() void { var x = 1; defer change(x); }
+            """, "writable argument must be marked 'mut'"),
             "standalone": ("func f() void { var x = in 1; }", "expected an expression"),
             "old_reference": ("type Old = ref mut i32;", "write 'ref#' for a writable reference"),
         }
@@ -353,15 +376,15 @@ class Acceptance(CompilerCase):
                     total
                 };
                 io.println(inspect(twice, number))!;
-                io.println(update(add, number))!;
+                io.println(update(mut add, number))!;
                 io.println(total)!;
                 var peek = [ref# total](value: in i32) i32 => total + value;
                 io.println(inspect(peek, number))!;
-                io.println(forward(peek, number))!;
+                io.println(forward(mut peek, number))!;
                 var asset = Ticket(10);
                 var observer = [move asset](value: in i32) i32 => asset.id + value;
                 io.println(inspect(observer, number))!;
-                io.println(update(observer, number))!;
+                io.println(update(mut observer, number))!;
                 var shared = Ticket(20);
                 var onceRead = [move shared]() i32 => shared.id + 1;
                 io.println(invokeOnce(move(onceRead)))!;
@@ -600,7 +623,7 @@ class Acceptance(CompilerCase):
                 func bad<F: func(i32) void>(f: in F) void { f(); }
             """, "argument count does not match the callable constraint"),
             "read_only_callback_argument": ("""
-                func bad<F: func(mut i32) void>(f: in F, value: in i32) void { f(value); }
+                func bad<F: func(mut i32) void>(f: in F, value: in i32) void { f(mut value); }
             """, "a mutable callable parameter requires a writable argument"),
             "move_into_callback_borrow": ("""
                 func bad<F: func(in i32) void>(f: in F, value: i32) void { f(move(value)); }
@@ -762,7 +785,7 @@ class Acceptance(CompilerCase):
             func add(first: mut i32, second: mut i32) void { first++; second++; }
             func read(item: in i32) i32 { item }
             func entry(values: []i32, readOnly: []const i32) i32 {
-                add(values[0], values[0]);
+                add(mut values[0], mut values[0]);
                 read(readOnly[0])
             }
             func main() !void {
@@ -788,12 +811,12 @@ class Acceptance(CompilerCase):
             func take(box: move ^i32) void {}
         '''
         cases = {
-            "temporary_mut": ("edit(1);", "borrow requires"),
-            "const_mut": ("const n = 1; edit(n);", "read-only"),
-            "shared_mut": ("var n = 1; var r = ref n; edit(r);", "no accessible overload"),
+            "temporary_mut": ("edit(mut 1);", "borrow requires"),
+            "const_mut": ("const n = 1; edit(mut n);", "read-only"),
+            "shared_mut": ("var n = 1; var r = ref n; edit(mut r);", "no accessible overload"),
             "implicit_pointer": ("var n = 1; var p = raw n; read(p);", "no accessible overload"),
-            "raw_access": ("var n = 1; var p = raw n; edit(*p);", "requires unsafe"),
-            "implicit_box": ("var b = new i32(1)!; edit(b);", "no accessible overload"),
+            "raw_access": ("var n = 1; var p = raw n; edit(mut *p);", "requires unsafe"),
+            "implicit_box": ("var b = new i32(1)!; edit(mut b);", "no accessible overload"),
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
@@ -836,8 +859,8 @@ class Acceptance(CompilerCase):
             ("unsafe { var loan: ref Record = *pointer; }", b"cannot prove the lifetime"),
             ("unsafe { ref field = pointer.number; }", b"checked borrow requires explicit dereference"),
             ("unsafe { read(pointer.get()); }", b"checked borrow requires explicit dereference"),
-            ("bump((*pointer).number);", b"requires unsafe"),
-            ("unsafe { bump(pointer.number); }", b"checked borrow requires explicit dereference"),
+            ("bump(mut (*pointer).number);", b"requires unsafe"),
+            ("unsafe { bump(mut pointer.number); }", b"checked borrow requires explicit dereference"),
             ("var items = [_]ref i32{(*pointer).number};", b"requires unsafe"),
             ("var view = View{number: (*pointer).number};", b"requires unsafe"),
             ("var found = Match.Found((*pointer).number);", b"requires unsafe"),
@@ -851,7 +874,7 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var record = Record{number: 41};
                 var pointer = raw record;
-                unsafe { bump((*pointer).number); }
+                unsafe { bump(mut (*pointer).number); }
                 var loan: ref Record = unsafe { ref *pointer };
                 io.println(loan.number)!;
             }
@@ -1424,7 +1447,7 @@ class Acceptance(CompilerCase):
                 var borrowCopy: func(ref i32) i32 = (arg: ref i32) i32 => arg;
                 var owner = new i32(read(new i32(3)!) + borrowCopy(r))!;
                 var update: func(mut ^i32, i32) void = edit;
-                update(owner, scalar(5));
+                update(mut owner, scalar(5));
                 var consume: func(move ^i32) i32 = take;
                 var dispatch = Dispatch();
                 var sum = dynamic(raw dispatch) + consume(move(owner)) + consume(new i32(7)!);
@@ -1695,7 +1718,7 @@ class Acceptance(CompilerCase):
             "missing_semicolon": ("defer record(1)", "expected ';'"),
             "temporary": ("defer read(1);", "borrow from a temporary"),
             "overwritten": ("var x = 1; defer read(x); x = 2;", "active borrow"),
-            "exclusive": ("var x = 1; defer mutate(x); record(x);", "active borrow"),
+            "exclusive": ("var x = 1; defer mutate(mut x); record(x);", "active borrow"),
             "moved": ("var x = Probe(); defer borrowProbe(x); var y = move(x);", "active borrow"),
             "method_receiver": ("var x = Probe(); defer x.report(); var y = move(x);", "active borrow"),
             "receiver_argument_replaces_owner": (
@@ -1985,7 +2008,7 @@ class Acceptance(CompilerCase):
             "move_shared": ("var n = 1; var f = [ref n]() void => log(n); "
                             "defer f(); var g = move(f);", "active borrow of 'f'"),
             "overlapping_argument": ("var n = 1; var f = [ref# n](x: mut i32) void => { n++; x++; }; "
-                                     "defer f(n);", "active borrow of 'n'"),
+                                     "defer f(mut n);", "active borrow of 'n'"),
             "expired_capture": ("defer ({ var n = 1; [ref n]() void => log(n) })();", "outlive"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -2040,10 +2063,10 @@ class Acceptance(CompilerCase):
         self.hosted("""
             import (opt);
             type MaybeAlias = ?ref# i32;
-            func borrowAlias(value: mut ?i32) !MaybeAlias { opt.asMutRef(value) }
+            func borrowAlias(value: mut ?i32) !MaybeAlias { opt.asMutRef(mut value) }
             func main() !void {
                 var number: ?i32 = some(41);
-                (*borrowAlias(number)!.unwrap())++;
+                (*borrowAlias(mut number)!.unwrap())++;
                 io.println(number.unwrap())!;
             }
         """, "42\n")
@@ -2085,7 +2108,7 @@ class Acceptance(CompilerCase):
         self.hosted(prelude + '''
             func main() !void {
                 var pair = Pair();
-                adjust(pair.left, pair.right);
+                adjust(mut pair.left, mut pair.right);
                 {
                     ref# left = pair.left;
                     pair.right++;
@@ -2096,9 +2119,9 @@ class Acceptance(CompilerCase):
             }
         ''', "3\n13\n")
         for name, body in {
-            "same_field": "var p = Pair(); adjust(p.left, p.left);",
-            "whole_owner": "var p = Pair(); ref# r = p.left; clear(p);",
-            "dynamic_indices": "var a = [2]i32{1, 2}; var i = 1; adjust(a[0], a[i]);",
+            "same_field": "var p = Pair(); adjust(mut p.left, mut p.left);",
+            "whole_owner": "var p = Pair(); ref# r = p.left; clear(mut p);",
+            "dynamic_indices": "var a = [2]i32{1, 2}; var i = 1; adjust(mut a[0], mut a[i]);",
         }.items():
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", prelude + "func f() void { " + body + " }")
@@ -2164,7 +2187,7 @@ class Acceptance(CompilerCase):
             }
             func main() !void {
                 var counter = Counter();
-                io.println(selectCounter(counter).add(step(1), step(2)))!;
+                io.println(selectCounter(mut counter).add(step(1), step(2)))!;
                 io.println(counter.add(counter.read(), if order == 3 { counter.read() } else { 0 }))!;
                 var reader: ref Reader = counter;
                 io.println(reader.readMore(reader.readMore(1)))!;
@@ -2586,12 +2609,12 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var owner = [2]u8{10, 30};
                 {
-                    var first = prepare(owner);
+                    var first = prepare(mut owner);
                     io.println(first[0])!;
                 }
                 var prepareAgain: func(value: mut [2]u8) []const u8 from value = prepare;
                 {
-                    var second = prepareAgain(owner);
+                    var second = prepareAgain(mut owner);
                     io.println(second[0])!;
                 }
                 owner[0] = 100;
@@ -2602,7 +2625,7 @@ class Acceptance(CompilerCase):
         cases = {
             "overwrite": ("""func bad() void {
                 var owner = [2]u8{1, 2};
-                var view = prepare(owner);
+                var view = prepare(mut owner);
                 owner[0]++;
             }""", "access conflicts with active borrow"),
             "descriptor": ("""func bad(source: mut []u8) []const u8 from source {
@@ -2610,7 +2633,7 @@ class Acceptance(CompilerCase):
             }""", "requires a valid borrow source"),
             "readonly": ("""func bad() void {
                 const owner = [2]u8{1, 2};
-                var view = prepare(owner);
+                var view = prepare(mut owner);
             }""", "read-only"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -2838,7 +2861,7 @@ class Acceptance(CompilerCase):
                               pub func value() i32 {
                                   var count = 0;
                                   var callback = [count]() i32 => { count++; 19 };
-                                  apply(callback)
+                                  apply(mut callback)
                               }
                               """)
         cache = self.root / "syntax"
@@ -4323,11 +4346,11 @@ func main() !void {
             func main() !void {
                 var values = [3]i32{10, 20, 30};
                 io.println(sum(values))!;
-                increment(values);
+                increment(mut values);
                 var bump: func(mut [3]i32) void = (items: mut [3]i32) void => {
                     for ref# item in items { item += 2; }
                 };
-                bump(values);
+                bump(mut values);
                 io.println(sum(values))!;
             }
         """, "60\n69\n")
@@ -4406,7 +4429,7 @@ func main() !void {
             func next(counter: mut i32) i32 { counter++; counter }
             func construct(marker: in Marker) i32 {
                 counter := 0;
-                var value = Explicit(next(counter), next(counter));
+                var value = Explicit(next(mut counter), next(mut counter));
                 value.value()
             }
             func main() !void {
@@ -4479,7 +4502,7 @@ func main() !void {
                 number := 4;
                 {
                     ref# cursor = number;
-                    bump(cursor);
+                    bump(mut cursor);
                 }
                 var loan: ref i32 = ref number;
                 read(loan) + (7 & 3)
@@ -4586,7 +4609,7 @@ func main() !void {
                 {
                     ref# x = a;
                     f := (target: mut i32) void => { target++; };
-                    p = raw b; f(x); inc(x);
+                    p = raw b; f(mut x); inc(mut x);
                 }
                 { ref# slot = p; slot = raw a; }
                 n, address := pair(4, p);
@@ -4667,12 +4690,12 @@ func main() !void {
                 var present: ?i32 = some(21);
                 {
                     var unused = [ref# counter]() ErrorId => { counter++; Lookup.Missing };
-                    io.println(opt.okOrElseMut(present, unused)!)!;
+                    io.println(opt.okOrElseMut(present, mut unused)!)!;
                 }
                 var missing: ?i32 = null;
                 {
                     var failure = [ref# counter]() ErrorId => { counter++; Lookup.Missing };
-                    opt.okOrElseMut(missing, failure) catch (reason) {
+                    opt.okOrElseMut(missing, mut failure) catch (reason) {
                         if reason != Lookup.Missing { return reason; }
                         0
                     };
@@ -4725,11 +4748,11 @@ func main() !void {
                 calls := 0;
                 {
                     reason := [ref# calls]() ErrorId => { calls++; Lookup.Missing };
-                    var success: !i32 = opt.okOrElseMut(present, reason);
+                    var success: !i32 = opt.okOrElseMut(present, mut reason);
                     io.println(success!)!;
-                    var failure: !i32 = opt.okOrElseMut(missing, reason);
+                    var failure: !i32 = opt.okOrElseMut(missing, mut reason);
                     io.println(result.errorOf(failure).unwrap() == Lookup.Missing)!;
-                    io.println(opt.okOrElseMut(present, reason)!)!;
+                    io.println(opt.okOrElseMut(present, mut reason)!)!;
                 }
                 io.println(present.unwrap())!;
                 io.println(calls)!;
@@ -4886,12 +4909,12 @@ func main() !void {
             }
             func apply<F>(callback: mut F, n: i32) i32 { callback(n) }
             func forward<F>(callback: mut F, n: i32) i32 {
-                var direct = apply(callback, n);
-                var indirect: func(mut F, i32) i32 = (f: mut F, m: i32) i32 => apply(f, m);
-                var viaPointer = indirect(callback, n);
+                var direct = apply(mut callback, n);
+                var indirect: func(mut F, i32) i32 = (f: mut F, m: i32) i32 => apply(mut f, m);
+                var viaPointer = indirect(mut callback, n);
                 var extra = 0;
                 var lambda = [extra](f: mut F, m: i32) i32 => f(m) + extra;
-                direct + viaPointer + lambda(callback, n)
+                direct + viaPointer + lambda(mut callback, n)
             }
             func main() !void {
                 var value = 1;
@@ -4906,7 +4929,7 @@ func main() !void {
                         written + observed
                     };
                     var callback = move(initial);
-                    io.println(forward(callback, readOnly - 8))!;
+                    io.println(forward(mut callback, readOnly - 8))!;
                     io.println(callback(1))!;
                 }
                 io.println(value)!;
@@ -4921,43 +4944,43 @@ func main() !void {
             func two<F>(first: mut F, second: mut F) void {}
         """
         scopes = {
-            "duplicate": ("", "two(callback, callback);", "active borrow"),
-            "later_call": ("", "read(callback, { callback(); 0 });", "active borrow"),
-            "unbound_environment": ("", "use({ callback });", "name its whole local environment"),
-            "deferred_argument": ("", "defer use(callback);", "cannot be saved for a deferred call"),
+            "duplicate": ("", "two(mut callback, mut callback);", "active borrow"),
+            "later_call": ("", "read(mut callback, { callback(); 0 });", "active borrow"),
+            "unbound_environment": ("", "use(mut { callback });", "name its whole local environment"),
+            "deferred_argument": ("", "defer use(mut callback);", "cannot be saved for a deferred call"),
             "deferred_block_argument": (
-                "", "defer { use(callback); }", "cannot be borrowed through a deferred block"),
+                "", "defer { use(mut callback); }", "cannot be borrowed through a deferred block"),
             "deferred_indirect_argument": (
                 """
                 func outer<F>(f: mut F) void {
                     var apply: func(mut F) void = (callback: mut F) void => { callback(); };
                     defer apply(f);
                 }
-                """, "outer(callback);", "cannot be saved for a deferred call"),
+                """, "outer(mut callback);", "cannot be saved for a deferred call"),
             "deferred_direct": (
                 "func outer<F>(f: mut F) void { defer f(); }",
-                "outer(callback);", "cannot be invoked through defer"),
+                "outer(mut callback);", "cannot be invoked through defer"),
             "deferred_block": (
                 "func outer<F>(f: mut F) void { defer { f(); } }",
-                "outer(callback);", "only be invoked or reborrowed"),
+                "outer(mut callback);", "only be invoked or reborrowed"),
             "copy": (
                 "func outer<F>(f: mut F) void { var value = f; }",
-                "outer(callback);", "only be invoked or reborrowed"),
+                "outer(mut callback);", "only be invoked or reborrowed"),
             "move": (
                 "func outer<F>(f: mut F) void { (move f)(); }",
-                "outer(callback);", "only be invoked or reborrowed"),
+                "outer(mut callback);", "only be invoked or reborrowed"),
             "raw": (
                 "func outer<F>(f: mut F) void { var ptr = unsafe { raw f }; }",
-                "outer(callback);", "only be invoked or reborrowed"),
+                "outer(mut callback);", "only be invoked or reborrowed"),
             "capture": (
                 "func outer<F>(f: mut F) void { var escape = [ref f]() void => { f(); }; }",
-                "outer(callback);", "cannot be captured"),
+                "outer(mut callback);", "cannot be captured"),
             "return": (
                 "func outer<F>(f: mut F) F from f { f }",
-                "outer(callback);", "reference result requires a valid borrow source"),
+                "outer(mut callback);", "reference result requires a valid borrow source"),
             "reference_value": (
                 "func outer<F>(f: mut F) void { var alias: ref# F = ref# f; }",
-                "outer(callback);", "indirect storage of a reference-bearing type"),
+                "outer(mut callback);", "indirect storage of a reference-bearing type"),
         }
         for name, (support, statement, expected) in scopes.items():
             with self.subTest(case=name):
@@ -4977,7 +5000,7 @@ func main() !void {
                 func main() void {
                     var state = 0;
                     var shared = [ref state]() void => { var observed = state; };
-                    outer(shared);
+                    outer(mut shared);
                 }
             """, "only be invoked or reborrowed"),
             ("immutable", """
@@ -4985,7 +5008,7 @@ func main() !void {
                 func main() i32 {
                     var value = 1;
                     const callback = [ref value]() i32 => value;
-                    use(callback)
+                    use(mut callback)
                 }
             """, "cannot borrow a read-only object mutably"),
             ("later_copy", """
@@ -4993,7 +5016,7 @@ func main() !void {
                 func main() i32 {
                     var value = 1;
                     var callback = [ref value]() i32 => value;
-                    use(callback, { var alias = callback; alias() })
+                    use(mut callback, { var alias = callback; alias() })
                 }
             """, "active borrow"),
             ("consuming", """
@@ -5006,7 +5029,7 @@ func main() !void {
                         var taken = move(owned);
                         taken.label + value
                     };
-                    use(callback)
+                    use(mut callback)
                 }
             """, "closure must be consumed with move"),
             ("foreign", """
@@ -5015,7 +5038,7 @@ func main() !void {
                 func main() void {
                     var value = 1;
                     var callback = [ref# value]() void => { value++; };
-                    use(callback);
+                    use(mut callback);
                 }
             """, "references and interface views cannot use the C ABI"),
         ):
@@ -5408,7 +5431,7 @@ func main() !void {
                 var item: ?i32 = some(41);
                 {
                     var slot: ref# ?i32 = item;
-                    switch opt.asMutRef(slot) { some(n) => { n++; }, null => {} }
+                    switch opt.asMutRef(mut slot) { some(n) => { n++; }, null => {} }
                 }
                 switch opt.asRef(item) { some(n) => { io.println(n)!; }, null => {} }
             }
@@ -5432,7 +5455,7 @@ func main() !void {
             }
         """, "101\n1\n2\n3\n")
         for code, diagnostic in [
-            ("func f(r: mut i32) void {} func g() void { var n = 0; var r: ref i32 = ref n; f(r); }", "no accessible overload"),
+            ("func f(r: mut i32) void {} func g() void { var n = 0; var r: ref i32 = ref n; f(mut r); }", "no accessible overload"),
             ("func f(r: ref i32) void {} func g() void { var n = 0; f(raw n); }", "no accessible overload"),
             ("func f(r: ref i32) void { var p: ref# i32 = r; }", "read-only"),
             ("func f() void { var n = 0; var p: ref# i32 = n; var q: ref# i32 = n; }", "active borrow"),
@@ -5449,7 +5472,7 @@ func main() !void {
             ("func f(r: in &i32) void {}", "write the data type"),
             ("func f(r: ref# ref# i32) void {}", "indirect storage"),
             ("func f(r: i32) void {} func f(r: in i32) void {}", "duplicate overload"),
-            ("func f(a, b: mut i32) void {} func g() void { var n = 0; ref# r = n; f(r, r); }",
+            ("func f(a, b: mut i32) void {} func g() void { var n = 0; ref# r = n; f(mut r, mut r); }",
              "active borrow"),
             ("func f(obj: ?i32) void { switch obj { some(&x) => {}, null => {}, } }",
              "legacy indirect pattern"),
@@ -5617,12 +5640,12 @@ func main() !void {
                         if held.label != 71 { panic("inspection consumed the observer"); }
                         seen += value;
                     };
-                    if opt.inspectMut<i32>(null, observer) != null { panic("absence changed"); }
-                    var copy = opt.inspectMut(present, observer);
+                    if opt.inspectMut<i32>(null, mut observer) != null { panic("absence changed"); }
+                    var copy = opt.inspectMut(present, mut observer);
                     if copy.unwrap() != 4 || present.unwrap() != 4 {
                         panic("inspection changed a Copyable payload");
                     }
-                    if opt.inspectMut<i32>(some(5), observer).unwrap() != 5 {
+                    if opt.inspectMut<i32>(some(5), mut observer).unwrap() != 5 {
                         panic("inspection lost the copied payload");
                     }
                 }
@@ -5631,7 +5654,7 @@ func main() !void {
                 var indirect: func(in i32) void = expectFourBorrowed;
                 var viaPointer = opt.inspect(present, indirect);
                 var borrowed: func(in i32) void = expectFourBorrowed;
-                var viaBorrow = opt.inspectMut(present, borrowed);
+                var viaBorrow = opt.inspectMut(present, mut borrowed);
                 var lambda = opt.inspect<i32>(present, (value: in i32) void => expectFourBorrowed(value));
                 if plain.unwrap() != 4 || viaPointer.unwrap() != 4 ||
                    viaBorrow.unwrap() != 4 || lambda.unwrap() != 4 {
@@ -5644,7 +5667,7 @@ func main() !void {
             func f() void {
                 var state = 0;
                 var observer = [ref# state](value: in i32) void => { state += value; };
-                opt.inspectMut<i32>(1, move(observer));
+                opt.inspectMut<i32>(1, mut move(observer));
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
@@ -5657,7 +5680,7 @@ func main() !void {
                     var retained = new ref i32(ref value) catch { panic("allocation failed"); };
                     observed = value;
                 };
-                opt.inspectMut<i32>(1, observer);
+                opt.inspectMut<i32>(1, mut observer);
             }
         """)
         diagnostic = self.process(VAQC, "check", escape, good=False).stderr
@@ -5672,16 +5695,16 @@ func main() !void {
                 var slot: ?i32 = null;
                 io.println(opt.contains(slot, 7))!;
                 {
-                    var item = opt.getOrInsertWith(slot, seven);
+                    var item = opt.getOrInsertWith(mut slot, seven);
                     item += 1;
                 }
                 io.println(opt.isSome(slot))!;
                 {
-                    var other = opt.getOrInsertWith(slot, unused);
+                    var other = opt.getOrInsertWith(mut slot, unused);
                     io.println(other)!;
                 }
                 {
-                    var newValue = opt.insert(slot, 9);
+                    var newValue = opt.insert(mut slot, 9);
                     newValue += 1;
                 }
                 io.println(opt.contains(slot, 10))!;
@@ -5692,9 +5715,9 @@ func main() !void {
                 self.hosted(program, "false\ntrue\n8\ntrue\n", optimization)
         setup = "import (opt)\n"
         cases = {
-            "pointer": ("var loan = opt.insert(raw slot, 1);", b"no accessible overload"),
-            "mutation": ("var loan = opt.insert(slot, 1); slot = null;", b"access conflicts with active borrow"),
-            "second-loan": ("var loan = opt.insert(slot, 1); var second = opt.getOrInsert(slot, 2);",
+            "pointer": ("var loan = opt.insert(mut raw slot, 1);", b"no accessible overload"),
+            "mutation": ("var loan = opt.insert(mut slot, 1); slot = null;", b"access conflicts with active borrow"),
+            "second-loan": ("var loan = opt.insert(mut slot, 1); var second = opt.getOrInsert(mut slot, 2);",
                             b"access conflicts with active borrow"),
         }
         for name, (statement, reason) in cases.items():
@@ -5708,7 +5731,7 @@ func main() !void {
         source = self.source("escape/main.vqr", setup + """
             func wrong(owner: mut ?i32) ref# i32 from owner {
                 var local: ?i32 = null;
-                opt.getOrInsert(local, 5)
+                opt.getOrInsert(mut local, 5)
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
@@ -5726,20 +5749,20 @@ func main() !void {
             func main() !void {
                 a := 18; b := 2;
                 core.swap(raw a, raw b); core.swap(raw a, raw a);
-                io.println(core.Exchange<i32>.replace(b, core.identity(a)))!;
+                io.println(core.Exchange<i32>.replace(mut b, core.identity(a)))!;
                 var o: ?i32 = null;
                 io.println(opt.isNone(o))!;
                 {
-                    var value = opt.getOrInsert(o, 3);
+                    var value = opt.getOrInsert(mut o, 3);
                     value += 2;
                 }
-                opt.getOrInsertWith(o, seven);
+                opt.getOrInsertWith(mut o, seven);
                 io.println(*opt.asPtr(raw o).unwrap())!;
-                io.println(opt.Storage<i32>.replace(o, 8).unwrap())!;
-                io.println(opt.take(o).unwrap())!;
+                io.println(opt.Storage<i32>.replace(mut o, 8).unwrap())!;
+                io.println(opt.take(mut o).unwrap())!;
                 io.println(opt.isNone(o))!;
                 {
-                    var newValue = opt.insert(o, 9);
+                    var newValue = opt.insert(mut o, 9);
                     newValue--;
                 }
                 io.println(opt.contains(o, 8))!;
@@ -5750,7 +5773,7 @@ func main() !void {
                 seen := 0;
                 {
                     observe := [ref# seen](item: in i32) void => { seen = item; };
-                    opt.inspectMut(filtered, observe);
+                    opt.inspectMut(filtered, mut observe);
                 }
                 io.println(seen)!;
                 x, y := opt.unzip<i32, i32>(opt.zip<i32, i32>(o, some(4)));
@@ -5772,7 +5795,7 @@ func main() !void {
                 io.println(*cursor.nextBack().unwrap())!;
                 io.println(cursor.remaining())!;
                 io.println(*cursor.next().unwrap())!;
-                var once = opt.Collection<i32>.intoIter(opt.take(o));
+                var once = opt.Collection<i32>.intoIter(opt.take(mut o));
                 io.println(once.next().unwrap())!;
                 var exhausted = once.next(); io.println(opt.isNone(exhausted))!;
                 var listed = iter.iter(items.asConstSlice());
@@ -5864,11 +5887,11 @@ func main() !void {
                 seen := 0;
                 {
                     observe := [ref# seen](item: in i32) void => { seen += item; };
-                    result.inspectMut(original, observe)!;
+                    result.inspectMut(original, mut observe)!;
                 }
                 {
                     onError := [ref# seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
-                    var checked = result.inspectErrMut(failed, onError);
+                    var checked = result.inspectErrMut(failed, mut onError);
                     io.println(result.isErr(checked))!;
                 }
                 io.println(seen)!;
@@ -5907,14 +5930,14 @@ func main() !void {
                 seen := 0;
                 {
                     observe := [ref# seen](item: in i32) void => { seen += item; };
-                    io.println(result.inspectMut(original, observe)!)!;
-                    var errorAgain = result.inspectMut(failed, observe);
+                    io.println(result.inspectMut(original, mut observe)!)!;
+                    var errorAgain = result.inspectMut(failed, mut observe);
                     io.println(result.errorOf(errorAgain).unwrap() == Problem.Missing)!;
                 }
                 {
                     onError := [ref# seen](e: ErrorId) void => { if e == Problem.Missing { seen += 7; } };
-                    io.println(result.inspectErrMut(original, onError)!)!;
-                    var errorAgain = result.inspectErrMut(failed, onError);
+                    io.println(result.inspectErrMut(original, mut onError)!)!;
+                    var errorAgain = result.inspectErrMut(failed, mut onError);
                     io.println(result.errorOf(errorAgain).unwrap() == Problem.Missing)!;
                 }
                 io.println(seen)!;
@@ -7449,12 +7472,12 @@ func main() !void {
                 var tried = 0;
                 {
                     var fail = [ref# tried]() !i32 => { tried++; Failure.Once };
-                    var failed = once.getOrTryInitMut(fail);
+                    var failed = once.getOrTryInitMut(mut fail);
                     io.println(core.isErr(failed))!;
                 }
                 {
                     var succeed = [ref# tried]() !i32 => { tried++; 21 };
-                    io.println(*once.getOrTryInitMut(succeed)!)!;
+                    io.println(*once.getOrTryInitMut(mut succeed)!)!;
                 }
                 if tried != 2 { panic("once retry did not call the factory"); }
                 var callback = [tried]() !i32 => {
@@ -7503,12 +7526,12 @@ func main() !void {
                         if calls == 1 { return Failure.Retry; }
                         41
                     };
-                    var failed = storage.getOrTryInitMut(make);
+                    var failed = storage.getOrTryInitMut(mut make);
                     if result.errorOf(failed).unwrap() != Failure.Retry || storage.get() != null {
                         panic("failed initializer was published");
                     }
-                    var first = storage.getOrTryInitMut(make)!;
-                    var again = storage.getOrTryInitMut(make)!;
+                    var first = storage.getOrTryInitMut(mut make)!;
+                    var again = storage.getOrTryInitMut(mut make)!;
                     if first != again || unsafe { *again } != 41 {
                         panic("the initialized value changed");
                     }
@@ -7529,7 +7552,7 @@ func main() !void {
                     // Deliberately re-enter this local cell through a raw alias.
                     // The inner callback must never run while initialization is active.
                     var forbidden = () !i32 => { panic("ran a recursive initializer"); };
-                    var rejected = unsafe { (*address).getOrTryInitMut(forbidden) };
+                    var rejected = unsafe { (*address).getOrTryInitMut(mut forbidden) };
                     if result.errorOf(rejected).unwrap() != cell.CellError.RecursiveInitialization {
                         panic("missed recursive initialization");
                     }
@@ -7539,13 +7562,13 @@ func main() !void {
                     }
                     23
                 };
-                var published = reentrant.getOrTryInitMut(make)!;
+                var published = reentrant.getOrTryInitMut(mut make)!;
                 io.println(unsafe { *published })!;
 
                 {
                     var owned = cell.OnceCell<Resource>.new();
                     var make = () !Resource => Resource{label: 17};
-                    var published = owned.getOrTryInitMut(make)!;
+                    var published = owned.getOrTryInitMut(mut make)!;
                     if unsafe { (*published).label } != 17 { panic("lost the published owner"); }
                 }
             }
@@ -7556,7 +7579,7 @@ func main() !void {
                 var seen = 0;
                 var stored = cell.OnceCell<i32>.new();
                 var make = [ref# seen]() !i32 => { seen++; seen };
-                stored.getOrTryInitMut(move(make))!;
+                stored.getOrTryInitMut(mut move(make))!;
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
@@ -8725,12 +8748,12 @@ func main() !void {
             func main() !i32 {
                 tx, rx := channel.bounded<i32>(1)!;
                 channel.send(tx, 12)!;
-                if channel.recv(rx)!.unwrap() != 12 { return 1; }
+                if channel.recv(mut rx)!.unwrap() != 12 { return 1; }
                 switch channel.trySend(tx, 30) {
                     channel.TrySendResult.Sent => {},
                     else => { return 2; },
                 }
-                switch channel.tryRecv(rx) {
+                switch channel.tryRecv(mut rx) {
                     channel.TryRecv.Value(item) => if item == 30 { 0 } else { 3 },
                     else => 4,
                 }
@@ -8885,7 +8908,7 @@ func main() !void {
             func typed() i32 { 5 }
             func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
-                var ordinary = task.spawn<i32, func() i32>(group, typed)!;
+                var ordinary = task.spawn<i32, func() i32>(mut group, typed)!;
                 io.println(ordinary.join()!)!;
                 {
                     var seed = Counted{id: 3};
@@ -8893,7 +8916,7 @@ func main() !void {
                     io.println(8)!;
                     var copied = group.spawn<i32>(callback)!;
                     io.println(copied.join()!)!;
-                    var forwarded = task.spawn<i32>(group, callback)!;
+                    var forwarded = task.spawn<i32>(mut group, callback)!;
                     io.println(forwarded.join()!)!;
                     io.println(callback())!;
                 }

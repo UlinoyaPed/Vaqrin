@@ -496,8 +496,7 @@ ValueAt Body::borrowExpression(const Ast &n, Type *t) {
 
 ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
   const auto passing = transfersOwnership ? ParameterMode::Move : t->parameterMode;
-  if (!argumentModeMatches(syntax, passing))
-    fail(syntax->span, "explicit '" + syntax->text + "' argument requires a matching parameter mode", "E230");
+  if (!argumentModeMatches(syntax, passing)) rejectArgumentMode(syntax);
   const auto &n = argumentExpression(syntax);
   validateScopedCallArgument(n, t);
   p.verifyValueParameter(t, passing, n->span);

@@ -225,17 +225,17 @@ class IoV2Acceptance(CompilerCase):
                 var writer = FaultyWriter{sink: io.MemoryWriter(), calls: 0};
                 var data = "payload".asBytes();
                 var sent: usize = 0;
-                var first = io.writeAll(raw writer, data, sent);
+                var first = io.writeAll(raw writer, data, mut sent);
                 io.println(sent == 2 && result.errorOf(first).unwrap() == io.IoError.WouldBlock)!;
-                var second = io.writeAll(raw writer, data, sent);
+                var second = io.writeAll(raw writer, data, mut sent);
                 io.println(sent == 2 && result.errorOf(second).unwrap() == io.IoError.Interrupted)!;
-                var cancelled = io.writeAll(raw writer, data, sent);
+                var cancelled = io.writeAll(raw writer, data, mut sent);
                 io.println(sent == 2 && result.errorOf(cancelled).unwrap() == io.IoError.Cancelled)!;
                 var timeout = io.writeAllProgress(raw writer, data[sent..data.len()])!;
                 io.println(timeout.processed == 0 && timeout.status == io.ReadStatus.DeadlineExceeded)!;
-                var disk = io.writeAll(raw writer, data, sent);
+                var disk = io.writeAll(raw writer, data, mut sent);
                 io.println(sent == 2 && result.errorOf(disk).unwrap() == io.systemError(28))!;
-                io.writeAll(raw writer, data, sent)!;
+                io.writeAll(raw writer, data, mut sent)!;
                 io.println(sent == 7 && bytes.equal(writer.sink.asSlice(), data))!;
 
                 var reader = FaultyReader{source: io.MemoryReader(data), calls: 0};
@@ -243,16 +243,16 @@ class IoV2Acceptance(CompilerCase):
                 var run = io.readExactProgress(raw reader, dst[:])!;
                 io.println(run.processed == 2 && run.status == io.ReadStatus.Cancelled)!;
                 var received = run.processed;
-                io.readExact(raw reader, dst[:], received)!;
+                io.readExact(raw reader, dst[:], mut received)!;
                 io.println(received == 7 && bytes.equal(dst[:], data))!;
                 var eof = io.readExactProgress(raw reader, dst[:])!;
                 io.println(eof.processed == 0 && eof.status == io.ReadStatus.Eof)!;
 
                 var atLeast = FaultyReader{source: io.MemoryReader(data), calls: 0};
                 var offset: usize = 0;
-                var partial = io.readAtLeast(raw atLeast, dst[:], 4, offset);
+                var partial = io.readAtLeast(raw atLeast, dst[:], 4, mut offset);
                 io.println(offset == 2 && result.errorOf(partial).unwrap() == io.IoError.Cancelled)!;
-                io.println(io.readAtLeast(raw atLeast, dst[:], 4, offset)! == 7 && offset == 7)!;
+                io.println(io.readAtLeast(raw atLeast, dst[:], 4, mut offset)! == 7 && offset == 7)!;
             }
         """, "true\n" * 11)
 
@@ -263,13 +263,13 @@ class IoV2Acceptance(CompilerCase):
                 var writer = io.MemoryWriter();
                 var payload = "payload".asBytes();
                 var sent: usize = 8;
-                var outOfRange = io.writeAll(raw writer, payload, sent);
+                var outOfRange = io.writeAll(raw writer, payload, mut sent);
                 io.println(sent == 8 && writer.asSlice().len() == 0 &&
                     result.errorOf(outOfRange).unwrap() == io.IoError.InvalidCount)!;
                 sent = 0;
                 {
                     var loan: ref# usize = ref# sent;
-                    io.writeAll(raw writer, payload, loan)!;
+                    io.writeAll(raw writer, payload, mut loan)!;
                     io.println(loan == payload.len())!;
                 }
                 io.println(sent == 7 && bytes.equal(writer.asSlice(), payload))!;
@@ -277,12 +277,12 @@ class IoV2Acceptance(CompilerCase):
                 var reader = io.MemoryReader(payload);
                 var target = [2]u8{0, 0};
                 var taken: usize = 3;
-                var invalid = io.readExact(raw reader, target[:], taken);
+                var invalid = io.readExact(raw reader, target[:], mut taken);
                 io.println(taken == 3 && reader.remaining() == 7 &&
                     result.errorOf(invalid).unwrap() == io.IoError.InvalidCount)!;
                 var short = io.MemoryReader("x".asBytes());
                 taken = 0;
-                var earlyEnd = io.readExact(raw short, target[:], taken);
+                var earlyEnd = io.readExact(raw short, target[:], mut taken);
                 io.println(taken == 1 && target[0] == 120 &&
                     result.errorOf(earlyEnd).unwrap() == io.IoError.UnexpectedEof)!;
             }
@@ -301,7 +301,7 @@ class IoV2Acceptance(CompilerCase):
                     func main() !void {
                         var writer = io.MemoryWriter();
                 """ + declaration + """
-                        io.writeAll(raw writer, "payload".asBytes(), """ + argument + """)!;
+                        io.writeAll(raw writer, "payload".asBytes(), mut """ + argument + """)!;
                     }
                 """)
                 audit = ("--audit-borrows",) if b"active borrow" in expected else ()

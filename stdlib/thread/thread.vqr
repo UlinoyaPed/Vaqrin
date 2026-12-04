@@ -28,14 +28,14 @@ func release<T: Movable + Sendable>(state: *State<T>) void {
 class Work<T: Movable + Sendable, F: Movable + Sendable> {
     var state: *State<T>;
     var callback: ?F;
-    pub func init(state: *State<T>, pending: mut ?F) : state(state), callback(opt.take<F>(pending)) {}
+    pub func init(state: *State<T>, pending: mut ?F) : state(state), callback(opt.take<F>(mut pending)) {}
 
     pub func run() void {
         var shared = state;
         {
             var owned = unsafe { Box<Work<T, F>>.fromRaw(self) };
             unsafe { __vqr_thread_set_stop(raw (*shared).stop); }
-            var ready = opt.take<F>(callback);
+            var ready = opt.take<F>(mut callback);
             var call = (move ready).unwrap();
             var outcome: !T = (move call)();
             unsafe { (*shared).result = some(move(outcome)); }
@@ -54,19 +54,19 @@ pub class Thread<T: Movable + Sendable> {
     func init(handle: usize, id: usize, state: *State<T>) : handle(handle), identity(id), state(some(state)) {}
     pub static func spawn<F: Copyable + Movable + Sendable>(callback: F) !Self {
         var pending: ?F = some(move(callback));
-        Self.start<F>(pending)
+        Self.start<F>(mut pending)
     }
 
     pub static func spawnOwned<F: Movable + Sendable>(callback: move F) !Self {
         var pending: ?F = some(move(callback));
-        Self.start<F>(pending)
+        Self.start<F>(mut pending)
     }
 
     // The new Work takes the callback from the caller's slot before the
     // native worker starts; it never retains the slot borrow.
     static func start<F: Movable + Sendable>(pending: mut ?F) !Self {
         var completion = (new State<T>())!;
-        var work = (new Work<T, F>(completion.asPtr(), pending))!;
+        var work = (new Work<T, F>(completion.asPtr(), mut pending))!;
         var rawState = Box.intoRaw(move(completion));
         var rawWork = Box.intoRaw(move(work));
         var native: usize = 0;

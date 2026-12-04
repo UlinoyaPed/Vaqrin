@@ -77,7 +77,7 @@ pub func readExact(reader: *Reader, dst: []u8, processed: mut usize) !void {
 }
 pub func readExact(reader: *Reader, dst: []u8) !void {
     var processed: usize = 0;
-    readExact(reader, dst, processed)
+    readExact(reader, dst, mut processed)
 }
 pub func readAtLeast(reader: *Reader, dst: []u8, min: usize, processed: mut usize) !usize {
     if min > dst.len() || processed > dst.len() { return IoError.InvalidCount; }
@@ -90,7 +90,7 @@ pub func readAtLeast(reader: *Reader, dst: []u8, min: usize, processed: mut usiz
 }
 pub func readAtLeast(reader: *Reader, dst: []u8, min: usize) !usize {
     var processed: usize = 0;
-    readAtLeast(reader, dst, min, processed)
+    readAtLeast(reader, dst, min, mut processed)
 }
 pub func writeAllProgress(writer: *Writer, src: []const u8) !IoProgress {
     var offset: usize = 0;
@@ -108,7 +108,7 @@ pub func writeAll(writer: *Writer, src: []const u8, processed: mut usize) !void 
 }
 pub func writeAll(writer: *Writer, src: []const u8) !void {
     var processed: usize = 0;
-    writeAll(writer, src, processed)
+    writeAll(writer, src, mut processed)
 }
 pub func writeString(writer: *Writer, value: str) !void { writeAll(writer, value.asBytes()) }
 

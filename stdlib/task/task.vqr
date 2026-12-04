@@ -41,11 +41,11 @@ class Job<T: Movable + Sendable, F: Movable + Sendable> {
     var callback: ?F;
     var completion: *Completion<T>;
     pub func init(pending: mut ?F, completion: *Completion<T>)
-        : callback(opt.take<F>(pending)), completion(completion) {}
+        : callback(opt.take<F>(mut pending)), completion(completion) {}
 
     pub func run() void {
         var own = unsafe { Box<Job<T, F>>.fromRaw(self) };
-        var ready = opt.take<F>(callback);
+        var ready = opt.take<F>(mut callback);
         var input = (move ready).unwrap();
         var outcome: !T = (move input)();
         switch result.errorOf<T>(outcome) {
@@ -113,12 +113,12 @@ pub class TaskGroup {
     // callback it receives, regardless of how the caller acquired it.
     pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Task<T> {
         var pending: ?F = some(move(callback));
-        submit<T, F>(pending)
+        submit<T, F>(mut pending)
     }
 
     pub func spawnOwned<T: Movable + Sendable, F: Movable + Sendable>(callback: move F) !Task<T> {
         var pending: ?F = some(move(callback));
-        submit<T, F>(pending)
+        submit<T, F>(mut pending)
     }
 
     // The checked borrow exists only during submission, never in Job.
@@ -126,7 +126,7 @@ pub class TaskGroup {
     func submit<T: Movable + Sendable, F: Movable + Sendable>(pending: mut ?F) !Task<T> {
         var scheduler = ensure()!;
         var stored = (new Completion<T>())!;
-        var work = (new Job<T, F>(pending, stored.asPtr()))!;
+        var work = (new Job<T, F>(mut pending, stored.asPtr()))!;
         var state = Box.intoRaw(move(stored));
         var data = Box.intoRaw(move(work));
         var handle = unsafe { __vqr_task_submit<Job<T, F>, Completion<T>>(scheduler, data, state) };

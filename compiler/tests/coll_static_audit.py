@@ -198,7 +198,7 @@ def main() -> int:
           "LinkedList lacks explicit Box ownership tracking", errors)
     check("(*nodes.getMutPtr(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex" in linked,
           "LinkedList swap-removal does not repair the moved node index", errors)
-    check("nodes.append(other.nodes)!" in linked,
+    check("nodes.append(mut other.nodes)!" in linked,
           "LinkedList append does not transfer Box ownership", errors)
 
     check("var less: func(*const T, *const T) bool" in adapters,

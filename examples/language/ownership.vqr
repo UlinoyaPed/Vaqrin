@@ -15,7 +15,7 @@ func main() !void {
     {
         // End the mutable borrow before transferring the Box.
         ref# value = (*owner).value;
-        increment(value);
+        increment(mut value);
     }
     var nextOwner = move(owner);
     io.println(inspect((*nextOwner).value))!;

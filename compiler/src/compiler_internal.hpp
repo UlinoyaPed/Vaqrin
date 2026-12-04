@@ -149,6 +149,7 @@ struct Borrow {
   // Once a projection loses precision, fields describe the last known
   // storage enclosing the place. A later field access cannot refine it.
   bool canProjectFields = true;
+  bool untrackedSliceElement = false;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;

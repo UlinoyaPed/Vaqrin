@@ -380,6 +380,9 @@ class Acceptance(CompilerCase):
             "implicit_move_callback_argument": ("""
                 func bad<F: func(move ^i32) void>(f: in F, owner: move ^i32) void { f(owner); }
             """, "a callable move parameter requires an explicit move"),
+            "callback_value_needs_copy": ("""
+                func bad<T, F: mut func(value: T) void>(f: mut F) void {}
+            """, "generic Value parameter requires a declared Copyable proof"),
             "copyable_consume": ("""
                 func apply<F: move func() void>(f: in F) void {}
                 func callback() void {}
@@ -525,6 +528,29 @@ class Acceptance(CompilerCase):
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", code)
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_slice_elements_can_be_borrowed_for_a_call(self):
+        program = """
+            func add(first: mut i32, second: mut i32) void { first++; second++; }
+            func read(item: in i32) i32 { item }
+            func entry(values: []i32, readOnly: []const i32) i32 {
+                add(values[0], values[0]);
+                read(readOnly[0])
+            }
+            func main() !void {
+                var data = [_]i32{10};
+                io.println(entry(data[:], data[:]))!;
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "12\n", optimization)
+        source = self.source("slice_escape.vqr", """
+            func identity(value: in i32) ref i32 { value }
+            func bad(items: []const i32) void { var stored = identity(items[0]); }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"borrow from an untracked slice element cannot escape this call", result.stderr)
 
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''

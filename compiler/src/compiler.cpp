@@ -2327,6 +2327,10 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
     }
     return;
   }
+  for (const auto &generic : decl.generics)
+    for (auto bound = generic.type; bound; bound = bound->tail)
+      if (bound->kind == NodeKind::TypeFunction)
+        auditNestedGenericCopyTypes(program, file, bound, facts);
   for (const auto &parameter : decl.params) {
     if (decl.kind == DeclKind::Function && parameterMode(parameter.type) == ParameterMode::Value)
       auditGenericValueType(program, file, parameter.type, facts);

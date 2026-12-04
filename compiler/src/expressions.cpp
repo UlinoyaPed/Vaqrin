@@ -567,6 +567,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
         origin.checkedView = false; // The element is a regular scalar place.
       }
     }
+    if (t->kind == Kind::Slice && origin.root < 0) origin.untrackedSliceElement = true;
     return {element,
             nullptr,
             offset(i),

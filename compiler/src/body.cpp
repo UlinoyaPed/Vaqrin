@@ -104,7 +104,8 @@ bool Borrow::overlaps(int owner, const Borrow &access) const {
 
 bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
-      checkedView != other.checkedView || canProjectFields != other.canProjectFields)
+      checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
+      untrackedSliceElement != other.untrackedSliceElement)
     return false;
   return (alternatives == other.alternatives ||
           (alternatives && other.alternatives && *alternatives == *other.alternatives)) &&
@@ -464,7 +465,9 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     fail(span, "safe reference cannot be derived from an untracked closure capture", "E230");
   v.origin.raw = false;
   checkAccess(v, !t->readOnly, span);
-  if (v.origin.root < 0 && explicitBorrowDepth) {
+  if (v.origin.root < 0 && v.origin.untrackedSliceElement && t->parameterMode != ParameterMode::Value) {
+    v.temporaryBorrow = true;
+  } else if (v.origin.root < 0 && explicitBorrowDepth) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
       fail(span, "cannot prove the lifetime of the reference source", "E230");
     v.temporaryBorrow = true;
@@ -646,8 +649,10 @@ bool Body::carriesBorrow(Type *t) {
 }
 
 void Body::rejectTemporaryBorrow(ValueAt value, Span span) {
-  if (value.temporaryBorrow && carriesBorrow(value.type))
-    fail(span, "borrow from a temporary cannot escape this expression; bind the owner first", "E230");
+  if (!value.temporaryBorrow || !carriesBorrow(value.type)) return;
+  if (value.origin.untrackedSliceElement)
+    fail(span, "borrow from an untracked slice element cannot escape this call", "E230");
+  fail(span, "borrow from a temporary cannot escape this expression; bind the owner first", "E230");
 }
 
 void Body::setAlive(int i, bool alive) {

@@ -168,13 +168,17 @@ struct ValueAt {
   bool noPayload = false;
 
   bool hasBorrowPayload() const {
-    if (noPayload) return false;
     auto *constant = dyn_cast_or_null<Constant>(value);
-    if (constant && type && type->kind == Kind::Result) {
-      auto *tag = dyn_cast_or_null<ConstantInt>(constant->getAggregateElement(0u));
-      return !tag || tag->isZero();
-    }
-    return !constant || !constant->isNullValue();
+    return !noPayload && (!constant || !constant->isNullValue());
+  }
+
+  bool hasViewPayload() const {
+    if (type->kind != Kind::Result) return hasBorrowPayload();
+    if (noPayload) return false;
+    // A zero Result tag means success, including for an empty view.
+    auto *constant = dyn_cast_or_null<Constant>(value);
+    auto *tag = constant ? dyn_cast_or_null<ConstantInt>(constant->getAggregateElement(0u)) : nullptr;
+    return !tag || tag->isZero();
   }
 };
 

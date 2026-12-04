@@ -268,7 +268,7 @@ void Body::recordBorrow(int id, ValueAt v, Span span) {
     bool mutableLoan = !v.origin.checkedView &&
                        (locals[id].reference ? !locals[id].reference->readOnly : !p.copyable(v.type));
     checkAccess(v, mutableLoan, span);
-    locals[id].noBorrowPayload = !v.hasBorrowPayload();
+    locals[id].noBorrowPayload = !(v.origin.checkedView ? v.hasViewPayload() : v.hasBorrowPayload());
   }
   if (p.hasReference(v.type) || locals[id].reference || carriesBorrow(v.type)) locals[id].origin = v.origin;
 }
@@ -301,7 +301,7 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, Sp
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
   if (p.checkedViewResult(value.type)) {
     // Null and error branches carry no view. A successful empty slice still has an owner.
-    if (p.wrappedReadonlyView(value.type) && !value.origin.checkedView && !value.hasBorrowPayload()) return;
+    if (p.wrappedReadonlyView(value.type) && !value.origin.checkedView && !value.hasViewPayload()) return;
     if (payload && combined.checkedView != value.origin.checkedView)
       fail(span, "checked and untracked views cannot be merged", "E230");
     if (value.origin.checkedView)
@@ -1364,7 +1364,7 @@ void Body::emitReturn(ValueAt value, Span span) {
   value = coerce(value, result, span);
   rejectTemporaryBorrow(value, span);
   if (checkedViewReturn) {
-    const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasBorrowPayload();
+    const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasViewPayload();
     if (!absent && (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives))
       fail(span, "returned view must borrow from its declared source", "E230");
   } else {

@@ -928,7 +928,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   Borrow origin = v.origin;
   const bool reference = p.hasReference(inner);
   const bool view = p.wrappedReadonlyView(v.type);
-  bool borrowPayload = (reference || view) && v.hasBorrowPayload();
+  bool borrowPayload = (reference && v.hasBorrowPayload()) || (view && v.hasViewPayload());
   if (other) {
     if (reference || view) mergeValueBorrow(origin, borrowPayload, alt, n->span);
     else if (!(v.origin == alt.origin)) origin = {};

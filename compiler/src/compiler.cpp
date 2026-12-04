@@ -483,8 +483,8 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
       auto mode = parameterMode(a);
       if (mode == ParameterMode::Move) moveParameters.push_back(parts.size());
       auto *part = type(a, file, generics, values);
-      if (scopedCallableInput(part) && mode != ParameterMode::Mut)
-        fail(a->span, "a scoped callable loan requires an explicit 'mut' parameter", "E230");
+      if (scopedCallableInput(part) && mode != part->parameterMode)
+        fail(a->span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
       parts.push_back(part);
       if (n->kind == NodeKind::TypeFunction && mode == ParameterMode::Value)
         pendingValueParameters.emplace_back(part, a->span);
@@ -520,10 +520,10 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
         fail(n->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
       return inner;
     }
-    // Mutating a scoped callable may only borrow its entire environment
-    // for immediate invocation/reborrowing. It is not a storable reference.
-    if (mode == ParameterMode::Mut && inner->kind == Kind::Closure && inner->scopedBorrow)
-      return reference(inner, false, mode);
+    // Borrow the physical environment for immediate invocation or forwarding.
+    if ((mode == ParameterMode::In || mode == ParameterMode::Mut) &&
+        inner->kind == Kind::Closure && inner->scopedBorrow)
+      return reference(inner, mode == ParameterMode::In, mode);
     // A call-scoped read-only borrow of a copyable reference aggregate
     // preserves its existing provenance; pointers and exclusive borrows do not.
     if (n->text != "?" && n->text != "!" && hasReference(inner) &&
@@ -953,6 +953,21 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
                         const Constants &values) {
   ensureSized(t, constraint->span);
   for (auto item = constraint; item; item = item->tail) {
+    if (item->kind == NodeKind::TypeFunction) {
+      auto *signature = type(item, file, generics, values);
+      const bool closure = t->kind == Kind::Closure;
+      if ((!closure && t->kind != Kind::Function) || t->cAbi != signature->cAbi ||
+          (closure ? t->callable : t->parts) != signature->parts ||
+          t->moveParameters != signature->moveParameters || t->count != signature->count)
+        return false;
+      if (item->callableReceiver == ParameterMode::Move) {
+        if (copyable(t) || !movable(t) || hasReference(t)) return false;
+      } else if (t->callableReceiver == ParameterMode::Move ||
+                 (t->callableReceiver == ParameterMode::Mut && item->callableReceiver == ParameterMode::In)) {
+        return false;
+      }
+      continue;
+    }
     const auto &name = item->text;
     if (name == "Copyable" || name == "Movable" || name == "Sendable" || name == "Shareable") {
       auto result = name == "Copyable" ? copyable(t) : name == "Movable" ? movable(t)
@@ -1286,8 +1301,8 @@ std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *
     if ((param.comptime || d.decl->external || d.decl->exported) && mode != ParameterMode::Value)
       fail(param.span, "parameter modes require a native runtime parameter", "E230");
     auto *t = type(param.type, *d.file, types, values);
-    if (scopedCallableInput(t) && mode != ParameterMode::Mut)
-      fail(param.span, "a scoped callable loan requires an explicit 'mut' parameter", "E230");
+    if (scopedCallableInput(t) && mode != t->parameterMode)
+      fail(param.span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
     ensureSized(t, param.span);
     params.push_back(t);
   }
@@ -2167,6 +2182,104 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
   auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
 }
 
+void checkCallableBody(const Decl &decl) {
+  struct CallableParameter {
+    Ast signature;
+    ParameterMode passing;
+  };
+  std::map<std::string, CallableParameter> parameters;
+  for (const auto &parameter : decl.params) {
+    if (parameter.comptime) continue;
+    auto passing = parameterMode(parameter.type);
+    const auto &data = passing == ParameterMode::Value ? parameter.type : parameter.type->children.front();
+    if (data->kind != NodeKind::TypeName || !data->children.empty()) continue;
+    auto generic = std::ranges::find(decl.generics, data->text, &Parameter::name);
+    if (generic == decl.generics.end() || generic->comptime) continue;
+    Ast signature;
+    for (auto bound = generic->type; bound; bound = bound->tail) {
+      if (bound->kind != NodeKind::TypeFunction) continue;
+      if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
+      signature = bound;
+    }
+    if (signature) parameters.emplace(parameter.name, CallableParameter{signature, passing});
+  }
+  if (parameters.empty()) return;
+  using Names = std::set<std::string>;
+  auto collectPatternNames = [](auto &&self, const Ast &pattern, Names &names) -> void {
+    if (pattern->kind == NodeKind::PatternName || pattern->kind == NodeKind::PatternRef ||
+        pattern->kind == NodeKind::PatternMutRef)
+      names.insert(pattern->text);
+    if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
+      for (const auto &part : pattern->children) self(self, part, names);
+  };
+  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed) -> void {
+    if (!node) return;
+    if (node->kind == NodeKind::Lambda) return;
+    if (node->kind == NodeKind::Block) {
+      auto lexical = shadowed;
+      for (const auto &statement : node->children) {
+        self(self, statement, lexical);
+        if (statement->kind == NodeKind::Binding)
+          lexical.insert(statement->names.begin(), statement->names.end());
+      }
+      self(self, node->tail, lexical);
+      return;
+    }
+    if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
+      auto lexical = shadowed;
+      self(self, node->children.front(), lexical);
+      if (node->kind == NodeKind::ForIn)
+        lexical.insert(node->names.begin(), node->names.end());
+      else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding)
+        lexical.insert(init->names.begin(), init->names.end());
+      for (std::size_t i = 1; i < node->children.size(); ++i) self(self, node->children[i], lexical);
+      return;
+    }
+    if (node->kind == NodeKind::Arm) {
+      auto lexical = shadowed;
+      for (const auto &part : node->children) {
+        self(self, part, shadowed);
+        collectPatternNames(collectPatternNames, part, lexical);
+      }
+      lexical.insert(node->names.begin(), node->names.end());
+      self(self, node->tail, lexical);
+      return;
+    }
+    if (node->kind == NodeKind::Binary && node->text == "catch" && !node->names.empty()) {
+      self(self, node->children.front(), shadowed);
+      auto lexical = shadowed;
+      lexical.insert(node->names.front());
+      self(self, node->children.back(), lexical);
+      return;
+    }
+    if (node->kind == NodeKind::Call) {
+      auto callee = node->children.front();
+      const bool consumes = callee->kind == NodeKind::Move;
+      if (consumes) callee = callee->children.front();
+      if (callee->kind == NodeKind::Name && !shadowed.contains(callee->text)) {
+        if (auto found = parameters.find(callee->text); found != parameters.end()) {
+          auto [signature, passing] = found->second;
+          if (signature->children.size() + 1 != node->children.size())
+            fail(node->span, "argument count does not match the callable constraint");
+          if (signature->callableReceiver == ParameterMode::Move) {
+            if (!consumes) fail(node->span, "a consuming callable constraint requires move(callback)(...)", "E230");
+            if (passing != ParameterMode::Move)
+              fail(node->span, "a consuming callable requires an owning parameter", "E230");
+          } else {
+            if (consumes) fail(node->span, "a consuming call requires a consuming callable constraint", "E230");
+            if (signature->callableReceiver == ParameterMode::Mut && passing == ParameterMode::In)
+              fail(node->span, "a mutable callable requires a writable receiver", "E230");
+          }
+        }
+      }
+    }
+    for (const auto &child : node->children)
+      if (child) self(self, child, shadowed);
+    self(self, node->tail, shadowed);
+  };
+  walk(walk, decl.body, {});
+}
+
 void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,
                                  GenericCopyFacts facts = {}, const Decl *owner = nullptr) {
   addGenericCopyFacts(facts, decl);
@@ -2211,6 +2324,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   for (const auto &[name, value] : decl.initializers)
     auditGenericCopyExpression(program, file, value, facts);
   auditGenericCopyExpression(program, file, decl.body, facts);
+  checkCallableBody(decl);
   if (program.options.auditGenericCopy && !facts.empty()) {
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) {

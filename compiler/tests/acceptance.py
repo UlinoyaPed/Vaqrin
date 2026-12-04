@@ -270,6 +270,124 @@ class Acceptance(CompilerCase):
                                  if line.startswith("define ") and f".{function}" in line)
                 self.assertNotIn("noalias", signature)
 
+    def test_v020_callable_receiver_constraints_preserve_modes_and_cleanup(self):
+        program = """
+            func inspect<F: func(value: in i32) i32>(callback: in F, value: in i32) i32 {
+                callback(value)
+            }
+            func update<F: mut func(value: in i32) i32>(callback: mut F, value: in i32) i32 {
+                callback(value) + callback(value)
+            }
+            func forward<F: func(value: in i32) i32>(callback: mut F, value: in i32) i32 {
+                inspect(callback, value)
+            }
+            func invokeOnce<F: move func() i32>(callback: move F) i32 {
+                move(callback)()
+            }
+            func tryOnce<F: move func() !i32>(callback: move F) !i32 { move(callback)() }
+            func findOnce<F: move func() ?i32>(callback: move F) ?i32 { move(callback)() }
+            error Stop { Failure }
+            func twice(value: in i32) i32 { value * 2 }
+            class Ticket {
+                pub var id: i32;
+                pub func init(value: i32) : id(value) {}
+                func deinit() void { io.println(id) catch {}; }
+            }
+            func finish(ticket: move Ticket) i32 { ticket.id }
+            func main() !void {
+                var total = 1;
+                var number = 3;
+                var add = [ref mut total](value: in i32) i32 => {
+                    total += value;
+                    total
+                };
+                io.println(inspect(twice, number))!;
+                io.println(update(add, number))!;
+                io.println(total)!;
+                var peek = [ref mut total](value: in i32) i32 => total + value;
+                io.println(inspect(peek, number))!;
+                io.println(forward(peek, number))!;
+                var asset = Ticket(10);
+                var observer = [move(asset)](value: in i32) i32 => asset.id + value;
+                io.println(inspect(observer, number))!;
+                io.println(update(observer, number))!;
+                var shared = Ticket(20);
+                var onceRead = [move(shared)]() i32 => shared.id + 1;
+                io.println(invokeOnce(move(onceRead)))!;
+                var first = Ticket(30);
+                var second = Ticket(40);
+                var onceMove = [move(first), move(second)]() i32 => finish(move(first)) + second.id;
+                io.println(invokeOnce(move(onceMove)))!;
+                var resource = Ticket(50);
+                var failed = [move(resource)]() !i32 => {
+                    if resource.id == 50 { return Stop.Failure; }
+                    resource.id
+                };
+                var code = tryOnce(move(failed)) catch { 51 };
+                io.println(code)!;
+                var emptyResource = Ticket(60);
+                var empty = [move(emptyResource)]() ?i32 => {
+                    if emptyResource.id == 60 { return null; }
+                    emptyResource.id
+                };
+                io.println(findOnce(move(empty)) ?? 61)!;
+            }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(program, "6\n11\n7\n10\n10\n13\n26\n20\n21\n30\n40\n70\n50\n51\n60\n61\n10\n",
+                            optimization)
+
+    def test_v020_callable_receiver_constraint_rejections(self):
+        cases = {
+            "read_only_parameter": ("""
+                func bad<F: mut func() void>(f: in F) void { f(); }
+            """, "a mutable callable requires a writable receiver"),
+            "implicit_consume": ("""
+                func bad<F: move func() void>(f: move F) void { f(); }
+            """, "a consuming callable constraint requires move"),
+            "borrowed_consume": ("""
+                func bad<F: move func() void>(f: mut F) void { move(f)(); }
+            """, "a consuming callable requires an owning parameter"),
+            "mode_outside_constraint": ("type Bad = mut func() void;", "parameter mode"),
+            "incorrect_arity": ("""
+                func bad<F: func(i32) void>(f: in F) void { f(); }
+            """, "argument count does not match the callable constraint"),
+            "copyable_consume": ("""
+                func apply<F: move func() void>(f: in F) void {}
+                func callback() void {}
+                func bad() void { apply(callback); }
+            """, "no accessible overload"),
+            "callback_parameter_mode": ("""
+                func apply<F: func(in i32) i32>(f: in F) i32 { f(1) }
+                func callback(value: i32) i32 { value }
+                func bad() i32 { apply(callback) }
+            """, "no accessible overload"),
+            "mutable_as_read_only": ("""
+                func apply<F: func() void>(f: in F) void { f(); }
+                func bad() void {
+                    var n = 0;
+                    var callback = [n]() void => { n++; };
+                    apply(callback);
+                }
+            """, "no accessible overload"),
+            "after_consume": ("""
+                func apply<F: move func() void>(f: move F) void {
+                    move(f)();
+                    move(f)();
+                }
+                func bad() !void {
+                    var box = new i32(1)!;
+                    var callback = [move(box)]() void => { box.intoInner(); };
+                    apply(move(callback));
+                }
+            """, "not initialized"),
+        }
+        for name, (code, message) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", code)
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''
             func read(n: in i32) i32 { n }

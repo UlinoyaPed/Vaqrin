@@ -81,6 +81,7 @@ struct Node {
   Ast tail;
   std::vector<Span> bindingSpans;
   IterationBinding iterationBinding = IterationBinding::Value;
+  ParameterMode callableReceiver = ParameterMode::In;
 };
 
 inline ParameterMode parameterMode(const Ast &syntax) {

@@ -21,8 +21,8 @@ LambdaAnnotations lambdaAnnotations(const Ast &n, Type *expected, Resolve resolv
     const auto &param = n->parameters[i];
     auto *t = param.type ? resolve(param.type) : expected ? expected->parts[i] : nullptr;
     if (!t) fail(param.span, "lambda parameter requires a type or a function type context");
-    if (param.type && scopedCallableInput(t) && parameterMode(param.type) != ParameterMode::Mut)
-      fail(param.span, "a scoped callable loan requires an explicit 'mut' parameter", "E230");
+    if (param.type && scopedCallableInput(t) && parameterMode(param.type) != t->parameterMode)
+      fail(param.span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
     if (expected && t != expected->parts[i])
       fail(param.span, "lambda parameter does not match its context", "E201");
     signature.parameters.push_back(t);
@@ -1723,6 +1723,7 @@ void Body::bindCapture(const Capture &capture, Value *environment, Span span) {
   scopes.back().push_back(i);
   locals.back().declaration = capture.declaration;
   locals.back().reference = capture.safeAlias;
+  locals.back().lambdaCapture = true;
   if (capture.scoped) locals.back().origin.root = i;
   initialized.push_back(true);
   (void)span;
@@ -2260,7 +2261,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         if (v.borrowed) {
           // This is an ownership transfer just like move(capture). Mark
           // the closure consuming before clearing the captured Box's slot.
-          if (locals[v.local].captureFlag) closure->consuming = true;
+          if (locals[v.local].captureFlag) closure->callableReceiver = ParameterMode::Move;
           invalidateOwnedAddresses(v);
           setAlive(v.local, false);
         }
@@ -2354,7 +2355,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     fail(n->span, "expression is not callable");
   if (target.type->cAbi && !unsafeDepth)
     fail(n->span, "external function pointer call requires unsafe", "E240");
-  if (closureCall && target.type->consuming && target.borrowed)
+  if (closureCall && target.type->callableReceiver == ParameterMode::Move && target.borrowed)
     fail(n->span, "this closure must be consumed with move", "E230");
   Value *address = closureCall ? target.type->callEntry : read(target, n->span);
   auto &parts = closureCall ? target.type->callable : target.type->parts;
@@ -2370,11 +2371,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   enter();
   if (closureCall) {
     requireInit(target, n->span);
-    const bool writableEnvironment = std::ranges::any_of(target.type->captures, [](const auto &c) {
-      return c.writable && !c.reference;
-    });
-    const bool exclusiveInvocation = writableEnvironment ||
-        std::ranges::any_of(target.type->captures, [](const auto &c) { return c.reference && c.writable; });
+    const bool writableInvocation = target.type->callableReceiver != ParameterMode::In;
     // The payload origin describes the referents captured by the closure.
     // Invoking it accesses those borrows but writes writable captures in the
     // environment itself, not through the independent read-only referents.
@@ -2387,17 +2384,17 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       env = locals[i].slot;
       if (defer) deferredEnvironment = i;
     } else {
-      if (!target.writable && writableEnvironment)
-        fail(n->span, "closure with writable owned captures requires a writable receiver");
+      if (!target.writable && writableInvocation)
+        fail(n->span, "closure with writable captures requires a writable receiver");
       auto environment = target;
       if (target.local >= 0 && !locals[target.local].reference
           && (locals[target.local].slot == env || p.hasReference(locals[target.local].type)))
         environment.origin = {target.local};
-      checkAccess(environment, exclusiveInvocation, n->span);
+      checkAccess(environment, writableInvocation, n->span);
       if (defer) {
         // The closure's own storage must stay live even when the callable
         // also carries shared borrows of an independent source.
-        auto loan = borrow(environment, p.reference(target.type, !exclusiveInvocation), callee->span, false);
+        auto loan = borrow(environment, p.reference(target.type, !writableInvocation), callee->span, false);
         validateDeferredBorrow(loan, callee->span, defer->scope);
         deferredLoans.push_back(pinBorrow(loan, callee->span, scopes.size() - 1));
       }

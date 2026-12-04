@@ -287,11 +287,24 @@ void Parser::genericParameters(Decl &d) {
     auto t = name();
     Ast constraint;
     if (eat(":")) {
-      constraint = type();
+      auto constraintItem = [&]() {
+        auto prefix = current();
+        if (atWord("mut") || at("move")) {
+          take();
+          if (!at("func"))
+            fail(current().span, "a callable receiver mode must be followed by 'func'", "E110");
+          auto item = type();
+          item->span.begin = prefix.span.begin;
+          item->callableReceiver = prefix.text == "move" ? ParameterMode::Move : ParameterMode::Mut;
+          return item;
+        }
+        return type();
+      };
+      constraint = c ? type() : constraintItem();
       if (!c) {
         auto current = constraint;
         while (eat("+")) {
-          current->tail = type();
+          current->tail = constraintItem();
           current = current->tail;
         }
         if (at("&")) fail(this->current().span, "use '+' to combine trait constraints", "E110");

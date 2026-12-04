@@ -111,7 +111,7 @@ struct Type {
   std::vector<Capture> captures;
   std::vector<Type *> callable;
   Function *callEntry = nullptr;
-  bool consuming = false;
+  ParameterMode callableReceiver = ParameterMode::In;
   std::vector<Ast> patterns;
   ParameterMode parameterMode = ParameterMode::Value;
   std::vector<unsigned> moveParameters;
@@ -120,10 +120,10 @@ struct Type {
   std::array<Decl, 2> generatorMethods{};
 };
 
-// Unlike an ordinary mutable reference, a scoped callable parameter is
-// an immediate invocation capability for its whole closure environment.
+// A scoped callable loan permits immediate invocation of the entire environment.
 inline bool scopedCallableInput(const Type *type) {
-  return type && type->kind == Kind::Reference && type->parameterMode == ParameterMode::Mut &&
+  return type && type->kind == Kind::Reference &&
+         (type->parameterMode == ParameterMode::In || type->parameterMode == ParameterMode::Mut) &&
          type->parts[0]->kind == Kind::Closure && type->parts[0]->scopedBorrow;
 }
 
@@ -224,6 +224,7 @@ struct Local {
   bool staticGeneratorView = false;
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
+  bool lambdaCapture = false;
 };
 struct Loop {
   BasicBlock *leave, *next;

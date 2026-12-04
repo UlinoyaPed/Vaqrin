@@ -227,6 +227,8 @@ void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int c
   }
   if (locals[root].deferOuter >= 0)
     deferredCaptureWrites[locals[root].deferOuter] |= write;
+  if (write && locals[root].lambdaCapture && closure->callableReceiver == ParameterMode::In)
+    closure->callableReceiver = ParameterMode::Mut;
   if (!p.options.auditBorrows) return;
   for (const auto &scope : scopes)
     for (int id : scope) {
@@ -403,7 +405,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (v.origin.captures && !containsScopedClosure(containsScopedClosure, target))
     fail(span, "cannot borrow a projection through a scoped closure carrier", "E230");
   if (containsScopedClosure(containsScopedClosure, target)) {
-    const bool forwarding = scopedCallableInput(t) && v.local >= 0 && locals[v.local].reference == t;
+    const bool forwarding = scopedCallableInput(t) && v.local >= 0 && scopedCallableInput(locals[v.local].reference);
     if (v.local < 0 || (locals[v.local].reference && !forwarding) || locals[v.local].slot != v.address ||
         (scopedCallableInput(t) && !forwarding && locals[v.local].refCapture))
       fail(span, "a scoped closure environment can only be borrowed from its whole local binding", "E230");
@@ -2329,7 +2331,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       checkRootAccess(i, {i}, true, n->span);
     if (patternBorrows.contains(i) || !l.writable || locals[i].refCapture || !p.movable(l.type))
       fail(n->span, "source cannot be moved", "E230");
-    if (locals[i].captureFlag) closure->consuming = true;
+    if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
     v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
     if (p.drops(l.type)) invalidateOwnedAddresses(l);
     setAlive(i, false);

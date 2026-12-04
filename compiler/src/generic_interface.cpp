@@ -72,7 +72,14 @@ struct GenericSignature {
 
   std::multiset<std::string> bounds(const Ast &node) const {
     std::multiset<std::string> result;
-    for (auto item = node; item; item = item->tail) result.insert(key(item));
+    for (auto item = node; item; item = item->tail) {
+      auto bound = key(item);
+      if (item->kind == NodeKind::TypeFunction) {
+        if (item->callableReceiver == ParameterMode::Mut) bound = "mut " + bound;
+        if (item->callableReceiver == ParameterMode::Move) bound = "move " + bound;
+      }
+      result.insert(std::move(bound));
+    }
     return result;
   }
 

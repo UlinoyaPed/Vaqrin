@@ -492,8 +492,8 @@ Inputs::Outline &Inputs::outline(const Path &path, Span span) {
   out.source = {path.string(), std::string(std::istreambuf_iterator<char>{input}, {})};
   // Standard modules have no hosted entry. A cached parse tree also
   // supplies their declaration index without lexing the source again.
-  if (replacement == overlays.end() && !standardRoot.empty() &&
-      path.parent_path().parent_path() == standardRoot) {
+  const bool standard = !standardRoot.empty() && path.parent_path().parent_path() == standardRoot;
+  if (replacement == overlays.end() && standard) {
     out.cacheEntry = cache.entry(out.source);
     out.cached = cache.load(out.cacheEntry, out.source);
     if (out.cached) {
@@ -537,9 +537,10 @@ Inputs::Outline &Inputs::outline(const Path &path, Span span) {
       }
     }
   }
-  // Large generated modules dominate discovery. Reuse complete token
-  // streams during parsing and let the full lexer report any earlier error.
-  if (out.source.bytes.size() >= 32768 && tokens.back().span.begin == out.source.bytes.size())
+  // Imported standard packages are activated eagerly. Reuse their complete
+  // token streams, and retain large generated modules as before.
+  if ((standard || out.source.bytes.size() >= 32768) &&
+      tokens.back().span.begin == out.source.bytes.size())
     out.tokens = std::move(tokens);
   return out;
 }

@@ -2229,6 +2229,21 @@ class Acceptance(CompilerCase):
         self.process(VAQC, "check", program)
         self.process(VAQC, "check", "--audit-generic-copy", program)
 
+    def test_indexed_standard_library_tokens_preserve_lexical_diagnostics(self):
+        source = self.source("main.vqr", "import (probe)\nfunc main() void {}\n")
+        module = self.source("stdlib/probe/probe.vqr", "")
+        with patch.dict(os.environ, VAQRIN_STDLIB_DIR=str(module.parents[1]),
+                        VAQRIN_RUNTIME_DIR=str(REPOSITORY / "compiler/runtime")):
+            for size in (0, 9000):
+                with self.subTest(padding=size):
+                    module.write_text("package probe\n" + "// x\n" * size +
+                                      "pub func invalid() i32 { 1 +| 2 }\n", encoding="utf-8")
+                    result = self.process(VAQC, "check", source, good=False)
+                    self.assertIn(b"error[E104]: saturating operators were removed", result.stderr)
+            module.write_bytes(b"package probe\n// \xff\npub func value() i32 { 0 }\n")
+            result = self.process(VAQC, "check", source, good=False)
+            self.assertIn(b"error[E100]: invalid UTF-8", result.stderr)
+
     def test_persistent_standard_library_syntax_cache(self):
         source = self.source("run.vqr", "import (fixture)\nfunc main() i32 { fixture.value() }\n")
         package = self.source("stdlib/fixture/module.vqr",

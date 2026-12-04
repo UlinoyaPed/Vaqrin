@@ -349,6 +349,12 @@ Token Lexer::quoted(std::size_t begin) {
   return {quote == '\'' ? TokenKind::Character : TokenKind::Text, std::move(output), span(begin), newline};
 }
 
+void validateOperator(std::string_view spelling, Span span) {
+  if (spelling.starts_with("+|") || spelling.starts_with("-|") ||
+      spelling.starts_with("*|") || spelling.starts_with("<<|"))
+    fail(span, "saturating operators were removed; use an explicit saturating function", "E104");
+}
+
 void Lexer::run(std::vector<Token> &tokens, bool indexOnly) {
   if (!indexOnly) validateUtf8(source);
   for (;;) {
@@ -399,9 +405,7 @@ void Lexer::run(std::vector<Token> &tokens, bool indexOnly) {
       matched = input.substr(pos, 1);
     if (matched.empty()) fail(span(begin), c == '@' ? "'@' is reserved" : "unexpected character", "E104");
     pos += matched.size();
-    if (!indexOnly && (matched.starts_with("+|") || matched.starts_with("-|") ||
-                       matched.starts_with("*|") || matched.starts_with("<<|")))
-      fail(span(begin), "saturating operators were removed; use an explicit saturating function", "E104");
+    if (!indexOnly) validateOperator(matched, span(begin));
     tokens.push_back({TokenKind::Punctuation, std::string(matched), span(begin), newline});
   }
 }
@@ -416,6 +420,13 @@ void validateUtf8(const Source &source) {
       scalar(input, i, {&source, i, i + 1});
     }
   }
+}
+
+void validateIndexedTokens(const Source &source, const std::vector<Token> &tokens) {
+  validateUtf8(source);
+  for (const auto &token : tokens)
+    if (token.kind == TokenKind::Punctuation)
+      validateOperator(token.text, token.span);
 }
 
 std::vector<Token> lex(const Source &source, bool indexOnly) {

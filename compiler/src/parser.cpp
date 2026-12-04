@@ -1198,7 +1198,7 @@ File parse(const Source &source) {
 
 File parse(const Source &source, std::vector<Token> tokens) {
   if (tokens.empty()) return parse(source);
-  validateUtf8(source);
+  validateIndexedTokens(source, tokens);
   return Parser(std::move(tokens)).file();
 }
 

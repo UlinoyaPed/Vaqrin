@@ -427,18 +427,18 @@ pub class Complex<T: Copyable> {
     pub var im: T;
     func init(real: T, imag: T) : re(real), im(imag) {}
     pub static func new(real: T, imag: T) Self { Complex<T>(real, imag) }
-    pub const func real() T { re }
-    pub const func imag() T { im }
-    pub const func conjugate() Self { Complex<T>(re, -im) }
-    pub const func norm() T { re * re + im * im }
-    pub const func abs() T { hypot(re, im) }
-    pub const func arg() T { atan2(im, re) }
-    pub const func add(other: Self) Self { Complex<T>(re + other.re, im + other.im) }
-    pub const func sub(other: Self) Self { Complex<T>(re - other.re, im - other.im) }
-    pub const func mul(other: Self) Self {
+    pub func real() T { re }
+    pub func imag() T { im }
+    pub func conjugate() Self { Complex<T>(re, -im) }
+    pub func norm() T { re * re + im * im }
+    pub func abs() T { hypot(re, im) }
+    pub func arg() T { atan2(im, re) }
+    pub func add(other: Self) Self { Complex<T>(re + other.re, im + other.im) }
+    pub func sub(other: Self) Self { Complex<T>(re - other.re, im - other.im) }
+    pub func mul(other: Self) Self {
         Complex<T>(re * other.re - im * other.im, re * other.im + im * other.re)
     }
-    pub const func div(other: Self) !Self {
+    pub func div(other: Self) !Self {
         if other.re == T(0) && other.im == T(0) { return MathError.DivisionByZero; }
         var a = toF64<T>(re);
         var b = toF64<T>(im);
@@ -467,7 +467,7 @@ pub class Complex<T: Copyable> {
         Complex<T>(fromF64<T>(unsafe { ffi.scalbn(realPart / denominator, realExponent - exponent) }),
                    fromF64<T>(unsafe { ffi.scalbn(imagPart / denominator, imagExponent - exponent) }))
     }
-    pub const func sqrt() Self {
+    pub func sqrt() Self {
         if re == T(0) && im == T(0) { return Complex<T>(T(0), im); }
         if isInfinite(im) { return Complex<T>(inf<T>(), im); }
         if isInfinite(re) {
@@ -484,11 +484,11 @@ pub class Complex<T: Copyable> {
         if re >= T(0) { return Complex<T>(major, im / (T(2) * major)); }
         Complex<T>(absValue(im) / (T(2) * major), copysignValue(major, im))
     }
-    pub const func exp() Self {
+    pub func exp() Self {
         var scale = expValue(re);
         Complex<T>(scaledExpComponent(re, cosValue(im), scale), scaledExpComponent(re, sinValue(im), scale))
     }
-    pub const func log() Self {
+    pub func log() Self {
         var x = absValue<T>(re);
         var y = absValue<T>(im);
         if !isFinite(x) || !isFinite(y) || (x == T(0) && y == T(0)) {
@@ -498,7 +498,7 @@ pub class Complex<T: Copyable> {
         var ratio = minNum<T>(x, y) / major;
         Complex<T>(logValue(major) + log1p<T>(ratio * ratio) / T(2), arg())
     }
-    pub const func pow(other: Self) Self { (other.mul(log())).exp() }
+    pub func pow(other: Self) Self { (other.mul(log())).exp() }
 }
 
 pub class Interval<T: Copyable> {
@@ -509,30 +509,30 @@ pub class Interval<T: Copyable> {
         if isNan(lower) || isNan(upper) || lower > upper { return MathError.InvalidInterval; }
         Interval<T>(lower, upper)
     }
-    pub const func contains(value: T) bool { low <= value && value <= high }
-    pub const func containsZero() bool { low <= T(0) && T(0) <= high }
-    pub const func intersects(other: *const Self) bool { low <= other.high && other.low <= high }
-    pub const func intersection(other: *const Self) ?Self {
+    pub func contains(value: T) bool { low <= value && value <= high }
+    pub func containsZero() bool { low <= T(0) && T(0) <= high }
+    pub func intersects(other: *const Self) bool { low <= other.high && other.low <= high }
+    pub func intersection(other: *const Self) ?Self {
         var lower = if low > other.low { low } else { other.low };
         var upper = if high < other.high { high } else { other.high };
         if lower > upper { null } else { some(Interval<T>(lower, upper)) }
     }
-    pub const func hull(other: *const Self) Self {
+    pub func hull(other: *const Self) Self {
         Interval<T>(if low < other.low { low } else { other.low },
                     if high > other.high { high } else { other.high })
     }
-    pub const func width() T { high - low }
-    pub const func midpoint() T { midpointValue(low, high) }
-    pub const func add(other: *const Self) Self {
+    pub func width() T { high - low }
+    pub func midpoint() T { midpointValue(low, high) }
+    pub func add(other: *const Self) Self {
         Interval<T>(low + other.low, high + other.high)
     }
-    pub const func sub(other: *const Self) Self {
+    pub func sub(other: *const Self) Self {
         Interval<T>(low - other.high, high - other.low)
     }
-    pub const func mul(other: *const Self) !Self {
+    pub func mul(other: *const Self) !Self {
         Self.enclose(low * other.low, low * other.high, high * other.low, high * other.high)
     }
-    pub const func div(other: *const Self) !Self {
+    pub func div(other: *const Self) !Self {
         if other.containsZero() { return MathError.Pole; }
         // Dividing the endpoints directly avoids overflowing a reciprocal
         // when both intervals have small finite magnitudes.

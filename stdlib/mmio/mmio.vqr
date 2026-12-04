@@ -26,9 +26,9 @@ pub class Volatile<T: Copyable + Movable> {
     var location: *T;
     func init(location: *T) : location(location) {}
     pub static func new(ptr: *T) Self { Volatile<T>(ptr) }
-    pub unsafe const func load() T { unsafe { volatileLoad<T>(location) } }
-    pub unsafe func store(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe func update<F: Copyable + Movable>(transform: F) void {
+    pub unsafe func load() T { unsafe { volatileLoad<T>(location) } }
+    pub unsafe func# store(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
+    pub unsafe func# update<F: Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 }
@@ -37,13 +37,13 @@ pub class Register<T: Copyable + Movable> {
     var location: *T;
     func init(ptr: *T) : location(ptr) {}
     pub static func new(ptr: *T) Self { Register<T>(ptr) }
-    pub unsafe const func read() T { unsafe { volatileLoad<T>(location) } }
-    pub unsafe func write(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe func modify<F: Copyable + Movable>(transform: F) void {
+    pub unsafe func read() T { unsafe { volatileLoad<T>(location) } }
+    pub unsafe func# write(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
+    pub unsafe func# modify<F: Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 
-    pub unsafe func setBits(mask: T) void {
+    pub unsafe func# setBits(mask: T) void {
         unsafe {
             var value = read();
             var updated: !T = T(value | mask);
@@ -51,7 +51,7 @@ pub class Register<T: Copyable + Movable> {
         }
     }
 
-    pub unsafe func clearBits(mask: T) void {
+    pub unsafe func# clearBits(mask: T) void {
         unsafe {
             var value = read();
             var updated: !T = T(value & ~mask);
@@ -66,9 +66,9 @@ pub class MmioRegion {
     func init(base: usize, length: usize) : start(base), size(length) {}
     pub static func new(base: usize, length: usize) Self { MmioRegion(base, length) }
 
-    pub const func contains(address: usize) bool { address >= start && address - start < size }
+    pub func contains(address: usize) bool { address >= start && address - start < size }
 
-    pub unsafe const func registerAt<T: Copyable + Movable>(offset: usize) !Register<T> {
+    pub unsafe func registerAt<T: Copyable + Movable>(offset: usize) !Register<T> {
         if offset >= size || meta.sizeOf<T>() > size - offset { return MmioError.OutsideRegion; }
         if offset > ~usize(0) - start { return MmioError.AddressOverflow; }
         var address = start + offset;

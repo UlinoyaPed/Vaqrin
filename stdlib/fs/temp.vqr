@@ -18,12 +18,12 @@ pub class TempFile {
         TempFile(move(parent), move(directory), move(leaf), File(move(handle)))
     }
     pub static func inDir(directory: str) !Self { TempFile.inDir(path.fromString(directory)!) }
-    pub const func location() !path.Path { path.join(base, path.fromString(leaf)!) }
-    pub func read(dst: []u8) !usize { file.read(dst) }
-    pub func write(src: []const u8) !usize { file.write(src) }
-    pub func flush() !void { file.flush() }
-    pub func seek(offset: i64, origin: io.SeekOrigin) !u64 { file.seek(offset, origin) }
-    pub func commit(name: str) !void {
+    pub func location() !path.Path { path.join(base, path.fromString(leaf)!) }
+    pub func# read(dst: []u8) !usize { file.read(dst) }
+    pub func# write(src: []const u8) !usize { file.write(src) }
+    pub func# flush() !void { file.flush() }
+    pub func# seek(offset: i64, origin: io.SeekOrigin) !u64 { file.seek(offset, origin) }
+    pub func# commit(name: str) !void {
         if keep { return io.IoError.Closed; }
         file.syncAll()!;
         file.close()!;
@@ -32,7 +32,7 @@ pub class TempFile {
         parent.sync()!;
         parent.close()
     }
-    pub func close() !void {
+    pub func# close() !void {
         var outcome = file.close();
         if !keep {
             parent.removeChild(leaf, false) catch (reason) {
@@ -61,8 +61,8 @@ pub class TempDir {
         TempDir(move(parent), move(directory), move(leaf))
     }
     pub static func inDir(directory: str) !Self { TempDir.inDir(path.fromString(directory)!) }
-    pub const func location() !path.Path { path.join(base, path.fromString(leaf)!) }
-    pub func close() !void {
+    pub func location() !path.Path { path.join(base, path.fromString(leaf)!) }
+    pub func# close() !void {
         if cleaned { return; }
         parent.removeTree(leaf, 128)!;
         cleaned = true;

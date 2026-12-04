@@ -30,13 +30,13 @@ pub class AsyncTcpStream {
     pub static func intoTcp(value: move Self) TcpStream {
         core.Exchange<TcpStream>.replace(mut value.stream, TcpStream(Socket(-1)))
     }
-    pub const func systemDescriptor() !i32 { stream.systemDescriptor() }
-    pub const func localAddr() !SocketAddr { stream.localAddr() }
-    pub const func peerAddr() !SocketAddr { stream.peerAddr() }
-    pub func setReadDeadline(value: ?time.Deadline) void { readDeadline = value; }
-    pub func setWriteDeadline(value: ?time.Deadline) void { writeDeadline = value; }
-    pub func tryRead(dst: []u8) !usize { stream.read(dst) }
-    pub func read(dst: []u8) !usize {
+    pub func systemDescriptor() !i32 { stream.systemDescriptor() }
+    pub func localAddr() !SocketAddr { stream.localAddr() }
+    pub func peerAddr() !SocketAddr { stream.peerAddr() }
+    pub func# setReadDeadline(value: ?time.Deadline) void { readDeadline = value; }
+    pub func# setWriteDeadline(value: ?time.Deadline) void { writeDeadline = value; }
+    pub func# tryRead(dst: []u8) !usize { stream.read(dst) }
+    pub func# read(dst: []u8) !usize {
         var fd = systemDescriptor()!;
         if dst.len() == 0 { return 0; }
         for {
@@ -49,7 +49,7 @@ pub class AsyncTcpStream {
             return result;
         }
     }
-    pub func write(src: []const u8) !usize {
+    pub func# write(src: []const u8) !usize {
         var fd = systemDescriptor()!;
         if src.len() == 0 { return 0; }
         for {
@@ -62,10 +62,10 @@ pub class AsyncTcpStream {
             return result;
         }
     }
-    pub func shutdownRead() !void { stream.shutdownRead() }
-    pub func shutdownWrite() !void { stream.shutdownWrite() }
-    pub func flush() !void { stream.flush() }
-    pub func close() !void { stream.close() }
+    pub func# shutdownRead() !void { stream.shutdownRead() }
+    pub func# shutdownWrite() !void { stream.shutdownWrite() }
+    pub func# flush() !void { stream.flush() }
+    pub func# close() !void { stream.close() }
 }
 
 pub class AsyncTcpListener {
@@ -77,8 +77,8 @@ pub class AsyncTcpListener {
         listener.setNonblocking(true)!;
         AsyncTcpListener(move(listener))
     }
-    pub const func localAddr() !SocketAddr { listener.localAddr() }
-    pub func accept(deadline: ?time.Deadline) !(AsyncTcpStream, SocketAddr) {
+    pub func localAddr() !SocketAddr { listener.localAddr() }
+    pub func# accept(deadline: ?time.Deadline) !(AsyncTcpStream, SocketAddr) {
         var fd = listener.systemDescriptor()!;
         for {
             checkWait(deadline)!;
@@ -91,7 +91,7 @@ pub class AsyncTcpListener {
             return (AsyncTcpStream.fromTcp(move(socket))!, peer);
         }
     }
-    pub func close() !void { listener.close() }
+    pub func# close() !void { listener.close() }
 }
 
 extern "C" func __vqr_net_resolve_start(host: *const u8, status: *i32) usize;
@@ -103,7 +103,7 @@ class PendingResolution {
     #copy: disabled
     var handle: usize;
     pub func init(value: usize) : handle(value) {}
-    pub const func wait(port: u16, deadline: ?time.Deadline) !coll.Vec<SocketAddr> {
+    pub func wait(port: u16, deadline: ?time.Deadline) !coll.Vec<SocketAddr> {
         var event = unsafe { __vqr_net_resolve_event(handle) };
         task.waitDescriptor(event, reactor.Interest.read(), deadline)!;
         checkWait(deadline)!;
@@ -136,9 +136,9 @@ pub class AsyncUdpSocket {
         value.setNonblocking(true)!;
         AsyncUdpSocket(move(value))
     }
-    pub const func localAddr() !SocketAddr { socket.localAddr() }
-    pub func close() !void { socket.close() }
-    pub func sendTo(src: []const u8, address: SocketAddr, deadline: ?time.Deadline) !usize {
+    pub func localAddr() !SocketAddr { socket.localAddr() }
+    pub func# close() !void { socket.close() }
+    pub func# sendTo(src: []const u8, address: SocketAddr, deadline: ?time.Deadline) !usize {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;
@@ -150,7 +150,7 @@ pub class AsyncUdpSocket {
             return count;
         }
     }
-    pub func recvFrom(dst: []u8, deadline: ?time.Deadline) !Datagram {
+    pub func# recvFrom(dst: []u8, deadline: ?time.Deadline) !Datagram {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;

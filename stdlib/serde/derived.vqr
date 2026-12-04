@@ -97,6 +97,6 @@ pub func decodeOptional<T>(deserializer: *Deserializer) core.ResultOptional<T> {
 
 pub class DerivedCodec<T> {
     #implements: Codec<T>
-    pub func encode(value: *const T, serializer: *Serializer) !void { encodeValue<T>(value, serializer) }
-    pub func decode(deserializer: *Deserializer) !T { decodeValue<T>(deserializer) }
+    pub func# encode(value: *const T, serializer: *Serializer) !void { encodeValue<T>(value, serializer) }
+    pub func# decode(deserializer: *Deserializer) !T { decodeValue<T>(deserializer) }
 }

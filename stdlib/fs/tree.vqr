@@ -56,7 +56,7 @@ pub class WalkLimits {
     pub func init() : maxDepth(64), maxEntries(100000) {}
 }
 
-pub interface WalkVisitor { func visit(entry: DirectoryEntry, depth: usize) !void; }
+pub interface WalkVisitor { func# visit(entry: DirectoryEntry, depth: usize) !void; }
 
 func walkChildren(directory: *io.HostDirectory, root: path.Path, visitor: *WalkVisitor,
                   maxDepth: usize, depth: usize, remaining: *usize) !void {

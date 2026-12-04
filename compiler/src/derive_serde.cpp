@@ -89,7 +89,7 @@ void generate(Decl &record, const std::string &serde, Span origin) {
   for (std::size_t i = 0; i < fields.size(); ++i)
     code += std::to_string(i) + " => some(" + fields[i].key + "),\n";
   code += "_ => null, } }\n";
-  code += "pub const func encodeSerde(vaqrinOutput: *" + serde + ".Serializer) !void {\n"
+  code += "pub func encodeSerde(vaqrinOutput: *" + serde + ".Serializer) !void {\n"
           "vaqrinOutput.beginMap(some(usize(" + std::to_string(fields.size()) + ")))!;\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];

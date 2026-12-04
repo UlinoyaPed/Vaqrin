@@ -12,17 +12,17 @@ class Queue<T: Movable> {
         for index in usize(0)..size { slots.push(null)!; }
     }
 
-    pub const func len() usize { used }
-    pub const func capacity() ?usize { limit }
-    pub const func isRendezvous() bool { (limit ?? 1) == 0 }
-    pub const func isFull() bool {
+    pub func len() usize { used }
+    pub func capacity() ?usize { limit }
+    pub func isRendezvous() bool { (limit ?? 1) == 0 }
+    pub func isFull() bool {
         switch limit {
             some(maximum) => used == maximum,
             null => false,
         }
     }
 
-    pub func prepare() !void {
+    pub func# prepare() !void {
         if used < slots.len() { return; }
         var size = if used == 0 { usize(4) } else { num.saturatingMul<usize>(used, usize(2)) };
         var expanded = coll.Vec<?T>.withCapacity(size)!;
@@ -39,12 +39,12 @@ class Queue<T: Movable> {
     }
 
     // The caller has checked capacity and owns the populated pending slot.
-    pub func push(pending: mut ?T) void {
+    pub func# push(pending: mut ?T) void {
         slots[index(used)] = some(opt.take<T>(mut pending).unwrap());
         used++;
     }
 
-    pub func pop() ?T {
+    pub func# pop() ?T {
         if used == 0 { return null; }
         var item = opt.take<T>(mut slots.getMut(head).unwrap());
         head++;
@@ -53,12 +53,12 @@ class Queue<T: Movable> {
         move(item)
     }
 
-    pub func takeBuffer() coll.Vec<?T> {
+    pub func# takeBuffer() coll.Vec<?T> {
         used = 0;
         head = 0;
         core.Exchange<coll.Vec<?T>>.replace(mut slots, coll.Vec<?T>())
     }
-    const func index(offset: usize) usize {
+    func index(offset: usize) usize {
         var beforeWrap = slots.len() - head;
         if offset < beforeWrap { head + offset } else { offset - beforeWrap }
     }

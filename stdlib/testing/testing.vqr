@@ -10,24 +10,24 @@ pub class T {
     pub func init(label: str) !void
         : label(text.fromBytes(label.asBytes())!), cleanups(coll.Vec<CleanupFunction>()),
           failureCount(0), skipped(false) {}
-    pub const func name() str { label }
-    pub const func failed() bool { failureCount > 0 }
-    pub const func isSkipped() bool { skipped }
-    pub func fail(message: str) void {
+    pub func name() str { label }
+    pub func failed() bool { failureCount > 0 }
+    pub func isSkipped() bool { skipped }
+    pub func# fail(message: str) void {
         failureCount++;
         io.eprintln(message) catch {};
     }
-    pub func log(message: str) void { io.eprintln(message) catch {}; }
-    pub func skip(reason: str) void {
+    pub func# log(message: str) void { io.eprintln(message) catch {}; }
+    pub func# skip(reason: str) void {
         skipped = true;
         log(reason);
     }
-    pub func expect(condition: bool, message: str) void {
+    pub func# expect(condition: bool, message: str) void {
         if !condition { fail(message); }
     }
-    pub func tempDir() !fs.TempDir { fs.TempDir.inDir(".") }
-    pub func cleanup(callback: CleanupFunction) !void { cleanups.push(callback) }
-    pub func run(name: str, test: TestFunction) !bool {
+    pub func# tempDir() !fs.TempDir { fs.TempDir.inDir(".") }
+    pub func# cleanup(callback: CleanupFunction) !void { cleanups.push(callback) }
+    pub func# run(name: str, test: TestFunction) !bool {
         var child = T(name)!;
         test(raw child) catch { child.fail("test returned an error"); };
         child.runCleanups();
@@ -37,7 +37,7 @@ pub class T {
         }
         true
     }
-    pub func runCleanups() void {
+    pub func# runCleanups() void {
         for {
             var callback = cleanups.pop() ?? { return; };
             callback() catch { fail("cleanup returned an error"); };
@@ -66,10 +66,10 @@ pub class Runner {
     var pattern: string;
     var benchmarks: coll.Vec<BenchmarkCase>;
     pub func init() : cases(coll.Vec<TestCase>()), pattern(""), benchmarks(coll.Vec<BenchmarkCase>()) {}
-    pub func filter(value: str) !void { pattern = text.fromBytes(value.asBytes())!; }
-    const func matches(name: str) bool { pattern.byteLen() == 0 || bytes.contains(name.asBytes(), pattern.asBytes()) }
-    pub func addBenchmark(benchmark: BenchmarkCase) !void { benchmarks.push(benchmark) }
-    pub const func runBenchmarks() !coll.Vec<BenchmarkResult> {
+    pub func# filter(value: str) !void { pattern = text.fromBytes(value.asBytes())!; }
+    func matches(name: str) bool { pattern.byteLen() == 0 || bytes.contains(name.asBytes(), pattern.asBytes()) }
+    pub func# addBenchmark(benchmark: BenchmarkCase) !void { benchmarks.push(benchmark) }
+    pub func runBenchmarks() !coll.Vec<BenchmarkResult> {
         var results = coll.Vec<BenchmarkResult>.withCapacity(benchmarks.len())!;
         for entry in benchmarks.iter() {
             if !matches(entry.name) { continue; }
@@ -83,8 +83,8 @@ pub class Runner {
         }
         move(results)
     }
-    pub func add(test: TestCase) !void { cases.push(test) }
-    pub const func run() !coll.Vec<TestResult> {
+    pub func# add(test: TestCase) !void { cases.push(test) }
+    pub func run() !coll.Vec<TestResult> {
         var results = coll.Vec<TestResult>.withCapacity(cases.len())!;
         for item in cases.iter() {
             if !matches(item.name) { continue; }
@@ -95,7 +95,7 @@ pub class Runner {
 
     // Call from the suite's entry point after registering the same cases.
     // A child handles one case, then the entry point returns normally.
-    pub const func dispatchIsolated() !bool {
+    pub func dispatchIsolated() !bool {
         var request = readIsolationRequest()! ?? { return false; };
         if request.index >= cases.len() { return TestError.InvalidIsolationRequest; }
         var report = executeCase(cases[request.index])!;
@@ -103,7 +103,7 @@ pub class Runner {
         true
     }
 
-    pub const func runIsolated(options: IsolationOptions) !coll.Vec<IsolatedResult> {
+    pub func runIsolated(options: IsolationOptions) !coll.Vec<IsolatedResult> {
         if options.timeout.isNegative() || options.maximumWorkers == 0 || options.maximumWorkers > 256 ||
            env.contains(caseVariable)! {
             return TestError.InvalidIsolationRequest;
@@ -139,19 +139,19 @@ pub class B {
 
     pub func init(iterations: usize)
         : iterations(iterations), started(null), duration(time.Duration.zero()), transferred(0) {}
-    pub const func N() usize { iterations }
-    pub const func elapsed() time.Duration { duration }
-    pub const func bytesPerIteration() usize { transferred }
-    pub func setBytes(value: usize) void { transferred = value; }
-    pub func startTimer() !void {
+    pub func N() usize { iterations }
+    pub func elapsed() time.Duration { duration }
+    pub func bytesPerIteration() usize { transferred }
+    pub func# setBytes(value: usize) void { transferred = value; }
+    pub func# startTimer() !void {
         if started == null { started = some(time.Instant.now()!); }
     }
-    pub func stopTimer() !void {
+    pub func# stopTimer() !void {
         var start = started ?? { return; };
         duration = duration.add(start.elapsed()!)!;
         started = null;
     }
-    pub func resetTimer() !void {
+    pub func# resetTimer() !void {
         if started != null { started = some(time.Instant.now()!); }
         duration = time.Duration.zero();
     }
@@ -180,12 +180,12 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
     var initialSeed: u64;
     pub func init(generate: G, predicate: P)
         : generate(generate), predicate(predicate), initialSeed(0) {}
-    pub func seed(value: u64) void { initialSeed = value; }
-    pub func check(iterations: usize) !void {
+    pub func# seed(value: u64) void { initialSeed = value; }
+    pub func# check(iterations: usize) !void {
         var failure = findFailure(iterations)!;
         if failure != null { return TestError.PropertyFailed; }
     }
-    pub func findFailure(iterations: usize) core.ResultOptional<Counterexample<T>> {
+    pub func# findFailure(iterations: usize) core.ResultOptional<Counterexample<T>> {
         var rng = random.Pcg64.seed(initialSeed);
         for index in usize(0)..iterations {
             var input: T = generate(raw rng)!;
@@ -198,7 +198,7 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
 
     // The shrinker enumerates simpler candidates by index for the current
     // value. After accepting a candidate, restart its enumeration at zero.
-    pub func findFailureShrunk<S>(iterations: usize, attempts: usize,
+    pub func# findFailureShrunk<S>(iterations: usize, attempts: usize,
                                   shrink: mut S) core.ResultOptional<Counterexample<T>> {
         var example = findFailure(iterations)! ?? { return null; };
         var index = usize(0);
@@ -212,7 +212,7 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
         }
         some(move(example))
     }
-    pub const func currentSeed() u64 { initialSeed }
+    pub func currentSeed() u64 { initialSeed }
 }
 
 pub class Counterexample<T: Movable> {
@@ -226,8 +226,8 @@ pub class Snapshot {
     var limit: usize;
     pub func init(name: str, limit: usize) !void
         : path(text.fromBytes(name.asBytes())!), limit(limit) {}
-    pub const func assertText(value: str) !void { assertBytes(value.asBytes()) }
-    pub const func assertBytes(value: []const u8) !void {
+    pub func assertText(value: str) !void { assertBytes(value.asBytes()) }
+    pub func assertBytes(value: []const u8) !void {
         var expected = fs.readFile(path, limit)!;
         var source = expected.asConstSlice();
         if source.len() != value.len() { return TestError.SnapshotMismatch; }

@@ -1,13 +1,13 @@
 package hash
 
 pub interface Hasher {
-    func write(bytes: []const u8) void;
-    const func finish() usize;
+    func# write(bytes: []const u8) void;
+    func finish() usize;
 }
 
 pub interface HashKey {
-    const func hash(state: *Hasher) void;
-    const func equals(other: *const Self) bool;
+    func hash(state: *Hasher) void;
+    func equals(other: *const Self) bool;
 }
 
 pub class FnvHasher {
@@ -16,17 +16,17 @@ pub class FnvHasher {
     pub func init() : state(2166136261u32) {}
     pub func init(seed: u32) : state(2166136261u32 ^ seed) {}
 
-    pub func writeByte(byte: u8) void {
+    pub func# writeByte(byte: u8) void {
         state = (state ^ u32(byte)) *% 16777619u32;
     }
 
-    pub func write(bytes: []const u8) void {
+    pub func# write(bytes: []const u8) void {
         for byte in bytes { writeByte(byte); }
     }
 
-    pub const func finish() usize { usize(state) }
-    pub func reset() void { state = 2166136261u32; }
-    pub func resetSeeded(seed: u32) void { state = 2166136261u32 ^ seed; }
+    pub func finish() usize { usize(state) }
+    pub func# reset() void { state = 2166136261u32; }
+    pub func# resetSeeded(seed: u32) void { state = 2166136261u32 ^ seed; }
 }
 
 pub func hashValue<T: HashKey>(value: *const T) usize {

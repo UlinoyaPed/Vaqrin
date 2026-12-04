@@ -11,39 +11,39 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     var slots: mem.MaybeUninit<[N]T>;
     var length: usize;
     pub func init() : slots(mem.MaybeUninit<[N]T>.uninit()), length(0) {}
-    pub const func len() usize { length }
-    pub const func capacity() usize { N }
-    pub const func isEmpty() bool { length == 0 }
+    pub func len() usize { length }
+    pub func capacity() usize { N }
+    pub func isEmpty() bool { length == 0 }
 
-    pub func asSlice() []T { (*slots.asPtr())[0..length] }
-    pub const func asConstSlice() []const T { (*slots.asConstPtr())[0..length] }
+    pub func# asSlice() []T { (*slots.asPtr())[0..length] }
+    pub func asConstSlice() []const T { (*slots.asConstPtr())[0..length] }
 
-    pub const func get(index: usize) ?*const T {
+    pub func get(index: usize) ?*const T {
         if index >= length { return null; }
         some(raw (*slots.asConstPtr())[index])
     }
 
-    pub func getMut(index: usize) ?*T {
+    pub func# getMut(index: usize) ?*T {
         if index >= length { return null; }
         some(raw (*slots.asPtr())[index])
     }
 
-    pub const func first() ?*const T { get(0) }
-    pub func firstMut() ?*T { getMut(0) }
-    pub const func last() ?*const T { if length == 0 { null } else { get(length - 1) } }
-    pub func lastMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
+    pub func first() ?*const T { get(0) }
+    pub func# firstMut() ?*T { getMut(0) }
+    pub func last() ?*const T { if length == 0 { null } else { get(length - 1) } }
+    pub func# lastMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
-        pub func push(value: T) PushResult<T> { tryPush(move(value)) }
-        pub func tryPush(value: T) PushResult<T> {
+        pub func# push(value: T) PushResult<T> { tryPush(move(value)) }
+        pub func# tryPush(value: T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe { __vqr_slot_write<T>(address(length), move(value)); }
             length++;
             PushResult<T>.Stored()
         }
     } else {
-        pub func push(value: move T) PushResult<T> { tryPush(move(value)) }
-        pub func tryPush(value: move T) PushResult<T> {
+        pub func# push(value: move T) PushResult<T> { tryPush(move(value)) }
+        pub func# tryPush(value: move T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe { __vqr_slot_write<T>(address(length), move(value)); }
             length++;
@@ -51,14 +51,14 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func pop() ?T {
+    pub func# pop() ?T {
         if length == 0 { return null; }
         length--;
         unsafe { some(__vqr_slot_take<T>(address(length))) }
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func insert(index: usize, value: T) PushResult<T> {
+        pub func# insert(index: usize, value: T) PushResult<T> {
             if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe {
@@ -69,7 +69,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             PushResult<T>.Stored()
         }
     } else {
-        pub func insert(index: usize, value: move T) PushResult<T> {
+        pub func# insert(index: usize, value: move T) PushResult<T> {
             if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe {
@@ -81,7 +81,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func remove(index: usize) ?T {
+    pub func# remove(index: usize) ?T {
         if index >= length { return null; }
         var value = unsafe { __vqr_slot_take<T>(address(index)) };
         length--;
@@ -89,14 +89,14 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         some(move(value))
     }
 
-    pub func swapRemove(index: usize) ?T {
+    pub func# swapRemove(index: usize) ?T {
         if index >= length { return null; }
         swap(index, length - 1);
         pop()
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func replace(index: usize, value: T) ?T {
+        pub func# replace(index: usize, value: T) ?T {
             if index >= length { return null; }
             unsafe {
                 var slot = address(index);
@@ -106,13 +106,13 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             }
         }
 
-        pub func replacePreserving(index: usize, value: T) ReplaceResult<T> {
+        pub func# replacePreserving(index: usize, value: T) ReplaceResult<T> {
             if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
             var previous = replace(index, move(value)).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     } else {
-        pub func replace(index: usize, value: move T) ?T {
+        pub func# replace(index: usize, value: move T) ?T {
             if index >= length { return null; }
             unsafe {
                 var slot = address(index);
@@ -122,23 +122,23 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             }
         }
 
-        pub func replacePreserving(index: usize, value: move T) ReplaceResult<T> {
+        pub func# replacePreserving(index: usize, value: move T) ReplaceResult<T> {
             if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
             var previous = replace(index, move(value)).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     }
 
-    pub func truncate(n: usize) void {
+    pub func# truncate(n: usize) void {
         while length > n {
             length--;
             unsafe { __vqr_slot_drop<T>(address(length)); }
         }
     }
 
-    pub func clear() void { truncate(0); }
+    pub func# clear() void { truncate(0); }
 
-    pub func extend<I: Movable + Copyable>(values: I) !void {
+    pub func# extend<I: Movable + Copyable>(values: I) !void {
         for item in move(values) {
             switch tryPush(move(item)) {
                 PushResult.Stored => {},
@@ -148,7 +148,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func append(other: mut Self) !void {
+    pub func# append(other: mut Self) !void {
         if other.length == 0 { return; }
         if other.length > N - length { return CapacityError.Overflow; }
         var base = length;
@@ -161,7 +161,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func splitOff(index: usize) !Self {
+    pub func# splitOff(index: usize) !Self {
         if index > length { return CapacityError.IndexOutOfBounds; }
         var result = FixedVec<T, N>();
         var count = length - index;
@@ -175,7 +175,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         move(result)
     }
 
-    pub func retain<F: Movable + Copyable>(predicate: F) void {
+    pub func# retain<F: Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
             if predicate(get(i).unwrap()) {
@@ -188,16 +188,16 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         length = kept;
     }
 
-    pub func swap(a: usize, b: usize) void {
+    pub func# swap(a: usize, b: usize) void {
         core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
     }
 
-    pub func reverse() void {
+    pub func# reverse() void {
         for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
     }
 
     // Requires T: Copyable.
-    pub const func clone() Self {
+    pub func clone() Self {
         var result = FixedVec<T, N>();
         for item in iterRef() {
             switch result.push(*item) {
@@ -209,11 +209,11 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     }
 
     comptime if meta.isCopyable<T>() {
-        pub const func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asConstSlice()) }
+        pub func iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asConstSlice()) }
     }
-    pub const func iterRef() iterator.SliceIterRef<T> { iterator.SliceIterRef<T>(asConstSlice()) }
-    pub func iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice()) }
-    pub const func reverseIter() iterator.RevIter<iterator.SliceIterRef<T>, *const T> {
+    pub func iterRef() iterator.SliceIterRef<T> { iterator.SliceIterRef<T>(asConstSlice()) }
+    pub func# iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice()) }
+    pub func reverseIter() iterator.RevIter<iterator.SliceIterRef<T>, *const T> {
         iterator.rev<iterator.SliceIterRef<T>, *const T>(iterRef())
     }
 
@@ -223,9 +223,9 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
     pub func deinit() void { clear(); }
 
-    func address(index: usize) *T { raw (*slots.asPtr())[index] }
+    func# address(index: usize) *T { raw (*slots.asPtr())[index] }
 
-    func transfer(from: usize, to: usize) void {
+    func# transfer(from: usize, to: usize) void {
         unsafe { __vqr_slot_write<T>(address(to), __vqr_slot_take<T>(address(from))); }
     }
 }
@@ -233,7 +233,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 pub class IntoFixedVecIter<T: Movable, comptime N: usize> {
     var source: FixedVec<T, N>;
     pub func init(values: move FixedVec<T, N>) : source(move(values)) {}
-    pub func next() ?T { source.remove(0) }
-    pub func nextBack() ?T { source.pop() }
-    pub const func remaining() usize { source.len() }
+    pub func# next() ?T { source.remove(0) }
+    pub func# nextBack() ?T { source.pop() }
+    pub func remaining() usize { source.len() }
 }

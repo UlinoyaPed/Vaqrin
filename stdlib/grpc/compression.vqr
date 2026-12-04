@@ -14,7 +14,7 @@ class GzipBuffer {
     var size: usize;
     pub func init(address, size: usize) : address(address), size(size) {}
     func deinit() void { unsafe { __vqr_gzip_free(address); } }
-    pub const func toVector() !coll.Vec<u8> {
+    pub func toVector() !coll.Vec<u8> {
         if size == 0 { return coll.Vec<u8>(); }
         var view = unsafe { __vqr_const_slice<u8>(some(ptrFromInt<*u8>(address)), size) };
         coll.Vec<u8>.fromSlice(view)

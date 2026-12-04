@@ -31,22 +31,22 @@ class Choice {
         var old = __vqr_atomic_sub(raw activeChoices, 1u32, atomic.Order.Relaxed);
     }
     // Caller holds ChoiceLock while accessing these fields.
-    pub const func pending() bool { index == ~usize(0) && failure == null }
-    pub func observeCancellation() void {
+    pub func pending() bool { index == ~usize(0) && failure == null }
+    pub func# observeCancellation() void {
         if !__vqr_task_channel_cancelled() { return; }
         var guard = ChoiceLock();
         if pending() { failure = some(ChannelError.Cancelled); }
     }
-    pub const func decided() bool {
+    pub func decided() bool {
         var guard = ChoiceLock();
         !pending()
     }
-    pub const func decision() !usize {
+    pub func decision() !usize {
         var guard = ChoiceLock();
         if failure != null { return failure.unwrap(); }
         index
     }
-    pub func choose(candidate: usize) void {
+    pub func# choose(candidate: usize) void {
         var guard = ChoiceLock();
         if pending() { index = candidate; }
     }
@@ -125,7 +125,7 @@ class Ticket<T: Movable + Sendable> {
     pub func init(state: mem.Shared<State<T>>, choice: *Choice, index: usize, source: ?*T)
         : state(move(state)), node(SelectNode<T>(choice, index, source)), linked(false) {}
 
-    pub func link() void {
+    pub func# link() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
@@ -136,7 +136,7 @@ class Ticket<T: Movable + Sendable> {
         channel.notifyAll();
     }
 
-    pub func unlink() void {
+    pub func# unlink() void {
         if !linked { return; }
         var channel = state.asPtr();
         var guard = channel.lock();
@@ -154,9 +154,9 @@ class Ticket<T: Movable + Sendable> {
     }
 
     pub func deinit() void { unlink(); }
-    pub func take() ?T { opt.take<T>(mut node.value) }
+    pub func# take() ?T { opt.take<T>(mut node.value) }
 
-    pub func probe() void {
+    pub func# probe() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
@@ -165,7 +165,7 @@ class Ticket<T: Movable + Sendable> {
         var changed = if node.source != null { probeSend(box) } else { probeReceive(box) };
         if changed { channel.notifyAll(); }
     }
-    func probeSend(box: *Mailbox<T>) bool {
+    func# probeSend(box: *Mailbox<T>) bool {
         if box.closed {
             node.choice.failure = some(ChannelError.Closed);
             return true;
@@ -193,7 +193,7 @@ class Ticket<T: Movable + Sendable> {
         true
     }
 
-    func probeReceive(box: *Mailbox<T>) bool {
+    func# probeReceive(box: *Mailbox<T>) bool {
         switch box.receiveQueue() {
             TryRecv.Value(item) => { node.value = some(move(item)); },
             TryRecv.Closed => {},

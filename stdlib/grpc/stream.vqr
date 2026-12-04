@@ -1,14 +1,14 @@
 package grpc
 import (cmp, coll, core, http2, time)
 
-pub interface StreamingHandler { func handle(stream: *ServerStream) !Status; }
+pub interface StreamingHandler { func# handle(stream: *ServerStream) !Status; }
 
 class DeferredEvents {
     #copy: disabled
     var events: coll.Vec<http2.Event>;
     var buffered: usize;
     pub func init() : events(coll.Vec<http2.Event>()), buffered(0) {}
-    pub func queueEvent(event: move http2.Event) !void {
+    pub func# queueEvent(event: move http2.Event) !void {
         var size = event.payload().len();
         if events.len() >= 1024 || size > 4 * 1024 * 1024 - buffered {
             return http2.Http2Error.ResourceLimit;
@@ -16,17 +16,17 @@ class DeferredEvents {
         events.push(move(event))!;
         buffered += size;
     }
-    pub func next(session: *http2.Connection) core.ResultOptional<http2.Event> {
+    pub func# next(session: *http2.Connection) core.ResultOptional<http2.Event> {
         if events.len() != 0 { return take(0); }
         session.next()
     }
-    pub func forStream(stream: i32) ?http2.Event {
+    pub func# forStream(stream: i32) ?http2.Event {
         for index in usize(0)..events.len() {
             if events.getPtr(index).unwrap().stream == stream { return take(index); }
         }
         null
     }
-    func take(index: usize) ?http2.Event {
+    func# take(index: usize) ?http2.Event {
         var size = events.getPtr(index).unwrap().payload().len();
         buffered -= size;
         events.remove(index)
@@ -66,12 +66,12 @@ pub class ServerStream {
             decoder.useCompression(Compression.Gzip);
         }
     }
-    pub const func maxMessageBytes() usize { limit }
-    pub const func checkDeadline() !void {
+    pub func maxMessageBytes() usize { limit }
+    pub func checkDeadline() !void {
         if cancelled { return RpcError.Cancelled; }
         if deadline != null && deadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
     }
-    pub func sendHeaders() !void {
+    pub func# sendHeaders() !void {
         checkDeadline()!;
         if acknowledged { return; }
         var headers = http2.HeaderBlock();
@@ -84,14 +84,14 @@ pub class ServerStream {
         acknowledged = true;
         flush()
     }
-    pub func sendMessage(message: []const u8) !void {
+    pub func# sendMessage(message: []const u8) !void {
         checkDeadline()!;
         var data = frameMessage(message, limit, compression)!;
         sendHeaders()!;
         session.sendData(id, data.borrowSlice(), false)!;
         flush()
     }
-    pub func recvMessage() core.ResultOptional<coll.Vec<u8>> {
+    pub func# recvMessage() core.ResultOptional<coll.Vec<u8>> {
         for {
             checkDeadline()!;
             var payload = decoder.next()!;
@@ -113,7 +113,7 @@ pub class ServerStream {
             };
         }
     }
-    pub func finish(result: move Status) !void {
+    pub func# finish(result: move Status) !void {
         if cancelled { return; }
         socket.setTimeout(timeout)!;
         if acknowledged {
@@ -129,7 +129,7 @@ pub class ServerStream {
         }
         session.flush(socket)
     }
-    func nextEvent() !http2.Event {
+    func# nextEvent() !http2.Event {
         var waiting = deferred.forStream(id);
         if waiting != null {
             switch move(waiting) {
@@ -150,7 +150,7 @@ pub class ServerStream {
             if stopped { return RpcError.ConnectionClosed; }
         }
     }
-    func flush() !void {
+    func# flush() !void {
         var duration = timeout;
         if deadline != null {
             var remaining = deadline.unwrap().remaining()!;

@@ -390,11 +390,14 @@ Decl Parser::declaration(bool member, bool iface) {
   if (isOperator || d.generator || eat("func")) {
     d.kind = DeclKind::Function;
     const bool markedReceiver = !isOperator && !d.generator && eat("#");
-    d.readOnly = isConst;
     auto n = (isOperator || at("select") || (d.associated && at("new"))) ? take() : name();
     d.name = isOperator ? "operator" + n.text : n.text;
-    if (markedReceiver && (!member || d.associated || isConst || d.name == "init" || d.name == "deinit"))
+    const bool lifecycle = d.name == "init" || d.name == "deinit";
+    if (isConst)
+      fail(d.span, "'const func' was removed; instance methods are read-only by default", "E110");
+    if (markedReceiver && (!member || d.associated || lifecycle))
       fail(n.span, "'func#' requires a writable instance method", "E110");
+    d.readOnly = member && !d.associated && !lifecycle && !markedReceiver;
     if (!isOperator) d.nameSpan = n.span;
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     genericParameters(d);

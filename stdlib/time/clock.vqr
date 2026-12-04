@@ -133,16 +133,16 @@ pub class Instant {
         Instant(Duration.fromParts(time.seconds, nanos)!)
     }
 
-    pub const func compare(other: Self) cmp.Ordering { offset.compare(other.offset) }
-    pub const func elapsed() !Duration { Instant.now()!.durationSince(Instant(offset)) }
-    pub const func durationSince(earlier: Instant) !Duration { offset.sub(earlier.offset) }
+    pub func compare(other: Self) cmp.Ordering { offset.compare(other.offset) }
+    pub func elapsed() !Duration { Instant.now()!.durationSince(Instant(offset)) }
+    pub func durationSince(earlier: Instant) !Duration { offset.sub(earlier.offset) }
 
-    pub const func checkedAdd(value: Duration) !Self { Instant(offset.add(value)!) }
-    pub const func checkedSub(value: Duration) !Self { Instant(offset.sub(value)!) }
+    pub func checkedAdd(value: Duration) !Self { Instant(offset.add(value)!) }
+    pub func checkedSub(value: Duration) !Self { Instant(offset.sub(value)!) }
 
-    pub unsafe const func monotonicParts() (i64, i32) { (offset.seconds(), offset.nanosPart()) }
+    pub unsafe func monotonicParts() (i64, i32) { (offset.seconds(), offset.nanosPart()) }
 
-    pub const func waitUntil() !void {
+    pub func waitUntil() !void {
         if offset.isNegative() || offset.isZero() { return; }
         NativeClock.waitUntil(offset.seconds(), offset.nanosPart())
     }
@@ -157,8 +157,8 @@ pub func sleep(duration: Duration) !void {
 }
 
 pub interface Clock {
-    const func monotonicNow() !Instant;
-    const func utcNow() !UtcDateTime;
+    func monotonicNow() !Instant;
+    func utcNow() !UtcDateTime;
 }
 
 pub class Deadline {
@@ -167,14 +167,14 @@ pub class Deadline {
     pub static func at(instant: Instant) Self { Deadline(instant) }
     pub static func after(delay: Duration) !Self { Deadline(Instant.now()!.checkedAdd(delay)!) }
 
-    pub const func instant() Instant { target }
+    pub func instant() Instant { target }
 
-    pub const func expired() !bool {
+    pub func expired() !bool {
         var now = Instant.now()!;
         now.compare(target) != cmp.Ordering.Less
     }
 
-    pub const func remaining() !Duration {
+    pub func remaining() !Duration {
         var now = Instant.now()!;
         if now.compare(target) != cmp.Ordering.Less { return Duration.zero(); }
         target.durationSince(now)
@@ -188,12 +188,12 @@ pub class Timer {
     pub static func at(deadline: Instant) !Self { Timer(deadline) }
     pub static func after(delay: Duration) !Self { Timer(Instant.now()!.checkedAdd(delay)!) }
 
-    pub func wait() !void {
+    pub func# wait() !void {
         var deadline = target ?? { return TimeError.TimerCancelled; };
         sleepUntil(deadline)
     }
-    pub func cancel() void { target = null; }
-    pub func reset(delay: Duration) !void { target = some(Instant.now()!.checkedAdd(delay)!); }
+    pub func# cancel() void { target = null; }
+    pub func# reset(delay: Duration) !void { target = some(Instant.now()!.checkedAdd(delay)!); }
 }
 
 pub class Ticker {
@@ -206,12 +206,12 @@ pub class Ticker {
         Ticker(Instant.now()!.checkedAdd(period)!, period)
     }
 
-    pub func next() !Instant {
+    pub func# next() !Instant {
         var tick = due ?? { return TimeError.TimerCancelled; };
         var following = tick.checkedAdd(period)!;
         sleepUntil(tick)!;
         due = some(following);
         tick
     }
-    pub func stop() void { due = null; }
+    pub func# stop() void { due = null; }
 }

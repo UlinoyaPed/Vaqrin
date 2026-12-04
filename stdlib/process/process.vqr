@@ -27,9 +27,9 @@ pub class ExitStatus {
     var exitCode: i32;
     var signalNumber: i32;
     pub func init(code: i32, signal: i32) : exitCode(code), signalNumber(signal) {}
-    pub const func success() bool { exitCode == 0 }
-    pub const func code() ?i32 { if exitCode < 0 { null } else { some(exitCode) } }
-    pub const func signal() ?i32 { if signalNumber == 0 { null } else { some(signalNumber) } }
+    pub func success() bool { exitCode == 0 }
+    pub func code() ?i32 { if exitCode < 0 { null } else { some(exitCode) } }
+    pub func signal() ?i32 { if signalNumber == 0 { null } else { some(signalNumber) } }
 }
 
 pub class Output {
@@ -39,18 +39,18 @@ pub class Output {
     var errBytes: coll.Vec<u8>;
     pub func init(status: ExitStatus, out: move coll.Vec<u8>, err: move coll.Vec<u8>)
         : termination(status), outBytes(move(out)), errBytes(move(err)) {}
-    pub const func status() ExitStatus { termination }
-    pub const func stdout() []const u8 from self { outBytes.borrowSlice() }
-    pub const func stderr() []const u8 from self { errBytes.borrowSlice() }
-    pub const func stdoutText() !string { text.fromBytes(stdout()) }
-    pub const func stderrText() !string { text.fromBytes(stderr()) }
+    pub func status() ExitStatus { termination }
+    pub func stdout() []const u8 from self { outBytes.borrowSlice() }
+    pub func stderr() []const u8 from self { errBytes.borrowSlice() }
+    pub func stdoutText() !string { text.fromBytes(stdout()) }
+    pub func stderrText() !string { text.fromBytes(stderr()) }
 }
 
 class NativeOutput {
     #copy: disabled
     var handle: usize;
     pub func init(handle: usize) : handle(handle) {}
-    pub const func toOutput() !Output {
+    pub func toOutput() !Output {
         var code: i32 = 0;
         var signal: i32 = 0;
         unsafe { __vqr_process_output_status(handle, raw code, raw signal); }
@@ -59,7 +59,7 @@ class NativeOutput {
         Output(ExitStatus(code, signal), move(out), move(err))
     }
     pub func deinit() void { unsafe { __vqr_process_output_free(handle); } }
-    const func copyStream(stream: i32) !coll.Vec<u8> {
+    func copyStream(stream: i32) !coll.Vec<u8> {
         var length: usize = 0;
         var address = unsafe { __vqr_process_output_bytes(handle, stream, raw length) };
         if length == 0 { return coll.Vec<u8>(); }
@@ -117,7 +117,7 @@ pub class ChildInput {
     var handle: usize;
     pub func init(token: ChildHandle) : handle(token.address) {}
     // The owned pipe stays nonblocking after its first asynchronous operation.
-    pub func writeAsync(source: []const u8, deadline: ?time.Deadline) !usize {
+    pub func# writeAsync(source: []const u8, deadline: ?time.Deadline) !usize {
         if !hasPipe(handle, 0) { return io.IoError.Closed; }
         if source.len() == 0 { return 0; }
         checkPipeDeadline(deadline)!;
@@ -132,7 +132,7 @@ pub class ChildInput {
             return count;
         }
     }
-    pub func write(source: []const u8) !usize {
+    pub func# write(source: []const u8) !usize {
         if !hasPipe(handle, 0) { return io.IoError.Closed; }
         if source.len() == 0 { return 0; }
         var reason: i32 = 0;
@@ -140,10 +140,10 @@ pub class ChildInput {
         if reason != 0 { return io.systemError(reason); }
         usize(count)
     }
-    pub func flush() !void {
+    pub func# flush() !void {
         if !hasPipe(handle, 0) { return io.IoError.Closed; }
     }
-    pub func close() !void { unsafe { __vqr_process_child_close(handle, 0); } }
+    pub func# close() !void { unsafe { __vqr_process_child_close(handle, 0); } }
 }
 
 pub class ChildOutput {
@@ -153,7 +153,7 @@ pub class ChildOutput {
     var stream: i32;
     pub func init(token: ChildHandle, stream: i32) : handle(token.address), stream(stream) {}
     // The owned pipe stays nonblocking after its first asynchronous operation.
-    pub func readAsync(destination: []u8, deadline: ?time.Deadline) !usize {
+    pub func# readAsync(destination: []u8, deadline: ?time.Deadline) !usize {
         if !hasPipe(handle, stream) { return io.IoError.Closed; }
         if destination.len() == 0 { return 0; }
         checkPipeDeadline(deadline)!;
@@ -168,7 +168,7 @@ pub class ChildOutput {
             return count;
         }
     }
-    pub func read(destination: []u8) !usize {
+    pub func# read(destination: []u8) !usize {
         if !hasPipe(handle, stream) { return io.IoError.Closed; }
         if destination.len() == 0 { return 0; }
         var reason: i32 = 0;
@@ -176,7 +176,7 @@ pub class ChildOutput {
         if reason != 0 { return io.systemError(reason); }
         usize(count)
     }
-    pub func close() !void { unsafe { __vqr_process_child_close(handle, stream); } }
+    pub func# close() !void { unsafe { __vqr_process_child_close(handle, stream); } }
 }
 
 func waitState(handle: usize, mode: i32) core.ResultOptional<ExitStatus> {
@@ -198,46 +198,46 @@ pub class Child {
     pub func init(token: ChildHandle)
         : handle(token.address), inputPipe(ChildInput(token)), outputPipe(ChildOutput(token, 1)),
           errorPipe(ChildOutput(token, 2)) {}
-    pub const func id() u64 { unsafe { __vqr_process_child_id(handle) } }
-    pub func stdin() ?ref# ChildInput from self {
+    pub func id() u64 { unsafe { __vqr_process_child_id(handle) } }
+    pub func# stdin() ?ref# ChildInput from self {
         if !hasPipe(handle, 0) { return null; }
         var pipe: ref# ChildInput = inputPipe;
         some(pipe)
     }
-    pub func stdout() ?ref# ChildOutput from self {
+    pub func# stdout() ?ref# ChildOutput from self {
         if !hasPipe(handle, 1) { return null; }
         var pipe: ref# ChildOutput = outputPipe;
         some(pipe)
     }
-    pub func stderr() ?ref# ChildOutput from self {
+    pub func# stderr() ?ref# ChildOutput from self {
         if !hasPipe(handle, 2) { return null; }
         var pipe: ref# ChildOutput = errorPipe;
         some(pipe)
     }
-    pub func tryWait() core.ResultOptional<ExitStatus> { waitState(handle, 1) }
-    pub func wait() !ExitStatus { waitState(handle, 0)!.unwrap() }
-    pub func waitWithOutput(limit: usize) !Output {
+    pub func# tryWait() core.ResultOptional<ExitStatus> { waitState(handle, 1) }
+    pub func# wait() !ExitStatus { waitState(handle, 0)!.unwrap() }
+    pub func# waitWithOutput(limit: usize) !Output {
         var reason: i32 = 0;
         var captured = unsafe { __vqr_process_child_output(handle, limit, raw reason) };
         finishCapture(captured, reason)
     }
-    pub func waitWithOutputBefore(limit: usize, deadline: time.Deadline) !Output {
+    pub func# waitWithOutputBefore(limit: usize, deadline: time.Deadline) !Output {
         var instant = deadline.instant();
         seconds, nanos := unsafe { instant.monotonicParts() };
         var reason: i32 = 0;
         var captured = unsafe { __vqr_process_child_output_before(handle, limit, seconds, nanos, raw reason) };
         finishCapture(captured, reason)
     }
-    func finishCapture(captured: usize, reason: i32) !Output {
+    func# finishCapture(captured: usize, reason: i32) !Output {
         if reason == -1 { return ProcessError.OutputLimit; }
         if reason == -2 { return ProcessError.DeadlineExceeded; }
         if reason != 0 { return io.systemError(reason); }
         var result = NativeOutput(captured);
         result.toOutput()
     }
-    pub func terminate() !void { sendSignal(0) }
-    pub func kill() !void { sendSignal(1) }
-    pub func closeHandles() void {
+    pub func# terminate() !void { sendSignal(0) }
+    pub func# kill() !void { sendSignal(1) }
+    pub func# closeHandles() void {
         unsafe {
             __vqr_process_child_close(handle, 0);
             __vqr_process_child_close(handle, 1);
@@ -245,7 +245,7 @@ pub class Child {
         }
     }
     pub func deinit() void { unsafe { __vqr_process_child_free(handle); } }
-    func sendSignal(force: i32) !void {
+    func# sendSignal(force: i32) !void {
         var reason = unsafe { __vqr_process_child_signal(handle, force) };
         if reason != 0 { return io.systemError(reason); }
     }
@@ -286,11 +286,11 @@ pub class Command {
           inputMode(null), outputMode(null), errorMode(null),
           environment(coll.Vec<string>()), inheritEnvironment(true), separateGroup(false) {}
     pub static func new(program: path.Path) Self { Command(move(program)) }
-    pub func arg(value: str) !void {
+    pub func# arg(value: str) !void {
         if containsNul(value) { return ProcessError.InvalidArgument; }
         arguments.push(text.fromBytes(value.asBytes())!)!
     }
-    pub func args(values: []const str) !void {
+    pub func# args(values: []const str) !void {
         var pending = coll.Vec<string>.withCapacity(values.len())!;
         for value in values {
             if containsNul(value) { return ProcessError.InvalidArgument; }
@@ -301,20 +301,20 @@ pub class Command {
             arguments.push(move(value))!;
         }
     }
-    pub func cwd(value: path.Path) !void {
+    pub func# cwd(value: path.Path) !void {
         if value.asString().byteLen() == 0 || containsNul(value.asString()) {
             return ProcessError.InvalidDirectory;
         }
         directory = move(value);
     }
-    pub func stdin(value: move Stdio) void { inputMode = some(move(value)); }
-    pub func stdout(value: move Stdio) void { outputMode = some(move(value)); }
-    pub func stderr(value: move Stdio) void { errorMode = some(move(value)); }
+    pub func# stdin(value: move Stdio) void { inputMode = some(move(value)); }
+    pub func# stdout(value: move Stdio) void { outputMode = some(move(value)); }
+    pub func# stderr(value: move Stdio) void { errorMode = some(move(value)); }
 
     // On a failed bounded capture, terminate the whole process group.
-    pub func newProcessGroup() void { separateGroup = true; }
+    pub func# newProcessGroup() void { separateGroup = true; }
 
-    pub func env(key: str, value: str) !void {
+    pub func# env(key: str, value: str) !void {
         validateEnvironmentKey(key)!;
         if containsNul(value) { return env.EnvError.InvalidValue; }
         var entry = text.StringBuilder();
@@ -323,32 +323,32 @@ pub class Command {
         entry.append(value)!;
         environment.push(entry.build()!)!
     }
-    pub func envRemove(key: str) !void {
+    pub func# envRemove(key: str) !void {
         validateEnvironmentKey(key)!;
         environment.push(text.fromBytes(key.asBytes())!)!
     }
-    pub func envClear() void {
+    pub func# envClear() void {
         inheritEnvironment = false;
         environment.clear();
     }
 
-    pub const func spawn() !Child {
+    pub func spawn() !Child {
         Child(ChildHandle(start(inheritStream, inheritStream)!))
     }
-    pub const func status() !ExitStatus {
+    pub func status() !ExitStatus {
         var handle = start(inheritStream, inheritStream)!;
         var child = Child(ChildHandle(handle));
         waitState(handle, 2)!.unwrap()
     }
-    pub const func output(limit: usize) !Output {
+    pub func output(limit: usize) !Output {
         var child = Child(ChildHandle(start(nullStream, pipedStream)!));
         child.waitWithOutput(limit)
     }
-    pub const func outputBefore(limit: usize, deadline: time.Deadline) !Output {
+    pub func outputBefore(limit: usize, deadline: time.Deadline) !Output {
         var child = Child(ChildHandle(start(nullStream, pipedStream)!));
         child.waitWithOutputBefore(limit, deadline)
     }
-    const func start(defaultInput: i32, defaultOutput: i32) !usize {
+    func start(defaultInput: i32, defaultOutput: i32) !usize {
         var argv = argumentBlock()!;
         var cwd = directoryBlock()!;
         var overrides = coll.Vec<u8>();
@@ -364,7 +364,7 @@ pub class Command {
         if reason != 0 { return io.systemError(reason); }
         handle
     }
-    const func argumentBlock() !coll.Vec<u8> {
+    func argumentBlock() !coll.Vec<u8> {
         var name = program.asString();
         if name.byteLen() == 0 || containsNul(name) { return ProcessError.InvalidProgram; }
         var result = coll.Vec<u8>();
@@ -372,7 +372,7 @@ pub class Command {
         for index in usize(0)..arguments.len() { appendCString(mut result, arguments[index])!; }
         move(result)
     }
-    const func directoryBlock() !coll.Vec<u8> {
+    func directoryBlock() !coll.Vec<u8> {
         var result = coll.Vec<u8>();
         appendCString(mut result, directory.asString())!;
         move(result)

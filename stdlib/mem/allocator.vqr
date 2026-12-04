@@ -2,9 +2,9 @@ package mem
 import (core)
 
 pub interface Allocator {
-    func alloc(layout: Layout) core.ResultOptional<*u8>;
+    func# alloc(layout: Layout) core.ResultOptional<*u8>;
     // ptr must denote a live allocation returned by this allocator with this layout.
-    unsafe func free(ptr: *u8, layout: Layout) void;
+    unsafe func# free(ptr: *u8, layout: Layout) void;
 }
 
 // Explicit capability for a nonowning, externally managed custom allocator.
@@ -17,17 +17,17 @@ pub class AllocatorRef {
     // allocator at a stable address; serialize calls through all aliases.
     pub unsafe static func fromRaw(source: *Allocator) Self { AllocatorRef(source) }
 
-    pub const func alloc(layout: Layout) core.ResultOptional<*u8> {
+    pub func alloc(layout: Layout) core.ResultOptional<*u8> {
         unsafe { (*address).alloc(layout) }
     }
 
     // Allocation identity, liveness, and layout are caller obligations.
-    pub unsafe const func free(ptr: *u8, layout: Layout) void {
+    pub unsafe func free(ptr: *u8, layout: Layout) void {
         unsafe { (*address).free(ptr, layout); }
     }
 
     // Does not extend the validity of the original admission.
-    pub unsafe const func rawAddress() *Allocator { address }
+    pub unsafe func rawAddress() *Allocator { address }
 }
 
 pub error AllocationError { OutOfMemory, AllocatorUnavailable }
@@ -38,12 +38,12 @@ pub class GlobalAllocator {
     #implements: Allocator
     pub func init() {}
 
-    pub func alloc(layout: Layout) core.ResultOptional<*u8> {
+    pub func# alloc(layout: Layout) core.ResultOptional<*u8> {
         if layout.size() == 0 { return null; }
         __vqr_alloc_bytes(layout.size(), layout.align())
     }
 
-    pub unsafe func free(ptr: *u8, layout: Layout) void {
+    pub unsafe func# free(ptr: *u8, layout: Layout) void {
         unsafe { __vqr_free<u8>(ptr); }
     }
 }
@@ -60,7 +60,7 @@ pub class FixedBufferAllocator {
     var cursor: usize;
     pub func init(bytes: []u8) : buffer(bytes), cursor(0) {}
 
-    pub func alloc(layout: Layout) core.ResultOptional<*u8> {
+    pub func# alloc(layout: Layout) core.ResultOptional<*u8> {
         if layout.size() == 0 { return null; }
         if cursor == buffer.len() { return AllocationError.OutOfMemory; }
         var base = __vqr_pointer_address(raw buffer[0]);
@@ -73,7 +73,7 @@ pub class FixedBufferAllocator {
         some(raw buffer[position])
     }
 
-    pub unsafe func free(ptr: *u8, layout: Layout) void {
+    pub unsafe func# free(ptr: *u8, layout: Layout) void {
         if buffer.len() == 0 { return; }
         var base = __vqr_pointer_address(raw buffer[0]);
         var address = __vqr_pointer_address(ptr);
@@ -82,11 +82,11 @@ pub class FixedBufferAllocator {
         if position <= cursor && layout.size() == cursor - position { cursor = position; }
     }
 
-    pub const func mark() usize { cursor }
-    pub unsafe func reset() void { cursor = 0; }
-    pub unsafe func rewind(mark: usize) void {
+    pub func mark() usize { cursor }
+    pub unsafe func# reset() void { cursor = 0; }
+    pub unsafe func# rewind(mark: usize) void {
         if mark > cursor { panic("buffer allocator mark out of bounds"); }
         cursor = mark;
     }
-    pub const func remaining() usize { buffer.len() - cursor }
+    pub func remaining() usize { buffer.len() - cursor }
 }

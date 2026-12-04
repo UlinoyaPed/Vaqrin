@@ -19,7 +19,7 @@ class ZoneHeader {
     pub var names: usize;
     pub func init(version: u8, utc, standard, leaps, times, types, names: usize)
         : version(version), utc(utc), standard(standard), leaps(leaps), times(times), types(types), names(names) {}
-    pub const func size(width: usize) usize {
+    pub func size(width: usize) usize {
         times * (width + 1) + types * 6 + names + leaps * (width + 4) + standard + utc
     }
 }
@@ -146,13 +146,13 @@ pub class TimeZone {
         TimeZone(text.fromBytes(name.asBytes())!, initial, move(transitions), move(offsets), recurring)
     }
 
-    pub const func name() str { identifier }
-    pub const func offsetAt(utc: UtcDateTime) Duration { Duration.fromSeconds(i64(offsetSeconds(utc.unixSeconds()))) }
-    pub const func clone() !Self {
+    pub func name() str { identifier }
+    pub func offsetAt(utc: UtcDateTime) Duration { Duration.fromSeconds(i64(offsetSeconds(utc.unixSeconds()))) }
+    pub func clone() !Self {
         TimeZone(text.fromBytes(identifier.asBytes())!, initialOffset, transitions.clone()!, offsets.clone()!, recurring)
     }
 
-    pub const func offsetSeconds(utc: i64) i32 {
+    pub func offsetSeconds(utc: i64) i32 {
         var low = usize(0);
         var high = transitions.len();
         if recurring != null && (high == 0 || utc > transitions.at(high - 1).at) {
@@ -166,7 +166,7 @@ pub class TimeZone {
         transitions.at(low - 1).offset
     }
 
-    pub const func resolve(local: LocalDateTime, policy: LocalTimePolicy) !UtcDateTime {
+    pub func resolve(local: LocalDateTime, policy: LocalTimePolicy) !UtcDateTime {
         var seconds = local.date().toOrdinal() * secondsPerDay + i64(local.time().secondsSinceMidnight());
         var earliest: ?i64 = null;
         var latest: ?i64 = null;
@@ -212,12 +212,12 @@ pub class ZonedDateTime {
         var utc = zone.resolve(local, policy)!;
         ZonedDateTime(utc, move(zone))
     }
-    pub const func utc() UtcDateTime { instant }
-    pub const func local() !LocalDateTime { toLocal(instant, raw location) }
-    pub const func zoneName() str { location.name() }
-    pub const func offset() Duration { location.offsetAt(instant) }
-    pub const func withZone(zone: move TimeZone) Self { ZonedDateTime(instant, move(zone)) }
-    pub const func add(value: Duration) !Self { ZonedDateTime(instant.add(value)!, location.clone()!) }
+    pub func utc() UtcDateTime { instant }
+    pub func local() !LocalDateTime { toLocal(instant, raw location) }
+    pub func zoneName() str { location.name() }
+    pub func offset() Duration { location.offsetAt(instant) }
+    pub func withZone(zone: move TimeZone) Self { ZonedDateTime(instant, move(zone)) }
+    pub func add(value: Duration) !Self { ZonedDateTime(instant.add(value)!, location.clone()!) }
 }
 
 pub func toUtc(local: LocalDateTime, zone: *const TimeZone, policy: LocalTimePolicy) !UtcDateTime {

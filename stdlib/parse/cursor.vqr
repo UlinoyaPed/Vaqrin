@@ -13,55 +13,55 @@ pub class Cursor {
     var position: usize;
     pub func init(value: str) : source(value), position(0) {}
 
-    pub const func remaining() str {
+    pub func remaining() str {
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[position..source.byteLen()]) }
     }
-    pub const func offset() usize { position }
-    pub const func mark() usize { position }
-    pub const func isEnd() bool { position == source.byteLen() }
+    pub func offset() usize { position }
+    pub func mark() usize { position }
+    pub func isEnd() bool { position == source.byteLen() }
 
-    pub const func peek() ?char {
+    pub func peek() ?char {
         var scalars = text.chars(remaining());
         scalars.next()
     }
 
-    pub func next() ?char {
+    pub func# next() ?char {
         var value = peek();
         if core.isSome(value) { advanceScalar(); }
         value
     }
 
-    pub func skipWhitespace() void {
+    pub func# skipWhitespace() void {
         while !isEnd() && isWhitespace(peek().unwrap()) { advanceScalar(); }
     }
 
-    pub func consumeChar(ch: char) bool {
+    pub func# consumeChar(ch: char) bool {
         var nextChar = peek() ?? { return false; };
         if nextChar != ch { return false; }
         advanceScalar();
         true
     }
 
-    pub func consumeString(value: str) bool {
+    pub func# consumeString(value: str) bool {
         if !bytes.startsWith(source.asBytes()[position..source.byteLen()], value.asBytes()) { return false; }
         position += value.byteLen();
         true
     }
 
-    pub func takeWhile<F: Copyable>(pred: F) str {
+    pub func# takeWhile<F: Copyable>(pred: F) str {
         var start = position;
         while !isEnd() && pred(peek().unwrap()) { advanceScalar(); }
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[start..position]) }
     }
 
-    pub func reset(mark: usize) void {
+    pub func# reset(mark: usize) void {
         var data = source.asBytes();
         if mark > data.len() || (mark < data.len() && (data[mark] & 0xc0) == 0x80) {
             panic("parse.Cursor mark is not a UTF-8 scalar boundary");
         }
         position = mark;
     }
-    func advanceScalar() void {
+    func# advanceScalar() void {
         var head = source.asBytes()[position];
         position += if head < 0x80 { 1 } else if head < 0xe0 { 2 }
                     else if head < 0xf0 { 3 } else { 4 };
@@ -71,7 +71,7 @@ pub class Cursor {
 pub class Fields {
     var cursor: Cursor;
     pub func init(value: str) : cursor(Cursor(value)) {}
-    pub func next() ?str {
+    pub func# next() ?str {
         cursor.skipWhitespace();
         if cursor.isEnd() { return null; }
         var isField = (ch: char) bool => !isWhitespace(ch);

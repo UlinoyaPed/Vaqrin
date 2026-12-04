@@ -39,8 +39,8 @@ pub class Call {
         call.compression = algorithm;
         move(call)
     }
-    pub const func sendCompression() Compression { compression }
-    pub func complete() !UnaryResponse {
+    pub func sendCompression() Compression { compression }
+    pub func# complete() !UnaryResponse {
         if !remoteEnd { return RpcError.CallInProgress; }
         var current = core.Exchange<?Status>.replace(mut status, null) ?? { return RpcError.CallClosed; };
         var headers = core.Exchange<Metadata>.replace(mut initial, Metadata());
@@ -74,8 +74,8 @@ pub class ClientConn {
           timeout(options.timeout), limit(options.maxMessageBytes), active(coll.Vec<ActiveCall>()),
           deferred(DeferredEvents()), maxCalls(options.maxConcurrentCalls), lastAccepted(null),
           terminated(false), serial(0) {}
-    pub const func maxMessageBytes() usize { limit }
-    pub func close() !void {
+    pub func maxMessageBytes() usize { limit }
+    pub func# close() !void {
         terminated = true;
         active.clear();
         connection.goAway(0) catch {};
@@ -83,7 +83,7 @@ pub class ClientConn {
         connection.close();
         wire.close()
     }
-    pub func start(path: str, options: *const CallOptions) !Call {
+    pub func# start(path: str, options: *const CallOptions) !Call {
         if terminated || lastAccepted != null { return RpcError.ConnectionClosed; }
         if active.len() >= maxCalls { return RpcError.ResourceExhausted; }
         if !validMethod(path) { return RpcError.InvalidMethod; }
@@ -108,7 +108,7 @@ pub class ClientConn {
         active.push(ActiveCall(stream, serial))!;
         Call.withCompression(stream, options.deadline, serial, limit, options.compression)
     }
-    pub func sendMessage(call: *Call, message: []const u8) !void {
+    pub func# sendMessage(call: *Call, message: []const u8) !void {
         requireActive(call)!;
         if call.sentEnd { return RpcError.CallClosed; }
         var encoded = frameMessage(message, limit, call.sendCompression())!;
@@ -116,7 +116,7 @@ pub class ClientConn {
         updateTimeout(call)!;
         connection.flush(raw wire)
     }
-    pub func finishSend(call: *Call) !void {
+    pub func# finishSend(call: *Call) !void {
         requireActive(call)!;
         if call.sentEnd { return; }
         connection.sendData(call.stream, "".asBytes(), true)!;
@@ -124,7 +124,7 @@ pub class ClientConn {
         updateTimeout(call)!;
         connection.flush(raw wire)
     }
-    pub func cancel(call: *Call) !void {
+    pub func# cancel(call: *Call) !void {
         requireActive(call)!;
         call.cancelled = true;
         removeCall(call.stream);
@@ -134,7 +134,7 @@ pub class ClientConn {
         wire.setTimeout(timeout)!;
         connection.flush(raw wire)
     }
-    pub func recvMessage(call: *Call) core.ResultOptional<coll.Vec<u8>> {
+    pub func# recvMessage(call: *Call) core.ResultOptional<coll.Vec<u8>> {
         if call.cancelled { return RpcError.Cancelled; }
         if call.remoteEnd { return null; }
         requireActive(call)!;
@@ -152,7 +152,7 @@ pub class ClientConn {
             return reason;
         }
     }
-    pub func unary(path: str, message: []const u8, options: *const CallOptions) !UnaryResponse {
+    pub func# unary(path: str, message: []const u8, options: *const CallOptions) !UnaryResponse {
         var call = start(path, options)!;
         sendMessage(raw call, message) catch (reason) { cancel(raw call) catch {}; return reason; };
         finishSend(raw call) catch (reason) { cancel(raw call) catch {}; return reason; };
@@ -164,28 +164,28 @@ pub class ClientConn {
         response.body = move(body);
         move(response)
     }
-    const func requireActive(call: *const Call) !void {
+    func requireActive(call: *const Call) !void {
         if call.cancelled { return RpcError.Cancelled; }
         if terminated { return RpcError.ConnectionClosed; }
         var index = findCall(call.stream) ?? { return RpcError.CallClosed; };
         if active.at(index).serial != call.id { return RpcError.CallClosed; }
     }
-    const func findCall(stream: i32) ?usize {
+    func findCall(stream: i32) ?usize {
         for i in usize(0)..active.len() {
             if active.at(i).stream == stream { return some(i); }
         }
         null
     }
-    func removeCall(stream: i32) void {
+    func# removeCall(stream: i32) void {
         var index = findCall(stream) ?? { return; };
         active.swapRemove(index);
     }
-    func drainCallEvents(stream: i32) void {
+    func# drainCallEvents(stream: i32) void {
         for {
             var discarded = deferred.forStream(stream) ?? { return; };
         }
     }
-    func nextEvent(call: *const Call) !http2.Event {
+    func# nextEvent(call: *const Call) !http2.Event {
         for {
             updateTimeout(call)!;
             var deferredEvent = deferred.forStream(call.stream);
@@ -221,7 +221,7 @@ pub class ClientConn {
             }
         }
     }
-    func updateTimeout(call: *const Call) !void {
+    func# updateTimeout(call: *const Call) !void {
         var duration = timeout;
         if call.deadline != null {
             var remaining = call.deadline.unwrap().remaining()!;
@@ -230,7 +230,7 @@ pub class ClientConn {
         }
         wire.setTimeout(duration)
     }
-    func finishRemote(call: *Call) !void {
+    func# finishRemote(call: *Call) !void {
         call.decoder.finish()!;
         if call.status == null {
             call.status = some(status(httpStatus(call.http), ""));
@@ -241,7 +241,7 @@ pub class ClientConn {
         removeCall(call.stream);
         drainCallEvents(call.stream);
     }
-    func readMessage(call: *Call) core.ResultOptional<coll.Vec<u8>> {
+    func# readMessage(call: *Call) core.ResultOptional<coll.Vec<u8>> {
         for {
             var message = call.decoder.next()!;
             if message != null { return move(message); }

@@ -8,12 +8,12 @@ class Child {
 
 class ChildCodec {
     #implements: protobuf.Codec<Child>
-    pub func newValue() !Child { Child{left: 0, right: 0} }
-    pub func encode(value: *const Child, writer: *protobuf.Writer) !void {
+    pub func# newValue() !Child { Child{left: 0, right: 0} }
+    pub func# encode(value: *const Child, writer: *protobuf.Writer) !void {
         if value.left != 0 { writer.writeInt32(1, value.left)!; }
         if value.right != 0 { writer.writeInt32(2, value.right)!; }
     }
-    pub func merge(value: *Child, reader: *protobuf.Reader) !void {
+    pub func# merge(value: *Child, reader: *protobuf.Reader) !void {
         for {
             var field = reader.next()! ?? { return; };
             switch field.number() {

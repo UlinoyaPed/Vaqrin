@@ -3,7 +3,7 @@ import (settings, grpc, io, net, pb_example as generated, text, tls)
 
 class Greeter {
     #implements: generated.GreeterService
-    pub func rpc_SayHello(request: move generated.Msg_HelloRequest,
+    pub func# rpc_SayHello(request: move generated.Msg_HelloRequest,
         context: *const grpc.UnaryRequest) !grpc.TypedResponse<generated.Msg_HelloReply> {
         var builder = text.StringBuilder();
         builder.append("Hello, ")!;

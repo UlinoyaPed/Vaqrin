@@ -2,7 +2,7 @@ package asyncstream
 import (channel, coll, core, meta, opt, task, time)
 
 pub interface Stream<T: Movable> {
-    func next() core.ResultOptional<T>;
+    func# next() core.ResultOptional<T>;
 }
 
 pub class ChannelStream<T: Movable + Sendable> {
@@ -10,9 +10,9 @@ pub class ChannelStream<T: Movable + Sendable> {
     #implements: Stream<T>
     var receiver: channel.Receiver<T>;
     pub func init(receiver: move channel.Receiver<T>) : receiver(move(receiver)) {}
-    pub func next() core.ResultOptional<T> { receiver.recv() }
-    pub func nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout(timeout) }
-    pub func close() void { receiver.close(); }
+    pub func# next() core.ResultOptional<T> { receiver.recv() }
+    pub func# nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout(timeout) }
+    pub func# close() void { receiver.close(); }
 }
 
 pub func fromChannel<T: Movable + Sendable>(receiver: move channel.Receiver<T>) ChannelStream<T> {
@@ -50,7 +50,7 @@ pub class StreamMap<S: Movable, T: Movable, U: Movable, F: Copyable> {
     } else {
         pub func init(source: move S, transform: F) : source(move(source)), transform(transform) {}
     }
-    pub func next() core.ResultOptional<U> {
+    pub func# next() core.ResultOptional<U> {
         var item: T = source.next()! ?? { return null; };
         some(transform(move(item))!)
     }
@@ -65,7 +65,7 @@ pub class StreamFilter<S: Movable, T: Movable, F: Copyable> {
     } else {
         pub func init(source: move S, predicate: F) : source(move(source)), predicate(predicate) {}
     }
-    pub func next() core.ResultOptional<T> {
+    pub func# next() core.ResultOptional<T> {
         for {
             var item: T = source.next()! ?? { return null; };
             if predicate(raw item)! { return some(move(item)); }
@@ -82,7 +82,7 @@ pub class StreamTake<S: Movable, T: Movable> {
     } else {
         pub func init(source: move S, count: usize) : source(move(source)), remaining(count) {}
     }
-    pub func next() core.ResultOptional<T> {
+    pub func# next() core.ResultOptional<T> {
         if remaining == 0 { return null; }
         var item = source.next()! ?? { remaining = 0; return null; };
         remaining--;
@@ -114,7 +114,7 @@ pub class StreamMerge<T: Movable + Sendable> {
     pub func init(left: move channel.Receiver<T>, right: move channel.Receiver<T>)
         : left(move(left)), right(move(right)), leftEnded(false), rightEnded(false) {}
 
-    pub func next() core.ResultOptional<T> {
+    pub func# next() core.ResultOptional<T> {
         for {
             if leftEnded && rightEnded { return null; }
             if leftEnded {
@@ -140,7 +140,7 @@ pub class StreamMerge<T: Movable + Sendable> {
         }
     }
 
-    pub func close() void {
+    pub func# close() void {
         left.close();
         right.close();
         leftEnded = true;
@@ -161,7 +161,7 @@ class Producer<T: Movable + Sendable, S: Movable + Sendable> {
     pub func init(pending: mut ?S, sender: channel.Sender<T>)
         : source(opt.take<S>(mut pending).unwrap()), sender(some(move(sender))) {}
 
-    pub func run() !void {
+    pub func# run() !void {
         var tx = opt.take<channel.Sender<T>>(mut sender).unwrap();
         toChannel<T>(mut source, tx)
     }
@@ -202,20 +202,20 @@ pub class StreamBuffer<T: Movable + Sendable> {
         StreamBuffer<T>(move(rx), move(worker), move(group))
     }
 
-    func finish() !void {
+    func# finish() !void {
         ended = true;
         var outcome = worker.join();
         group.close()!;
         outcome
     }
 
-    pub func next() core.ResultOptional<T> {
+    pub func# next() core.ResultOptional<T> {
         if ended { return null; }
         var item = receiver.recv()! ?? { finish()!; return null; };
         some(move(item))
     }
 
-    pub func nextTimeout(timeout: time.Duration) core.ResultOptional<T> {
+    pub func# nextTimeout(timeout: time.Duration) core.ResultOptional<T> {
         if ended { return null; }
         var item = receiver.recvTimeout(timeout)! ?? { finish()!; return null; };
         some(move(item))
@@ -240,7 +240,7 @@ pub class StreamBuffer<T: Movable + Sendable> {
         }
     }
 
-    pub func cancel() void {
+    pub func# cancel() void {
         if !ended {
             ended = true;
             receiver.close();
@@ -248,7 +248,7 @@ pub class StreamBuffer<T: Movable + Sendable> {
         }
     }
 
-    pub func close() !void {
+    pub func# close() !void {
         cancel();
         group.close()
     }
@@ -274,8 +274,8 @@ pub class StreamTimeout<T: Movable + Sendable> {
     var delay: time.Duration;
     pub func init(source: move StreamBuffer<T>, delay: time.Duration)
         : source(move(source)), delay(delay) {}
-    pub func next() core.ResultOptional<T> { source.nextTimeout(delay) }
-    pub func close() !void { source.close() }
+    pub func# next() core.ResultOptional<T> { source.nextTimeout(delay) }
+    pub func# close() !void { source.close() }
 }
 
 // The timeout applies to each receive. If it fires, the producer keeps its
@@ -298,10 +298,10 @@ pub class MergedStreams<T: Movable + Sendable> {
     var right: StreamBuffer<T>;
     pub func init(left: move StreamBuffer<T>, right: move StreamBuffer<T>)
         : left(move(left)), right(move(right)) {}
-    pub func next() core.ResultOptional<T> {
+    pub func# next() core.ResultOptional<T> {
         unsafe { StreamBuffer<T>.nextMerged(raw left, raw right) }
     }
-    pub func close() !void {
+    pub func# close() !void {
         left.cancel();
         right.cancel();
         var first = left.close();

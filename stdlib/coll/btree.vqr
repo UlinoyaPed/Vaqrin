@@ -12,22 +12,22 @@ class BTreeNode<K: Movable, V: Movable> {
     pub func init(isLeaf: bool)
         : leaf(isLeaf), entries(FixedVec<(K, V), 7>()), children(FixedVec<*BTreeNode<K, V>, 8>()) {}
 
-    pub const func isLeaf() bool { leaf }
-    pub const func entryCount() usize { entries.len() }
-    pub const func childCount() usize { children.len() }
+    pub func isLeaf() bool { leaf }
+    pub func entryCount() usize { entries.len() }
+    pub func childCount() usize { children.len() }
 
-    pub const func entryAt(index: usize) *const (K, V) { entries.get(index).unwrap() }
-    pub func entryAtMut(index: usize) *(K, V) { entries.getMut(index).unwrap() }
+    pub func entryAt(index: usize) *const (K, V) { entries.get(index).unwrap() }
+    pub func# entryAtMut(index: usize) *(K, V) { entries.getMut(index).unwrap() }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
-        pub func insertEntry(index: usize, entry: (K, V)) void {
+        pub func# insertEntry(index: usize, entry: (K, V)) void {
             switch entries.insert(index, move(entry)) {
                 PushResult.Stored => {},
                 else => panic("BTree node entry capacity invariant"),
             }
         }
     } else {
-        pub func insertEntry(index: usize, entry: move (K, V)) void {
+        pub func# insertEntry(index: usize, entry: move (K, V)) void {
             switch entries.insert(index, move(entry)) {
                 PushResult.Stored => {},
                 else => panic("BTree node entry capacity invariant"),
@@ -35,20 +35,20 @@ class BTreeNode<K: Movable, V: Movable> {
         }
     }
 
-    pub func removeEntry(index: usize) (K, V) { entries.remove(index).unwrap() }
+    pub func# removeEntry(index: usize) (K, V) { entries.remove(index).unwrap() }
 
-    pub func childAt(index: usize) *BTreeNode<K, V> {
+    pub func# childAt(index: usize) *BTreeNode<K, V> {
         *children.get(index).unwrap()
     }
 
-    pub func insertChild(index: usize, child: *BTreeNode<K, V>) void {
+    pub func# insertChild(index: usize, child: *BTreeNode<K, V>) void {
         switch children.insert(index, child) {
             PushResult.Stored => {},
             else => panic("BTree node child capacity invariant"),
         }
     }
 
-    pub func removeChild(index: usize) *BTreeNode<K, V> { children.remove(index).unwrap() }
+    pub func# removeChild(index: usize) *BTreeNode<K, V> { children.remove(index).unwrap() }
 }
 
 func allocateBTreeNode<K: Movable, V: Movable>(
@@ -92,7 +92,7 @@ class BTreeCursor<K: Movable, V: Movable> {
         }
     }
 
-    pub func push(node: *BTreeNode<K, V>) void {
+    pub func# push(node: *BTreeNode<K, V>) void {
         var eventCount = if node.isLeaf() { node.entryCount() } else { node.entryCount() * 2 + 1 };
         switch stack.push((node, if reverse { eventCount } else { 0 })) {
             PushResult.Stored => {},
@@ -100,7 +100,7 @@ class BTreeCursor<K: Movable, V: Movable> {
         }
     }
 
-    pub func seekLower(key: *const K, less: func(*const K, *const K) bool) void {
+    pub func# seekLower(key: *const K, less: func(*const K, *const K) bool) void {
         while !stack.isEmpty() {
             var frame = stack.lastMut().unwrap();
             var node = frame.0;
@@ -114,7 +114,7 @@ class BTreeCursor<K: Movable, V: Movable> {
         }
     }
 
-    pub func next() ?*(K, V) {
+    pub func# next() ?*(K, V) {
         while !stack.isEmpty() {
             var frame = stack.lastMut().unwrap();
             var node = frame.0;
@@ -141,12 +141,12 @@ class BTreeCursors<K: Movable, V: Movable> {
     var count: usize;
     pub func init(root: ?*BTreeNode<K, V>, count: usize)
         : front(BTreeCursor<K, V>(root, false)), back(BTreeCursor<K, V>(root, true)), count(count) {}
-    pub func next(reverse: bool) ?*(K, V) {
+    pub func# next(reverse: bool) ?*(K, V) {
         if count == 0 { return null; }
         count--;
         if reverse { back.next() } else { front.next() }
     }
-    pub const func remaining() usize { count }
+    pub func remaining() usize { count }
 }
 
 // The BTree cursors own their traversal state and optional pointer lists,
@@ -158,15 +158,15 @@ pub class BTreeIterRef<K: Movable, V: Movable> {
         : cursors(BTreeCursors<K, V>(root, count)), snapshot(null) {}
     pub func init(items: move Vec<*const (K, V)>, count: usize)
         : cursors(BTreeCursors<K, V>(null, 0)), snapshot(some(IteratorSnapshot<*const (K, V)>(move(items), count))) {}
-    pub func next() ?(*const K, *const V) { take(false) }
-    pub func nextBack() ?(*const K, *const V) { take(true) }
-    pub const func remaining() usize {
+    pub func# next() ?(*const K, *const V) { take(false) }
+    pub func# nextBack() ?(*const K, *const V) { take(true) }
+    pub func remaining() usize {
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => saved.remaining(),
             null => cursors.remaining(),
         }
     }
-    func take(reverse: bool) ?(*const K, *const V) {
+    func# take(reverse: bool) ?(*const K, *const V) {
         var entry: *const (K, V);
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => { entry = saved.take(reverse) ?? { return null; }; },
@@ -183,15 +183,15 @@ pub class BTreeIterMut<K: Movable, V: Movable> {
         : cursors(BTreeCursors<K, V>(root, count)), snapshot(null) {}
     pub func init(items: move Vec<*(K, V)>, count: usize)
         : cursors(BTreeCursors<K, V>(null, 0)), snapshot(some(IteratorSnapshot<*(K, V)>(move(items), count))) {}
-    pub func next() ?(*const K, *V) { take(false) }
-    pub func nextBack() ?(*const K, *V) { take(true) }
-    pub const func remaining() usize {
+    pub func# next() ?(*const K, *V) { take(false) }
+    pub func# nextBack() ?(*const K, *V) { take(true) }
+    pub func remaining() usize {
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => saved.remaining(),
             null => cursors.remaining(),
         }
     }
-    func take(reverse: bool) ?(*const K, *V) {
+    func# take(reverse: bool) ?(*const K, *V) {
         var entry: *(K, V);
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => { entry = saved.take(reverse) ?? { return null; }; },
@@ -214,7 +214,7 @@ pub class BTreeRangeRef<K: Movable, V: Movable> {
         }
     }
 
-    pub func next() ?(*const K, *const V) {
+    pub func# next() ?(*const K, *const V) {
         if done { return null; }
         var entry = cursor.next() ?? { done = true; return null; };
         switch endKey {
@@ -231,27 +231,27 @@ pub class BTreeRangeRef<K: Movable, V: Movable> {
 pub class BTreeSetIterRef<T: Movable> {
     var source: BTreeIterRef<T, u8>;
     pub func init(source: move BTreeIterRef<T, u8>) : source(move(source)) {}
-    pub func next() ?*const T {
+    pub func# next() ?*const T {
         switch source.next() {
             null => null,
             some(entry) => some(entry.0),
         }
     }
-    pub func nextBack() ?*const T {
+    pub func# nextBack() ?*const T {
         switch source.nextBack() {
             null => null,
             some(entry) => some(entry.0),
         }
     }
-    pub const func remaining() usize { source.remaining() }
+    pub func remaining() usize { source.remaining() }
 }
 
 pub class IntoBTreeIter<K: Movable, V: Movable> {
     var source: BTreeMap<K, V>;
     pub func init(value: move BTreeMap<K, V>) : source(move(value)) {}
-    pub func next() ?(K, V) { source.popFirst() }
-    pub func nextBack() ?(K, V) { source.popLast() }
-    pub const func remaining() usize { source.len() }
+    pub func# next() ?(K, V) { source.popFirst() }
+    pub func# nextBack() ?(K, V) { source.popLast() }
+    pub func remaining() usize { source.len() }
 }
 
 pub class BTreeMap<K: Movable, V: Movable> {
@@ -266,10 +266,10 @@ pub class BTreeMap<K: Movable, V: Movable> {
         BTreeMap<K, V>(less)
     }
 
-    pub const func len() usize { length }
-    pub const func isEmpty() bool { length == 0 }
+    pub func len() usize { length }
+    pub func isEmpty() bool { length == 0 }
 
-    func splitChild(parent: *BTreeNode<K, V>, index: usize) !void {
+    func# splitChild(parent: *BTreeNode<K, V>, index: usize) !void {
         var left = parent.childAt(index);
         var right = allocateBTreeNode<K, V>(left.isLeaf())!;
 
@@ -290,7 +290,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         parent.insertChild(index + 1, right);
     }
 
-    func borrowFromPrevious(parent: *BTreeNode<K, V>, index: usize) void {
+    func# borrowFromPrevious(parent: *BTreeNode<K, V>, index: usize) void {
         var child = parent.childAt(index);
         var sibling = parent.childAt(index - 1);
 
@@ -305,7 +305,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    func borrowFromNext(parent: *BTreeNode<K, V>, index: usize) void {
+    func# borrowFromNext(parent: *BTreeNode<K, V>, index: usize) void {
         var child = parent.childAt(index);
         var sibling = parent.childAt(index + 1);
 
@@ -320,7 +320,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    func mergeChildren(parent: *BTreeNode<K, V>, index: usize) void {
+    func# mergeChildren(parent: *BTreeNode<K, V>, index: usize) void {
         var left = parent.childAt(index);
         var right = parent.childAt(index + 1);
         var separator = parent.removeEntry(index);
@@ -340,7 +340,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         destroyBTreeNode<K, V>(detached);
     }
 
-    func repairUnderflow(parent: *BTreeNode<K, V>, index: usize) void {
+    func# repairUnderflow(parent: *BTreeNode<K, V>, index: usize) void {
         if parent.childAt(index).entryCount() >= btreeMinimumDegree - 1 { return; }
 
         if index > 0 && parent.childAt(index - 1).entryCount() >= btreeMinimumDegree {
@@ -355,7 +355,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    func removeMinimum(node: *BTreeNode<K, V>) (K, V) {
+    func# removeMinimum(node: *BTreeNode<K, V>) (K, V) {
         if node.isLeaf() { return node.removeEntry(0); }
 
         var removed = removeMinimum(node.childAt(0));
@@ -363,7 +363,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         move(removed)
     }
 
-    func removeMaximum(node: *BTreeNode<K, V>) (K, V) {
+    func# removeMaximum(node: *BTreeNode<K, V>) (K, V) {
         if node.isLeaf() { return node.removeEntry(node.entryCount() - 1); }
 
         var index = node.childCount() - 1;
@@ -372,7 +372,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         move(removed)
     }
 
-    func removeFrom(node: *BTreeNode<K, V>, key: *const K) ?(K, V) {
+    func# removeFrom(node: *BTreeNode<K, V>, key: *const K) ?(K, V) {
         var index = btreeLowerIndex<K, V>(node, key, less);
         var found = false;
         if index < node.entryCount() {
@@ -398,7 +398,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         move(removed)
     }
 
-    func contractRoot() void {
+    func# contractRoot() void {
         switch root {
             null => {},
             some(node) => {
@@ -416,13 +416,13 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    const func minimumEntry(node: *BTreeNode<K, V>) *const (K, V) {
+    func minimumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
         while !current.isLeaf() { current = current.childAt(0); }
         current.entryAt(0)
     }
 
-    const func maximumEntry(node: *BTreeNode<K, V>) *const (K, V) {
+    func maximumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
         while !current.isLeaf() { current = current.childAt(current.childCount() - 1); }
         current.entryAt(current.entryCount() - 1)
@@ -431,7 +431,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     // Find a position while borrowing the incoming key. Root/child splits
     // allocate before mutating an existing node; the owned pair remains intact
     // until a destination is selected.
-    func planInsertion(key: in K) !(*BTreeNode<K, V>, usize, bool) {
+    func# planInsertion(key: in K) !(*BTreeNode<K, V>, usize, bool) {
         var address = key.toRaw();
         switch root {
             null => { return (allocateBTreeNode<K, V>(true)!, 0, false); },
@@ -473,7 +473,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
-        func insertPair(entry: (K, V)) core.ResultOptional<V> {
+        func# insertPair(entry: (K, V)) core.ResultOptional<V> {
             node, index, replacing := planInsertion(entry.0)!;
             if replacing {
                 var previous = node.removeEntry(index);
@@ -487,7 +487,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             null
         }
     } else {
-        func insertPair(entry: move (K, V)) core.ResultOptional<V> {
+        func# insertPair(entry: move (K, V)) core.ResultOptional<V> {
             node, index, replacing := planInsertion(entry.0)!;
             if replacing {
                 var previous = node.removeEntry(index);
@@ -504,27 +504,27 @@ pub class BTreeMap<K: Movable, V: Movable> {
 
     comptime if meta.isCopyable<K>() {
         comptime if meta.isCopyable<V>() {
-            pub func insert(key: K, value: V) core.ResultOptional<V> {
+            pub func# insert(key: K, value: V) core.ResultOptional<V> {
                 insertPair((move(key), move(value)))
             }
         } else {
-            pub func insert(key: K, value: move V) core.ResultOptional<V> {
+            pub func# insert(key: K, value: move V) core.ResultOptional<V> {
                 insertPair((move(key), move(value)))
             }
         }
     } else {
         comptime if meta.isCopyable<V>() {
-            pub func insert(key: move K, value: V) core.ResultOptional<V> {
+            pub func# insert(key: move K, value: V) core.ResultOptional<V> {
                 insertPair((move(key), move(value)))
             }
         } else {
-            pub func insert(key: move K, value: move V) core.ResultOptional<V> {
+            pub func# insert(key: move K, value: move V) core.ResultOptional<V> {
                 insertPair((move(key), move(value)))
             }
         }
     }
 
-    pub const func get(query: in K) ?ref V from self {
+    pub func get(query: in K) ?ref V from self {
         var key = query.toRaw();
         var current = root;
         while current != null {
@@ -541,7 +541,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub func getMut(query: in K) ?ref# V from self {
+    pub func# getMut(query: in K) ?ref# V from self {
         var key = query.toRaw();
         var current = root;
         while current != null {
@@ -558,9 +558,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub const func containsKey(key: in K) bool { get(key) != null }
+    pub func containsKey(key: in K) bool { get(key) != null }
 
-    pub func removeEntry(key: in K) ?(K, V) {
+    pub func# removeEntry(key: in K) ?(K, V) {
         switch root {
             null => return null,
             some(node) => {
@@ -572,7 +572,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub func remove(key: in K) ?V {
+    pub func# remove(key: in K) ?V {
         switch removeEntry(key) {
             null => null,
             some(entry) => {
@@ -582,7 +582,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub const func first() ?(*const K, *const V) {
+    pub func first() ?(*const K, *const V) {
         switch root {
             null => null,
             some(node) => {
@@ -592,7 +592,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub const func last() ?(*const K, *const V) {
+    pub func last() ?(*const K, *const V) {
         switch root {
             null => null,
             some(node) => {
@@ -602,7 +602,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub func popFirst() ?(K, V) {
+    pub func# popFirst() ?(K, V) {
         switch root {
             null => null,
             some(node) => {
@@ -614,7 +614,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub func popLast() ?(K, V) {
+    pub func# popLast() ?(K, V) {
         switch root {
             null => null,
             some(node) => {
@@ -626,7 +626,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub const func lowerBound(key: *const K) ?*const K {
+    pub func lowerBound(key: *const K) ?*const K {
         var current = root;
         var candidate: ?*const K = null;
         while current != null {
@@ -641,7 +641,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         candidate
     }
 
-    pub const func upperBound(key: *const K) ?*const K {
+    pub func upperBound(key: *const K) ?*const K {
         var current = root;
         var candidate: ?*const K = null;
         while current != null {
@@ -661,12 +661,12 @@ pub class BTreeMap<K: Movable, V: Movable> {
         candidate
     }
 
-    pub const func iterRef() !BTreeIterRef<K, V> { BTreeIterRef<K, V>(root, length) }
+    pub func iterRef() !BTreeIterRef<K, V> { BTreeIterRef<K, V>(root, length) }
 
-    pub func iterMut() !BTreeIterMut<K, V> { BTreeIterMut<K, V>(root, length) }
+    pub func# iterMut() !BTreeIterMut<K, V> { BTreeIterMut<K, V>(root, length) }
 
     // Each non-null bound is inclusive at the start and exclusive at the end.
-    pub const func range(lower: ?*const K, upper: ?*const K) BTreeRangeRef<K, V> {
+    pub func range(lower: ?*const K, upper: ?*const K) BTreeRangeRef<K, V> {
         var empty = false;
         var stop: ?*const K = null;
         switch upper {
@@ -686,7 +686,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         IntoBTreeIter<K, V>(move(value))
     }
 
-    pub func clear() void {
+    pub func# clear() void {
         switch root {
             null => {},
             some(node) => {
@@ -710,19 +710,19 @@ pub class BTreeSet<T: Movable> {
         BTreeSet<T>(less)
     }
 
-    pub const func len() usize { values.len() }
-    pub const func isEmpty() bool { values.isEmpty() }
-    pub const func contains(value: in T) bool { values.containsKey(value) }
+    pub func len() usize { values.len() }
+    pub func isEmpty() bool { values.isEmpty() }
+    pub func contains(value: in T) bool { values.containsKey(value) }
 
     comptime if meta.isCopyable<T>() {
-        pub func insert(value: T) !bool {
+        pub func# insert(value: T) !bool {
             switch values.insert(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
             }
         }
     } else {
-        pub func insert(value: move T) !bool {
+        pub func# insert(value: move T) !bool {
             switch values.insert(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
@@ -730,14 +730,14 @@ pub class BTreeSet<T: Movable> {
         }
     }
 
-    pub func remove(value: in T) bool {
+    pub func# remove(value: in T) bool {
         switch values.remove(value) {
             null => false,
             some(_) => true,
         }
     }
 
-    pub func take(value: in T) ?T {
+    pub func# take(value: in T) ?T {
         switch values.removeEntry(value) {
             null => null,
             some(entry) => {
@@ -747,21 +747,21 @@ pub class BTreeSet<T: Movable> {
         }
     }
 
-    pub const func first() ?*const T {
+    pub func first() ?*const T {
         switch values.first() {
             null => null,
             some(entry) => some(entry.0),
         }
     }
 
-    pub const func last() ?*const T {
+    pub func last() ?*const T {
         switch values.last() {
             null => null,
             some(entry) => some(entry.0),
         }
     }
 
-    pub func popFirst() ?T {
+    pub func# popFirst() ?T {
         switch values.popFirst() {
             null => null,
             some(entry) => {
@@ -771,7 +771,7 @@ pub class BTreeSet<T: Movable> {
         }
     }
 
-    pub func popLast() ?T {
+    pub func# popLast() ?T {
         switch values.popLast() {
             null => null,
             some(entry) => {
@@ -781,11 +781,11 @@ pub class BTreeSet<T: Movable> {
         }
     }
 
-    pub const func lowerBound(value: *const T) ?*const T { values.lowerBound(value) }
-    pub const func upperBound(value: *const T) ?*const T { values.upperBound(value) }
-    pub const func iterRef() !BTreeSetIterRef<T> {
+    pub func lowerBound(value: *const T) ?*const T { values.lowerBound(value) }
+    pub func upperBound(value: *const T) ?*const T { values.upperBound(value) }
+    pub func iterRef() !BTreeSetIterRef<T> {
         BTreeSetIterRef<T>(values.iterRef()!)
     }
-    pub func clear() void { values.clear(); }
+    pub func# clear() void { values.clear(); }
     pub func deinit() void { values.clear(); }
 }

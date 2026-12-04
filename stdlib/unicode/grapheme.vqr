@@ -50,7 +50,7 @@ pub class GraphemeSegmenter {
     var indicState: u8;
     pub func init() : previous(null), regionalRun(0), epExtendRun(false), zwjAfterEp(false), indicState(0) {}
 
-    pub func reset() void {
+    pub func# reset() void {
         previous = null;
         regionalRun = 0;
         epExtendRun = false;
@@ -58,7 +58,7 @@ pub class GraphemeSegmenter {
         indicState = 0;
     }
 
-    pub func feed(ch: char) bool {
+    pub func# feed(ch: char) bool {
         var boundary = true;
         switch previous {
             some(last) => { boundary = shouldBreak(last, ch); },
@@ -75,9 +75,9 @@ pub class GraphemeSegmenter {
         boundary
     }
 
-    pub const func hasPrevious() bool { previous != null }
+    pub func hasPrevious() bool { previous != null }
 
-    const func shouldBreak(previousChar: char, nextChar: char) bool {
+    func shouldBreak(previousChar: char, nextChar: char) bool {
         var a = graphemeProperty(previousChar);
         var b = graphemeProperty(nextChar);
 
@@ -103,7 +103,7 @@ pub class GraphemeSegmenter {
         true
     }
 
-    func updateContext(ch: char) void {
+    func# updateContext(ch: char) void {
         var prop = graphemeProperty(ch);
         var indic = indicProperty(ch);
 
@@ -146,7 +146,7 @@ pub class Graphemes {
     pub func init(value: str) : source(value), offset(0), segmenter(GraphemeSegmenter()),
         pendingFirst(false), pendingWidth(0) {}
 
-    pub func next() ?str {
+    pub func# next() ?str {
         var bytes = source.asBytes();
         if offset >= bytes.len() { return null; }
         var start = offset;

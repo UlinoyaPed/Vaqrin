@@ -75,7 +75,7 @@ pub class RegexParser {
           nodes(coll.Vec<AstNode>()), classes(coll.Vec<CharacterClass>()),
           ranges(coll.Vec<CharRange>()), captureCount(0), captureNames(coll.Vec<CaptureName>()) {}
 
-    pub func parse() !ParsedPattern {
+    pub func# parse() !ParsedPattern {
         if nodeLimit == 0 { return RegexError.TooManyStates; }
         var root = parseExpression(0)!;
         if position != source.byteLen() { return RegexError.UnexpectedToken; }
@@ -89,44 +89,44 @@ pub class RegexParser {
         )
     }
 
-    const func atEnd() bool { position >= source.byteLen() }
-    const func currentByte() u8 { source.asBytes()[position] }
-    func nextByte() u8 { source.asBytes()[position + 1] }
+    func atEnd() bool { position >= source.byteLen() }
+    func currentByte() u8 { source.asBytes()[position] }
+    func# nextByte() u8 { source.asBytes()[position + 1] }
 
-    func consumeByte(value: u8) bool {
+    func# consumeByte(value: u8) bool {
         if atEnd() || currentByte() != value { return false; }
         position++;
         true
     }
 
-    func readScalar() !u32 {
+    func# readScalar() !u32 {
         if atEnd() { return RegexError.UnexpectedEnd; }
         var decoded = unicode.decodeUtf8(source.asBytes()[position..source.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
         position += decoded.1;
         convert.fromChar(decoded.0)
     }
 
-    func addNode(kind: NodeKind, value: u32, left: i32, right: i32,
+    func# addNode(kind: NodeKind, value: u32, left: i32, right: i32,
                  minimum: usize, maximum: usize, greedy: bool) !i32 {
         if nodes.len() >= nodeLimit { return RegexError.TooManyStates; }
         nodes.push(AstNode(kind, value, left, right, minimum, maximum, greedy))!;
         i32(nodes.len() - 1)!
     }
 
-    func simpleNode(kind: NodeKind, value: u32) !i32 {
+    func# simpleNode(kind: NodeKind, value: u32) !i32 {
         addNode(kind, value, -1, -1, 0, 0, true)
     }
 
-    func binaryNode(kind: NodeKind, left: i32, right: i32) !i32 {
+    func# binaryNode(kind: NodeKind, left: i32, right: i32) !i32 {
         addNode(kind, 0, left, right, 0, 0, true)
     }
 
-    func atConcatEnd() bool {
+    func# atConcatEnd() bool {
         if atEnd() { return true; }
         currentByte() == 41 || currentByte() == 124
     }
 
-    func parseExpression(depth: usize) !i32 {
+    func# parseExpression(depth: usize) !i32 {
         if depth > 256 { return RegexError.TooManyStates; }
         var left = parseConcat(depth + 1)!;
         while consumeByte(124) {
@@ -136,7 +136,7 @@ pub class RegexParser {
         left
     }
 
-    func parseConcat(depth: usize) !i32 {
+    func# parseConcat(depth: usize) !i32 {
         var root: i32 = -1;
         var hasItem = false;
         while !atConcatEnd() {
@@ -148,7 +148,7 @@ pub class RegexParser {
         root
     }
 
-    func parseRepeat(depth: usize) !i32 {
+    func# parseRepeat(depth: usize) !i32 {
         var atom = parseAtom(depth + 1)!;
         if atEnd() { return atom; }
         var quantifier = false;
@@ -186,7 +186,7 @@ pub class RegexParser {
         addNode(NodeKind.Repeat, 0, atom, -1, minimum, maximum, greedy)
     }
 
-    func parseDecimal() !usize {
+    func# parseDecimal() !usize {
         if atEnd() || currentByte() < 48 || currentByte() > 57 {
             return RegexError.InvalidRepeat;
         }
@@ -200,7 +200,7 @@ pub class RegexParser {
         value
     }
 
-    func parseCaptureName() !string {
+    func# parseCaptureName() !string {
         var start = position;
         while !atEnd() && currentByte() != 62 {
             var byte = currentByte();
@@ -219,7 +219,7 @@ pub class RegexParser {
         name
     }
 
-    func parseAtom(depth: usize) !i32 {
+    func# parseAtom(depth: usize) !i32 {
         if depth > 256 { return RegexError.TooManyStates; }
         if atEnd() { return RegexError.UnexpectedEnd; }
         var byte = currentByte();
@@ -275,13 +275,13 @@ pub class RegexParser {
         simpleNode(NodeKind.Literal, scalar)
     }
 
-    func addBuiltinClass(mask: u8, negated: bool) !i32 {
+    func# addBuiltinClass(mask: u8, negated: bool) !i32 {
         var classId = classes.len();
         classes.push(CharacterClass(ranges.len(), 0, mask, negated))!;
         simpleNode(NodeKind.Class, u32(classId)!)
     }
 
-    func parseCharacterClass() !i32 {
+    func# parseCharacterClass() !i32 {
         position++;
         var negated = consumeByte(94);
         var firstRange = ranges.len();
@@ -322,20 +322,20 @@ pub class RegexParser {
         simpleNode(NodeKind.Class, u32(classId)!)
     }
 
-    func parseClassAtom() !Escaped {
+    func# parseClassAtom() !Escaped {
         if atEnd() { return RegexError.UnclosedClass; }
         if consumeByte(92) { return parseEscape(); }
         Escaped(readScalar()!, 0)
     }
 
-    const func hexDigit(byte: u8) !u32 {
+    func hexDigit(byte: u8) !u32 {
         if 48 <= byte && byte <= 57 { return (u32(byte) - u32(48)); }
         if 65 <= byte && byte <= 70 { return (u32(byte) - u32(55)); }
         if 97 <= byte && byte <= 102 { return (u32(byte) - u32(87)); }
         RegexError.InvalidEscape
     }
 
-    func parseHexFixed(count: usize) !u32 {
+    func# parseHexFixed(count: usize) !u32 {
         if source.byteLen() - position < count { return RegexError.InvalidEscape; }
         var value: u32 = 0;
         for i in usize(0)..count {
@@ -345,7 +345,7 @@ pub class RegexParser {
         value
     }
 
-    func parseUnicodeEscape() !u32 {
+    func# parseUnicodeEscape() !u32 {
         if !consumeByte(123) { return RegexError.InvalidEscape; }
         var value: u32 = 0;
         var digits: usize = 0;
@@ -364,7 +364,7 @@ pub class RegexParser {
         value
     }
 
-    func parseEscape() !Escaped {
+    func# parseEscape() !Escaped {
         if atEnd() { return RegexError.UnexpectedEnd; }
         var byte = currentByte();
         position++;
@@ -414,7 +414,7 @@ pub class NfaCompiler {
           captureNames(core.Exchange<coll.Vec<CaptureName>>.replace(mut parsed.captureNames, coll.Vec<CaptureName>())), flags(flags),
           maxInput(maxInput), maxSteps(maxSteps) {}
 
-    pub func compile(pattern: str) !Regex {
+    pub func# compile(pattern: str) !Regex {
         var fragment = compileNode(root, 0)!;
         var matchState = emit(State(Op.Match, 0, -1, -1))!;
         patchAll(raw fragment.outs, matchState);
@@ -426,47 +426,47 @@ pub class NfaCompiler {
               core.Exchange<coll.Vec<CaptureName>>.replace(mut captureNames, coll.Vec<CaptureName>()))
     }
 
-    func emit(state: State) !i32 {
+    func# emit(state: State) !i32 {
         if states.len() >= stateLimit { return RegexError.TooManyStates; }
         var index = i32(states.len())!;
         states.push(state)!;
         index
     }
 
-    func singlePatch(state: i32, alternate: bool) !coll.Vec<Patch> {
+    func# singlePatch(state: i32, alternate: bool) !coll.Vec<Patch> {
         var result = coll.Vec<Patch>();
         result.push(Patch(usize(state)!, alternate))!;
         move(result)
     }
 
-    func patchAll(outs: *coll.Vec<Patch>, target: i32) void {
+    func# patchAll(outs: *coll.Vec<Patch>, target: i32) void {
         for patch in outs.asSlice() {
             if patch.alternate { states[patch.state].alternate = target; }
             else { states[patch.state].out = target; }
         }
     }
 
-    func appendPatches(destination: *coll.Vec<Patch>, source: *coll.Vec<Patch>) !void {
+    func# appendPatches(destination: *coll.Vec<Patch>, source: *coll.Vec<Patch>) !void {
         for patch in source.asSlice() { destination.push(patch)!; }
     }
 
-    func concatenate(left: move Fragment, right: move Fragment) !Fragment {
+    func# concatenate(left: move Fragment, right: move Fragment) !Fragment {
         patchAll(raw left.outs, right.start);
         var owned = move(right);
         Fragment(left.start, core.Exchange<coll.Vec<Patch>>.replace(mut owned.outs, coll.Vec<Patch>()))
     }
 
-    func emptyFragment() !Fragment {
+    func# emptyFragment() !Fragment {
         var jump = emit(State(Op.Jump, 0, -1, -1))!;
         Fragment(jump, singlePatch(jump, false)!)
     }
 
-    func simpleFragment(op: Op, value: u32) !Fragment {
+    func# simpleFragment(op: Op, value: u32) !Fragment {
         var state = emit(State(op, value, -1, -1))!;
         Fragment(state, singlePatch(state, false)!)
     }
 
-    func compileStar(child: i32, greedy: bool, depth: usize) !Fragment {
+    func# compileStar(child: i32, greedy: bool, depth: usize) !Fragment {
         var body = compileNode(child, depth + 1)!;
         var split = emit(State(Op.Split, 0, -1, -1))!;
         var exitAlternate = greedy;
@@ -476,7 +476,7 @@ pub class NfaCompiler {
         Fragment(split, singlePatch(split, exitAlternate)!)
     }
 
-    func compileOptional(child: i32, greedy: bool, depth: usize) !Fragment {
+    func# compileOptional(child: i32, greedy: bool, depth: usize) !Fragment {
         var body = compileNode(child, depth + 1)!;
         var split = emit(State(Op.Split, 0, -1, -1))!;
         var exitAlternate = greedy;
@@ -487,7 +487,7 @@ pub class NfaCompiler {
         Fragment(split, move(outs))
     }
 
-    func compileRepeat(node: AstNode, depth: usize) !Fragment {
+    func# compileRepeat(node: AstNode, depth: usize) !Fragment {
         var result = emptyFragment()!;
         for i in usize(0)..node.minimum {
             var copy = compileNode(node.left, depth + 1)!;
@@ -505,7 +505,7 @@ pub class NfaCompiler {
         move(result)
     }
 
-    func compileNode(index: i32, depth: usize) !Fragment {
+    func# compileNode(index: i32, depth: usize) !Fragment {
         if depth > 256 || index < 0 || usize(index)! >= nodes.len() {
             return RegexError.TooManyStates;
         }

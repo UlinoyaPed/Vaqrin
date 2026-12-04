@@ -28,7 +28,7 @@ class Mailbox<T: Movable + Sendable> {
     pub func init(queue: move Queue<T>) : queue(move(queue)), offer(Offer.Empty), handoff(null), sendDeadline(null),
                                 receiverWaiting(false), recvDeadline(null), senders(1), closed(false), choices(null) {}
 
-    pub func receiveQueue() TryRecv<T> {
+    pub func# receiveQueue() TryRecv<T> {
         if offer == Offer.Committed || (offer == Offer.Pending && !closed && !hasExpired(sendDeadline)) {
             var item = opt.take<T>(mut handoff);
             offer = if offer == Offer.Pending { Offer.Claimed } else { Offer.Empty };
@@ -41,7 +41,7 @@ class Mailbox<T: Movable + Sendable> {
     }
 
     // Caller guards both the mailbox and the pending choice.
-    pub func findChoice(sending: bool, excluding: ?*Choice) ?*SelectNode<T> {
+    pub func# findChoice(sending: bool, excluding: ?*Choice) ?*SelectNode<T> {
         if offer != Offer.Empty || closed { return null; }
         var current = choices;
         while current != null {
@@ -56,7 +56,7 @@ class Mailbox<T: Movable + Sendable> {
         null
     }
 
-    pub func receive() TryRecv<T> {
+    pub func# receive() TryRecv<T> {
         var outcome = receiveQueue();
         if choices == null { return move(outcome); }
         switch move(outcome) {
@@ -72,7 +72,7 @@ class Mailbox<T: Movable + Sendable> {
         }
     }
 
-    pub func deliverToChoice(value: mut ?T) bool {
+    pub func# deliverToChoice(value: mut ?T) bool {
         if choices == null { return false; }
         var guard = ChoiceLock();
         var receiver = findChoice(false, null) ?? { return false; };
@@ -81,9 +81,9 @@ class Mailbox<T: Movable + Sendable> {
         true
     }
 
-    pub const func readyReceiver() bool { receiverWaiting && !hasExpired(recvDeadline) }
+    pub func readyReceiver() bool { receiverWaiting && !hasExpired(recvDeadline) }
 
-    pub func deliver(pending: mut ?T, state: Offer, deadline: ?time.Deadline) void {
+    pub func# deliver(pending: mut ?T, state: Offer, deadline: ?time.Deadline) void {
         offer = state;
         handoff = some(opt.take<T>(mut pending).unwrap());
         sendDeadline = deadline;
@@ -97,11 +97,11 @@ class State<T: Movable + Sendable> {
     pub func init(queue: move Queue<T>) : data(sync.Mutex<Mailbox<T>>.new(Mailbox<T>(move(queue)))),
                                 sequence(0) {}
 
-    pub const func lock() sync.MutexGuard<Mailbox<T>> {
+    pub func lock() sync.MutexGuard<Mailbox<T>> {
         data.lock() catch { panic("failed to acquire a channel lock"); }
     }
 
-    pub const func wait(guard: move sync.MutexGuard<Mailbox<T>>, deadline: ?time.Deadline) sync.MutexGuard<Mailbox<T>> {
+    pub func wait(guard: move sync.MutexGuard<Mailbox<T>>, deadline: ?time.Deadline) sync.MutexGuard<Mailbox<T>> {
         var address = raw sequence;
         var version = __vqr_atomic_load(address, atomic.Order.Relaxed);
         seconds, nanos := switch deadline {
@@ -117,7 +117,7 @@ class State<T: Movable + Sendable> {
         unsafe { sync.MutexGuard<Mailbox<T>>.unlockWhile(move(guard), awaitChange) }
     }
 
-    pub const func notifyAll() void {
+    pub func notifyAll() void {
         var address = unsafe { constCast<*u32>(raw sequence) };
         var previous = __vqr_atomic_add(address, 1u32, atomic.Order.Relaxed);
         __vqr_task_channel_notify(address);
@@ -125,7 +125,7 @@ class State<T: Movable + Sendable> {
         notifyChoices();
     }
 
-    pub const func tryReceive() TryRecv<T> {
+    pub func tryReceive() TryRecv<T> {
         var guard = lock();
         var outcome = guard.get().receive();
         switch outcome {
@@ -135,7 +135,7 @@ class State<T: Movable + Sendable> {
         move(outcome)
     }
 
-    pub const func close() void {
+    pub func close() void {
         var guard = lock();
         guard.get().closed = true;
         notifyAll();
@@ -159,7 +159,7 @@ pub class Sender<T: Movable + Sendable> {
     var shared: mem.Shared<State<T>>;
     pub func init(state: mem.Shared<State<T>>) : shared(move(state)) {}
 
-    pub const func copy() Self {
+    pub func copy() Self {
         var state = shared.asPtr();
         var guard = state.lock();
         var data = guard.get();
@@ -167,51 +167,51 @@ pub class Sender<T: Movable + Sendable> {
         data.senders++;
         Sender<T>(shared.clone())
     }
-    const func selectTicket(choice: *Choice, index: usize, source: *T) Ticket<T> {
+    func selectTicket(choice: *Choice, index: usize, source: *T) Ticket<T> {
         Ticket<T>(shared.clone(), choice, index, some(source))
     }
-    pub const func clone() Self { copy() }
+    pub func clone() Self { copy() }
 
     // The sender owns the acquired payload before publishing it. The
     // synchronous helpers either take the local slot into the mailbox or
     // take it into an error result; they do not store a borrow of the slot.
     comptime if meta.isCopyable<T>() {
-        pub const func send(value: T) !void {
+        pub func send(value: T) !void {
             var pending: ?T = some(move(value));
             discardRefusal(mut pending)
         }
-        pub const func trySend(value: T) TrySendResult<T> {
+        pub func trySend(value: T) TrySendResult<T> {
             var pending: ?T = some(move(value));
             trySendPending(mut pending)
         }
-        pub const func sendPreserving(value: T) SendResult<T> {
+        pub func sendPreserving(value: T) SendResult<T> {
             var pending: ?T = some(move(value));
             sendBefore(mut pending, null)
         }
-        pub const func sendTimeout(value: T, timeout: time.Duration) SendResult<T> {
+        pub func sendTimeout(value: T, timeout: time.Duration) SendResult<T> {
             var pending: ?T = some(move(value));
             sendWithTimeout(mut pending, timeout)
         }
     } else {
-        pub const func send(value: move T) !void {
+        pub func send(value: move T) !void {
             var pending: ?T = some(move(value));
             discardRefusal(mut pending)
         }
-        pub const func trySend(value: move T) TrySendResult<T> {
+        pub func trySend(value: move T) TrySendResult<T> {
             var pending: ?T = some(move(value));
             trySendPending(mut pending)
         }
-        pub const func sendPreserving(value: move T) SendResult<T> {
+        pub func sendPreserving(value: move T) SendResult<T> {
             var pending: ?T = some(move(value));
             sendBefore(mut pending, null)
         }
-        pub const func sendTimeout(value: move T, timeout: time.Duration) SendResult<T> {
+        pub func sendTimeout(value: move T, timeout: time.Duration) SendResult<T> {
             var pending: ?T = some(move(value));
             sendWithTimeout(mut pending, timeout)
         }
     }
 
-    const func discardRefusal(pending: mut ?T) !void {
+    func discardRefusal(pending: mut ?T) !void {
         switch sendBefore(mut pending, null) {
             SendResult.Sent => {},
             SendResult.Closed(item) => { return ChannelError.Closed; },
@@ -220,7 +220,7 @@ pub class Sender<T: Movable + Sendable> {
         }
     }
 
-    const func trySendPending(pending: mut ?T) TrySendResult<T> {
+    func trySendPending(pending: mut ?T) TrySendResult<T> {
         var state = shared.asPtr();
         var guard = state.lock();
         var data = guard.get();
@@ -240,12 +240,12 @@ pub class Sender<T: Movable + Sendable> {
         TrySendResult<T>.Sent
     }
 
-    const func sendWithTimeout(pending: mut ?T, timeout: time.Duration) SendResult<T> {
+    func sendWithTimeout(pending: mut ?T, timeout: time.Duration) SendResult<T> {
         var alarm = time.Deadline.after(timeout) catch { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); };
         sendBefore(mut pending, some(alarm))
     }
 
-    const func sendBefore(pending: mut ?T, deadline: ?time.Deadline) SendResult<T> {
+    func sendBefore(pending: mut ?T, deadline: ?time.Deadline) SendResult<T> {
         var state = shared.asPtr();
         var guard = state.lock();
         var initial = guard.get();
@@ -267,16 +267,16 @@ pub class Sender<T: Movable + Sendable> {
         }
     }
 
-    pub const func close() void { shared.asPtr().close(); }
-    pub const func isClosed() bool {
+    pub func close() void { shared.asPtr().close(); }
+    pub func isClosed() bool {
         var guard = shared.asPtr().lock();
         guard.get().closed
     }
-    pub const func capacity() ?usize {
+    pub func capacity() ?usize {
         var guard = shared.asPtr().lock();
         guard.get().queue.capacity()
     }
-    pub const func lenApprox() usize {
+    pub func lenApprox() usize {
         var guard = shared.asPtr().lock();
         guard.get().queue.len()
     }
@@ -291,7 +291,7 @@ pub class Sender<T: Movable + Sendable> {
             state.notifyAll();
         }
     }
-    const func sendRendezvous(state: *const State<T>, guard: move sync.MutexGuard<Mailbox<T>>, pending: mut ?T,
+    func sendRendezvous(state: *const State<T>, guard: move sync.MutexGuard<Mailbox<T>>, pending: mut ?T,
                              deadline: ?time.Deadline)
         SendResult<T> {
         for {
@@ -318,7 +318,7 @@ pub class Sender<T: Movable + Sendable> {
         }
     }
 
-    const func waitForClaim(state: *const State<T>, guard: move sync.MutexGuard<Mailbox<T>>,
+    func waitForClaim(state: *const State<T>, guard: move sync.MutexGuard<Mailbox<T>>,
                            deadline: ?time.Deadline) SendResult<T> {
         for {
             var data = guard.get();
@@ -346,14 +346,14 @@ pub class Receiver<T: Movable + Sendable> {
     var shared: mem.Shared<State<T>>;
     pub func init(state: mem.Shared<State<T>>) : shared(move(state)) {}
 
-    func selectTicket(choice: *Choice, index: usize) Ticket<T> {
+    func# selectTicket(choice: *Choice, index: usize) Ticket<T> {
         Ticket<T>(shared.clone(), choice, index, null)
     }
 
-    pub func recv() core.ResultOptional<T> { recvBefore(null) }
-    pub func recvTimeout(timeout: time.Duration) core.ResultOptional<T> { recvBefore(some(time.Deadline.after(timeout)!)) }
+    pub func# recv() core.ResultOptional<T> { recvBefore(null) }
+    pub func# recvTimeout(timeout: time.Duration) core.ResultOptional<T> { recvBefore(some(time.Deadline.after(timeout)!)) }
 
-    func recvBefore(deadline: ?time.Deadline) core.ResultOptional<T> {
+    func# recvBefore(deadline: ?time.Deadline) core.ResultOptional<T> {
         var state = shared.asPtr();
         var guard = state.lock();
         for {
@@ -372,19 +372,19 @@ pub class Receiver<T: Movable + Sendable> {
         }
     }
 
-    pub func tryRecv() TryRecv<T> { shared.asPtr().tryReceive() }
+    pub func# tryRecv() TryRecv<T> { shared.asPtr().tryReceive() }
 
-    pub func close() void { shared.asPtr().close(); }
-    pub func drain() Drain<T> from self { Drain<T>.fromShared(shared) }
-    pub const func isClosed() bool {
+    pub func# close() void { shared.asPtr().close(); }
+    pub func# drain() Drain<T> from self { Drain<T>.fromShared(shared) }
+    pub func isClosed() bool {
         var guard = shared.asPtr().lock();
         guard.get().closed
     }
-    pub const func capacity() ?usize {
+    pub func capacity() ?usize {
         var guard = shared.asPtr().lock();
         guard.get().queue.capacity()
     }
-    pub const func lenApprox() usize {
+    pub func lenApprox() usize {
         var guard = shared.asPtr().lock();
         guard.get().queue.len()
     }
@@ -415,7 +415,7 @@ pub class Drain<T: Movable + Sendable> {
         Drain<T>{source: ref source}
     }
 
-    pub const func next() ?T {
+    pub func next() ?T {
         switch source.asPtr().tryReceive() {
             TryRecv.Value(item) => some(move(item)),
             _ => null,

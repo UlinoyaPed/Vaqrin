@@ -21,7 +21,7 @@ RESOURCE = PRINTER + """
         pub var id: i64;
         pub func init(id: i64) : id(id) { out(id + 100); }
         pub func deinit() void { out(id); }
-        pub const func show() void { out(id + 200); }
+        pub func show() void { out(id + 200); }
     }
 """
 
@@ -537,7 +537,7 @@ class Generators(CompilerCase):
                 var resource: Resource;
                 var count: i64;
                 pub func init() : resource(Resource(7)), count(2) {}
-                pub func nextBack() ?i64 {
+                pub func# nextBack() ?i64 {
                     if count == 0 { return null; }
                     var current = count;
                     count--;
@@ -608,7 +608,7 @@ class Generators(CompilerCase):
             "borrow_item": ("generator g() (?ref i64,i64) {}", "cannot contain"),
             "borrow_live": ("generator g() i64 { var x=1i64; ref r=x; yield r; }", "borrow across yield"),
             "move_deferred_binding": ("class R { pub func init() {} pub func deinit() void {} "
-                                      "pub const func get() i64 { 1 } } "
+                                      "pub func get() i64 { 1 } } "
                                       "generator g() i64 { var r=R(); defer { r.get(); } yield 1; var b=move(r); }",
                                       "conflicts with active borrow"),
             "yield_from": ("generator g() i64 { yield from other(); }", "yield from"),

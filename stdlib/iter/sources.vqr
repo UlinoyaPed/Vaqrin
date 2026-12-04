@@ -8,7 +8,7 @@ pub class OnceOptional<T: Movable> {
     } else {
         pub func init(value: move ?T) : item(move(value)) {}
     }
-    pub func next() ?T { core.Exchange<?T>.replace(mut item, null) }
+    pub func# next() ?T { core.Exchange<?T>.replace(mut item, null) }
 }
 
 pub class OnceIter<T: Movable> {
@@ -18,18 +18,18 @@ pub class OnceIter<T: Movable> {
     } else {
         pub func init(value: move T) : source(OnceOptional<T>(some(move(value)))) {}
     }
-    pub func next() ?T { source.next() }
+    pub func# next() ?T { source.next() }
 }
 
 pub class EmptyIter<T> {
     pub func init() {}
-    pub func next() ?T { null }
+    pub func# next() ?T { null }
 }
 
 pub class RepeatIter<T: Copyable + Movable> {
     var item: T;
     pub func init(value: T) : item(move(value)) {}
-    pub func next() ?T { some(item) }
+    pub func# next() ?T { some(item) }
 }
 
 pub class FromFnIter<T, F: func#() ?T + Movable> {
@@ -39,7 +39,7 @@ pub class FromFnIter<T, F: func#() ?T + Movable> {
     } else {
         pub func init(callback: move F) : callback(move(callback)) {}
     }
-    pub func next() ?T { callback#() }
+    pub func# next() ?T { callback#() }
 }
 
 pub func empty<T>() EmptyIter<T> { EmptyIter<T>() }

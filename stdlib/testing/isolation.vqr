@@ -25,16 +25,16 @@ pub class IsolatedResult {
                   capture: move ?process.Output)
         : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
 
-    pub const func termination() ?process.ExitStatus {
+    pub func termination() ?process.ExitStatus {
         var output = opt.asRef<process.Output>(capture) ?? { return null; };
         some(output.status())
     }
     // Even without captured output, derive the empty view from self.
-    pub const func stdout() []const u8 from self {
+    pub func stdout() []const u8 from self {
         var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
         output.stdout()
     }
-    pub const func stderr() []const u8 from self {
+    pub func stderr() []const u8 from self {
         var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
         output.stderr()
     }

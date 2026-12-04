@@ -17,7 +17,7 @@ func send(stream: *grpc.ServerStream, input: i32) !void {
 
 class Handler {
     #implements: grpc.StreamingHandler
-    pub func handle(stream: *grpc.ServerStream) !grpc.Status {
+    pub func# handle(stream: *grpc.ServerStream) !grpc.Status {
         stream.initial.addText("x-start", "vaqrin")!;
         if stream.path == "/interop.Stream/Broadcast" {
             var value = receive(stream)! ?? { return StreamTestError.BadValue; };

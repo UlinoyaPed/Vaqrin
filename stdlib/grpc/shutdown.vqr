@@ -21,12 +21,12 @@ pub class Shutdown {
         Shutdown(fd)
     }
 
-    pub const func request() !void {
+    pub func request() !void {
         var status = unsafe { __vqr_rt_signal_completion_fd(fd) };
         if status != 0 { return io.systemError(status); }
     }
 
-    pub const func requested() !bool {
+    pub func requested() !bool {
         var status: i32 = 0;
         var ready = unsafe { __vqr_rt_signal_ready(fd, raw status) };
         if ready < 0 { return io.systemError(status); }
@@ -34,5 +34,5 @@ pub class Shutdown {
     }
 
     // This descriptor stays readable after request(). The token owns it.
-    pub const func descriptor() i32 { fd }
+    pub func descriptor() i32 { fd }
 }

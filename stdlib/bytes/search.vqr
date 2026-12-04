@@ -105,7 +105,7 @@ pub class ByteSplitIter {
         if separator.len() == 0 { return BytesError.EmptyDelimiter; }
     }
 
-    pub func next() ?[]const u8 {
+    pub func# next() ?[]const u8 {
         if finished { return null; }
         var part = tail;
         switch findSubslice(part, separator) {
@@ -147,7 +147,7 @@ pub class BytePattern {
         BytePattern(move(needle), move(prefixes))
     }
 
-    pub const func find(haystack: []const u8) ?usize {
+    pub func find(haystack: []const u8) ?usize {
         if needle.isEmpty() { return 0; }
         var matched: usize = 0;
         for index in usize(0)..haystack.len() {

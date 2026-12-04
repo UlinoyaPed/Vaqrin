@@ -7,7 +7,7 @@ class ConcurrentInput {
     var request: UnaryRequest;
     pub func init(handler: *const ConcurrentUnaryHandler, request: move UnaryRequest)
         : handler(handler), request(move(request)) {}
-    pub func run(limit: usize) !ConcurrentOutput {
+    pub func# run(limit: usize) !ConcurrentOutput {
         var input = core.Exchange<UnaryRequest>.replace(mut request,
             UnaryRequest("", Metadata(), null, coll.Vec<u8>()));
         var result = handler.call(move(input)) catch {
@@ -68,12 +68,12 @@ class CompletionWatch {
         watched.register(completed, reactor.Interest.read())!;
         if stop != null { shutdown = some(watched.register(stop.unwrap().descriptor(), reactor.Interest.read())!); }
     }
-    pub func stopWatchingShutdown() !void {
+    pub func# stopWatchingShutdown() !void {
         if shutdown == null { return; }
         watched.remove(shutdown.unwrap())!;
         shutdown = null;
     }
-    pub func wait(deadline: time.Deadline) !void {
+    pub func# wait(deadline: time.Deadline) !void {
         task.waitDescriptor(watched.systemDescriptor()!, reactor.Interest.read(), some(deadline))!;
         watched.wait(some(time.Duration.zero()))!;
     }
@@ -88,12 +88,12 @@ class ConcurrentCalls {
         : group(task.TaskGroup.withWorkers(workers)!), running(coll.Vec<PendingCall>()),
           streaming(coll.Vec<PendingStream>()) {}
 
-    pub const func count() usize { running.len() + streaming.len() }
-    pub const func pending() bool { count() != 0 }
+    pub func count() usize { running.len() + streaming.len() }
+    pub func pending() bool { count() != 0 }
 
-    pub func completionDescriptor() !i32 { group.completionDescriptor() }
-    pub func clearCompletionSignal() !void { group.clearCompletionSignal() }
-    pub const func nextDeadline(ceiling: time.Deadline) time.Deadline {
+    pub func# completionDescriptor() !i32 { group.completionDescriptor() }
+    pub func# clearCompletionSignal() !void { group.clearCompletionSignal() }
+    pub func nextDeadline(ceiling: time.Deadline) time.Deadline {
         var first = ceiling;
         for index in usize(0)..running.len() {
             var call = running.at(index);
@@ -111,7 +111,7 @@ class ConcurrentCalls {
         }
         first
     }
-    pub func start(stream: i32, handler: *const ConcurrentUnaryHandler, request: move UnaryRequest,
+    pub func# start(stream: i32, handler: *const ConcurrentUnaryHandler, request: move UnaryRequest,
                    compression: Compression, limit: usize) !void {
         running.reserve(running.len() + 1)!;
         var deadline = request.deadline;
@@ -124,7 +124,7 @@ class ConcurrentCalls {
         running.push(PendingCall(stream, deadline, move(job), compression))
     }
 
-    pub func startStream(id: i32, handler: *const ConcurrentStreamingHandler, request: move HeaderInfo,
+    pub func# startStream(id: i32, handler: *const ConcurrentStreamingHandler, request: move HeaderInfo,
                          options: ServeOptions) !void {
         streaming.reserve(streaming.len() + 1)!;
         var alarm = request.deadline;
@@ -146,7 +146,7 @@ class ConcurrentCalls {
         streaming.push(PendingStream(id, alarm, move(job), move(commands), move(reply), move(decoder)))
     }
 
-    pub func streamAt(id: i32) ?*PendingStream {
+    pub func# streamAt(id: i32) ?*PendingStream {
         for index in usize(0)..streaming.len() {
             var stream = streaming.atMut(index);
             if stream.id == id { return some(stream); }
@@ -154,7 +154,7 @@ class ConcurrentCalls {
         null
     }
 
-    pub func cancel(stream: i32) void {
+    pub func# cancel(stream: i32) void {
         var active = streamAt(stream);
         if active != null {
             active.unwrap().cancel();
@@ -170,7 +170,7 @@ class ConcurrentCalls {
         }
     }
 
-    pub func collect(session: *http2.Connection, limit: usize) !void {
+    pub func# collect(session: *http2.Connection, limit: usize) !void {
         collectStreams(session)!;
         var index = usize(0);
         while index < running.len() {
@@ -197,7 +197,7 @@ class ConcurrentCalls {
         }
     }
 
-    pub func advanceWrites(session: *http2.Connection) !bool {
+    pub func# advanceWrites(session: *http2.Connection) !bool {
         var queued = false;
         for index in usize(0)..streaming.len() {
             var stream = streaming.atMut(index);
@@ -211,7 +211,7 @@ class ConcurrentCalls {
         queued
     }
 
-    func collectStreams(session: *http2.Connection) !void {
+    func# collectStreams(session: *http2.Connection) !void {
         var index = usize(0);
         while index < streaming.len() {
             var stream = streaming.atMut(index);

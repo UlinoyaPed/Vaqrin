@@ -3,7 +3,7 @@ import (coll, io, meta)
 class Point {
     pub var x: i32;
     pub func init(value: i32) : x(value) {}
-    pub func step() void { x++; }
+    pub func# step() void { x++; }
 }
 
 func read(x: in i32) i32 { x }

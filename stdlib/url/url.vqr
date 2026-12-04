@@ -356,27 +356,27 @@ pub class Url {
         move(result)
     }
 
-    pub const func scheme() str { schemeValue }
-    pub const func host() ?str {
+    pub func scheme() str { schemeValue }
+    pub func host() ?str {
         if hasHost { some(hostValue) } else { null }
     }
-    pub const func port() ?u16 {
+    pub func port() ?u16 {
         if hasPort && !portEmpty { some(portValue) } else { null }
     }
-    pub const func userInfo() ?str {
+    pub func userInfo() ?str {
         if hasUserInfo { some(userInfoValue) } else { null }
     }
-    pub const func path() str { pathValue }
-    pub const func query() ?str {
+    pub func path() str { pathValue }
+    pub func query() ?str {
         if hasQuery { some(queryValue) } else { null }
     }
-    pub const func fragment() ?str {
+    pub func fragment() ?str {
         if hasFragment { some(fragmentValue) } else { null }
     }
-    pub const func hasAuthorityComponent() bool { hasAuthority }
-    pub const func isAbsolute() bool { hasScheme }
+    pub func hasAuthorityComponent() bool { hasAuthority }
+    pub func isAbsolute() bool { hasScheme }
 
-    pub func resolve(reference: str) !Self {
+    pub func# resolve(reference: str) !Self {
         var ref = Url.parse(reference)!;
         if ref.hasScheme { return ref.normalize(); }
         if !hasScheme { return UrlError.InvalidBase; }
@@ -421,7 +421,7 @@ pub class Url {
         move(target)
     }
 
-    pub const func normalize() !Self {
+    pub func normalize() !Self {
         var result = Url();
         result.hasScheme = hasScheme;
         result.schemeValue = schemeValue;
@@ -452,7 +452,7 @@ pub class Url {
         move(result)
     }
 
-    pub const func toString() !string {
+    pub func toString() !string {
         var output = text.StringBuilder();
         if hasScheme {
             output.append(schemeValue)!;
@@ -486,7 +486,7 @@ pub class Url {
         output.build()
     }
 
-    func parseAuthority(value: []const u8) !void {
+    func# parseAuthority(value: []const u8) !void {
         var at = findByte(value, 64);
         switch at {
             some(position) => {
@@ -538,7 +538,7 @@ pub class Url {
         hostValue = text.fromBytes(value[hostStart..hostEnd])!;
     }
 
-    func copyAuthority(other: Self) void {
+    func# copyAuthority(other: Self) void {
         hasAuthority = other.hasAuthority;
         hasUserInfo = other.hasUserInfo;
         userInfoValue = other.userInfoValue;
@@ -587,48 +587,48 @@ pub class UrlBuilder {
           hostValue(""), hasHost(false), hasPort(false), portValue(0),
           pathValue(""), queryValue(""), hasQuery(false), fragmentValue(""),
           hasFragment(false) {}
-    pub const func scheme(value: str) !Self {
+    pub func scheme(value: str) !Self {
         var result = clone();
         result.schemeValue = text.fromBytes(value.asBytes())!;
         result.hasScheme = true;
         move(result)
     }
-    pub const func userInfo(value: str) !Self {
+    pub func userInfo(value: str) !Self {
         var result = clone();
         result.userInfoValue = text.fromBytes(value.asBytes())!;
         result.hasUserInfo = true;
         move(result)
     }
-    pub const func host(value: str) !Self {
+    pub func host(value: str) !Self {
         var result = clone();
         result.hostValue = text.fromBytes(value.asBytes())!;
         result.hasHost = true;
         move(result)
     }
-    pub const func port(value: u16) Self {
+    pub func port(value: u16) Self {
         var result = clone();
         result.hasPort = true;
         result.portValue = value;
         move(result)
     }
-    pub const func path(value: str) !Self {
+    pub func path(value: str) !Self {
         var result = clone();
         result.pathValue = text.fromBytes(value.asBytes())!;
         move(result)
     }
-    pub const func query(value: str) !Self {
+    pub func query(value: str) !Self {
         var result = clone();
         result.queryValue = text.fromBytes(value.asBytes())!;
         result.hasQuery = true;
         move(result)
     }
-    pub const func fragment(value: str) !Self {
+    pub func fragment(value: str) !Self {
         var result = clone();
         result.fragmentValue = text.fromBytes(value.asBytes())!;
         result.hasFragment = true;
         move(result)
     }
-    pub func build() !Url {
+    pub func# build() !Url {
         var output = text.StringBuilder();
         if hasScheme { output.append(schemeValue)!; output.append(":")!; }
         if hasHost || hasUserInfo || hasPort {
@@ -651,7 +651,7 @@ pub class UrlBuilder {
         Url.parse(value)
     }
 
-    const func clone() Self {
+    func clone() Self {
         UrlBuilder(schemeValue, hasScheme, userInfoValue, hasUserInfo, hostValue,
             hasHost, hasPort, portValue, pathValue, queryValue, hasQuery,
             fragmentValue, hasFragment)

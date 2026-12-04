@@ -45,7 +45,7 @@ pub class CsvReader {
         validateOptions(raw options)!;
     }
 
-    pub func readRecord() core.ResultOptional<coll.Vec<string>> {
+    pub func# readRecord() core.ResultOptional<coll.Vec<string>> {
         for {
             var row = readRawRecord()!;
             switch move(row) {
@@ -61,7 +61,7 @@ pub class CsvReader {
         }
     }
 
-    pub func readFields(dst: *coll.Vec<string>) !bool {
+    pub func# readFields(dst: *coll.Vec<string>) !bool {
         dst.clear();
         var row = readRecord()!;
         switch move(row) {
@@ -73,13 +73,13 @@ pub class CsvReader {
         }
     }
 
-    pub const func headers() ?*const coll.Vec<string> {
+    pub func headers() ?*const coll.Vec<string> {
         switch headerValues { null => null, some(ref value) => some(value.toRaw()) }
     }
-    pub const func position() (usize, usize) { (recordNumber, byteOffset) }
-    pub func close() void {}
+    pub func position() (usize, usize) { (recordNumber, byteOffset) }
+    pub func# close() void {}
 
-    func nextByte() core.ResultOptional<u8> {
+    func# nextByte() core.ResultOptional<u8> {
         switch pendingByte {
             some(value) => { pendingByte = null; return some(value); },
             null => {},
@@ -98,19 +98,19 @@ pub class CsvReader {
         some(buffer[0])
     }
 
-    func finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
+    func# finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
         var value = text.fromBytes(field.asConstSlice()) catch { return CsvError.InvalidUtf8; };
         fields.push(move(value))!;
         field.clear();
     }
 
-    func countRecordByte(recordBytes: mut usize) !void {
+    func# countRecordByte(recordBytes: mut usize) !void {
         if recordBytes == ~usize(0) { return CsvError.InputLimit; }
         recordBytes += 1;
         if recordBytes > options.maxRecordBytes { return CsvError.RecordLimit; }
     }
 
-    func readRawRecord() core.ResultOptional<coll.Vec<string>> {
+    func# readRawRecord() core.ResultOptional<coll.Vec<string>> {
         var fields = coll.Vec<string>();
         var field = coll.Vec<u8>();
         var inQuotes = false;
@@ -208,7 +208,7 @@ pub class CsvWriter {
     pub func init(writer: *io.Writer, options: CsvOptions) !void
         : writer(writer), options(options), recordNumber(0) { validateOptions(raw options)!; }
 
-    pub func writeRecord(fields: []const str) !void {
+    pub func# writeRecord(fields: []const str) !void {
         var encoded = coll.Vec<u8>();
         for index in usize(0)..fields.len() {
             if index != 0 { encoded.push(options.delimiter)!; }
@@ -223,10 +223,10 @@ pub class CsvWriter {
         io.writeAll(writer, encoded.asConstSlice())!;
         recordNumber++;
     }
-    pub func writeAll(rows: []const []const str) !void {
+    pub func# writeAll(rows: []const []const str) !void {
         for row in rows { writeRecord(row)!; }
     }
-    pub func flush() !void { writer.flush() }
+    pub func# flush() !void { writer.flush() }
 }
 
 pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {

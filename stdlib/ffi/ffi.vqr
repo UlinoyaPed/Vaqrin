@@ -16,16 +16,16 @@ pub class CStr {
         }
         FfiError.MissingTerminator
     }
-    pub const func asPtr() *const c_char {
+    pub func asPtr() *const c_char {
         unsafe { ptrCast<*const c_char>(raw data[0]) }
     }
-    pub const func toBytes() []const u8 { data[0..(data.len() - 1)] }
-    pub unsafe const func toStr() !str {
+    pub func toBytes() []const u8 { data[0..(data.len() - 1)] }
+    pub unsafe func toStr() !str {
         var bytes: []const u8 = data[0..(data.len() - 1)];
         text.validateUtf8(bytes)!;
         unsafe { __vqr_text_borrow_utf8(bytes) }
     }
-    pub const func toString() !string { text.fromBytes(toBytes()) }
+    pub func toString() !string { text.fromBytes(toBytes()) }
 }
 
 pub class CString {
@@ -42,10 +42,10 @@ pub class CString {
         bytes.push(0)!;
         CString(move(bytes))
     }
-    pub const func asPtr() *const c_char {
+    pub func asPtr() *const c_char {
         unsafe { ptrCast<*const c_char>(bytes.getPtr(0).unwrap()) }
     }
-    pub const func asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
+    pub func asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
 }
 
 pub func cString(value: str) !CString { CString.fromStr(value) }
@@ -69,7 +69,7 @@ pub class OpaquePtr {
     var address: usize;
     func init(address: usize) : address(address) {}
     pub static func fromAddress(address: usize) Self { OpaquePtr(address) }
-    pub const func toAddress() usize { address }
+    pub func toAddress() usize { address }
 }
 
 pub func toOpaque<T>(pointer: *T) OpaquePtr {
@@ -139,13 +139,13 @@ pub class DynamicLibrary {
         if handle == 0 { return LibraryError.OpenFailed; }
         DynamicLibrary(handle)
     }
-    pub const func symbol(name: str) core.ResultOptional<OpaquePtr> {
+    pub func symbol(name: str) core.ResultOptional<OpaquePtr> {
         if handle == 0 { return LibraryError.Closed; }
         var label = cString(name)!;
         var address = Loader.find(handle, label.asPtr())!;
         if address == 0 { null } else { some(OpaquePtr.fromAddress(address)) }
     }
-    pub func close() !void {
+    pub func# close() !void {
         if handle == 0 { return; }
         Loader.close(handle)!;
         handle = 0;

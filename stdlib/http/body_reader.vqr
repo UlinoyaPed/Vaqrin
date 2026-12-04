@@ -33,9 +33,9 @@ pub class BodyReader {
         }
     }
 
-    pub const func isComplete() bool { phase == BodyPhase.End && failure == null }
+    pub func isComplete() bool { phase == BodyPhase.End && failure == null }
 
-    pub func read(dst: []u8) !usize {
+    pub func# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         if failure != null { return failure.unwrap(); }
         advance(dst) catch (reason) {
@@ -44,7 +44,7 @@ pub class BodyReader {
         }
     }
 
-    func advance(dst: []u8) !usize {
+    func# advance(dst: []u8) !usize {
         for {
             switch phase {
                 BodyPhase.End => return 0,
@@ -104,7 +104,7 @@ pub class BodyReader {
         }
     }
 
-    func readMetadataLine() !void {
+    func# readMetadataLine() !void {
         for {
             if metadataAllowance == 0 { return HttpError.HeaderLimit; }
             var byte = readByte(source)!;

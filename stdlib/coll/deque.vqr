@@ -10,22 +10,22 @@ pub class DequeIterRef<T: Movable> {
     pub func init(slots: []const mem.MaybeUninit<T>, head: usize, length: usize, capacity: usize)
         : slots(slots), head(head), capacity(capacity), frontIndex(0), backIndex(length) {}
 
-    pub func next() ?*const T {
+    pub func# next() ?*const T {
         if frontIndex == backIndex { return null; }
         var slot = physical(frontIndex);
         frontIndex++;
         some(slots[slot].asConstPtr())
     }
 
-    pub func nextBack() ?*const T {
+    pub func# nextBack() ?*const T {
         if frontIndex == backIndex { return null; }
         backIndex--;
         some(slots[physical(backIndex)].asConstPtr())
     }
 
-    pub const func remaining() usize { backIndex - frontIndex }
+    pub func remaining() usize { backIndex - frontIndex }
 
-    const func physical(index: usize) usize {
+    func physical(index: usize) usize {
         if capacity == 0 { return 0; }
         var tail = capacity - head;
         if index >= tail { index - tail } else { head + index }
@@ -41,22 +41,22 @@ pub class DequeIterMut<T: Movable> {
     pub func init(slots: []mem.MaybeUninit<T>, head: usize, length: usize, capacity: usize)
         : slots(slots), head(head), capacity(capacity), frontIndex(0), backIndex(length) {}
 
-    pub func next() ?*T {
+    pub func# next() ?*T {
         if frontIndex == backIndex { return null; }
         var slot = physical(frontIndex);
         frontIndex++;
         some(slots[slot].asPtr())
     }
 
-    pub func nextBack() ?*T {
+    pub func# nextBack() ?*T {
         if frontIndex == backIndex { return null; }
         backIndex--;
         some(slots[physical(backIndex)].asPtr())
     }
 
-    pub const func remaining() usize { backIndex - frontIndex }
+    pub func remaining() usize { backIndex - frontIndex }
 
-    const func physical(index: usize) usize {
+    func physical(index: usize) usize {
         if capacity == 0 { return 0; }
         var tail = capacity - head;
         if index >= tail { index - tail } else { head + index }
@@ -72,22 +72,22 @@ pub class DequeIter<T: Movable + Copyable> {
     pub func init(slots: []const mem.MaybeUninit<T>, head: usize, length: usize, capacity: usize)
         : slots(slots), head(head), capacity(capacity), frontIndex(0), backIndex(length) {}
 
-    pub func next() ?T {
+    pub func# next() ?T {
         if frontIndex == backIndex { return null; }
         var slot = physical(frontIndex);
         frontIndex++;
         some(*slots[slot].asConstPtr())
     }
 
-    pub func nextBack() ?T {
+    pub func# nextBack() ?T {
         if frontIndex == backIndex { return null; }
         backIndex--;
         some(*slots[physical(backIndex)].asConstPtr())
     }
 
-    pub const func remaining() usize { backIndex - frontIndex }
+    pub func remaining() usize { backIndex - frontIndex }
 
-    const func physical(index: usize) usize {
+    func physical(index: usize) usize {
         if capacity == 0 { return 0; }
         var tail = capacity - head;
         if index >= tail { index - tail } else { head + index }
@@ -121,32 +121,32 @@ pub class VecDeque<T: Movable> {
         move(out)
     }
 
-    pub const func len() usize { length }
-    pub const func capacity() usize { slots.len() }
-    pub const func isEmpty() bool { length == 0 }
+    pub func len() usize { length }
+    pub func capacity() usize { slots.len() }
+    pub func isEmpty() bool { length == 0 }
 
-    pub func reserve(minCapacity: usize) !void {
+    pub func# reserve(minCapacity: usize) !void {
         if minCapacity <= capacity() { return; }
         reallocate(minCapacity)
     }
 
-    pub func reserveAdditional(extra: usize) !void {
+    pub func# reserveAdditional(extra: usize) !void {
         if extra > ~usize(0) - length { return CapacityError.Overflow; }
         reserve(length + extra)
     }
 
-    pub func shrinkToFit() !void {
+    pub func# shrinkToFit() !void {
         if length < capacity() { reallocate(length)!; }
     }
 
-    const func physical(index: usize) usize {
+    func physical(index: usize) usize {
         var cap = capacity();
         if cap == 0 { return 0; }
         var tail = cap - head;
         if index >= tail { index - tail } else { head + index }
     }
 
-    func reallocate(newCapacity: usize) !void {
+    func# reallocate(newCapacity: usize) !void {
         var next = Vec<mem.MaybeUninit<T>>();
         switch allocator {
             null => {},
@@ -165,7 +165,7 @@ pub class VecDeque<T: Movable> {
         head = 0;
     }
 
-    func ensureRoomForOne() !void {
+    func# ensureRoomForOne() !void {
         if length < capacity() { return; }
         if length == ~usize(0) { return CapacityError.Overflow; }
         reserve(nextSequenceCapacity(capacity()))
@@ -173,7 +173,7 @@ pub class VecDeque<T: Movable> {
 
     // Reserve first: allocation failure must leave the live slots, head and
     // length untouched. A successful reserve may have relinearized the ring.
-    func preparePush(front: bool) !usize {
+    func# preparePush(front: bool) !usize {
         ensureRoomForOne()!;
         if !front { return physical(length); }
         if head == 0 { capacity() - 1 } else { head - 1 }
@@ -182,20 +182,20 @@ pub class VecDeque<T: Movable> {
     // Copyable callers make their sole copy at the public boundary; the
     // acquired value is then moved into the vacant slot or the failure payload.
     comptime if meta.isCopyable<T>() {
-        pub func pushBack(value: T) !void {
+        pub func# pushBack(value: T) !void {
             var index = preparePush(false)!;
             unsafe { slots.getMut(index).unwrap().write(move(value)); }
             length++;
         }
 
-        pub func pushFront(value: T) !void {
+        pub func# pushFront(value: T) !void {
             var index = preparePush(true)!;
             unsafe { slots.getMut(index).unwrap().write(move(value)); }
             head = index;
             length++;
         }
 
-        pub func pushBackPreserving(value: T) PushResult<T> {
+        pub func# pushBackPreserving(value: T) PushResult<T> {
             var index = preparePush(false) catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
@@ -204,7 +204,7 @@ pub class VecDeque<T: Movable> {
             PushResult<T>.Stored()
         }
 
-        pub func pushFrontPreserving(value: T) PushResult<T> {
+        pub func# pushFrontPreserving(value: T) PushResult<T> {
             var index = preparePush(true) catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
@@ -214,20 +214,20 @@ pub class VecDeque<T: Movable> {
             PushResult<T>.Stored()
         }
     } else {
-        pub func pushBack(value: move T) !void {
+        pub func# pushBack(value: move T) !void {
             var index = preparePush(false)!;
             unsafe { slots.getMut(index).unwrap().write(move(value)); }
             length++;
         }
 
-        pub func pushFront(value: move T) !void {
+        pub func# pushFront(value: move T) !void {
             var index = preparePush(true)!;
             unsafe { slots.getMut(index).unwrap().write(move(value)); }
             head = index;
             length++;
         }
 
-        pub func pushBackPreserving(value: move T) PushResult<T> {
+        pub func# pushBackPreserving(value: move T) PushResult<T> {
             var index = preparePush(false) catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
@@ -236,7 +236,7 @@ pub class VecDeque<T: Movable> {
             PushResult<T>.Stored()
         }
 
-        pub func pushFrontPreserving(value: move T) PushResult<T> {
+        pub func# pushFrontPreserving(value: move T) PushResult<T> {
             var index = preparePush(true) catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
@@ -247,7 +247,7 @@ pub class VecDeque<T: Movable> {
         }
     }
 
-    pub func popFront() ?T {
+    pub func# popFront() ?T {
         if length == 0 { return null; }
         var value = unsafe { slots.getMutPtr(head).unwrap().assumeInit() };
         length--;
@@ -257,7 +257,7 @@ pub class VecDeque<T: Movable> {
         some(move(value))
     }
 
-    pub func popBack() ?T {
+    pub func# popBack() ?T {
         if length == 0 { return null; }
         var index = physical(length - 1);
         var value = unsafe { slots.getMutPtr(index).unwrap().assumeInit() };
@@ -266,23 +266,23 @@ pub class VecDeque<T: Movable> {
         some(move(value))
     }
 
-    pub func get(index: usize) ?*const T {
+    pub func# get(index: usize) ?*const T {
         if index >= length { return null; }
         some(slots.getPtr(physical(index)).unwrap().asConstPtr())
     }
 
-    pub func getMut(index: usize) ?*T {
+    pub func# getMut(index: usize) ?*T {
         if index >= length { return null; }
         some(slots.getMutPtr(physical(index)).unwrap().asPtr())
     }
 
-    pub const func front() ?*const T { get(0) }
-    pub func frontMut() ?*T { getMut(0) }
-    pub const func back() ?*const T { if length == 0 { null } else { get(length - 1) } }
-    pub func backMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
+    pub func front() ?*const T { get(0) }
+    pub func# frontMut() ?*T { getMut(0) }
+    pub func back() ?*const T { if length == 0 { null } else { get(length - 1) } }
+    pub func# backMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
-        pub func insert(index: usize, value: T) !void {
+        pub func# insert(index: usize, value: T) !void {
             if index > length { return CapacityError.IndexOutOfBounds; }
             ensureRoomForOne()!;
             for i := length; i > index; i-- {
@@ -295,7 +295,7 @@ pub class VecDeque<T: Movable> {
             length++;
         }
     } else {
-        pub func insert(index: usize, value: move T) !void {
+        pub func# insert(index: usize, value: move T) !void {
             if index > length { return CapacityError.IndexOutOfBounds; }
             ensureRoomForOne()!;
             for i := length; i > index; i-- {
@@ -309,7 +309,7 @@ pub class VecDeque<T: Movable> {
         }
     }
 
-    pub func remove(index: usize) ?T {
+    pub func# remove(index: usize) ?T {
         if index >= length { return null; }
         var value = unsafe { slots.getMutPtr(physical(index)).unwrap().assumeInit() };
         for i := index; i + 1 < length; i++ {
@@ -323,14 +323,14 @@ pub class VecDeque<T: Movable> {
         some(move(value))
     }
 
-    pub func swapRemove(index: usize) ?T {
+    pub func# swapRemove(index: usize) ?T {
         if index >= length { return null; }
         swap(index, length - 1);
         popBack()
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func replace(index: usize, value: T) ?T {
+        pub func# replace(index: usize, value: T) ?T {
             if index >= length { return null; }
             var slot = slots.getMutPtr(physical(index)).unwrap();
             var previous = unsafe { slot.assumeInit() };
@@ -338,7 +338,7 @@ pub class VecDeque<T: Movable> {
             some(move(previous))
         }
     } else {
-        pub func replace(index: usize, value: move T) ?T {
+        pub func# replace(index: usize, value: move T) ?T {
             if index >= length { return null; }
             var slot = slots.getMutPtr(physical(index)).unwrap();
             var previous = unsafe { slot.assumeInit() };
@@ -347,7 +347,7 @@ pub class VecDeque<T: Movable> {
         }
     }
 
-    pub func retain<F: Movable + Copyable>(predicate: F) void {
+    pub func# retain<F: Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
             var slot = slots.getMutPtr(physical(i)).unwrap();
@@ -365,11 +365,11 @@ pub class VecDeque<T: Movable> {
         if length == 0 { head = 0; }
     }
 
-    pub func extend<I: Movable + Copyable>(values: I) !void {
+    pub func# extend<I: Movable + Copyable>(values: I) !void {
         for item in move(values) { pushBack(move(item))!; }
     }
 
-    pub func append(other: mut Self) !void {
+    pub func# append(other: mut Self) !void {
         if other.length == 0 { return; }
         reserveAdditional(other.length)!;
         for i in usize(0)..other.length {
@@ -378,7 +378,7 @@ pub class VecDeque<T: Movable> {
         }
     }
 
-    pub func splitOff(index: usize) !Self {
+    pub func# splitOff(index: usize) !Self {
         if index > length { return CapacityError.IndexOutOfBounds; }
         var count = length - index;
         var result = switch allocator {
@@ -393,7 +393,7 @@ pub class VecDeque<T: Movable> {
     }
 
     // Requires T: Copyable.
-    pub const func clone() !Self {
+    pub func clone() !Self {
         var result = switch allocator {
             null => VecDeque<T>.withCapacity(length)!,
             some(owner) => VecDeque<T>.withCapacityAndAllocator(length, owner)!,
@@ -402,35 +402,35 @@ pub class VecDeque<T: Movable> {
         move(result)
     }
 
-    pub func swap(a: usize, b: usize) void {
+    pub func# swap(a: usize, b: usize) void {
         core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
     }
 
-    pub func reverse() void {
+    pub func# reverse() void {
         for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
     }
 
     comptime if meta.isCopyable<T>() {
-        pub const func iter() DequeIter<T> { DequeIter<T>(slots.asConstSlice(), head, length, capacity()) }
+        pub func iter() DequeIter<T> { DequeIter<T>(slots.asConstSlice(), head, length, capacity()) }
     }
-    pub const func iterRef() DequeIterRef<T> {
+    pub func iterRef() DequeIterRef<T> {
         DequeIterRef<T>(slots.asConstSlice(), head, length, capacity())
     }
-    pub func iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice(), head, length, capacity()) }
-    pub const func reverseIter() iterator.RevIter<DequeIterRef<T>, *const T> {
+    pub func# iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice(), head, length, capacity()) }
+    pub func reverseIter() iterator.RevIter<DequeIterRef<T>, *const T> {
         iterator.rev<DequeIterRef<T>, *const T>(iterRef())
     }
 
     pub static func intoIter(value: move Self) IntoDequeIter<T> { IntoDequeIter<T>(move(value)) }
 
-    pub func truncate(n: usize) void {
+    pub func# truncate(n: usize) void {
         while length > n {
             var value = popBack().unwrap();
         }
         if length == 0 { head = 0; }
     }
 
-    pub func clear() void {
+    pub func# clear() void {
         truncate(0);
         head = 0;
     }
@@ -441,9 +441,9 @@ pub class VecDeque<T: Movable> {
 pub class IntoDequeIter<T: Movable> {
     var source: VecDeque<T>;
     pub func init(value: move VecDeque<T>) : source(move(value)) {}
-    pub func next() ?T { source.popFront() }
-    pub func nextBack() ?T { source.popBack() }
-    pub const func remaining() usize { source.len() }
+    pub func# next() ?T { source.popFront() }
+    pub func# nextBack() ?T { source.popBack() }
+    pub func remaining() usize { source.len() }
 }
 
 pub class FixedDeque<T: Movable, comptime N: usize> {
@@ -460,27 +460,27 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub const func len() usize { length }
-    pub const func capacity() usize { N }
-    pub const func isEmpty() bool { length == 0 }
+    pub func len() usize { length }
+    pub func capacity() usize { N }
+    pub func isEmpty() bool { length == 0 }
 
-    func address(index: usize) *mem.MaybeUninit<T> { slots.getMut(index).unwrap() }
+    func# address(index: usize) *mem.MaybeUninit<T> { slots.getMut(index).unwrap() }
 
-    const func physical(index: usize) usize {
+    func physical(index: usize) usize {
         if N == 0 { return 0; }
         var tail = N - head;
         if index >= tail { index - tail } else { head + index }
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func pushBack(value: T) PushResult<T> {
+        pub func# pushBack(value: T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe { address(physical(length)).write(move(value)); }
             length++;
             PushResult<T>.Stored()
         }
 
-        pub func pushFront(value: T) PushResult<T> {
+        pub func# pushFront(value: T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             if head == 0 { head = N - 1; } else { head--; }
             unsafe { address(head).write(move(value)); }
@@ -488,14 +488,14 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
             PushResult<T>.Stored()
         }
     } else {
-        pub func pushBack(value: move T) PushResult<T> {
+        pub func# pushBack(value: move T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe { address(physical(length)).write(move(value)); }
             length++;
             PushResult<T>.Stored()
         }
 
-        pub func pushFront(value: move T) PushResult<T> {
+        pub func# pushFront(value: move T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
             if head == 0 { head = N - 1; } else { head--; }
             unsafe { address(head).write(move(value)); }
@@ -504,7 +504,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func popFront() ?T {
+    pub func# popFront() ?T {
         if length == 0 { return null; }
         var value = unsafe { address(head).assumeInit() };
         length--;
@@ -514,7 +514,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         some(move(value))
     }
 
-    pub func popBack() ?T {
+    pub func# popBack() ?T {
         if length == 0 { return null; }
         var value = unsafe { address(physical(length - 1)).assumeInit() };
         length--;
@@ -522,23 +522,23 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         some(move(value))
     }
 
-    pub func get(index: usize) ?*const T {
+    pub func# get(index: usize) ?*const T {
         if index >= length { return null; }
         some(address(physical(index)).asConstPtr())
     }
 
-    pub func getMut(index: usize) ?*T {
+    pub func# getMut(index: usize) ?*T {
         if index >= length { return null; }
         some(address(physical(index)).asPtr())
     }
 
-    pub const func front() ?*const T { get(0) }
-    pub func frontMut() ?*T { getMut(0) }
-    pub const func back() ?*const T { if length == 0 { null } else { get(length - 1) } }
-    pub func backMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
+    pub func front() ?*const T { get(0) }
+    pub func# frontMut() ?*T { getMut(0) }
+    pub func back() ?*const T { if length == 0 { null } else { get(length - 1) } }
+    pub func# backMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
-        pub func insert(index: usize, value: T) PushResult<T> {
+        pub func# insert(index: usize, value: T) PushResult<T> {
             if index > length {
                 return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value));
             }
@@ -552,7 +552,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
             PushResult<T>.Stored()
         }
     } else {
-        pub func insert(index: usize, value: move T) PushResult<T> {
+        pub func# insert(index: usize, value: move T) PushResult<T> {
             if index > length {
                 return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value));
             }
@@ -567,7 +567,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func remove(index: usize) ?T {
+    pub func# remove(index: usize) ?T {
         if index >= length { return null; }
         var value = unsafe { address(physical(index)).assumeInit() };
         for i := index; i + 1 < length; i++ {
@@ -580,7 +580,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func replace(index: usize, value: T) ?T {
+        pub func# replace(index: usize, value: T) ?T {
             if index >= length { return null; }
             var slot = address(physical(index));
             var previous = unsafe { slot.assumeInit() };
@@ -588,7 +588,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
             some(move(previous))
         }
     } else {
-        pub func replace(index: usize, value: move T) ?T {
+        pub func# replace(index: usize, value: move T) ?T {
             if index >= length { return null; }
             var slot = address(physical(index));
             var previous = unsafe { slot.assumeInit() };
@@ -597,7 +597,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func retain<F: Movable + Copyable>(predicate: F) void {
+    pub func# retain<F: Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
             var slot = address(physical(i));
@@ -615,24 +615,24 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         if length == 0 { head = 0; }
     }
 
-    pub func swap(a: usize, b: usize) void {
+    pub func# swap(a: usize, b: usize) void {
         core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
     }
 
-    pub func reverse() void {
+    pub func# reverse() void {
         for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
     }
 
     comptime if meta.isCopyable<T>() {
-        pub const func iter() DequeIter<T> {
+        pub func iter() DequeIter<T> {
             DequeIter<T>(slots.asConstSlice(), head, length, N)
         }
     }
-    pub const func iterRef() DequeIterRef<T> {
+    pub func iterRef() DequeIterRef<T> {
         DequeIterRef<T>(slots.asConstSlice(), head, length, N)
     }
-    pub func iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice(), head, length, N) }
-    pub const func reverseIter() iterator.RevIter<DequeIterRef<T>, *const T> {
+    pub func# iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice(), head, length, N) }
+    pub func reverseIter() iterator.RevIter<DequeIterRef<T>, *const T> {
         iterator.rev<DequeIterRef<T>, *const T>(iterRef())
     }
 
@@ -640,13 +640,13 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         IntoFixedDequeIter<T, N>(move(value))
     }
 
-    pub func truncate(n: usize) void {
+    pub func# truncate(n: usize) void {
         while length > n {
             var value = popBack().unwrap();
         }
     }
 
-    pub func extend<I: Movable + Copyable>(values: I) !void {
+    pub func# extend<I: Movable + Copyable>(values: I) !void {
         for item in move(values) {
             switch pushBack(move(item)) {
                 PushResult.Stored => {},
@@ -656,7 +656,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func append(other: mut Self) !void {
+    pub func# append(other: mut Self) !void {
         if other.length == 0 { return; }
         if other.length > N - length { return CapacityError.Overflow; }
         while other.length > 0 {
@@ -668,7 +668,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         }
     }
 
-    pub func splitOff(index: usize) !Self {
+    pub func# splitOff(index: usize) !Self {
         if index > length { return CapacityError.IndexOutOfBounds; }
         var result = FixedDeque<T, N>();
         var count = length - index;
@@ -683,7 +683,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
     }
 
     // Requires T: Copyable.
-    pub const func clone() Self {
+    pub func clone() Self {
         var result = FixedDeque<T, N>();
         for item in iterRef() {
             switch result.pushBack(*item) {
@@ -694,7 +694,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         move(result)
     }
 
-    pub func clear() void {
+    pub func# clear() void {
         truncate(0);
         head = 0;
     }
@@ -705,7 +705,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
 pub class IntoFixedDequeIter<T: Movable, comptime N: usize> {
     var source: FixedDeque<T, N>;
     pub func init(value: move FixedDeque<T, N>) : source(move(value)) {}
-    pub func next() ?T { source.popFront() }
-    pub func nextBack() ?T { source.popBack() }
-    pub const func remaining() usize { source.len() }
+    pub func# next() ?T { source.popFront() }
+    pub func# nextBack() ?T { source.popBack() }
+    pub func remaining() usize { source.len() }
 }

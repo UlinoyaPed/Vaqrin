@@ -198,7 +198,7 @@ class Generator:
 
     def encode(self, singular, choices, typename):
         p = self.out
-        p.start(f"pub func encode(value: *const {typename}, writer: *protobuf.Writer) !void")
+        p.start(f"pub func# encode(value: *const {typename}, writer: *protobuf.Writer) !void")
         for field in sorted(singular, key=lambda f: f.number):
             source = "value.f_" + field.name
             if repeated(field):
@@ -276,7 +276,7 @@ class Generator:
 
     def merge(self, definition, choices, name):
         p = self.out
-        p.start(f"pub func merge(value: *{name}, reader: *protobuf.Reader) !void")
+        p.start(f"pub func# merge(value: *{name}, reader: *protobuf.Reader) !void")
         p.start("for")
         p.line("var field = reader.next()! ?? { return; };")
         p.start("switch field.number()")
@@ -336,7 +336,7 @@ class Generator:
                 continue
             element = self.message_type(field.type_name)
             items = f"f_{field.name}"
-            p.start(f"pub func put_{field.name}(entry: move {element}) !void")
+            p.start(f"pub func# put_{field.name}(entry: move {element}) !void")
             p.start(f"for index in usize(0)..{items}.len()")
             p.start(f"if {items}.getPtr(index).unwrap().f_key == entry.f_key")
             p.line(f"{items}[index] = move(entry);")
@@ -350,7 +350,7 @@ class Generator:
         p.start(f"pub class {codec}")
         p.line(f"#implements: protobuf.Codec<{typename}>")
         p.line("pub func init() {}")
-        p.line(f"pub func newValue() !{typename} {{ {typename}() }}")
+        p.line(f"pub func# newValue() !{typename} {{ {typename}() }}")
         self.encode(singular, choices, typename)
         self.merge(definition, choices, typename)
         p.end()
@@ -378,7 +378,7 @@ class Generator:
             if method.client_streaming or method.server_streaming:
                 call = f"Call_{name}_{escape(method.name)}"
                 request = "" if method.client_streaming else f"input: *const {input_type}, "
-                p.start(f"pub func {method_name}({request}options: *const grpc.CallOptions) !{call}")
+                p.start(f"pub func# {method_name}({request}options: *const grpc.CallOptions) !{call}")
                 p.line(f'var call = connection.start("{path}", options)!;')
                 p.line(f"var typed = {call}(connection, move(call));")
                 if not method.client_streaming:
@@ -387,7 +387,7 @@ class Generator:
                 p.line("move(typed)")
                 p.end()
             else:
-                p.start(f"pub func {method_name}(input: *const {input_type}, options: *const grpc.CallOptions) !grpc.TypedResponse<{output_type}>")
+                p.start(f"pub func# {method_name}(input: *const {input_type}, options: *const grpc.CallOptions) !grpc.TypedResponse<{output_type}>")
                 p.line(f"var encoder = {self.codec(method.input_type)}();")
                 p.line(f"var decoder = {self.codec(method.output_type)}();")
                 p.line(f"var body = protobuf.encode<{input_type}>(input, raw encoder, connection.maxMessageBytes())!;")
@@ -404,7 +404,7 @@ class Generator:
         if concurrent:
             self.imports.add("mem")
         interface = f"ConcurrentService_{name}" if concurrent else f"{name}Service"
-        declaration = "const func" if concurrent else "func"
+        declaration = "func" if concurrent else "func#"
         stream_prefix = "ConcurrentStream" if concurrent else "Stream"
         adapter_prefix = "ConcurrentAdapter" if concurrent else "Adapter"
         p.start(f"pub interface {interface}")
@@ -432,7 +432,7 @@ class Generator:
         members = ", ".join(f"handle_{m.name}({member_type(m)}({argument}))" for m in service.method)
         initializer = f" : {members}" if members else ""
         p.line(f"pub func init(service: {service_type}){initializer} {{}}")
-        p.start(f"pub {'unsafe ' if concurrent else ''}func register(server: *grpc.Server) !void")
+        p.start(f"pub {'unsafe ' if concurrent else ''}func# register(server: *grpc.Server) !void")
         for method in service.method:
             streaming = method.client_streaming or method.server_streaming
             if concurrent:
@@ -468,7 +468,7 @@ class Generator:
         p.line(f"var service: {service_type};")
         owned = "move(service)" if concurrent else "service"
         p.line(f"pub func init(service: {service_type}) : service({owned}) {{}}")
-        declaration = "const func" if concurrent else "func"
+        declaration = "func" if concurrent else "func#"
         target = "service.asPtr()" if concurrent else "service"
         if streaming:
             p.start(f"pub {declaration} handle(stream: *{raw}) !grpc.Status")
@@ -496,19 +496,19 @@ class Generator:
         p.line("var connection: *grpc.ClientConn;")
         p.line("var call: grpc.Call;")
         p.line("pub func init(connection: *grpc.ClientConn, call: move grpc.Call) : connection(connection), call(move(call)) {}")
-        p.start(f"pub func send(input: *const {input_type}) !void")
+        p.start(f"pub func# send(input: *const {input_type}) !void")
         p.line(f"var codec = {encoder}();")
         p.line(f"var message = protobuf.encode<{input_type}>(input, raw codec, connection.maxMessageBytes())!;")
         p.line("connection.sendMessage(raw call, message.asConstSlice())")
         p.end()
-        p.start(f"pub func recv() core.ResultOptional<{output_type}>")
+        p.start(f"pub func# recv() core.ResultOptional<{output_type}>")
         p.line("var raw = connection.recvMessage(raw call)! ?? { return null; };")
         p.line(f"var codec = {decoder}();")
         p.line(f"some(protobuf.decode<{output_type}>(raw.asConstSlice(), raw codec, protobuf.DecodeLimits())!)")
         p.end()
-        p.line("pub func finishSend() !void { connection.finishSend(raw call) }")
-        p.line("pub func cancel() !void { connection.cancel(raw call) }")
-        p.line("pub func complete() !grpc.UnaryResponse { call.complete() }")
+        p.line("pub func# finishSend() !void { connection.finishSend(raw call) }")
+        p.line("pub func# cancel() !void { connection.cancel(raw call) }")
+        p.line("pub func# complete() !grpc.UnaryResponse { call.complete() }")
         p.end()
         p.line()
 
@@ -518,7 +518,7 @@ class Generator:
         p.start(f"pub class {wrapper}")
         p.line(f"pub var raw: *{raw};")
         p.line(f"pub func init(raw: *{raw}) : raw(raw) {{}}")
-        p.start(f"pub func recv() core.ResultOptional<{input_type}>")
+        p.start(f"pub func# recv() core.ResultOptional<{input_type}>")
         p.line("var bytes = raw.recvMessage()! ?? { return null; };")
         p.line(f"var codec = {encoder}();")
         p.line(f"var value = protobuf.decode<{input_type}>(bytes.asConstSlice(), raw codec, protobuf.DecodeLimits()) catch {{")
@@ -526,7 +526,7 @@ class Generator:
         p.line("};")
         p.line("some(move(value))")
         p.end()
-        p.start(f"pub func send(output: *const {output_type}) !void")
+        p.start(f"pub func# send(output: *const {output_type}) !void")
         p.line(f"var codec = {decoder}();")
         p.line(f"var bytes = protobuf.encode<{output_type}>(output, raw codec, raw.maxMessageBytes())!;")
         p.line("raw.sendMessage(bytes.asConstSlice())")

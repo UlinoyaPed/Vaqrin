@@ -28,7 +28,7 @@ pub class Header {
 pub class HeaderReader {
     var reader: binary.Reader;
     pub func init(value: []const u8) : reader(binary.Reader(value, binary.Endian.Big)) {}
-    pub func next() core.ResultOptional<Header> {
+    pub func# next() core.ResultOptional<Header> {
         if reader.remaining() == 0 { return null; }
         var label = reader.readU32()!;
         var size = reader.readU32()!;
@@ -43,8 +43,8 @@ pub class HeaderBlock {
     var data: coll.Vec<u8>;
     var cost: usize;
     pub func init() : data(coll.Vec<u8>()), cost(0) {}
-    pub func add(name: str, value: str) !void { addBytes(name, value.asBytes(), false) }
-    pub func addBytes(name: str, value: []const u8, sensitive: bool) !void {
+    pub func# add(name: str, value: str) !void { addBytes(name, value.asBytes(), false) }
+    pub func# addBytes(name: str, value: []const u8, sensitive: bool) !void {
         var key = name.asBytes();
         var limit: usize = 262144 - cost;
         if key.len() == 0 || limit < 32 || key.len() > limit - 32 || value.len() > limit - 32 - key.len() {
@@ -66,5 +66,5 @@ pub class HeaderBlock {
         for byte in value { data.push(byte)!; }
         cost += key.len() + value.len() + 32;
     }
-    pub const func encoded() []const u8 from self { data.borrowSlice() }
+    pub func encoded() []const u8 from self { data.borrowSlice() }
 }

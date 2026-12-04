@@ -71,10 +71,10 @@ pub class QR<T: Copyable + Movable> {
         QR<T>(move(q), move(r))
     }
 
-    pub const func q() !Matrix<T> { orthogonal.clone() }
-    pub const func r() !Matrix<T> { triangular.clone() }
+    pub func q() !Matrix<T> { orthogonal.clone() }
+    pub func r() !Matrix<T> { triangular.clone() }
 
-    pub const func solveLeastSquares(rhs: in Vector<T>) !Vector<T> {
+    pub func solveLeastSquares(rhs: in Vector<T>) !Vector<T> {
         var rows = orthogonal.rows();
         var cols = triangular.cols();
         if rhs.len() != rows { return LinalgError.ShapeMismatch; }

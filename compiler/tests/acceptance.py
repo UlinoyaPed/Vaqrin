@@ -51,13 +51,13 @@ class Acceptance(CompilerCase):
             class Item {
                 pub var number: i32;
                 pub func init(n: i32) : number(n) {}
-                pub const func get() i32 { number }
+                pub func get() i32 { number }
             }
             type Callback = func(i32) i32;
             func identity(n: i32) i32 { n }
             class Boxes {
                 pub func init() {}
-                pub func next() ?^Item {
+                pub func# next() ?^Item {
                     some(new Item(11) catch { panic("allocation failed"); })
                 }
             }
@@ -125,7 +125,7 @@ class Acceptance(CompilerCase):
             class Item {
                 pub var number: i32;
                 pub func init(n: i32) : number(n) {}
-                pub const func get() i32 { number }
+                pub func get() i32 { number }
             }
         """
         self.hosted(setup + """
@@ -243,7 +243,7 @@ class Acceptance(CompilerCase):
             class Counter {
                 pub var value: i32;
                 pub func init() : value(0) {}
-                pub func update(other: mut i32) void { value++; other++; }
+                pub func# update(other: mut i32) void { value++; other++; }
             }
             func main() !void {
                 var n = 1;
@@ -322,7 +322,7 @@ class Acceptance(CompilerCase):
                 func f() void { var x = 1; var counter = Counter(x); }
             """, "writable argument must be marked 'mut'"),
             "missing_method": ("""
-                class Counter { pub func update(x: mut i32) void { x++; } }
+                class Counter { pub func# update(x: mut i32) void { x++; } }
                 func f() void { var counter = Counter(); var x = 1; counter.update(x); }
             """, "writable argument must be marked 'mut'"),
             "missing_generic_callback_argument": ("""
@@ -334,6 +334,7 @@ class Acceptance(CompilerCase):
             """, "writable argument must be marked 'mut'"),
             "standalone": ("func f() void { var x = in 1; }", "expected an expression"),
             "old_reference": ("type Old = ref mut i32;", "write 'ref#' for a writable reference"),
+            "old_const_func": ("class Old { const func read() i32 { 0 } }", "instance methods are read-only by default"),
         }
         for name, (program, message) in cases.items():
             with self.subTest(case=name):
@@ -557,7 +558,7 @@ class Acceptance(CompilerCase):
             class Counter {
                 pub var count: i32;
                 pub func init() : count(1) {}
-                pub const func read() i32 { count }
+                pub func read() i32 { count }
                 pub func# update<T: Copyable>(amount: T) ref# i32 from self {
                     count += amount;
                     ref# count
@@ -593,7 +594,7 @@ class Acceptance(CompilerCase):
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
         source = self.source("receiver_field.vqr", setup.replace(
             "pub func getOther(other: mut i32) ref# i32 { ref# other }",
-            "pub const func getOther(other: mut i32) ref# i32 { ref# count }"))
+            "pub func getOther(other: mut i32) ref# i32 { ref# count }"))
         self.assertIn(b"cannot borrow a read-only object mutably",
                       self.process(VAQC, "check", source, good=False).stderr)
 
@@ -682,7 +683,7 @@ class Acceptance(CompilerCase):
             class Edge {
                 pub var distance: i32;
                 pub func init(distance: i32) : distance(distance) {}
-                pub const func evaluate<F: func(distance: in i32) i32>(weight: in F) i32 {
+                pub func evaluate<F: func(distance: in i32) i32>(weight: in F) i32 {
                     weight(distance)
                 }
             }
@@ -845,7 +846,7 @@ class Acceptance(CompilerCase):
         prelude = '''
             class Record {
                 pub var number: i32;
-                pub const func get() i32 { number }
+                pub func get() i32 { number }
             }
             func read(n: in i32) i32 { n }
             func bump(n: mut i32) void { n++; }
@@ -882,13 +883,13 @@ class Acceptance(CompilerCase):
 
     def test_v020_strict_raw_pointer_access(self):
         prelude = """
-            interface Readable { const func get() i32; }
+            interface Readable { func get() i32; }
             class Item {
                 #implements: Readable
                 pub var number: i32;
                 pub func init(n: i32) : number(n) {}
-                pub const func get() i32 { self.number }
-                pub const func nested() i32 { self.get() }
+                pub func get() i32 { self.number }
+                pub func nested() i32 { self.get() }
             }
         """
         for body, diagnostic in (
@@ -988,14 +989,14 @@ class Acceptance(CompilerCase):
             type BorrowCallback<T> = func(in T) void;
             class Holder<T> {
                 comptime if meta.isCopyable<T>() {
-                    pub func accept(value: T) void {}
+                    pub func# accept(value: T) void {}
                 } else {
-                    pub func accept(value: move T) void {}
+                    pub func# accept(value: move T) void {}
                 }
             }
             class Bounded<T: Copyable> {
-                pub func accept(value: T) void {}
-                pub func callback<U: Copyable>(value: func(U) T) void {}
+                pub func# accept(value: T) void {}
+                pub func# callback<U: Copyable>(value: func(U) T) void {}
             }
             func main() void {}
         """
@@ -1011,13 +1012,13 @@ class Acceptance(CompilerCase):
             "callback": "func invalid<T>(callback: func(T) void) void {}",
             "callback_alias": "type Bad<T> = func(T) void;",
             "field": "class Bad<T> { var callback: func(T) void; }",
-            "method": "class Bad<T> { pub func accept(value: T) void {} }",
-            "method_generic": "class Bad { pub func accept<T>(value: T) void {} }",
-            "interface": "interface Bad<T> { func accept(value: T) void; }",
-            "conditional": "class Bad<T> { comptime if true { pub func accept(value: T) void {} } }",
+            "method": "class Bad<T> { pub func# accept(value: T) void {} }",
+            "method_generic": "class Bad { pub func# accept<T>(value: T) void {} }",
+            "interface": "interface Bad<T> { func# accept(value: T) void; }",
+            "conditional": "class Bad<T> { comptime if true { pub func# accept(value: T) void {} } }",
             "else": ("import (meta)\nclass Bad<T> { comptime if meta.isCopyable<T>() {} "
                      "else { pub func accept(value: T) void {} } }"),
-            "shadowed": "class Bad<T: Copyable> { pub func accept<T>(value: T) void {} }",
+            "shadowed": "class Bad<T: Copyable> { pub func# accept<T>(value: T) void {} }",
         }
         for name, body in cases.items():
             with self.subTest(name=name):
@@ -1070,10 +1071,10 @@ class Acceptance(CompilerCase):
             }
             class Guarded<T, U> {
                 comptime if meta.isCopyable<T>() && meta.isCopyable<U>() {
-                    pub func accept(value: (T, U)) void {}
+                    pub func# accept(value: (T, U)) void {}
                 }
                 comptime if !meta.isCopyable<T>() {} else {
-                    pub func acceptOther(value: Wrapped<T>) void {}
+                    pub func# acceptOther(value: Wrapped<T>) void {}
                 }
             }
             func main() void {}
@@ -1186,7 +1187,7 @@ class Acceptance(CompilerCase):
                 #copy: enable
                 var address: *const T;
                 comptime if meta.isCopyable<T>() {
-                    pub const func copy() Self { Self{address: address} }
+                    pub func copy() Self { Self{address: address} }
                     func deinit() void {}
                 }
             }
@@ -1205,9 +1206,9 @@ class Acceptance(CompilerCase):
             func custom<T: Copyable>(value: SelectedCopy<T>) void {}
             class Known<T: Copyable> {
                 comptime if meta.isCopyable<T>() {
-                    pub func accept(value: T) void {}
+                    pub func# accept(value: T) void {}
                 } else {
-                    pub func unreachable(value: ^T) void {}
+                    pub func# unreachable(value: ^T) void {}
                 }
             }
             func main() void {}
@@ -1289,15 +1290,15 @@ class Acceptance(CompilerCase):
             import (meta)
             pub func reset<T>() void {}
             pub class Worker<Tag> {
-                pub const func reset<U: Copyable>() void {}
-                pub const func use<U: Copyable>(argument: in U) void {}
-                pub const func pair<A: Copyable, B: Copyable>(a: in A, b: in B) void {}
-                pub const func choose<U: Copyable>(argument: in U) void {}
-                pub const func choose<U>(argument: *const U) void {}
+                pub func reset<U: Copyable>() void {}
+                pub func use<U: Copyable>(argument: in U) void {}
+                pub func pair<A: Copyable, B: Copyable>(a: in A, b: in B) void {}
+                pub func choose<U: Copyable>(argument: in U) void {}
+                pub func choose<U>(argument: *const U) void {}
                 comptime if meta.isCopyable<Tag>() {
-                    pub const func conditional<U: Copyable>(argument: in U) void {}
+                    pub func conditional<U: Copyable>(argument: in U) void {}
                 } else {
-                    pub const func conditional<U>(argument: in U) void {}
+                    pub func conditional<U>(argument: in U) void {}
                 }
             }
         """)
@@ -1398,13 +1399,13 @@ class Acceptance(CompilerCase):
             """,
             "promoted_method": """
                 class Inner {
-                    pub const func use<T: Movable>(value: T) void {}
+                    pub func use<T: Movable>(value: T) void {}
                 }
                 class Outer { pub embed Inner; pub func init() : Inner(Inner()) {} }
                 func caller() !void { var x = Outer(); x.use<^i32>(new i32(1)!); }
             """,
             "dynamic": """
-                interface Receiver { const func use<T: Movable>(value: T) void; }
+                interface Receiver { func use<T: Movable>(value: T) void; }
                 func caller(receiver: in Receiver) !void { receiver.use<^i32>(new i32(1)!); }
             """,
             "deferred": """
@@ -1435,10 +1436,10 @@ class Acceptance(CompilerCase):
             func read(owner: in ^i32) i32 { *owner }
             func edit(owner: mut ^i32, value: i32) void { *owner = value; }
             func take(owner: move ^i32) i32 { owner.intoInner() }
-            interface Dispatcher { const func apply<T: Copyable>(value: T) T; }
+            interface Dispatcher { func apply<T: Copyable>(value: T) T; }
             class Dispatch {
                 #implements: Dispatcher
-                pub const func apply<U: Copyable>(value: U) U { value }
+                pub func apply<U: Copyable>(value: U) U { value }
             }
             func dynamic(dispatch: *const Dispatcher) i32 { dispatch.apply(2) }
             func main() !i32 {
@@ -1616,7 +1617,7 @@ class Acceptance(CompilerCase):
             class Probe {
                 var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func report() void { record(id); }
+                pub func report() void { record(id); }
                 func deinit() void { record(id + 100); }
             }
             error Stop { Failure }
@@ -1701,8 +1702,8 @@ class Acceptance(CompilerCase):
         prefix = """
             class Probe {
                 pub func init() {}
-                pub const func report() void {}
-                pub const func withArg(value: i32) void {}
+                pub func report() void {}
+                pub func withArg(value: i32) void {}
                 func deinit() void {}
             }
             func record(x: i32) void {}
@@ -1742,8 +1743,8 @@ class Acceptance(CompilerCase):
         prelude = '''
             class Probe {
                 pub var number: i32;
-                pub const func report() void { record(number); }
-                pub const func later() void { defer { record(self.number); } }
+                pub func report() void { record(number); }
+                pub func later() void { defer { record(self.number); } }
             }
             func record(n: i32) void { io.println(n) catch {}; }
         '''
@@ -1762,8 +1763,8 @@ class Acceptance(CompilerCase):
                 self.assertIn(diagnostic, self.process(VAQC, "check", source, good=False).stderr)
         alias = self.source("defer-receiver-alias.vqr", "import (io)\n" + prelude + '''
             class Holder {
-                pub const func report() void {}
-                pub const func delayed() void {
+                pub func report() void {}
+                pub func delayed() void {
                     var pointer = self;
                     unsafe { defer pointer.report(); }
                 }
@@ -1802,7 +1803,7 @@ class Acceptance(CompilerCase):
             class Receiver {
                 var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func reportLater() void {
+                pub func reportLater() void {
                     defer { record(id); }
                     record(61);
                 }
@@ -2087,7 +2088,7 @@ class Acceptance(CompilerCase):
             "readonly_callable": ("type MaybeAlias = ?ref# i32; "
                                   "type F = func(value: in i32) !MaybeAlias from value; "
                                   "func f(fn: F) void {}", "requires a mutable source"),
-            "readonly_self": ("class C { pub var n: i32; pub const func f() ?ref# i32 from self { null } } "
+            "readonly_self": ("class C { pub var n: i32; pub func f() ?ref# i32 from self { null } } "
                               "func g(c: in C) void { c.f(); }", "requires a mutable source"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -2172,14 +2173,14 @@ class Acceptance(CompilerCase):
                 order++;
                 expected
             }
-            interface Reader { const func readMore(extra: i32) i32; }
+            interface Reader { func readMore(extra: i32) i32; }
             class Counter {
                 #implements: Reader
                 pub var value: i32;
                 pub func init() : value(4) {}
-                pub const func read() i32 { value }
-                pub const func readMore(extra: i32) i32 { value + extra }
-                pub func add(a: i32, b: i32) i32 { value += a + b; value }
+                pub func read() i32 { value }
+                pub func readMore(extra: i32) i32 { value + extra }
+                pub func# add(a: i32, b: i32) i32 { value += a + b; value }
             }
             func selectCounter(counter: mut Counter) ref# Counter from counter {
                 step(0);
@@ -2210,8 +2211,8 @@ class Acceptance(CompilerCase):
             class Item {
                 pub var tag: i32;
                 pub func init(n: i32) : tag(n) {}
-                pub const func read(extra: i32) i32 { tag + extra }
-                pub func write(extra: in i32) i32 { tag += extra; tag }
+                pub func read(extra: i32) i32 { tag + extra }
+                pub func# write(extra: in i32) i32 { tag += extra; tag }
             }
             func consume(value: move ^Item) i32 {
                 var owned = value.intoInner();
@@ -2240,8 +2241,8 @@ class Acceptance(CompilerCase):
             class Label {
                 var contents: string;
                 pub func init(value: string) : contents(move(value)) {}
-                pub const func text() str from self { contents }
-                pub const func bytes() []const u8 from self { contents.asBytes() }
+                pub func text() str from self { contents }
+                pub func bytes() []const u8 from self { contents.asBytes() }
             }
             func main() !void {
                 var message: string = "label";
@@ -2342,11 +2343,11 @@ class Acceptance(CompilerCase):
             class Owner {
                 var data: [2]i32;
                 pub func init() : data([2]i32{2, 3}) {}
-                pub const func view() []const i32 from self { self.data[:] }
-                pub const func explicitView() []const i32 from self { self.view() }
-                pub const func implicitView() []const i32 from self { view() }
-                pub const func first() ref i32 from self { ref self.data[0] }
-                pub func setFirst(value: i32) void { self.data[0] = value; }
+                pub func view() []const i32 from self { self.data[:] }
+                pub func explicitView() []const i32 from self { self.view() }
+                pub func implicitView() []const i32 from self { view() }
+                pub func first() ref i32 from self { ref self.data[0] }
+                pub func# setFirst(value: i32) void { self.data[0] = value; }
             }
         """
         for level in ("-O0", "-O2"):
@@ -3459,7 +3460,7 @@ class Acceptance(CompilerCase):
                 var number: i32;
                 pub func init(n: i32) : number(n) {}
                 pub func init() : self(10) {}
-                pub const func get() i32 { number }
+                pub func get() i32 { number }
                 pub func deinit() void { io.println(number) catch {}; }
             }
             enum Pair { None, Both(Probe, Probe) }
@@ -3573,7 +3574,7 @@ class Acceptance(CompilerCase):
                 #copy: enable
                 pub var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(50) catch {};
                     Counted(id)
                 }
@@ -3698,7 +3699,7 @@ class Acceptance(CompilerCase):
             class Probe {
                 var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func get() i32 { id }
+                pub func get() i32 { id }
                 pub func deinit() void { io.println(id + 100) catch {}; }
             }
             func main() !void {
@@ -4424,7 +4425,7 @@ func main() !void {
             class Explicit {
                 var id: i32;
                 pub func init(a, b: i32) : id(a * 10 + b) {}
-                pub const func value() i32 { id }
+                pub func value() i32 { id }
             }
             func next(counter: mut i32) i32 { counter++; counter }
             func construct(marker: in Marker) i32 {
@@ -4601,7 +4602,7 @@ func main() !void {
             enum Event { Link(*i32), Num(i32) }
             func inc(x: mut i32) void { x++; }
             func pair(x: i32, p: *i32) (i32, *i32) { return (x, p); }
-            class C { pub var n: i32; pub const func value() !i32 { n } }
+            class C { pub var n: i32; pub func value() !i32 { n } }
             func abort() never { panic("stop") }
             func liveValue(okay: bool) i32 { if okay { 7 } else { abort() } }
             func main() !void {
@@ -5387,14 +5388,14 @@ func main() !void {
             }
             func read(value: in Large) i32 { value.values[3] }
             interface Reader {
-                const func get() ref i32 from self;
-                const func read(value: in Large) i32;
+                func get() ref i32 from self;
+                func read(value: in Large) i32;
             }
             class Impl {
                 #implements: Reader
-                pub const func get() ref i32 from self { var result: ref i32 = id; result }
+                pub func get() ref i32 from self { var result: ref i32 = id; result }
                 pub var id: i32;
-                pub const func read(value: in Large) i32 { value.values[2] }
+                pub func read(value: in Large) i32 { value.values[2] }
             }
             func second(first, second: in i32) ref i32 from second { second }
             func main() !void {
@@ -5414,7 +5415,7 @@ func main() !void {
             class Items {
                 var sent: bool;
                 pub func init() : sent(false) {}
-                pub func next() ?^i32 {
+                pub func# next() ?^i32 {
                     if sent { return null; }
                     sent = true;
                     return some(new i32(41) catch panic("allocation failed"));
@@ -5539,7 +5540,7 @@ func main() !void {
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(100 + id) catch {};
                     Counted{id: id}
                 }
@@ -5817,7 +5818,7 @@ func main() !void {
                 var number: i32;
                 pub func init(drops: *i32, value: i32) : drops(drops), number(value) {}
                 pub func deinit() void { unsafe { (*drops)++; } }
-                pub const func value() i32 { number }
+                pub func value() i32 { number }
             }
         """
         valid = self.source("owned/main.vqr", cases + """
@@ -6394,12 +6395,12 @@ func main() !void {
             class Sized<T: Copyable, comptime N: usize> {
                 pub var data: Buffer<T, N>;
                 pub func init(data: Buffer<T, N>) : data(move(data)) {}
-                pub const func len() usize { N }
-                pub const func tail() [1]T { [1]T{data[N - 1]} }
+                pub func len() usize { N }
+                pub func tail() [1]T { [1]T{data[N - 1]} }
                 comptime if N == 3 {
-                    pub const func marker() i32 { 3 }
+                    pub func marker() i32 { 3 }
                 } else {
-                    pub const func marker() i32 { 1 }
+                    pub func marker() i32 { 1 }
                     pub var different: MissingType = invalid;
                 }
             }
@@ -6513,7 +6514,7 @@ func main() !void {
             class Probe {
                 var number: i32;
                 pub func init(number: i32) : number(number) {}
-                pub const func id() i32 { number }
+                pub func id() i32 { number }
                 pub func deinit() void { io.println(number) catch {}; }
             }
             func even(n: *const i32) bool { *n % 2 == 0 }
@@ -6636,7 +6637,7 @@ func main() !void {
             package types
             pub func identity<T: Copyable>(value: T) T { value }
             pub class Passthrough {
-                pub const func call<T: Copyable>(value: T) T { value }
+                pub func call<T: Copyable>(value: T) T { value }
             }
         """)
         self.hosted(r"""
@@ -6655,20 +6656,20 @@ func main() !void {
     def test_generic_interface_methods(self):
         self.hosted(r"""
             interface Transformer<C: Copyable> {
-                const func apply<T: Movable + Copyable>(value: T, fallback: C) T;
-                const func block<comptime N: usize>(value: [N]u8) [N]u8;
-                const func number() i32;
+                func apply<T: Movable + Copyable>(value: T, fallback: C) T;
+                func block<comptime N: usize>(value: [N]u8) [N]u8;
+                func number() i32;
             }
             class Identity {
                 #implements: Transformer<i32>
-                pub const func apply<U: Copyable + Movable>(value: U, unused: i32) U { value }
-                pub const func block<comptime Count: usize>(value: [Count]u8) [Count]u8 { value }
-                pub const func number() i32 { 1 }
+                pub func apply<U: Copyable + Movable>(value: U, unused: i32) U { value }
+                pub func block<comptime Count: usize>(value: [Count]u8) [Count]u8 { value }
+                pub func number() i32 { 1 }
             }
             class Forward {
                 #implements: Transformer<i32>
                 pub embed inner: Identity;
-                pub const func number() i32 { 2 }
+                pub func number() i32 { 2 }
             }
             func use(value: *const Transformer<i32>) !void {
                 io.println(value.apply<i16>(13, 0))!;
@@ -6685,10 +6686,10 @@ func main() !void {
             }
         """, "13\ntrue\n5\n1\n13\ntrue\n5\n2\n")
         invalid = self.source("bad-generic-interface.vqr", """
-            interface Transform { const func apply<T: Copyable>(x: T) T; }
+            interface Transform { func apply<T: Copyable>(x: T) T; }
             class Bad {
                 #implements: Transform
-                pub const func apply<U: Copyable + Movable>(x: U) U { x }
+                pub func apply<U: Copyable + Movable>(x: U) U { x }
             }
         """)
         failure = self.process(VAQC, "check", invalid, good=False)
@@ -6697,11 +6698,11 @@ func main() !void {
     def test_generic_interface_preserves_nested_function_move_modes(self):
         source = """
             interface Runner {
-                const func run<T: Copyable>(callback: func(move ^i32, T) i32, value: T) i32;
+                func run<T: Copyable>(callback: func(move ^i32, T) i32, value: T) i32;
             }
             class Implementation {
                 #implements: Runner
-                pub const func run<U: Copyable>(callback: func(MODE ^i32, U) i32, value: U) i32 { 0 }
+                pub func run<U: Copyable>(callback: func(MODE ^i32, U) i32, value: U) i32 { 0 }
             }
             func main() void { var implementation = Implementation(); }
         """
@@ -6714,23 +6715,23 @@ func main() !void {
     def test_interfaces_and_embedded_receivers(self):
         self.hosted("""
             import (meta)
-            interface Readable<T> { const func read() T; }
-            interface Writable { func write(value: i32) void; }
-            interface Comparable { const func same(other: *const Self) bool; }
+            interface Readable<T> { func read() T; }
+            interface Writable { func# write(value: i32) void; }
+            interface Comparable { func same(other: *const Self) bool; }
             class Cell {
                 #implements: Readable<i32>, Writable, Comparable
                 var number: i32;
                 pub func init(number: i32) : number(number) {}
-                pub const func read() i32 { number }
-                pub func write(value: i32) void { number = value; }
-                pub const func same(other: *const Self) bool { number == other.number }
+                pub func read() i32 { number }
+                pub func# write(value: i32) void { number = value; }
+                pub func same(other: *const Self) bool { number == other.number }
             }
             class Wrapper {
                 #implements: Readable<i32>, Writable
                 pub embed cell: Cell;
                 pub func init(n: i32) : cell(Cell(n)) {}
-                pub const func read() i32 { cell.read() + 1 }
-                pub func write(flag: bool) void { cell.write(if flag { 1 } else { 0 }); }
+                pub func read() i32 { cell.read() + 1 }
+                pub func# write(flag: bool) void { cell.write(if flag { 1 } else { 0 }); }
             }
             class Outer {
                 #implements: Readable<i32>
@@ -6740,7 +6741,7 @@ func main() !void {
             class Private {
                 embed cell: Cell;
                 pub func init(n: i32) : cell(Cell(n)) {}
-                pub const func inside() i32 { read() }
+                pub func inside() i32 { read() }
             }
             func statically<T: Readable<i32> + Copyable>(target: *const T) i32 { target.read() }
             func dynamically(target: *const Readable<i32>) i32 {
@@ -6772,21 +6773,21 @@ func main() !void {
             }
         """, "12\n12\n44\n1\n89\n32\n32\n9\ntrue\ntrue\nfalse\n")
         cases = (
-            ("interface Read { func read() i32; } class Missing { #implements: Read\n }",
+            ("interface Read { func# read() i32; } class Missing { #implements: Read\n }",
              "public implementation"),
-            ("interface Read { const func read() i32; } class Cell { #implements: Read\n "
+            ("interface Read { func read() i32; } class Cell { #implements: Read\n "
              "pub func read() i32 { 1 } }", "public implementation"),
             ("class Base { pub func value() i32 { 1 } } class Bad { pub embed base: Base; "
              "pub func value() bool { true } }", "conflicts with an embedded method"),
             ("class Base { pub func value() i32 { 1 } } class Bad { pub embed first: Base; "
              "pub embed second: Base; } func f(x: *Bad) i32 { x.value() }", "ambiguous overload"),
-            ("class Base { pub func value() i32 { 1 } } class Bad { embed privateBase: Base; } "
+            ("class Base { pub func# value() i32 { 1 } } class Bad { embed privateBase: Base; } "
              "func f(x: *Bad) i32 { x.value() }", "no accessible overload"),
-            ("interface Change { func go() void; } func f(x: *const Change) void { x.go(); }",
+            ("interface Change { func# go() void; } func f(x: *const Change) void { x.go(); }",
              "no accessible overload"),
-            ("interface Compare { const func eq(other: *const Self) bool; } "
+            ("interface Compare { func eq(other: *const Self) bool; } "
              "func f(a, b: *const Compare) bool { a.eq(b) }", "concrete interface"),
-            ("interface Change { func go() void; } func f(x: Change) void {}", "no by-value"),
+            ("interface Change { func# go() void; } func f(x: Change) void {}", "no by-value"),
         )
         for program, error in cases:
             with self.subTest(source=program):
@@ -6873,11 +6874,11 @@ func main() !void {
                 pub var releases: i32;
                 pub var refuse: bool;
                 pub func init() : defaultAllocator(mem.GlobalAllocator()), releases(0), refuse(false) {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if refuse { return Trouble.Refused; }
                     defaultAllocator.alloc(layout)
                 }
-                pub unsafe func free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void {
                     releases++;
                     unsafe { defaultAllocator.free(ptr, layout); }
                 }
@@ -6887,7 +6888,7 @@ func main() !void {
                 pub func init(value: i32) !void : number(value) {
                     if value < 0 { return Trouble.Constructor; }
                 }
-                pub const func get() i32 { number }
+                pub func get() i32 { number }
                 pub func deinit() void { io.println(number) catch {}; }
             }
             func check(ref: mem.AllocatorRef) !i32 {
@@ -7053,7 +7054,7 @@ func main() !void {
                 #implements: io.Reader
                 var remaining: usize;
                 pub func init() : remaining(2) {}
-                pub func read(dst: []u8) !usize {
+                pub func# read(dst: []u8) !usize {
                     if dst.len() == 0 { return 0; }
                     if remaining == 0 { return io.IoError.WouldBlock; }
                     dst[0] = 55;
@@ -7065,13 +7066,13 @@ func main() !void {
                 #implements: io.Writer
                 var remaining: usize;
                 pub func init() : remaining(3) {}
-                pub func write(src: []const u8) !usize {
+                pub func# write(src: []const u8) !usize {
                     if src.len() == 0 { return 0; }
                     if remaining == 0 { return io.IoError.Interrupted; }
                     remaining--;
                     1
                 }
-                pub func flush() !void {}
+                pub func# flush() !void {}
             }
             func main() !void {
                 var source = [_]u8{2, 4, 6, 9};
@@ -7813,7 +7814,7 @@ func main() !void {
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(100 + id) catch {};
                     Counted{id: id}
                 }
@@ -8023,7 +8024,7 @@ func main() !void {
             class Counted {
                 #copy: enable
                 pub var id: c_int;
-                pub const func copy() Self {
+                pub func copy() Self {
                     unsafe { copied(); }
                     Counted{id: id}
                 }
@@ -8262,7 +8263,7 @@ func main() !void {
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(100 + id) catch {};
                     Counted{id: id}
                 }
@@ -8894,7 +8895,7 @@ func main() !void {
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(100 + id) catch {};
                     Counted{id: id}
                 }

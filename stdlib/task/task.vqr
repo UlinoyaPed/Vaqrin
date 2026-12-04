@@ -43,7 +43,7 @@ class Job<T: Movable + Sendable, F: Movable + Sendable> {
     pub func init(pending: mut ?F, completion: *Completion<T>)
         : callback(opt.take<F>(mut pending)), completion(completion) {}
 
-    pub func run() void {
+    pub func# run() void {
         var own = unsafe { Box<Job<T, F>>.fromRaw(self) };
         var ready = opt.take<F>(mut callback);
         var input = (move ready).unwrap();
@@ -66,17 +66,17 @@ pub class Task<T: Movable + Sendable> {
     var handle: *u8;
     var completion: *Completion<T>;
     pub func init(handle: *u8, completion: *Completion<T>) : handle(handle), completion(completion) {}
-    pub const func id() TaskId { TaskId(__vqr_pointer_address(handle)) }
-    pub const func isFinished() bool { unsafe { __vqr_rt_task_finished(handle) } != 0 }
-    pub const func cancel() void { unsafe { __vqr_rt_task_cancel(handle); } }
+    pub func id() TaskId { TaskId(__vqr_pointer_address(handle)) }
+    pub func isFinished() bool { unsafe { __vqr_rt_task_finished(handle) } != 0 }
+    pub func cancel() void { unsafe { __vqr_rt_task_cancel(handle); } }
 
-    pub func join() !T {
+    pub func# join() !T {
         var status = unsafe { __vqr_rt_task_join(handle, 1) };
         if status != 0 { return joinError(status); }
         takeResult()
     }
 
-    pub func tryJoin() core.ResultOptional<T> {
+    pub func# tryJoin() core.ResultOptional<T> {
         var status = unsafe { __vqr_rt_task_join(handle, 0) };
         if status == 1 { return null; }
         if status != 0 { return joinError(status); }
@@ -85,7 +85,7 @@ pub class Task<T: Movable + Sendable> {
     }
 
     pub func deinit() void { unsafe { __vqr_rt_task_release(handle); } }
-    func takeResult() !T {
+    func# takeResult() !T {
         // join/tryJoin completed the task; its writer can no longer access the slot.
         var outcome = unsafe { opt.takeRaw<!T>(raw (*completion).value) };
         (move outcome).unwrap()
@@ -111,19 +111,19 @@ pub class TaskGroup {
 
     // Copy only at the public boundary. The scheduler always owns the
     // callback it receives, regardless of how the caller acquired it.
-    pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Task<T> {
+    pub func# spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Task<T> {
         var pending: ?F = some(move(callback));
         submit<T, F>(mut pending)
     }
 
-    pub func spawnOwned<T: Movable + Sendable, F: Movable + Sendable>(callback: move F) !Task<T> {
+    pub func# spawnOwned<T: Movable + Sendable, F: Movable + Sendable>(callback: move F) !Task<T> {
         var pending: ?F = some(move(callback));
         submit<T, F>(mut pending)
     }
 
     // The checked borrow exists only during submission, never in Job.
     // Before Job takes the callback, pending owns it on all error paths.
-    func submit<T: Movable + Sendable, F: Movable + Sendable>(pending: mut ?F) !Task<T> {
+    func# submit<T: Movable + Sendable, F: Movable + Sendable>(pending: mut ?F) !Task<T> {
         var scheduler = ensure()!;
         var stored = (new Completion<T>())!;
         var work = (new Job<T, F>(mut pending, stored.asPtr()))!;
@@ -140,7 +140,7 @@ pub class TaskGroup {
         }
     }
 
-    pub func cancel() void {
+    pub func# cancel() void {
         cancelled = true;
         switch runtime {
             some(group) => unsafe { __vqr_rt_group_cancel(group); },
@@ -148,8 +148,8 @@ pub class TaskGroup {
         }
     }
 
-    pub const func isCancelled() bool { cancelled }
-    pub const func activeCount() usize {
+    pub func isCancelled() bool { cancelled }
+    pub func activeCount() usize {
         switch runtime {
             some(group) => unsafe { __vqr_rt_group_active(group) },
             null => 0,
@@ -157,7 +157,7 @@ pub class TaskGroup {
     }
 
     // The group owns this descriptor. Do not close it or read it directly.
-    pub func completionDescriptor() !i32 {
+    pub func# completionDescriptor() !i32 {
         var group = ensure()!;
         var reason: i32 = 0;
         var descriptor = unsafe { __vqr_rt_group_completion_fd(group, raw reason) };
@@ -166,7 +166,7 @@ pub class TaskGroup {
     }
 
     // Clear before scanning completed handles to avoid losing a wakeup.
-    pub func clearCompletionSignal() !void {
+    pub func# clearCompletionSignal() !void {
         if closed { return TaskError.GroupClosed; }
         if runtime != null {
             var reason = unsafe { __vqr_rt_group_clear_completion(runtime.unwrap()) };
@@ -174,7 +174,7 @@ pub class TaskGroup {
         }
     }
 
-    pub func joinAll() !void {
+    pub func# joinAll() !void {
         if closed { return TaskError.GroupClosed; }
         switch runtime {
             some(group) => {
@@ -185,7 +185,7 @@ pub class TaskGroup {
         }
     }
 
-    pub func close() !void {
+    pub func# close() !void {
         switch runtime {
             some(group) => {
                 var status = unsafe { __vqr_rt_group_close(group) };
@@ -199,7 +199,7 @@ pub class TaskGroup {
     }
 
     pub func deinit() void { close() catch { panic("a task cannot close its own group"); }; }
-    func ensure() !*u8 {
+    func# ensure() !*u8 {
         if closed { return TaskError.GroupClosed; }
         if cancelled { return TaskError.Cancelled; }
         switch runtime {

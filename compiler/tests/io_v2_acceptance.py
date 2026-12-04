@@ -98,7 +98,7 @@ class IoV2Acceptance(CompilerCase):
                 #implements: io.Writer
                 pub var sink: io.MemoryWriter;
                 pub var calls: i32;
-                pub func write(src: []const u8) !usize {
+                pub func# write(src: []const u8) !usize {
                     calls++;
                     switch calls {
                         1 => sink.write(src[0..2]),
@@ -106,13 +106,13 @@ class IoV2Acceptance(CompilerCase):
                         _ => sink.write(src),
                     }
                 }
-                pub func flush() !void {}
+                pub func# flush() !void {}
             }
             class SplitReader {
                 #implements: io.Reader
                 pub var source: io.MemoryReader;
                 pub var calls: i32;
-                pub func read(dst: []u8) !usize {
+                pub func# read(dst: []u8) !usize {
                     calls++;
                     switch calls {
                         1 => source.read(dst[0..2]),
@@ -194,7 +194,7 @@ class IoV2Acceptance(CompilerCase):
                 #implements: io.Writer
                 pub var sink: io.MemoryWriter;
                 pub var calls: i32;
-                pub func write(src: []const u8) !usize {
+                pub func# write(src: []const u8) !usize {
                     calls++;
                     switch calls {
                         1 => sink.write(src[0..2]),
@@ -206,14 +206,14 @@ class IoV2Acceptance(CompilerCase):
                         _ => sink.write(src),
                     }
                 }
-                pub func flush() !void {}
+                pub func# flush() !void {}
             }
 
             class FaultyReader {
                 #implements: io.Reader
                 pub var source: io.MemoryReader;
                 pub var calls: i32;
-                pub func read(dst: []u8) !usize {
+                pub func# read(dst: []u8) !usize {
                     calls++;
                     if calls == 1 { return source.read(dst[0..2]); }
                     if calls == 2 { return io.IoError.Cancelled; }
@@ -316,13 +316,13 @@ class IoV2Acceptance(CompilerCase):
                 #implements: io.Writer
                 pub var output: io.MemoryWriter;
                 pub var attempts: i32;
-                pub func write(data: []const u8) !usize {
+                pub func# write(data: []const u8) !usize {
                     attempts++;
                     if attempts == 1 { return output.write(data[0..2]); }
                     if attempts == 2 { return io.IoError.Cancelled; }
                     output.write(data)
                 }
-                pub func flush() !void {}
+                pub func# flush() !void {}
             }
 
             func main() !void {
@@ -348,13 +348,13 @@ class IoV2Acceptance(CompilerCase):
                 pub var memory: io.MemoryWriter;
                 pub var writes: i32;
                 pub var flushes: i32;
-                pub func write(src: []const u8) !usize {
+                pub func# write(src: []const u8) !usize {
                     writes++;
                     if writes == 1 { return memory.write(src[0..2]); }
                     if writes == 2 { return io.IoError.WouldBlock; }
                     memory.write(src)
                 }
-                pub func flush() !void {
+                pub func# flush() !void {
                     flushes++;
                     if flushes == 1 { return io.IoError.WriteFailed; }
                 }
@@ -690,7 +690,7 @@ class IoV2Acceptance(CompilerCase):
                     pub var count: usize;
                     pub var links: usize;
                     pub var lowest: usize;
-                    pub func visit(entry: fs.DirectoryEntry, depth: usize) !void {
+                    pub func# visit(entry: fs.DirectoryEntry, depth: usize) !void {
                         count++;
                         if entry.fileType() == fs.FileType.Symlink { links++; }
                         if depth > lowest { lowest = depth; }

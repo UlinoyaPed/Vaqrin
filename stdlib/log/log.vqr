@@ -88,27 +88,27 @@ pub class Attr {
     pub static func group(name: str, values: []const Attr) !Self {
         Attr(name, AttrKind.Group, "", 0, false, null, values)!
     }
-    pub const func key() str { keyValue }
-    pub const func kind() AttrKind { kindValue }
-    pub const func asString() ?str {
+    pub func key() str { keyValue }
+    pub func kind() AttrKind { kindValue }
+    pub func asString() ?str {
         if kindValue == AttrKind.String { some(stringValue) } else { null }
     }
-    pub const func asInt() ?i64 {
+    pub func asInt() ?i64 {
         if kindValue == AttrKind.Int { some(intValue) } else { null }
     }
-    pub const func asBool() ?bool {
+    pub func asBool() ?bool {
         if kindValue == AttrKind.Bool { some(boolValue) } else { null }
     }
-    pub const func asError() ?ErrorId {
+    pub func asError() ?ErrorId {
         if kindValue == AttrKind.Error { errorValue } else { null }
     }
-    pub const func asGroup() []const Attr { children.asConstSlice() }
-    pub const func clone() !Self {
+    pub func asGroup() []const Attr { children.asConstSlice() }
+    pub func clone() !Self {
         Attr(keyValue, kindValue, stringValue, intValue, boolValue, errorValue,
             children.asConstSlice())!
     }
 
-    pub const func writeText(writer: *io.Writer, prefix: str) !void {
+    pub func writeText(writer: *io.Writer, prefix: str) !void {
         var builder = text.StringBuilder();
         if prefix.byteLen() != 0 {
             builder.append(prefix)!;
@@ -132,7 +132,7 @@ pub class Attr {
         }
     }
 
-    pub const func format() !string {
+    pub func format() !string {
         var writer = io.MemoryWriter();
         writeText(raw writer, "")!;
         var bytes = io.MemoryWriter.intoBytes(move(writer));
@@ -153,18 +153,18 @@ pub class Record {
           attrsValue(coll.Vec<Attr>()) {
         for index in usize(0)..attrs.len() { attrsValue.push(attrs[index].clone()!)!; }
     }
-    pub const func level() Level { levelValue }
-    pub const func timestamp() ?time.Instant { timestampValue }
-    pub const func message() str { messageValue }
-    pub const func attrs() []const Attr { attrsValue.asConstSlice() }
+    pub func level() Level { levelValue }
+    pub func timestamp() ?time.Instant { timestampValue }
+    pub func message() str { messageValue }
+    pub func attrs() []const Attr { attrsValue.asConstSlice() }
     pub static func fromOwned(level: Level, message: str, attrs: move coll.Vec<Attr>) !Self {
         var empty = [0]Attr{};
         var record = Record(level, message, empty[:])!;
         record.attrsValue = move(attrs);
         move(record)
     }
-    pub func setTimestamp(value: ?time.Instant) void { timestampValue = move(value); }
-    pub const func clone() !Self {
+    pub func# setTimestamp(value: ?time.Instant) void { timestampValue = move(value); }
+    pub func clone() !Self {
         var result = Record(levelValue, messageValue, attrsValue.asConstSlice())!;
         result.timestampValue = timestampValue;
         move(result)
@@ -172,9 +172,9 @@ pub class Record {
 }
 
 pub interface Handler {
-    const func enabled(level: Level) bool;
-    func handle(record: *const Record) !void;
-    func flush() !void;
+    func enabled(level: Level) bool;
+    func# handle(record: *const Record) !void;
+    func# flush() !void;
 }
 
 func emitRecord(handler: *Handler, level: Level, message: str,
@@ -206,12 +206,12 @@ pub class Logger {
         var empty = [0]Attr{};
         Logger(handler, Level.Trace, empty[:], "", null)!
     }
-    pub const func enabled(level: Level) bool {
+    pub func enabled(level: Level) bool {
         levelRank(level) >= levelRank(minimum) && target.enabled(level)
     }
-    pub func setLevel(level: Level) void { minimum = level; }
-    pub func setClock(value: ?*time.Clock) void { clock = value; }
-    pub func log(level: Level, message: str, attrs: []const Attr) !void {
+    pub func# setLevel(level: Level) void { minimum = level; }
+    pub func# setClock(value: ?*time.Clock) void { clock = value; }
+    pub func# log(level: Level, message: str, attrs: []const Attr) !void {
         if !enabled(level) { return; }
         if attrs.len() > ~usize(0) - fixed.len() { return LogError.Overflow; }
         var all = coll.Vec<Attr>.withCapacity(fixed.len() + attrs.len())!;
@@ -226,14 +226,14 @@ pub class Logger {
             emitRecord(target, level, message, move(output), clock)
         }
     }
-    pub func with(attrs: []const Attr) !Self {
+    pub func# with(attrs: []const Attr) !Self {
         if attrs.len() > ~usize(0) - fixed.len() { return LogError.Overflow; }
         var all = coll.Vec<Attr>.withCapacity(fixed.len() + attrs.len())!;
         for index in usize(0)..fixed.len() { all.push(fixed[index].clone()!)!; }
         for index in usize(0)..attrs.len() { all.push(attrs[index].clone()!)!; }
         Logger(target, minimum, all.asConstSlice(), groupValue, clock)!
     }
-    pub func withGroup(name: str) !Self {
+    pub func# withGroup(name: str) !Self {
         var builder = text.StringBuilder();
         if groupValue.byteLen() != 0 {
             builder.append(groupValue)!;
@@ -243,7 +243,7 @@ pub class Logger {
         var group = builder.build()!;
         Logger(target, minimum, fixed.asConstSlice(), group, clock)!
     }
-    pub func flush() !void { target.flush() }
+    pub func# flush() !void { target.flush() }
 }
 
 func writeHexByte(writer: *io.Writer, value: u8) !void {
@@ -282,8 +282,8 @@ pub class TextHandler {
     var writer: *io.Writer;
     func init(writer: *io.Writer) : writer(writer) {}
     pub static func new(writer: *io.Writer) Self { TextHandler(writer) }
-    pub const func enabled(level: Level) bool { true }
-    pub func handle(record: *const Record) !void {
+    pub func enabled(level: Level) bool { true }
+    pub func# handle(record: *const Record) !void {
         io.writeString(writer, levelText(record.level()))!;
         io.writeString(writer, " ")!;
         writeQuoted(writer, record.message())!;
@@ -291,19 +291,19 @@ pub class TextHandler {
         for index in usize(0)..attributes.len() { attributes[index].writeText(writer, "")!; }
         io.writeString(writer, "\n")
     }
-    pub func flush() !void { writer.flush() }
+    pub func# flush() !void { writer.flush() }
 }
 
 pub class BufferHandler {
     #implements: Handler
     var stored: coll.Vec<Record>;
     pub func init() : stored(coll.Vec<Record>()) {}
-    pub const func enabled(level: Level) bool { true }
-    pub func handle(record: *const Record) !void { stored.push(record.clone()!) }
-    pub func flush() !void {}
-    pub const func len() usize { stored.len() }
-    pub const func records() []const Record { stored.asConstSlice() }
-    pub func clear() void { stored.clear(); }
+    pub func enabled(level: Level) bool { true }
+    pub func# handle(record: *const Record) !void { stored.push(record.clone()!) }
+    pub func# flush() !void {}
+    pub func len() usize { stored.len() }
+    pub func records() []const Record { stored.asConstSlice() }
+    pub func# clear() void { stored.clear(); }
 }
 
 pub class MultiHandler {
@@ -311,16 +311,16 @@ pub class MultiHandler {
     var handlers: []const *Handler;
     func init(handlers: []const *Handler) : handlers(handlers) {}
     pub static func new(handlers: []const *Handler) Self { MultiHandler(handlers) }
-    pub const func enabled(level: Level) bool {
+    pub func enabled(level: Level) bool {
         for handler in handlers { if handler.enabled(level) { return true; } }
         false
     }
-    pub func handle(record: *const Record) !void {
+    pub func# handle(record: *const Record) !void {
         for handler in handlers {
             if handler.enabled(record.level()) { handler.handle(record)!; }
         }
     }
-    pub func flush() !void { for handler in handlers { handler.flush()!; } }
+    pub func# flush() !void { for handler in handlers { handler.flush()!; } }
 }
 
 func formatU64(value: u64) !string {

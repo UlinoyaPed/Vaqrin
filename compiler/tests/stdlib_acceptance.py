@@ -318,7 +318,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var count: i32;
                 var fail: bool;
                 pub func init(fail: bool) : count(1), fail(fail) {}
-                pub func next() core.ResultOptional<i32> {
+                pub func# next() core.ResultOptional<i32> {
                     if count == 1 { count = 0; return some(7); }
                     if fail { fail = false; return SourceError.Broken; }
                     null
@@ -327,7 +327,7 @@ class StandardLibraryAcceptance(CompilerCase):
             class CopySource {
                 var available: bool;
                 pub func init() : available(true) {}
-                pub func next() core.ResultOptional<i32> {
+                pub func# next() core.ResultOptional<i32> {
                     if !available { return null; }
                     available = false;
                     some(88)
@@ -813,9 +813,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 #copy: disabled
                 #implements: log.Handler
                 pub func init() {}
-                pub const func enabled(level: log.Level) bool { true }
-                pub func handle(record: *const log.Record) !void { io.println(42) }
-                pub func flush() !void {}
+                pub func enabled(level: log.Level) bool { true }
+                pub func# handle(record: *const log.Record) !void { io.println(42) }
+                pub func# flush() !void {}
                 pub func deinit() void { io.println(99) catch {}; }
             }
             func main() !void {
@@ -835,9 +835,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 #implements: log.Handler
                 var sender: channel.Sender<i32>;
                 pub func init(value: channel.Sender<i32>) : sender(move(value)) {}
-                pub const func enabled(level: log.Level) bool { true }
-                pub func handle(record: *const log.Record) !void { sender.send(42) }
-                pub func flush() !void {}
+                pub func enabled(level: log.Level) bool { true }
+                pub func# handle(record: *const log.Record) !void { sender.send(42) }
+                pub func# flush() !void {}
             }
 
             func main() !void {
@@ -949,7 +949,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 pub var id: i32;
                 pub func init(copies: *i32, dropped: *i32, id: i32)
                     : copies(copies), dropped(dropped), id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, dropped, id)
                 }
@@ -1432,8 +1432,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 pub var word: u64;
                 pub var calls: usize;
                 pub func init(value: u64) : word(value), calls(0) {}
-                pub func nextU64() u64 { calls++; word }
-                pub func fill(dst: []u8) void { panic("unexpected byte sampling"); }
+                pub func# nextU64() u64 { calls++; word }
+                pub func# fill(dst: []u8) void { panic("unexpected byte sampling"); }
             }
             func main() !void {
                 var half = FixedRng(0x8000000000000000u64);
@@ -2262,7 +2262,7 @@ class StandardLibraryAcceptance(CompilerCase):
 
             class Echo {
                 #implements: http.Handler
-                pub func handle(request: move http.Request) !http.Response {
+                pub func# handle(request: move http.Request) !http.Response {
                     var response = http.Response.new(201)!;
                     response.setBody(http.Body.fromBytes(request.bodyBytes())!);
                     move(response)

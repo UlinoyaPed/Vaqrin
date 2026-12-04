@@ -215,7 +215,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: enable
                 pub var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
@@ -279,7 +279,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: enable
                 pub var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func copy() Counted {
+                pub func copy() Counted {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
@@ -377,13 +377,13 @@ class ContainerAcceptance(CompilerCase):
                 pub var number: i32;
                 pub func init(n: i32) : number(n) {}
                 comptime if meta.isCopyable<T>() {
-                    pub const func copy() Self {
+                    pub func copy() Self {
                         io.println(100 + number) catch {};
                         Value<T>(number)
                     }
                     func deinit() void { io.println(number) catch {}; }
                 } else {
-                    pub const func copy() Self { Value<T>(number) }
+                    pub func copy() Self { Value<T>(number) }
                 }
             }
             func main() void {
@@ -494,7 +494,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: enable
                 pub var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func copy() Counted {
+                pub func copy() Counted {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
@@ -532,10 +532,10 @@ class ContainerAcceptance(CompilerCase):
             class RefusingAllocator {
                 #implements: mem.Allocator
                 pub func init() {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     mem.AllocationError.OutOfMemory
                 }
-                pub unsafe func free(ptr: *u8, layout: mem.Layout) void { panic("unallocated storage"); }
+                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void { panic("unallocated storage"); }
             }
         """
         output = self.run_container(definitions + """
@@ -627,7 +627,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: enable
                 pub var id: i32;
                 pub func init(id: i32) : id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     io.println(id) catch {};
                     Counted(id)
                 }
@@ -942,13 +942,13 @@ class ContainerAcceptance(CompilerCase):
                 pub var fail: bool;
                 pub var live: usize;
                 pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var out = backing.alloc(layout)!;
                     if out != null { live += layout.size(); }
                     out
                 }
-                pub unsafe func free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(ptr, layout); }
                 }
@@ -959,7 +959,7 @@ class ContainerAcceptance(CompilerCase):
                 var drops: *i32;
                 pub var id: i32;
                 pub func init(copies: *i32, drops: *i32, id: i32) : copies(copies), drops(drops), id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     unsafe { (*copies)++; }
                     CopyProbe(copies, drops, id)
                 }
@@ -1104,7 +1104,7 @@ class ContainerAcceptance(CompilerCase):
                 var drops: *i32;
                 pub var id: i32;
                 pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, drops, id)
                 }
@@ -1295,13 +1295,13 @@ class ContainerAcceptance(CompilerCase):
                 pub var fail: bool;
                 pub var live: usize;
                 pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var address = backing.alloc(layout)!;
                     if address != null { live += layout.size(); }
                     address
                 }
-                pub unsafe func free(address: *u8, layout: mem.Layout) void {
+                pub unsafe func# free(address: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(address, layout); }
                 }
@@ -1312,7 +1312,7 @@ class ContainerAcceptance(CompilerCase):
                 var drops: *i32;
                 pub var id: i32;
                 pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, drops, id)
                 }
@@ -1465,11 +1465,11 @@ class ContainerAcceptance(CompilerCase):
                 var copies: *i32;
                 var current: i32;
                 pub func init(copies: *i32, at: i32) : copies(copies), current(at) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     (*copies)++;
                     Cursor(copies, current)
                 }
-                pub func next() ?i32 {
+                pub func# next() ?i32 {
                     if current == 0 { return null; }
                     var currentValue = current;
                     current--;
@@ -1552,13 +1552,13 @@ class ContainerAcceptance(CompilerCase):
                 pub var fail: bool;
                 pub var live: usize;
                 pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var address = backing.alloc(layout)!;
                     if address != null { live += layout.size(); }
                     address
                 }
-                pub unsafe func free(address: *u8, layout: mem.Layout) void {
+                pub unsafe func# free(address: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(address, layout); }
                 }
@@ -1569,7 +1569,7 @@ class ContainerAcceptance(CompilerCase):
                 var drops: *i32;
                 pub var id: i32;
                 pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub const func copy() Self {
+                pub func copy() Self {
                     (*copies)++;
                     Counted(copies, drops, id)
                 }
@@ -1685,11 +1685,11 @@ class ContainerAcceptance(CompilerCase):
             class Key {
                 #implements: hash.HashKey
                 pub var tag: u8;
-                pub const func hash(state: *hash.Hasher) void {
+                pub func hash(state: *hash.Hasher) void {
                     var value = [1]u8{tag};
                     state.write(value[:]);
                 }
-                pub const func equals(other: *const Self) bool { tag == other.tag }
+                pub func equals(other: *const Self) bool { tag == other.tag }
             }
             func main() !void {
                 var map = coll.HashMap<i32, Probe>.withHasher(collision, hash.eqI32);
@@ -1880,13 +1880,13 @@ class ContainerAcceptance(CompilerCase):
                 pub var fail: bool;
                 pub var live: usize;
                 pub func init() : owner(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Exhausted; }
                     var allocation = owner.alloc(layout)!;
                     if allocation != null { live += layout.size(); }
                     allocation
                 }
-                pub unsafe func free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { owner.free(ptr, layout); }
                 }

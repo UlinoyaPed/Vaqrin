@@ -330,11 +330,11 @@ n
             self.assertTrue(diagnostics["diagnostics"][0]["code"].startswith("E1"))
             source = """import (parse as reader)
 interface Greeter {
-    const func greet() i32;
+    func greet() i32;
 }
 class GreeterImpl {
     #implements: Greeter
-    pub const func greet() i32 { 42 }
+    pub func greet() i32 { 42 }
 }
 func sample(value: i32) !i32 {
     var number = 3;
@@ -539,7 +539,7 @@ type MaybeValue<T> = ?T;
 pub class Boxed<T: Copyable> {
     pub var size: T;
     pub func init(input: T) : size(input) {}
-    pub const func measure() T { size }
+    pub func measure() T { size }
 }
 pub class Other { pub var size: i32; }
 """, encoding="utf-8")

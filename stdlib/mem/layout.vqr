@@ -20,11 +20,11 @@ pub class Layout {
         Layout.fromSizeAlign(stride * count, meta.alignOf<T>())
     }
 
-    pub const func size() usize { bytes }
-    pub const func align() usize { alignment }
-    pub const func stride() usize { (bytes + (alignment - 1)) & ~(alignment - 1) }
+    pub func size() usize { bytes }
+    pub func align() usize { alignment }
+    pub func stride() usize { (bytes + (alignment - 1)) & ~(alignment - 1) }
 
-    pub const func extend(other: Layout) !Layout {
+    pub func extend(other: Layout) !Layout {
         var offset = alignUp(bytes, other.align())!;
         var size = other.size();
         if size > ~usize(0) - offset { return LayoutError.Overflow; }

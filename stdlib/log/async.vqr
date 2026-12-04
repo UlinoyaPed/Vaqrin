@@ -69,10 +69,10 @@ pub class AsyncHandler {
         AsyncHandler(move(tx), move(worker), move(group))
     }
 
-    pub const func enabled(level: Level) bool { !closed }
-    pub const func dropped() u64 { droppedRecords }
+    pub func enabled(level: Level) bool { !closed }
+    pub func dropped() u64 { droppedRecords }
 
-    pub func handle(record: *const Record) !void {
+    pub func# handle(record: *const Record) !void {
         if closed { return channel.ChannelError.Closed; }
         var queued = Delivery.Write(QueuedRecord(record)!);
         switch sender.trySend(move(queued)) {
@@ -85,7 +85,7 @@ pub class AsyncHandler {
         }
     }
 
-    pub func flush() !void {
+    pub func# flush() !void {
         if closed { return channel.ChannelError.Closed; }
         tx, rx := channel.bounded<?ErrorId>(1)!;
         sender.send(Delivery.Flush(move(tx)))!;
@@ -93,7 +93,7 @@ pub class AsyncHandler {
         if result != null { return result.unwrap(); }
     }
 
-    pub func close() !void {
+    pub func# close() !void {
         if closed { return; }
         closed = true;
         sender.close();

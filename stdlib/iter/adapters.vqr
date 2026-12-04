@@ -9,7 +9,7 @@ pub class EnumerateIter<I: Movable, T: Movable> {
     } else {
         pub func init(source: move I) : source(move(source)), index(0) {}
     }
-    pub func next() ?(usize, T) {
+    pub func# next() ?(usize, T) {
         switch source.next() {
             null => null,
             some(value) => {
@@ -29,12 +29,12 @@ pub class TakeIter<I: Movable, T> {
     } else {
         pub func init(source: move I, count: usize) : source(move(source)), limit(count) {}
     }
-    pub func next() ?T {
+    pub func# next() ?T {
         if limit == 0 { return null; }
         limit--;
         source.next()
     }
-    pub const func remainingLimit() usize { limit }
+    pub func remainingLimit() usize { limit }
 }
 
 pub class SkipIter<I: Movable, T: Movable> {
@@ -45,7 +45,7 @@ pub class SkipIter<I: Movable, T: Movable> {
     } else {
         pub func init(source: move I, count: usize) : source(move(source)), skipCount(count) {}
     }
-    pub func next() ?T {
+    pub func# next() ?T {
         while skipCount > 0 {
             skipCount--;
             switch source.next() {
@@ -65,7 +65,7 @@ pub class FuseIter<I: Movable, T: Movable> {
     } else {
         pub func init(source: move I) : source(move(source)), ended(false) {}
     }
-    pub func next() ?T {
+    pub func# next() ?T {
         if ended { return null; }
         switch source.next() {
             null => { ended = true; null },
@@ -115,7 +115,7 @@ pub class ChainIter<IA: Movable, IB: Movable, T: Movable> {
             pub func init(a: move IA, b: move IB) : first(move(a)), second(move(b)), useFirst(true) {}
         }
     }
-    pub func next() ?T {
+    pub func# next() ?T {
         if useFirst {
             switch first.next() {
                 null => { useFirst = false; },
@@ -143,7 +143,7 @@ pub class ZipIter<IA: Movable, IB: Movable, A: Movable, B: Movable> {
             pub func init(a: move IA, b: move IB) : first(move(a)), second(move(b)), ended(false) {}
         }
     }
-    pub func next() ?(A, B) {
+    pub func# next() ?(A, B) {
         if ended { return null; }
         switch first.next() {
             null => { ended = true; null },
@@ -162,7 +162,7 @@ pub class RevIter<I: Movable, T> {
     } else {
         pub func init(source: move I) : source(move(source)) {}
     }
-    pub func next() ?T { source.nextBack() }
+    pub func# next() ?T { source.nextBack() }
 }
 
 pub func chain<IA: Movable + Copyable, IB: Movable + Copyable, T: Movable>(a: IA, b: IB) ChainIter<IA, IB, T> {

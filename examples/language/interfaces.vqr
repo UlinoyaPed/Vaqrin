@@ -1,7 +1,7 @@
 import (io)
 
 interface Area {
-    const func measure() i32;
+    func measure() i32;
 }
 
 class Rectangle {
@@ -9,7 +9,7 @@ class Rectangle {
     pub var width: i32;
     pub var height: i32;
     pub func init(width, height: i32) : width(width), height(height) {}
-    pub const func measure() i32 { width * height }
+    pub func measure() i32 { width * height }
 }
 
 enum Shape {

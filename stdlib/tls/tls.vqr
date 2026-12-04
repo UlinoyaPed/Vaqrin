@@ -79,8 +79,8 @@ pub class TlsConfig {
     var protocols: coll.Vec<u8>;
     pub func init() : minimumVersion(Version.Tls12), requireProtocol(false),
         caFile(coll.Vec<u8>()), protocols(coll.Vec<u8>()) {}
-    pub func setRootFile(path: str) !void { caFile = cString(path)!; }
-    pub func addProtocol(name: []const u8) !void {
+    pub func# setRootFile(path: str) !void { caFile = cString(path)!; }
+    pub func# addProtocol(name: []const u8) !void {
         if name.len() == 0 || name.len() > 255 || protocols.len() + name.len() + 1 > 65535 {
             return TlsError.InvalidProtocol;
         }
@@ -88,30 +88,30 @@ pub class TlsConfig {
         protocols.push(u8(name.len())!)!;
         for byte in name { protocols.push(byte)!; }
     }
-    pub const func connect(socket: move net.TcpStream, host: str) !TlsStream {
+    pub func connect(socket: move net.TcpStream, host: str) !TlsStream {
         var name = cString(host)!;
         var empty: u8 = 0;
         open(move(socket), raw name[0], raw empty, raw empty, false, null)
     }
-    pub const func accept(socket: move net.TcpStream, cert: str, key: str) !TlsStream {
+    pub func accept(socket: move net.TcpStream, cert: str, key: str) !TlsStream {
         var certificate = cString(cert)!;
         var privateKey = cString(key)!;
         var empty: u8 = 0;
         open(move(socket), raw empty, raw certificate[0], raw privateKey[0], false, null)
     }
-    pub const func connectAsync(socket: move net.AsyncTcpStream, host: str, deadline: ?time.Deadline) !TlsStream {
+    pub func connectAsync(socket: move net.AsyncTcpStream, host: str, deadline: ?time.Deadline) !TlsStream {
         var name = cString(host)!;
         var empty: u8 = 0;
         open(net.AsyncTcpStream.intoTcp(move(socket)), raw name[0], raw empty, raw empty, true, deadline)
     }
-    pub const func acceptAsync(socket: move net.AsyncTcpStream, cert: str, key: str,
+    pub func acceptAsync(socket: move net.AsyncTcpStream, cert: str, key: str,
                            deadline: ?time.Deadline) !TlsStream {
         var certificate = cString(cert)!;
         var privateKey = cString(key)!;
         var empty: u8 = 0;
         open(net.AsyncTcpStream.intoTcp(move(socket)), raw empty, raw certificate[0], raw privateKey[0], true, deadline)
     }
-    const func open(socket: move net.TcpStream, host: *const u8,
+    func open(socket: move net.TcpStream, host: *const u8,
                     cert: *const u8, key: *const u8, suspendable: bool, deadline: ?time.Deadline) !TlsStream {
         if requireProtocol && protocols.len() == 0 { return TlsError.InvalidProtocol; }
         var empty: u8 = 0;
@@ -149,10 +149,10 @@ pub class TlsAcceptor {
         var privateKey = text.fromBytes(key.asBytes())!;
         TlsAcceptor(move(options), move(certificate), move(privateKey))
     }
-    pub const func accept(socket: move net.TcpStream) !TlsStream {
+    pub func accept(socket: move net.TcpStream) !TlsStream {
         config.accept(move(socket), certificate, privateKey)
     }
-    pub const func acceptAsync(socket: move net.AsyncTcpStream, deadline: ?time.Deadline) !TlsStream {
+    pub func acceptAsync(socket: move net.AsyncTcpStream, deadline: ?time.Deadline) !TlsStream {
         config.acceptAsync(move(socket), certificate, privateKey, deadline)
     }
 }
@@ -168,7 +168,7 @@ pub class TlsStream {
     func deinit() void { close() catch {}; }
     pub func init(socket: move net.TcpStream, native: move NativeSession)
         : stream(move(socket)), session(native.value), suspendable(false), readDeadline(null), writeDeadline(null) {}
-    pub func startAsync(deadline: ?time.Deadline) !void {
+    pub func# startAsync(deadline: ?time.Deadline) !void {
         TlsReadiness.check(deadline)!;
         suspendable = true;
         readDeadline = deadline;
@@ -181,21 +181,21 @@ pub class TlsStream {
             TlsReadiness.wait(fd, status, deadline)!;
         }
     }
-    pub func setReadDeadline(value: ?time.Deadline) void { readDeadline = value; }
-    pub func setWriteDeadline(value: ?time.Deadline) void { writeDeadline = value; }
+    pub func# setReadDeadline(value: ?time.Deadline) void { readDeadline = value; }
+    pub func# setWriteDeadline(value: ?time.Deadline) void { writeDeadline = value; }
     pub static func connect(socket: move net.TcpStream, host: str, config: *const TlsConfig) !Self {
         config.connect(move(socket), host)
     }
-    pub const func negotiatedProtocol() core.ResultOptional<coll.Vec<u8>> {
+    pub func negotiatedProtocol() core.ResultOptional<coll.Vec<u8>> {
         if session == 0 { return io.IoError.Closed; }
         var bytes = mem.zeroedBytes<255>();
         var count = unsafe { __vqr_tls_alpn(session, raw bytes[0]) };
         if count == 0 { return null; }
         some(coll.Vec<u8>.fromSlice(bytes[0..count])!)
     }
-    pub const func systemDescriptor() !i32 { stream.systemDescriptor() }
+    pub func systemDescriptor() !i32 { stream.systemDescriptor() }
     // A pending read must be retried with the same buffer.
-    pub func tryRead(dst: []u8) !(usize, ?reactor.Interest) {
+    pub func# tryRead(dst: []u8) !(usize, ?reactor.Interest) {
         if session == 0 { return io.IoError.Closed; }
         if !suspendable { return io.IoError.Unsupported; }
         if dst.len() == 0 { return (usize(0), null); }
@@ -206,9 +206,9 @@ pub class TlsStream {
         checkStatus(status)!;
         (count, null)
     }
-    pub func setReadTimeout(value: ?time.Duration) !void { stream.setReadTimeout(value) }
-    pub func setWriteTimeout(value: ?time.Duration) !void { stream.setWriteTimeout(value) }
-    pub func read(dst: []u8) !usize {
+    pub func# setReadTimeout(value: ?time.Duration) !void { stream.setReadTimeout(value) }
+    pub func# setWriteTimeout(value: ?time.Duration) !void { stream.setWriteTimeout(value) }
+    pub func# read(dst: []u8) !usize {
         if session == 0 { return io.IoError.Closed; }
         if dst.len() == 0 { return 0; }
         for {
@@ -230,7 +230,7 @@ pub class TlsStream {
             };
         }
     }
-    pub func write(src: []const u8) !usize {
+    pub func# write(src: []const u8) !usize {
         if session == 0 { return io.IoError.Closed; }
         if src.len() == 0 { return 0; }
         for {
@@ -252,8 +252,8 @@ pub class TlsStream {
             };
         }
     }
-    pub func flush() !void { if session == 0 { return io.IoError.Closed; } }
-    pub func close() !void {
+    pub func# flush() !void { if session == 0 { return io.IoError.Closed; } }
+    pub func# close() !void {
         if session == 0 { return; }
         var current = session;
         session = 0;

@@ -8,7 +8,7 @@ class Transport {
     #implements: io.Reader, io.Writer
     var stream: StreamSocket;
     pub func init(socket: move StreamSocket) : stream(move(socket)) {}
-    pub func read(dst: []u8) !usize {
+    pub func# read(dst: []u8) !usize {
         switch stream {
             StreamSocket.Clear(ref# raw) => raw.read(dst),
             StreamSocket.Secure(ref# secure) => secure.read(dst),
@@ -16,7 +16,7 @@ class Transport {
             StreamSocket.AsyncSecure(ref# secure) => secure.read(dst),
         }
     }
-    pub func write(src: []const u8) !usize {
+    pub func# write(src: []const u8) !usize {
         switch stream {
             StreamSocket.Clear(ref# raw) => raw.write(src),
             StreamSocket.Secure(ref# secure) => secure.write(src),
@@ -24,7 +24,7 @@ class Transport {
             StreamSocket.AsyncSecure(ref# secure) => secure.write(src),
         }
     }
-    pub func flush() !void {
+    pub func# flush() !void {
         switch stream {
             StreamSocket.Clear(ref# raw) => raw.flush(),
             StreamSocket.Secure(ref# secure) => secure.flush(),
@@ -32,7 +32,7 @@ class Transport {
             StreamSocket.AsyncSecure(ref# secure) => secure.flush(),
         }
     }
-    pub func close() !void {
+    pub func# close() !void {
         switch stream {
             StreamSocket.Clear(ref# raw) => raw.close(),
             StreamSocket.Secure(ref# secure) => secure.close(),
@@ -40,7 +40,7 @@ class Transport {
             StreamSocket.AsyncSecure(ref# secure) => secure.close(),
         }
     }
-    pub func setTimeout(timeout: time.Duration) !void {
+    pub func# setTimeout(timeout: time.Duration) !void {
         switch stream {
             StreamSocket.Clear(ref# raw) => {
                 raw.setReadTimeout(some(timeout))!;
@@ -62,14 +62,14 @@ class Transport {
             },
         };
     }
-    pub const func descriptor() !i32 {
+    pub func descriptor() !i32 {
         switch stream {
             StreamSocket.AsyncClear(ref raw) => raw.systemDescriptor(),
             StreamSocket.AsyncSecure(ref secure) => secure.systemDescriptor(),
             _ => { return io.IoError.Unsupported; },
         }
     }
-    pub func tryRead(dst: []u8) !(usize, ?reactor.Interest) {
+    pub func# tryRead(dst: []u8) !(usize, ?reactor.Interest) {
         switch stream {
             StreamSocket.AsyncClear(ref# raw) => {
                 var count = raw.tryRead(dst) catch (reason) {

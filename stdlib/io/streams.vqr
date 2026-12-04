@@ -1,15 +1,15 @@
 package io
 import (coll, mem, text)
 
-pub interface Reader { func read(dst: []u8) !usize; }
+pub interface Reader { func# read(dst: []u8) !usize; }
 pub interface Writer {
-    func write(src: []const u8) !usize;
-    func flush() !void;
+    func# write(src: []const u8) !usize;
+    func# flush() !void;
 }
-pub interface Seeker { func seek(offset: i64, origin: SeekOrigin) !u64; }
-pub interface ReaderAt { func readAt(offset: u64, dst: []u8) !usize; }
-pub interface WriterAt { func writeAt(offset: u64, src: []const u8) !usize; }
-pub interface Closer { func close() !void; }
+pub interface Seeker { func# seek(offset: i64, origin: SeekOrigin) !u64; }
+pub interface ReaderAt { func# readAt(offset: u64, dst: []u8) !usize; }
+pub interface WriterAt { func# writeAt(offset: u64, src: []const u8) !usize; }
+pub interface Closer { func# close() !void; }
 
 pub enum SeekOrigin { Start, Current, End }
 pub enum ReadStatus { Bytes, Eof, WouldBlock, Interrupted, Cancelled, DeadlineExceeded, Failed }
@@ -20,7 +20,7 @@ pub class IoProgress {
 
     pub func init(processed: usize, status: ReadStatus, reason: ?ErrorId)
         : processed(processed), status(status), reason(reason) {}
-    pub const func check() !void {
+    pub func check() !void {
         if status == ReadStatus.Eof { return IoError.UnexpectedEof; }
         if status == ReadStatus.WouldBlock { return IoError.WouldBlock; }
         if status == ReadStatus.Interrupted { return IoError.Interrupted; }
@@ -144,9 +144,9 @@ pub class CopyCursor {
     var last: usize;
     var ended: bool;
     pub func init() : total(0), first(0), last(0), ended(false) {}
-    pub const func copied() u64 { total }
-    pub const func pending() usize { last - first }
-    pub func transfer(reader: *Reader, writer: *Writer, limit: u64, scratch: []u8) !u64 {
+    pub func copied() u64 { total }
+    pub func pending() usize { last - first }
+    pub func# transfer(reader: *Reader, writer: *Writer, limit: u64, scratch: []u8) !u64 {
         if total > limit || last > scratch.len() || u64(pending()) > limit - total ||
             (total < limit && scratch.len() == 0) { return IoError.InvalidCount; }
         while total < limit && !ended {

@@ -12,16 +12,16 @@ pub class Dimension {
     pub var temperature: i8;
     pub var amount: i8;
     pub var luminosity: i8;
-    pub const func equals(other: Self) bool {
+    pub func equals(other: Self) bool {
         length == other.length && mass == other.mass && time == other.time &&
         current == other.current && temperature == other.temperature &&
         amount == other.amount && luminosity == other.luminosity
     }
 
-    pub const func mul(other: Self) !Self { combine(other, 1) }
-    pub const func div(other: Self) !Self { combine(other, -1) }
+    pub func mul(other: Self) !Self { combine(other, 1) }
+    pub func div(other: Self) !Self { combine(other, -1) }
 
-    const func combine(other: Self, direction: i32) !Self {
+    func combine(other: Self, direction: i32) !Self {
         Dimension{
             length: checkedExponent(i32(length) + direction * i32(other.length))!,
             mass: checkedExponent(i32(mass) + direction * i32(other.mass))!,
@@ -33,7 +33,7 @@ pub class Dimension {
         }
     }
 
-    pub const func pow(power: i16) !Self {
+    pub func pow(power: i16) !Self {
         var scale = i32(power);
         Dimension{
             length: checkedExponent(i32(length) * scale)!,
@@ -93,13 +93,13 @@ pub class RatioValue {
     pub static func new(numerator: i64, denominator: i64) !Self {
         RatioValue.reduced(i128(numerator), i128(denominator))
     }
-    pub const func numerator() i64 { num }
-    pub const func denominator() i64 { den }
-    pub const func invert() !Self { RatioValue.new(den, num) }
-    pub const func mul(other: Self) !Self {
+    pub func numerator() i64 { num }
+    pub func denominator() i64 { den }
+    pub func invert() !Self { RatioValue.new(den, num) }
+    pub func mul(other: Self) !Self {
         RatioValue.mulParts(num, den, other.num, other.den)
     }
-    pub const func div(other: Self) !Self {
+    pub func div(other: Self) !Self {
         RatioValue.divParts(num, den, other.num, other.den)
     }
 }
@@ -130,11 +130,11 @@ pub func ratioDiv<A, B>() !RatioValue {
 
 pub class Ratio<comptime Num: i64, comptime Den: i64> {
     pub func init() {}
-    pub const func numerator() i64 { Num }
-    pub const func denominator() i64 { Den }
+    pub func numerator() i64 { Num }
+    pub func denominator() i64 { Den }
     pub static func parts() (i64, i64) { (Num, Den) }
     pub static func normalized() !RatioValue { RatioValue.new(Num, Den) }
-    pub const func invert() Ratio<Den, Num> { Ratio<Den, Num>() }
+    pub func invert() Ratio<Den, Num> { Ratio<Den, Num>() }
 }
 
 pub class Unit<D, comptime Num: i64, comptime Den: i64> {
@@ -196,12 +196,12 @@ pub class Quantity<T: Copyable, U> {
     var magnitude: T;
     pub func init(value: T) : magnitude(value) {}
     pub static func new(value: T) Self { Quantity<T, U>(value) }
-    pub const func value() T { magnitude }
-    pub const func add(other: Self) Self { Quantity<T, U>(magnitude + other.magnitude) }
-    pub const func sub(other: Self) Self { Quantity<T, U>(magnitude - other.magnitude) }
-    pub const func scale(factor: T) Self { Quantity<T, U>(magnitude * factor) }
-    pub const func compare(other: Self) cmp.Ordering { cmp.compare<T>(magnitude, other.magnitude) }
-    pub const func convert<V>() !Quantity<f64, V> {
+    pub func value() T { magnitude }
+    pub func add(other: Self) Self { Quantity<T, U>(magnitude + other.magnitude) }
+    pub func sub(other: Self) Self { Quantity<T, U>(magnitude - other.magnitude) }
+    pub func scale(factor: T) Self { Quantity<T, U>(magnitude * factor) }
+    pub func compare(other: Self) cmp.Ordering { cmp.compare<T>(magnitude, other.magnitude) }
+    pub func convert<V>() !Quantity<f64, V> {
         if !compatible<U, V>() { return UnitError.IncompatibleDimension; }
         var scale = U.scale()! / V.scale()!;
         Quantity<f64, V>(cvt.toFloat<f64>(magnitude) * scale)

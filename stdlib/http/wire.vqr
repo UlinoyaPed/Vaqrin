@@ -5,7 +5,7 @@ class ReadBudget {
     pub var remaining: usize;
 
     pub func init(remaining: usize) : remaining(remaining) {}
-    pub func consume() !void {
+    pub func# consume() !void {
         if remaining == 0 { return HttpError.HeaderLimit; }
         remaining--;
     }

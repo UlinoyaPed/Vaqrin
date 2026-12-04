@@ -29,30 +29,30 @@ pub class Metadata {
     #copy: disabled
     var entries: coll.Vec<MetadataField>;
     pub func init() : entries(coll.Vec<MetadataField>()) {}
-    pub func addText(name: str, value: str) !void {
+    pub func# addText(name: str, value: str) !void {
         if !metadataKey(name) || binaryKey(name) { return RpcError.InvalidMetadata; }
         for byte in value.asBytes() {
             if byte < 32 || byte > 126 { return RpcError.InvalidMetadata; }
         }
         add(name, value.asBytes())
     }
-    pub func addBinary(name: str, value: []const u8) !void {
+    pub func# addBinary(name: str, value: []const u8) !void {
         if !metadataKey(name) || !binaryKey(name) { return RpcError.InvalidMetadata; }
         add(name, value)
     }
-    pub const func cloneOwned() !Self {
+    pub func cloneOwned() !Self {
         var owned = Metadata();
         for field in entries.iterRef() { owned.add(field.name, field.value.asConstSlice())!; }
         move(owned)
     }
-    pub const func items() []const MetadataField { entries.asConstSlice() }
-    pub const func get(name: str) ?[]const u8 {
+    pub func items() []const MetadataField { entries.asConstSlice() }
+    pub func get(name: str) ?[]const u8 {
         for item in entries.iterRef() {
             if item.name == name { return some(item.value.asConstSlice()); }
         }
         null
     }
-    pub const func writeTo(headers: *http2.HeaderBlock) !void {
+    pub func writeTo(headers: *http2.HeaderBlock) !void {
         for field in entries.iterRef() {
             if binaryKey(field.name) {
                 var encoded = encoding.base64Encode(field.value.asConstSlice(), base64Options())!;
@@ -62,7 +62,7 @@ pub class Metadata {
             }
         }
     }
-    pub func readField(header: *const http2.Header) !void {
+    pub func# readField(header: *const http2.Header) !void {
         var name: str = header.name;
         if !metadataKey(name) { return; }
         var value = header.value;
@@ -80,12 +80,12 @@ pub class Metadata {
             addText(name, decoded)!;
         }
     }
-    func add(name: str, value: []const u8) !void {
+    func# add(name: str, value: []const u8) !void {
         var key = text.fromBytes(name.asBytes())!;
         var data = coll.Vec<u8>.fromSlice(value)!;
         entries.push(MetadataField(move(key), move(data)))
     }
-    func addEncoded(name: str, value: []const u8) !void {
+    func# addEncoded(name: str, value: []const u8) !void {
         var first: usize = 0;
         var last = value.len();
         while first < last && (value[first] == 32 || value[first] == 9) { first++; }

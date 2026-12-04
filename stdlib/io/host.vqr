@@ -88,7 +88,7 @@ pub class FileIdentity {
     pub var inode: u64;
 
     pub func init(device, inode: u64) : device(device), inode(inode) {}
-    pub const func matches(other: FileIdentity) bool {
+    pub func matches(other: FileIdentity) bool {
         device == other.device && inode == other.inode
     }
 }
@@ -103,11 +103,11 @@ pub class HostMetadata {
         : self(size, mode, modified, kind, null) {}
     pub func init(size: u64, mode: u32, modified: i64, kind: i32, fileId: ?FileIdentity)
         : fileSize(size), permissionMode(mode), modified(modified), kind(kind), fileId(fileId) {}
-    pub const func size() u64 { fileSize }
-    pub const func mode() u32 { permissionMode }
-    pub const func modifiedUnixSeconds() i64 { modified }
-    pub const func kindCode() i32 { kind }
-    pub const func identity() ?FileIdentity { fileId }
+    pub func size() u64 { fileSize }
+    pub func mode() u32 { permissionMode }
+    pub func modifiedUnixSeconds() i64 { modified }
+    pub func kindCode() i32 { kind }
+    pub func identity() ?FileIdentity { fileId }
 }
 
 pub class HostFile {
@@ -146,12 +146,12 @@ pub class HostFile {
     pub static func standardError() Self { HostFile(2, false, false) }
 
     // A borrowed OS descriptor. Its ownership remains with this file.
-    pub const func systemDescriptor() !i32 {
+    pub func systemDescriptor() !i32 {
         if closed { return IoError.Closed; }
         descriptor
     }
 
-    pub func read(dst: []u8) !usize {
+    pub func# read(dst: []u8) !usize {
         if closed { return IoError.Closed; }
         if dst.len() == 0 { return 0; }
         var errorCode: i32 = 0;
@@ -161,7 +161,7 @@ pub class HostFile {
         usize(count)
     }
 
-    pub func write(src: []const u8) !usize {
+    pub func# write(src: []const u8) !usize {
         if closed { return IoError.Closed; }
         if src.len() == 0 { return 0; }
         var errorCode: i32 = 0;
@@ -172,7 +172,7 @@ pub class HostFile {
     }
 
 
-    pub func readAt(offset: u64, dst: []u8) !usize {
+    pub func# readAt(offset: u64, dst: []u8) !usize {
         if closed { return IoError.Closed; }
         if dst.len() == 0 { return 0; }
         var errorCode: i32 = 0;
@@ -182,7 +182,7 @@ pub class HostFile {
         usize(count)
     }
 
-    pub func writeAt(offset: u64, src: []const u8) !usize {
+    pub func# writeAt(offset: u64, src: []const u8) !usize {
         if closed { return IoError.Closed; }
         if appendMode { return IoError.Unsupported; }
         if src.len() == 0 { return 0; }
@@ -193,7 +193,7 @@ pub class HostFile {
         usize(count)
     }
 
-    pub func seek(offset: i64, origin: SeekOrigin) !u64 {
+    pub func# seek(offset: i64, origin: SeekOrigin) !u64 {
         if closed { return IoError.Closed; }
         var base = switch origin {
             SeekOrigin.Start => 0,
@@ -206,9 +206,9 @@ pub class HostFile {
         u64(position)
     }
 
-    pub func flush() !void { if closed { return IoError.Closed; } }
+    pub func# flush() !void { if closed { return IoError.Closed; } }
 
-    pub func syncAll() !void {
+    pub func# syncAll() !void {
         if closed { return IoError.Closed; }
         var errorCode: i32 = 0;
         if unsafe { __vqr_io_file_sync(descriptor, 0, raw errorCode) } != 0 {
@@ -216,7 +216,7 @@ pub class HostFile {
         }
     }
 
-    pub func syncData() !void {
+    pub func# syncData() !void {
         if closed { return IoError.Closed; }
         var errorCode: i32 = 0;
         if unsafe { __vqr_io_file_sync(descriptor, 1, raw errorCode) } != 0 {
@@ -224,7 +224,7 @@ pub class HostFile {
         }
     }
 
-    pub func truncate(size: u64) !void {
+    pub func# truncate(size: u64) !void {
         if closed { return IoError.Closed; }
         var errorCode: i32 = 0;
         if unsafe { __vqr_io_file_truncate(descriptor, size, raw errorCode) } != 0 {
@@ -232,7 +232,7 @@ pub class HostFile {
         }
     }
 
-    pub func metadata() !HostMetadata {
+    pub func# metadata() !HostMetadata {
         if closed { return IoError.Closed; }
         var size: u64 = 0;
         var mode: u32 = 0;
@@ -247,7 +247,7 @@ pub class HostFile {
         HostMetadata(size, mode, modified, kind, some(FileIdentity(device, inode)))
     }
 
-    pub func setMode(mode: u32) !void {
+    pub func# setMode(mode: u32) !void {
         if closed { return IoError.Closed; }
         var errorCode: i32 = 0;
         if unsafe { __vqr_io_file_set_mode(descriptor, mode, raw errorCode) } != 0 {
@@ -255,7 +255,7 @@ pub class HostFile {
         }
     }
 
-    pub func close() !void {
+    pub func# close() !void {
         if closed || !owns { closed = true; return; }
         var fd = descriptor;
         descriptor = -1;
@@ -273,8 +273,8 @@ pub class HostDirEntry {
     var entryName: string;
     var kind: i32;
     pub func init(name: string, kind: i32) : entryName(name), kind(kind) {}
-    pub const func name() str { unsafe { __vqr_text_borrow_utf8(entryName.asBytes()) } }
-    pub const func kindCode() i32 { kind }
+    pub func name() str { unsafe { __vqr_text_borrow_utf8(entryName.asBytes()) } }
+    pub func kindCode() i32 { kind }
 }
 
 pub class HostDirectory {
@@ -297,12 +297,12 @@ pub class HostDirectory {
         HostDirectory(directory)
     }
 
-    pub const func systemDescriptor() !i32 {
+    pub func systemDescriptor() !i32 {
         if handle == 0 { return IoError.Closed; }
         unsafe { __vqr_io_dir_fd(handle) }
     }
 
-    pub const func openChild(name: str) !Self {
+    pub func openChild(name: str) !Self {
         var child = component(name)!;
         var fd = systemDescriptor()!;
         var reason: i32 = 0;
@@ -311,32 +311,32 @@ pub class HostDirectory {
         HostDirectory(directory)
     }
 
-    pub const func removeChild(name: str, directory: bool) !void {
+    pub func removeChild(name: str, directory: bool) !void {
         var child = component(name)!;
         var fd = systemDescriptor()!;
         checkNative(unsafe { __vqr_io_unlink_at(fd, raw child[0], if directory { 1 } else { 0 }) })
     }
 
-    pub const func removeTree(name: str, depth: u32) !void {
+    pub func removeTree(name: str, depth: u32) !void {
         if depth > 128 { return IoError.LimitExceeded; }
         var child = component(name)!;
         var fd = systemDescriptor()!;
         checkNative(unsafe { __vqr_io_remove_tree_at(fd, raw child[0], depth) })
     }
 
-    pub const func replaceChild(from: str, to: str) !void {
+    pub func replaceChild(from: str, to: str) !void {
         var source = component(from)!;
         var destination = component(to)!;
         var fd = systemDescriptor()!;
         checkNative(unsafe { __vqr_io_rename_at(fd, raw source[0], raw destination[0]) })
     }
 
-    pub const func sync() !void {
+    pub func sync() !void {
         var fd = systemDescriptor()!;
         checkNative(unsafe { __vqr_io_sync_dir(fd) })
     }
 
-    pub const func makeTempDir() !string {
+    pub func makeTempDir() !string {
         var fd = systemDescriptor()!;
         var name = mem.zeroedBytes<25>();
         var reason: i32 = 0;
@@ -348,7 +348,7 @@ pub class HostDirectory {
         }
     }
 
-    pub func next() core.ResultOptional<HostDirEntry> {
+    pub func# next() core.ResultOptional<HostDirEntry> {
         if handle == 0 { return IoError.Closed; }
         var directory = unsafe { ptrFromInt<*u8>(handle) };
         var storage = __vqr_uninitialized<[4096]u8>();
@@ -364,7 +364,7 @@ pub class HostDirectory {
         some(HostDirEntry(move(value), kind))
     }
 
-    pub func close() !void {
+    pub func# close() !void {
         if handle == 0 { return; }
         var directory = unsafe { ptrFromInt<*u8>(handle) };
         handle = 0;

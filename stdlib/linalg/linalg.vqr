@@ -64,13 +64,13 @@ pub class Vector<T: Copyable + Movable> {
         Vector<T>(move(values))
     }
     pub static func fromSlice(values: []const T) !Self { Vector<T>(coll.Vec<T>.fromSlice(values)!) }
-    pub const func len() usize { values.len() }
-    pub const func get(index: usize) ?ref T from self { values.get(index) }
-    pub func getMut(index: usize) ?ref# T from self { values.getMut(index) }
-    pub const func asSlice() []const T from self { values.borrowSlice() }
-    pub func asMutSlice() []T { values.asSlice() }
-    pub const func clone() !Self { Vector<T>(values.clone()!) }
-    pub func resize(n: usize, value: T) !void {
+    pub func len() usize { values.len() }
+    pub func get(index: usize) ?ref T from self { values.get(index) }
+    pub func# getMut(index: usize) ?ref# T from self { values.getMut(index) }
+    pub func asSlice() []const T from self { values.borrowSlice() }
+    pub func# asMutSlice() []T { values.asSlice() }
+    pub func clone() !Self { Vector<T>(values.clone()!) }
+    pub func# resize(n: usize, value: T) !void {
         if n <= values.len() {
             values.truncate(n);
             return;
@@ -78,16 +78,16 @@ pub class Vector<T: Copyable + Movable> {
         values.reserve(n)!;
         for i in values.len()..n { values.push(value)!; }
     }
-    pub const func dot(other: in Self) !T { dotSlices<T>(asSlice(), other.asSlice()) }
-    pub const func norm() T { norm2<T>(asSlice()) }
-    pub func normalize() !void { linalg.normalize<T>(asMutSlice()) }
-    pub const func add(other: in Self) !Self {
+    pub func dot(other: in Self) !T { dotSlices<T>(asSlice(), other.asSlice()) }
+    pub func norm() T { norm2<T>(asSlice()) }
+    pub func# normalize() !void { linalg.normalize<T>(asMutSlice()) }
+    pub func add(other: in Self) !Self {
         if len() != other.len() { return LinalgError.ShapeMismatch; }
         var out = Vector<T>.zeros(len())!;
         for i in usize(0)..len() { out.values[i] = values[i] + other.values[i]; }
         move(out)
     }
-    pub func scale(factor: T) void {
+    pub func# scale(factor: T) void {
         for i in usize(0)..len() { values[i] *= factor; }
     }
 }
@@ -118,55 +118,55 @@ pub class Matrix<T: Copyable + Movable> {
         }
         Matrix<T>(rows.len(), width, move(values))
     }
-    pub const func rows() usize { height }
-    pub const func cols() usize { width }
-    pub const func shape() (usize,usize) { (height, width) }
-    pub const func get(row: usize, col: usize) ?ref T from self {
+    pub func rows() usize { height }
+    pub func cols() usize { width }
+    pub func shape() (usize,usize) { (height, width) }
+    pub func get(row: usize, col: usize) ?ref T from self {
         if row >= height || col >= width { return null; }
         values.get(row * width + col)
     }
-    pub func getMut(row: usize, col: usize) ?ref# T from self {
+    pub func# getMut(row: usize, col: usize) ?ref# T from self {
         if row >= height || col >= width { return null; }
         values.getMut(row * width + col)
     }
-    pub const func at(row: usize, col: usize) T { *get(row, col).unwrap() }
-    pub func set(row: usize, col: usize, value: T) void { *getMut(row, col).unwrap() = value; }
-    pub const func row(index: usize) ?[]const T from self {
+    pub func at(row: usize, col: usize) T { *get(row, col).unwrap() }
+    pub func# set(row: usize, col: usize, value: T) void { *getMut(row, col).unwrap() = value; }
+    pub func row(index: usize) ?[]const T from self {
         if index >= height { return null; }
         var start = index * width;
         some(values.borrowSlice()[start..start + width])
     }
-    pub func rowMut(index: usize) ?[]T {
+    pub func# rowMut(index: usize) ?[]T {
         if index >= height { return null; }
         var start = index * width;
         some(values.asSlice()[start..start + width])
     }
-    pub const func asSlice() []const T from self { values.borrowSlice() }
-    pub func asMutSlice() []T { values.asSlice() }
-    pub const func clone() !Self { Matrix<T>(height, width, values.clone()!) }
-    pub const func transposeCopy() !Self {
+    pub func asSlice() []const T from self { values.borrowSlice() }
+    pub func# asMutSlice() []T { values.asSlice() }
+    pub func clone() !Self { Matrix<T>(height, width, values.clone()!) }
+    pub func transposeCopy() !Self {
         var out = Matrix<T>.zeros(width, height)!;
         for i in usize(0)..height {
             for j in usize(0)..width { out.set(j, i, at(i, j)); }
         }
         move(out)
     }
-    pub const func add(other: in Self) !Self {
+    pub func add(other: in Self) !Self {
         if height != other.height || width != other.width { return LinalgError.ShapeMismatch; }
         var out = clone()!;
         for i in usize(0)..values.len() { out.values[i] += other.values[i]; }
         move(out)
     }
-    pub const func sub(other: in Self) !Self {
+    pub func sub(other: in Self) !Self {
         if height != other.height || width != other.width { return LinalgError.ShapeMismatch; }
         var out = clone()!;
         for i in usize(0)..values.len() { out.values[i] -= other.values[i]; }
         move(out)
     }
-    pub func scale(factor: T) void {
+    pub func# scale(factor: T) void {
         for i in usize(0)..values.len() { values[i] *= factor; }
     }
-    pub const func matmul(other: in Self) !Self {
+    pub func matmul(other: in Self) !Self {
         if width != other.height { return LinalgError.ShapeMismatch; }
         var out = Matrix<T>.zeros(height, other.width)!;
         for i in usize(0)..height {
@@ -179,7 +179,7 @@ pub class Matrix<T: Copyable + Movable> {
         }
         move(out)
     }
-    pub func swapRows(a: usize, b: usize) void {
+    pub func# swapRows(a: usize, b: usize) void {
         if a >= height || b >= height { panic("matrix row out of bounds"); }
         if a == b { return; }
         for j in usize(0)..width { values.swap(a * width + j, b * width + j); }
@@ -260,7 +260,7 @@ pub class LU<T: Copyable + Movable> {
         }
         LU<T>(move(factors), move(permutation), odd)
     }
-    pub const func solve(rhs: in Vector<T>) !Vector<T> {
+    pub func solve(rhs: in Vector<T>) !Vector<T> {
         var size = factors.rows();
         if rhs.len() != size { return LinalgError.ShapeMismatch; }
         var out = Vector<T>.zeros(size)!;
@@ -283,13 +283,13 @@ pub class LU<T: Copyable + Movable> {
         }
         move(out)
     }
-    pub const func determinant() !T {
+    pub func determinant() !T {
         var value = if odd { T(-1) } else { T(1) };
         for i in usize(0)..factors.rows() { value *= factors.at(i, i); }
         if !math.isFinite<T>(value) { return LinalgError.NonFinite; }
         value
     }
-    pub const func inverse() !Matrix<T> {
+    pub func inverse() !Matrix<T> {
         var size = factors.rows();
         var out = Matrix<T>.zeros(size, size)!;
         var basis = Vector<T>.zeros(size)!;

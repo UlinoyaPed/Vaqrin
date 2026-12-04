@@ -30,9 +30,9 @@ pub class JsonHandler {
     var position: usize;
     func init(writer: *io.Writer) : writer(writer), pending(coll.Vec<u8>()), position(0) {}
     pub static func new(writer: *io.Writer) Self { JsonHandler(writer) }
-    pub const func enabled(level: Level) bool { true }
+    pub func enabled(level: Level) bool { true }
 
-    pub func handle(record: *const Record) !void {
+    pub func# handle(record: *const Record) !void {
         drain()!;
         var object = json.JsonObject();
         var oldLevel = object.insert("level", keyword(levelText(record.level()))!)!;
@@ -57,11 +57,11 @@ pub class JsonHandler {
         drain()
     }
 
-    pub func flush() !void {
+    pub func# flush() !void {
         drain()!;
         writer.flush()
     }
-    func drain() !void {
+    func# drain() !void {
         io.writeAll(writer, pending.asConstSlice(), mut position)!;
         pending.clear();
         position = 0;

@@ -27,10 +27,10 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub const func numerator() T { numeratorValue }
-    pub const func denominator() T { denominatorValue }
+    pub func numerator() T { numeratorValue }
+    pub func denominator() T { denominatorValue }
 
-    pub const func add(other: in Self) !Self {
+    pub func add(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -42,7 +42,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub const func sub(other: in Self) !Self {
+    pub func sub(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -54,7 +54,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub const func mul(other: in Self) !Self {
+    pub func mul(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -64,7 +64,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub const func div(other: in Self) !Self {
+    pub func div(other: in Self) !Self {
         if other.numeratorValue == T(0) { return NumError.DivisionByZero; }
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightBottom = BigInt.fromInteger<T>(other.denominatorValue)!;
@@ -75,7 +75,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub const func compare(other: in Self) !cmp.Ordering {
+    pub func compare(other: in Self) !cmp.Ordering {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;

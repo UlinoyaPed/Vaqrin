@@ -56,11 +56,11 @@ pub class Document {
     var entries: coll.Vec<Entry>;
     pub func init() : self(TableKind.Implicit) {}
     pub func init(origin: TableKind) : origin(origin), entries(coll.Vec<Entry>()) {}
-    pub const func tableKind() TableKind { origin }
-    pub func setTableKind(value: TableKind) void { origin = value; }
-    pub const func len() usize { entries.len() }
+    pub func tableKind() TableKind { origin }
+    pub func# setTableKind(value: TableKind) void { origin = value; }
+    pub func len() usize { entries.len() }
 
-    pub const func get(key: str) ?*const Value {
+    pub func get(key: str) ?*const Value {
         for index in usize(0)..entries.len() {
             var entry = entries.getPtr(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
@@ -68,7 +68,7 @@ pub class Document {
         null
     }
 
-    pub func getMut(key: str) ?*Value {
+    pub func# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
             var entry = entries.getMutPtr(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
@@ -76,7 +76,7 @@ pub class Document {
         null
     }
 
-    pub func set(key: string, value: move Value) !void {
+    pub func# set(key: string, value: move Value) !void {
         for index in usize(0)..entries.len() {
             var entry = entries.getMutPtr(index).unwrap();
             if entry.key == key { entry.value = move(value); return; }
@@ -84,12 +84,12 @@ pub class Document {
         entries.push(Entry(move(key), move(value)))!
     }
 
-    pub func insertUnique(key: string, value: move Value) !void {
+    pub func# insertUnique(key: string, value: move Value) !void {
         if getRef(key) != null { return TomlError.DuplicateKey; }
         entries.push(Entry(move(key), move(value)))!
     }
 
-    pub func remove(key: str) bool {
+    pub func# remove(key: str) bool {
         for index in usize(0)..entries.len() {
             if entries.getPtr(index).unwrap().key == key {
                 var removed = entries.remove(index);
@@ -99,12 +99,12 @@ pub class Document {
         false
     }
 
-    pub const func keyAt(index: usize) ?str {
+    pub func keyAt(index: usize) ?str {
         if index >= entries.len() { return null; }
         some(entries[index].key)
     }
 
-    pub const func getRef(key: str) ?ref Value from self {
+    pub func getRef(key: str) ?ref Value from self {
         for index in usize(0)..entries.len() {
             var entry = entries.get(index).unwrap();
             if entry.key == key { return some(ref entry.value); }
@@ -112,30 +112,30 @@ pub class Document {
         null
     }
 
-    pub const func valueRefAt(index: usize) ?ref Value from self {
+    pub func valueRefAt(index: usize) ?ref Value from self {
         if index >= entries.len() { return null; }
         var entry = entries.get(index).unwrap();
         some(ref entry.value)
     }
 
     // The legacy traversal cursor still works with explicit raw addresses.
-    pub const func valuePtrAt(index: usize) ?*const Value {
+    pub func valuePtrAt(index: usize) ?*const Value {
         if index >= entries.len() { return null; }
         some(raw entries.getPtr(index).unwrap().value)
     }
 
-    pub const func getPath(path: str) ?*const Value { lookupPath(self, path) }
-    pub func setPath(path: str, value: move Value) !void {
+    pub func getPath(path: str) ?*const Value { lookupPath(self, path) }
+    pub func# setPath(path: str, value: move Value) !void {
         var keys = parseKeyPath(path)!;
         setDotted(self, keys.asConstSlice(), move(value), true)
     }
-    pub const func stringify() !string {
+    pub func stringify() !string {
         var builder = text.StringBuilder();
         writeDocument(mut builder, "", 0, 64)!;
         builder.build()
     }
 
-    const func writeDocument(builder: mut text.StringBuilder,
+    func writeDocument(builder: mut text.StringBuilder,
                        prefix: str, depth: usize, maxDepth: usize) !void {
         if depth > maxDepth { return TomlError.DepthLimit; }
         for index in usize(0)..len() {
@@ -190,9 +190,9 @@ class QuoteState {
     var mark: u8;
     var multiline: bool;
     pub func init() : mark(0), multiline(false) {}
-    pub const func open() bool { mark != 0 }
+    pub func open() bool { mark != 0 }
 
-    pub func skip(data: []const u8, cursor: mut usize) bool {
+    pub func# skip(data: []const u8, cursor: mut usize) bool {
         var index = cursor;
         var byte = data[index];
         if mark == 0 {

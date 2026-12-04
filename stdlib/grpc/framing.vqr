@@ -34,12 +34,12 @@ pub class MessageReader {
     var readAhead: usize;
     pub func init(limit: usize) : data(coll.Vec<u8>()), offset(0),
         limit(if limit > 0x7fffffff { 0x7fffffff } else { limit }), encoding(MessageEncoding.Identity), readAhead(4096) {}
-    pub func useCompression(value: Compression) void {
+    pub func# useCompression(value: Compression) void {
         encoding = if value == Compression.Gzip { MessageEncoding.Gzip } else { MessageEncoding.Identity };
     }
-    pub const func unreadBytes() usize { data.len() - offset }
-    pub func useReceiveWindow() void { readAhead += 65535; }
-    pub func feed(fragment: []const u8) !void {
+    pub func unreadBytes() usize { data.len() - offset }
+    pub func# useReceiveWindow() void { readAhead += 65535; }
+    pub func# feed(fragment: []const u8) !void {
         var unread = unreadBytes();
         // One partial message plus the transport read-ahead or unconsumed window.
         var capacity = limit + 5 + readAhead;
@@ -57,7 +57,7 @@ pub class MessageReader {
         }
         for byte in fragment { data.push(byte)!; }
     }
-    pub func next() core.ResultOptional<coll.Vec<u8>> {
+    pub func# next() core.ResultOptional<coll.Vec<u8>> {
         var available = data.len() - offset;
         if available < 5 { return null; }
         var flag = data[offset];
@@ -73,7 +73,7 @@ pub class MessageReader {
         offset = end;
         some(move(message))
     }
-    pub const func finish() !void {
+    pub func finish() !void {
         if offset != data.len() { return RpcError.Protocol; }
     }
 }

@@ -31,13 +31,13 @@ pub class Mutex<T: Movable + Sendable> {
         pub static func new(value: move T) Self { Mutex<T>(move(value)) }
     }
 
-    pub const func lock() !MutexGuard<T> {
+    pub func lock() !MutexGuard<T> {
         var state = unsafe { constCast<*u32>(raw word) };
         lockWord(state);
         guard(state)
     }
 
-    pub const func tryLock() ?MutexGuard<T> {
+    pub func tryLock() ?MutexGuard<T> {
         var state = unsafe { constCast<*u32>(raw word) };
         if !tryLockWord(state) { return null; }
         some(guard(state))
@@ -48,14 +48,14 @@ pub class Mutex<T: Movable + Sendable> {
         (move item).unwrap()
     }
 
-    pub const func isPoisoned() bool { false }
+    pub func isPoisoned() bool { false }
 
     pub func deinit() void {
         if __vqr_atomic_load(raw word, atomic.Order.Relaxed) != 0 {
             panic("a locked mutex cannot be destroyed");
         }
     }
-    const func guard(state: *u32) MutexGuard<T> {
+    func guard(state: *u32) MutexGuard<T> {
         var place = unsafe { constCast<*?T>(raw value) };
         unsafe { MutexGuard<T>.fromLocked(state, opt.asMutPtr(place).unwrap()) }
     }
@@ -68,12 +68,12 @@ pub class MutexGuard<T> {
     func init(word: *u32, value: *T) : word(some(word)), value(value) {}
     pub unsafe static func fromLocked(word: *u32, value: *T) Self { MutexGuard<T>(word, value) }
 
-    pub func get() *T {
+    pub func# get() *T {
         if core.isNone<*u32>(word) { panic("the mutex guard has been released"); }
         value
     }
 
-    pub func unlock() void {
+    pub func# unlock() void {
         switch word {
             some(ptr) => { word = null; unlockWord(ptr); },
             null => {},

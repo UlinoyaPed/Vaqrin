@@ -33,86 +33,86 @@ pub class DecodeBudget {
     pub func init(limits: DecodeLimits)
         : limits(move(limits)), depth(0), elements(0), bytes(0) {}
 
-    pub func enter() !void {
+    pub func# enter() !void {
         if depth >= limits.maxDepth { return SerdeError.DepthLimit; }
         depth++;
     }
 
-    pub func leave() void {
+    pub func# leave() void {
         if depth != 0 { depth--; }
     }
 
-    pub func consumeElement() !void {
+    pub func# consumeElement() !void {
         if elements >= limits.maxElements { return SerdeError.ElementLimit; }
         elements++;
     }
 
-    pub func consumeBytes(count: usize) !void {
+    pub func# consumeBytes(count: usize) !void {
         if count > limits.maxBytes || bytes > limits.maxBytes - count {
             return SerdeError.ByteLimit;
         }
         bytes += count;
     }
 
-    pub const func currentDepth() usize { depth }
-    pub const func elementCount() usize { elements }
-    pub const func byteCount() usize { bytes }
+    pub func currentDepth() usize { depth }
+    pub func elementCount() usize { elements }
+    pub func byteCount() usize { bytes }
 }
 
 pub interface Serializer {
-    func writeNull() !void;
-    func writeBool(value: bool) !void;
-    func writeI64(value: i64) !void;
-    func writeU64(value: u64) !void;
-    func writeF64(value: f64) !void;
-    func writeNumber(value: str) !void;
-    func writeString(value: str) !void;
-    func beginSeq(length: ?usize) !void;
-    func endSeq() !void;
-    func beginMap(length: ?usize) !void;
-    func writeKey(value: str) !void;
-    func endMap() !void;
+    func# writeNull() !void;
+    func# writeBool(value: bool) !void;
+    func# writeI64(value: i64) !void;
+    func# writeU64(value: u64) !void;
+    func# writeF64(value: f64) !void;
+    func# writeNumber(value: str) !void;
+    func# writeString(value: str) !void;
+    func# beginSeq(length: ?usize) !void;
+    func# endSeq() !void;
+    func# beginMap(length: ?usize) !void;
+    func# writeKey(value: str) !void;
+    func# endMap() !void;
 }
 
 pub interface Deserializer {
-    func kind() !DataKind;
-    func readNull() !void;
-    func readBool() !bool;
-    func readI64() !i64;
-    func readU64() !u64;
-    func readF64() !f64;
-    func readNumber() !string;
-    func readString() !string;
-    func beginSeq() core.ResultOptional<usize>;
-    func nextElement() !bool;
-    func endSeq() !void;
-    func beginMap() core.ResultOptional<usize>;
-    func nextKey() core.ResultOptional<string>;
-    func endMap() !void;
+    func# kind() !DataKind;
+    func# readNull() !void;
+    func# readBool() !bool;
+    func# readI64() !i64;
+    func# readU64() !u64;
+    func# readF64() !f64;
+    func# readNumber() !string;
+    func# readString() !string;
+    func# beginSeq() core.ResultOptional<usize>;
+    func# nextElement() !bool;
+    func# endSeq() !void;
+    func# beginMap() core.ResultOptional<usize>;
+    func# nextKey() core.ResultOptional<string>;
+    func# endMap() !void;
 }
 
 pub interface Encode<T> {
-    func encode(value: *const T, serializer: *Serializer) !void;
+    func# encode(value: *const T, serializer: *Serializer) !void;
 }
 
 pub interface Decode<T> {
-    func decode(deserializer: *Deserializer) !T;
+    func# decode(deserializer: *Deserializer) !T;
 }
 
 pub interface Codec<T> {
-    func encode(value: *const T, serializer: *Serializer) !void;
-    func decode(deserializer: *Deserializer) !T;
+    func# encode(value: *const T, serializer: *Serializer) !void;
+    func# decode(deserializer: *Deserializer) !T;
 }
 
 pub interface ByteSerializer {
-    func serializer() *Serializer;
-    func takeBytes() !coll.Vec<u8>;
+    func# serializer() *Serializer;
+    func# takeBytes() !coll.Vec<u8>;
 }
 
 pub interface ByteDeserializer {
-    func load(bytes: []const u8) !void;
-    func deserializer() *Deserializer;
-    func finish() !void;
+    func# load(bytes: []const u8) !void;
+    func# deserializer() *Deserializer;
+    func# finish() !void;
 }
 
 pub func encode<T>(

@@ -14,12 +14,12 @@ pub error RandomError {
 }
 
 pub interface Rng {
-    func nextU64() u64;
-    func fill(dst: []u8) void;
+    func# nextU64() u64;
+    func# fill(dst: []u8) void;
 }
 
 pub interface CryptoRng {
-    func fillSecure(dst: []u8) !void;
+    func# fillSecure(dst: []u8) !void;
 }
 
 extern "C" func __vqr_io_random(destination: *u8, length: usize) i32;
@@ -49,7 +49,7 @@ class NativeEntropy {
 pub class OsRng {
     #implements: CryptoRng
     pub func init() {}
-    pub func fillSecure(dst: []u8) !void { fillSystem(dst) }
+    pub func# fillSecure(dst: []u8) !void { fillSystem(dst) }
 }
 
 pub func fillSystem(dst: []u8) !void { NativeEntropy.fill(dst) }
@@ -113,7 +113,7 @@ pub class Pcg64 {
         Pcg64(initial, stream)
     }
 
-    pub func nextU64() u64 {
+    pub func# nextU64() u64 {
         const MULTIPLIER: u128 = 0x2360ed051fc65da44385df649fccf645u128;
         var old = state;
         state = old *% MULTIPLIER +% increment;
@@ -122,9 +122,9 @@ pub class Pcg64 {
         (value >> rotation) | (value <<% ((u64(0) -% u64(rotation)) & 63))
     }
 
-    pub func nextU32() u32 { __vqr_parse_bits<u32>(u128(nextU64() >> 32)) }
+    pub func# nextU32() u32 { __vqr_parse_bits<u32>(u128(nextU64() >> 32)) }
 
-    pub func fill(dst: []u8) void {
+    pub func# fill(dst: []u8) void {
         var index: usize = 0;
         while index < dst.len() {
             var value = nextU64();
@@ -137,7 +137,7 @@ pub class Pcg64 {
         }
     }
 
-    pub func jump(distance: u64) void {
+    pub func# jump(distance: u64) void {
         const MULTIPLIER: u128 = 0x2360ed051fc65da44385df649fccf645u128;
         var delta = distance;
         var multiplier = MULTIPLIER;
@@ -156,7 +156,7 @@ pub class Pcg64 {
         state = accumulatedMultiplier *% state +% accumulatedPlus;
     }
 
-    pub func split(stream: u64) Self {
+    pub func# split(stream: u64) Self {
         var seedValue = state ^ u128(stream);
         var streamValue = increment ^ (u128(stream) << 64);
         Pcg64(seedValue, streamValue)
@@ -189,7 +189,7 @@ pub class Xoshiro256 {
         Xoshiro256(seed)
     }
 
-    pub func nextU64() u64 {
+    pub func# nextU64() u64 {
         var product = s1 *% 5;
         var result = ((product <<% 7) | (product >> 57)) *% 9;
         var temporary = s1 <<% 17;
@@ -202,7 +202,7 @@ pub class Xoshiro256 {
         result
     }
 
-    pub func fill(dst: []u8) void {
+    pub func# fill(dst: []u8) void {
         var index: usize = 0;
         while index < dst.len() {
             var value = nextU64();
@@ -215,7 +215,7 @@ pub class Xoshiro256 {
         }
     }
 
-    pub func jump() void {
+    pub func# jump() void {
         const JUMP: [4]u64 = [4]u64{
             0x180ec6d33cfd0aba, 0xd5a61266f0c9392c,
             0xa9582618e03fc9aa, 0x39abdc4529b1661c
@@ -223,7 +223,7 @@ pub class Xoshiro256 {
         applyJump(JUMP);
     }
 
-    pub func longJump() void {
+    pub func# longJump() void {
         const JUMP: [4]u64 = [4]u64{
             0x76e15d3efefdcbbf, 0xc5004e441c522fb3,
             0x77710069854ee241, 0x39109bb02acbe635
@@ -231,7 +231,7 @@ pub class Xoshiro256 {
         applyJump(JUMP);
     }
 
-    func applyJump(polynomial: [4]u64) void {
+    func# applyJump(polynomial: [4]u64) void {
         var a: u64 = 0;
         var b: u64 = 0;
         var c: u64 = 0;
@@ -317,7 +317,7 @@ pub class UniformInt<T: Copyable + Movable> {
         UniformInt<T>(lower, upper)
     }
 
-    pub func sample<R: Rng>(rng: *R) !T {
+    pub func# sample<R: Rng>(rng: *R) !T {
         if __vqr_parse_signed<T>() {
             var lower = convert.checkedCast<i64, T>(low)!.unwrap();
             var upper = convert.checkedCast<i64, T>(highExclusive)!.unwrap();
@@ -344,7 +344,7 @@ pub class UniformFloat<T: Copyable + Movable> {
         UniformFloat<T>(lower, upper)
     }
 
-    pub func sample<R: Rng>(rng: *R) !T {
+    pub func# sample<R: Rng>(rng: *R) !T {
         if meta.bitWidth<T>() == 32 {
             T(rangeFloat<R>(rng, convert.checkedCast<f32, T>(low)!.unwrap(),
                                   convert.checkedCast<f32, T>(high)!.unwrap())!)
@@ -365,7 +365,7 @@ pub class Bernoulli {
         Bernoulli(probability)
     }
 
-    pub func sample<R: Rng>(rng: *R) bool {
+    pub func# sample<R: Rng>(rng: *R) bool {
         if probability == 0.0 { return false; }
         if probability == 1.0 { return true; }
         rangeFloat<R>(rng, 0.0, 1.0)! < probability
@@ -385,7 +385,7 @@ pub class Normal {
         Normal(mean, standardDeviation)
     }
 
-    pub func sample<R: Rng>(rng: *R) f64 {
+    pub func# sample<R: Rng>(rng: *R) f64 {
         switch spare {
             some(value) => {
                 spare = null;
@@ -411,7 +411,7 @@ pub class Exponential {
         Exponential(rate)
     }
 
-    pub func sample<R: Rng>(rng: *R) f64 {
+    pub func# sample<R: Rng>(rng: *R) f64 {
         var unit = rangeFloat<R>(rng, 0.0, 1.0)!;
         var survival = 1.0 - unit;
         if survival <= 0.0 { survival = 1.1102230246251565e-16; }
@@ -430,7 +430,7 @@ pub class WeightedIndex {
         move(out)
     }
 
-    pub func update(weights: []const f64) !void {
+    pub func# update(weights: []const f64) !void {
         var next = coll.Vec<f64>.withCapacity(weights.len())!;
         var sum = 0.0;
         for weight in weights {
@@ -444,7 +444,7 @@ pub class WeightedIndex {
         total = sum;
     }
 
-    pub func sample<R: Rng>(rng: *R) usize {
+    pub func# sample<R: Rng>(rng: *R) usize {
         var target = rangeFloat<R>(rng, 0.0, total)!;
         if target >= total { target = math.nextAfter<f64>(total, 0.0); }
         var first: usize = 0;

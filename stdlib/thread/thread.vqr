@@ -36,8 +36,8 @@ class Work<T: Movable + Sendable, F: Movable + Sendable> {
             var owned = unsafe { Box<Work<T, F>>.fromRaw(self) };
             unsafe { __vqr_thread_set_stop(raw (*shared).stop); }
             var ready = opt.take<F>(callback);
-            var call = move(ready).unwrap();
-            var outcome: !T = move(call)();
+            var call = (move ready).unwrap();
+            var outcome: !T = (move call)();
             unsafe { (*shared).result = some(move(outcome)); }
         }
         __vqr_thread_clear_stop();

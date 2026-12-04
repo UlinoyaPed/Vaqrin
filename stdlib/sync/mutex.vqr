@@ -45,7 +45,7 @@ pub class Mutex<T: Movable + Sendable> {
 
     pub static func intoInner(value: move Self) T {
         var item = opt.take<T>(value.value);
-        move(item).unwrap()
+        (move item).unwrap()
     }
 
     pub const func isPoisoned() bool { false }

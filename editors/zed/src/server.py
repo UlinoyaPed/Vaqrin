@@ -1021,7 +1021,7 @@ class Server:
                 signature, _ = self.callback_signature(context)
                 text = f"Expected callback: `{signature}`. Parameter passing: `{context['passing']}`."
                 if context["receiver"] == "move":
-                    text += " Invoke it with `move(callback)(...)`."
+                    text += " Invoke it with `(move callback)(...)`."
                 documentation = {"kind": "markdown", "value": text}
                 signatures[active]["parameters"][argument]["documentation"] = documentation
         return result

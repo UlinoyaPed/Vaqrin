@@ -38,7 +38,7 @@ pub class AsyncHandler {
         tx, rx := channel.bounded<Delivery>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
         var inner = opt.take<H>(pending).unwrap();
-        var run = [move(inner), move(rx)]() !void => {
+        var run = [move inner, move rx]() !void => {
             var handler = move(inner);
             var reader = move(rx);
             var failure: ?ErrorId = null;

@@ -112,7 +112,7 @@ pub class Cow<T: Copyable + Movable> {
             some(source) => *source,
             null => {
                 var owned = core.Exchange<?T>.replace(value.owned, null);
-                move(owned).unwrap()
+                (move owned).unwrap()
             },
         }
     }

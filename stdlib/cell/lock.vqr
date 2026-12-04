@@ -39,7 +39,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
     pub func getOrInitOwned<F: move func() T>(factory: move F) *const T {
         switch beginInit() {
             some(ptr) => ptr,
-            null => publish(move(factory)()),
+            null => publish((move factory)()),
         }
     }
 
@@ -72,7 +72,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         switch beginInit() {
             some(ptr) => ptr,
             null => {
-                var value = move(factory)() catch (reason) {
+                var value = (move factory)() catch (reason) {
                     state.store(0, atomic.Order.Release);
                     return reason;
                 };

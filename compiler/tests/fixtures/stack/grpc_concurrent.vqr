@@ -73,7 +73,7 @@ func main() !void {
     io.println(listener.localAddr()!.port())!;
     var certificate = env.get("VAQRIN_RPC_CERT")!;
     if certificate != null {
-        var cert = move(certificate).unwrap();
+        var cert = (move certificate).unwrap();
         var key = env.get("VAQRIN_RPC_KEY")!.unwrap();
         var config = tls.TlsConfig();
         config.addProtocol("h2".asBytes())!;

@@ -941,11 +941,9 @@ Ast Parser::lambda(bool excludeFields) {
       list("]", [&] {
         auto t = current();
         if (eat("move")) {
-          require("(");
           auto id = name();
           node->children.push_back(
               make(NodeKind::Move, t.span, "", {make(NodeKind::Name, id.span, id.text)}));
-          require(")");
         } else if (atWord("ref") && (current(1).kind == TokenKind::Name || current(1).text == "#")) {
           take();
           const auto mode = eat("#") ? "ref#" : "ref";
@@ -1064,12 +1062,7 @@ Ast Parser::primary(bool excludeFields) {
   if (at("switch")) return match();
   if (at("for")) return loop();
   if (eat("unsafe")) return make(NodeKind::Unsafe, t.span, "", {block()});
-  if (eat("move")) {
-    require("(");
-    auto n = expression();
-    require(")");
-    return make(NodeKind::Move, t.span, "", {n});
-  }
+  if (eat("move")) return make(NodeKind::Move, t.span, "", {expression(14, excludeFields)});
   if (at("yield")) fail(t.span, "yield must be a statement in a block", "E110");
   if (eat("return")) {
     auto n = make(NodeKind::Return, t.span);

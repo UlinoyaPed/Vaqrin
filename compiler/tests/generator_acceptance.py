@@ -436,7 +436,7 @@ class Generators(CompilerCase):
             func until(item: i64) ?i64 { if item > 3 { return null; } some(item) }
             func main() void {
                 var resource = Resource(7);
-                var callback = [move(resource)](value: i64) i64 => value + resource.id;
+                var callback = [move resource](value: i64) i64 => value + resource.id;
                 var mapped = iter.mapWithOwnedCallback<i64, i64>(source(), move(callback));
                 out(mapped.next().unwrap());
                 {
@@ -522,7 +522,7 @@ class Generators(CompilerCase):
             }
             func main() void {
                 var resource = Resource(7);
-                var callback = [move(resource)]() ?i64 => some(resource.id);
+                var callback = [move resource]() ?i64 => some(resource.id);
                 var functions = iter.fromFnOwned<i64>(move(callback));
                 var zipped = mixed(values());
                 for a, b in move(zipped) { out(a + b); }

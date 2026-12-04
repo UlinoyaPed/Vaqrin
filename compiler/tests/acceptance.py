@@ -324,14 +324,14 @@ class Acceptance(CompilerCase):
                 inspect(callback, value)
             }
             func invokeOnce<F: move func() i32>(callback: move F) i32 {
-                move(callback)()
+                (move callback)()
             }
             func invokeIndirect<F: move func() i32>(callback: move F) i32 {
-                var invoke: func(move F) i32 = (f: move F) i32 => move(f)();
+                var invoke: func(move F) i32 = (f: move F) i32 => (move f)();
                 invoke(move(callback))
             }
-            func tryOnce<F: move func() !i32>(callback: move F) !i32 { move(callback)() }
-            func findOnce<F: move func() ?i32>(callback: move F) ?i32 { move(callback)() }
+            func tryOnce<F: move func() !i32>(callback: move F) !i32 { (move callback)() }
+            func findOnce<F: move func() ?i32>(callback: move F) ?i32 { (move callback)() }
             error Stop { Failure }
             func twice(value: in i32) i32 { value * 2 }
             class Ticket {
@@ -354,38 +354,38 @@ class Acceptance(CompilerCase):
                 io.println(inspect(peek, number))!;
                 io.println(forward(peek, number))!;
                 var asset = Ticket(10);
-                var observer = [move(asset)](value: in i32) i32 => asset.id + value;
+                var observer = [move asset](value: in i32) i32 => asset.id + value;
                 io.println(inspect(observer, number))!;
                 io.println(update(observer, number))!;
                 var shared = Ticket(20);
-                var onceRead = [move(shared)]() i32 => shared.id + 1;
+                var onceRead = [move shared]() i32 => shared.id + 1;
                 io.println(invokeOnce(move(onceRead)))!;
                 var first = Ticket(30);
                 var second = Ticket(40);
-                var onceMove = [move(first), move(second)]() i32 => finish(move(first)) + second.id;
+                var onceMove = [move first, move second]() i32 => finish(move(first)) + second.id;
                 io.println(invokeOnce(move(onceMove)))!;
                 var resource = Ticket(50);
-                var failed = [move(resource)]() !i32 => {
+                var failed = [move resource]() !i32 => {
                     if resource.id == 50 { return Stop.Failure; }
                     resource.id
                 };
                 var code = tryOnce(move(failed)) catch { 51 };
                 io.println(code)!;
                 var emptyResource = Ticket(60);
-                var empty = [move(emptyResource)]() ?i32 => {
+                var empty = [move emptyResource]() ?i32 => {
                     if emptyResource.id == 60 { return null; }
                     emptyResource.id
                 };
                 io.println(findOnce(move(empty)) ?? 61)!;
                 var held = Ticket(80);
-                var moveWithBorrow = [move(held), ref# total]() i32 => {
+                var moveWithBorrow = [move held, ref# total]() i32 => {
                     total++;
                     finish(move(held)) + total
                 };
                 io.println(invokeOnce(move(moveWithBorrow)))!;
                 io.println(total)!;
                 var indirectHeld = Ticket(90);
-                var indirectWithBorrow = [move(indirectHeld), ref# total]() i32 => {
+                var indirectWithBorrow = [move indirectHeld, ref# total]() i32 => {
                     total++;
                     finish(move(indirectHeld)) + total
                 };
@@ -450,9 +450,12 @@ class Acceptance(CompilerCase):
             """, "a mutable callable requires a writable receiver"),
             "implicit_consume": ("""
                 func bad<F: move func() void>(f: move F) void { f(); }
-            """, "a consuming callable constraint requires move"),
+            """, "a consuming callable constraint requires '(move callback)(...)'"),
+            "move_groups_operand": ("""
+                func bad<F: move func() void>(f: move F) void { move(f)(); }
+            """, "a consuming callable constraint requires '(move callback)(...)'"),
             "borrowed_consume": ("""
-                func bad<F: move func() void>(f: mut F) void { move(f)(); }
+                func bad<F: move func() void>(f: mut F) void { (move f)(); }
             """, "a consuming callable requires an owning parameter"),
             "mode_outside_constraint": ("type Bad = func#() void;", "only a function type in callable constraints"),
             "old_writable_constraint": ("func bad<F: mut func() void>() void {}", "write 'func#'"),
@@ -497,12 +500,12 @@ class Acceptance(CompilerCase):
             """, "no accessible overload"),
             "after_consume": ("""
                 func apply<F: move func() void>(f: move F) void {
-                    move(f)();
-                    move(f)();
+                    (move f)();
+                    (move f)();
                 }
                 func bad() !void {
                     var box = new i32(1)!;
-                    var callback = [move(box)]() void => { box.intoInner(); };
+                    var callback = [move box]() void => { box.intoInner(); };
                     apply(move(callback));
                 }
             """, "not initialized"),
@@ -552,7 +555,7 @@ class Acceptance(CompilerCase):
         program = """
             func inspect<T, F: func(value: in T) i32>(value: in T, f: in F) i32 { f(value) }
             func edit<F: func#(value: in i32) i32 + Copyable>(f: F) i32 { f#(2) }
-            func once<F: move func() i32>(f: move F) i32 { move(f)() }
+            func once<F: move func() i32>(f: move F) i32 { (move f)() }
             func main() !void {
                 var number = 3;
                 io.println(inspect({ number = 5; number }, [number](value) => number + value))!;
@@ -560,7 +563,7 @@ class Acceptance(CompilerCase):
                 io.println(edit([number](value) => { number += value; number }))!;
                 io.println(number)!;
                 var owner = new i32(11)!;
-                io.println(once([move(owner)] () => owner.intoInner()))!;
+                io.println(once([move owner] () => owner.intoInner()))!;
             }
         """
         for optimization in ("-O0", "-O2"):
@@ -779,8 +782,8 @@ class Acceptance(CompilerCase):
                    !core.isErr(failure) || !result.isErr(failure) ||
                    result.errorOf(success) != null ||
                    result.errorOf(failure).unwrap() != ExampleError.Failed { return 1; }
-                var first = move(optional).unwrap();
-                var second = move(success)!;
+                var first = (move optional).unwrap();
+                var second = (move success)!;
                 if *first + *second == 42 { 0 } else { 1 }
             }
         """)
@@ -1303,16 +1306,16 @@ class Acceptance(CompilerCase):
     def test_v020_consuming_captured_box_requires_moving_the_closure(self):
         setup = """
             var owner = new i32(9)!;
-            var take = [move(owner)]() i32 => owner.intoInner();
+            var take = [move owner]() i32 => owner.intoInner();
         """
         source = self.source("repeat.vqr", "func main() !void { " + setup + "take(); take(); }")
         self.assertIn(b"closure must be consumed with move",
                       self.process(VAQC, "check", source, good=False).stderr)
         self.hosted("func main() !void { " + setup + """
-            io.println(move(take)())!;
+            io.println((move take)())!;
         }""", "9\n", "build", "-O2")
         source = self.source("again.vqr", "func main() !void { " + setup +
-                             "move(take)(); move(take)(); }")
+                             "(move take)(); (move take)(); }")
         self.assertIn(b"not initialized", self.process(VAQC, "check", source, good=False).stderr)
 
     def test_v020_if_let_and_labeled_loops(self):
@@ -1382,7 +1385,7 @@ class Acceptance(CompilerCase):
                 {
                     ref b = record.shared;
                     ref# c = record.exclusive;
-                    var callback = [a, ref b, ref# c, move(d)]() i32 => {
+                    var callback = [a, ref b, ref# c, move d]() i32 => {
                         c += b;
                         a + c + *d
                     };
@@ -1756,8 +1759,8 @@ class Acceptance(CompilerCase):
             func failed() !i32 { Stop.Failure }
             func abandon() !void {
                 var resource = new Probe(24)!;
-                var callback = [move(resource)] (value: i32) void => { record(value); };
-                defer move(callback)(failed()!);
+                var callback = [move resource] (value: i32) void => { record(value); };
+                defer (move callback)(failed()!);
             }
             func main() !void {
                 {
@@ -1769,8 +1772,8 @@ class Acceptance(CompilerCase):
                 }
                 {
                     var owned = new i32(23)!;
-                    var consuming = [move(owned)] () void => { var box = move(owned); record(box.intoInner()); };
-                    defer move(consuming)();
+                    var consuming = [move owned] () void => { var box = move(owned); record(box.intoInner()); };
+                    defer (move consuming)();
                     record(22);
                 }
                 abandon() catch { record(25); };
@@ -1830,7 +1833,7 @@ class Acceptance(CompilerCase):
                 {
                     var separately = 20;
                     var moved = [ref# separately]() void => { separately++; log(separately); };
-                    defer move(moved)();
+                    defer (move moved)();
                     log(19);
                 }
             }
@@ -3316,8 +3319,8 @@ class Acceptance(CompilerCase):
                 io.println(a.asPtr().get())!;
                 ptr := Box.intoRaw(move(a));
                 b := unsafe { Box<Probe>.fromRaw(ptr) };
-                handler := [move(b)]() ^Probe => move(b);
-                v := move(handler)();
+                handler := [move b]() ^Probe => move(b);
+                v := (move handler)();
                 tmp := Pair.Both(Probe(20), Probe(30));
                 switch move(tmp) {
                     Pair.Both(x, _) => io.println(x.get())!,
@@ -3427,7 +3430,7 @@ class Acceptance(CompilerCase):
                 var copy: ?Counted = some(Counted(11));
                 var got = core.unwrapOr(copy, forbidden);
                 io.println(got.id)!;
-                var original = move(copy).unwrap();
+                var original = (move copy).unwrap();
                 if original.id != 11 { panic("copy path consumed the caller"); }
                 var missing: ?i32 = null;
                 var scalarFallback: func() i32 = seven;
@@ -3453,7 +3456,7 @@ class Acceptance(CompilerCase):
         for label, statement, diagnostic in (
             ("unchecked", "core.unwrapOr(owned, ownerFallback);", b"no accessible overload"),
             ("missing_move", "core.unwrapOrOwned(owned, ownerFallback);",
-             b"move parameter requires move(object) or an owning temporary"),
+             b"move parameter requires 'move object' or an owning temporary"),
             ("copy_in_move", "core.unwrapOrOwned(move(copied), seven);",
              b"move parameter requires an owning, movable, non-Copyable type"),
             ("use_after_transfer", "core.unwrapOrOwned(move(owned), ownerFallback); owned.unwrap();",
@@ -4497,7 +4500,7 @@ func main() !void {
             func field(value: ?Item) ?i32 { (value?).id }
             func owned(value: move ?^Probe) ?i32 {
                 var outer = Probe(90);
-                var inner = move(value)?;
+                var inner = (move value)?;
                 (*inner).id
             }
             func record(counter: *i32) ?i32 { (*counter)++; null }
@@ -4567,7 +4570,7 @@ func main() !void {
             ("func f(v: ?i32) i32 { v? }", "requires an Optional return channel"),
             ("func f(v: ?i32) !i32 { v? }", "LookupError.NotFound"),
             ("type Maybe = ?i32; type StackedError = !!Maybe; func f(v: ?i32) StackedError { v? }", "requires '?U' or '!?U'"),
-            ("func f(v: move ?^i32) ?^i32 { v? }", "move(value)?"),
+            ("func f(v: move ?^i32) ?^i32 { v? }", "(move value)?"),
             ("comptime const n = some(2)?;", "error[E220]"),
             ("func read(x: in i32) ?ref i32 { x } "
              "func leak() ?i32 { var view = read(5)?; view }", "temporary"),
@@ -4765,7 +4768,7 @@ func main() !void {
                     ref# written = value;
                     ref observed = readOnly;
                     var held = Asset{id: 71};
-                    var initial = [ref# written, ref observed, move(held)](n: i32) i32 => {
+                    var initial = [ref# written, ref observed, move held](n: i32) i32 => {
                         if held.id != 71 { panic("borrowed the wrong environment"); }
                         written += n;
                         written + observed
@@ -4809,7 +4812,7 @@ func main() !void {
                 "func outer<F>(f: mut F) void { var value = f; }",
                 "outer(callback);", "only be invoked or reborrowed"),
             "move": (
-                "func outer<F>(f: mut F) void { move(f)(); }",
+                "func outer<F>(f: mut F) void { (move f)(); }",
                 "outer(callback);", "only be invoked or reborrowed"),
             "raw": (
                 "func outer<F>(f: mut F) void { var ptr = unsafe { raw f }; }",
@@ -4867,7 +4870,7 @@ func main() !void {
                 func main() i32 {
                     var value = 1;
                     var owned = Owner{label: 2};
-                    var callback = [ref value, move(owned)]() i32 => {
+                    var callback = [ref value, move owned]() i32 => {
                         var taken = move(owned);
                         taken.label + value
                     };
@@ -5409,7 +5412,7 @@ func main() !void {
                 }
                 {
                     var capture = Owned{id: 2};
-                    var callback = [move(capture)](value: i32) i32 => {
+                    var callback = [move capture](value: i32) i32 => {
                         var owned = move(capture);
                         value + owned.id
                     };
@@ -5417,7 +5420,7 @@ func main() !void {
                 }
                 {
                     var capture = Owned{id: 3};
-                    var callback = [move(capture)](value: i32) ?i32 => {
+                    var callback = [move capture](value: i32) ?i32 => {
                         panic("an absent input must not invoke its callback");
                     };
                     if opt.Transform<i32>.andThenOwned<i32>(null, move(callback)) != null {
@@ -5431,13 +5434,13 @@ func main() !void {
                 }
                 {
                     var capture = Owned{id: 5};
-                    var callback = [move(capture)](item: move Owned) ?Owned => {
+                    var callback = [move capture](item: move Owned) ?Owned => {
                         var independent = move(capture);
                         some(move(item))
                     };
                     var payload = some(Owned{id: 6});
                     var outcome = opt.Transform<Owned>.andThenOwned<Owned>(move(payload), move(callback));
-                    var retained = move(outcome).unwrap();
+                    var retained = (move outcome).unwrap();
                     if retained.id != 6 { panic("the callback lost its result owner"); }
                     io.println(16)!;
                 }
@@ -5445,9 +5448,9 @@ func main() !void {
         """, "2\n101\n101\n201\n8\n201\n201\n2\n9\n3\n4\n14\n5\n16\n6\n", "-O2")
         cases = (
             ("payload", "opt.Transform<Owned>.map<i32>(payload, takeItem);",
-             b"move parameter requires move(object) or an owning temporary"),
+             b"move parameter requires 'move object' or an owning temporary"),
             ("callback", "opt.Transform<i32>.mapOwned<i32>(1, callback);",
-             b"move parameter requires move(object) or an owning temporary"),
+             b"move parameter requires 'move object' or an owning temporary"),
             ("copy_as_move", "opt.Transform<Owned>.mapOwned<i32>(move(payload), takeItem);",
              b"no accessible overload matches the argument types and receiver"),
         )
@@ -5456,7 +5459,7 @@ func main() !void {
                 entry = self.source(name + "/main.vqr", "import (io, opt)\n" + setup + """
                     func f() void {
                         var capture = Owned{id: 1};
-                        var callback = [move(capture)](value: i32) i32 => value + capture.id;
+                        var callback = [move capture](value: i32) i32 => value + capture.id;
                         var payload = some(Owned{id: 2});
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
@@ -5478,7 +5481,7 @@ func main() !void {
                 var present: ?i32 = some(4);
                 {
                     var held = Resource{label: 71};
-                    var observer = [ref# seen, move(held)](value: in i32) void => {
+                    var observer = [ref# seen, move held](value: in i32) void => {
                         if held.label != 71 { panic("inspection consumed the observer"); }
                         seen += value;
                     };
@@ -5703,7 +5706,7 @@ func main() !void {
                 source = self.source(name + "/main.vqr", cases +
                                      "func main() !void { var drops = 0; " + code + " }")
                 error = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", error)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", error)
 
     def test_result_contracts(self):
         self.hosted("""
@@ -5831,7 +5834,7 @@ func main() !void {
             }
         """)
         diagnostic = self.process(VAQC, "check", bad, good=False).stderr
-        self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+        self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_v020_ordering_helpers_borrow_operands(self):
         self.hosted("""
@@ -6169,7 +6172,7 @@ func main() !void {
             }
         """)
         result = self.process(VAQC, "check", source, good=False)
-        self.assertIn(b"move parameter requires move(object)", result.stderr)
+        self.assertIn(b"move parameter requires 'move object'", result.stderr)
 
         self.hosted(definitions + """
             func main() !void {
@@ -6286,7 +6289,7 @@ func main() !void {
             func main() !void {
                 var once = cell.OnceLock<i32>.new();
                 var first = Item{id: 1};
-                var rejected = [move(first)]() !i32 => {
+                var rejected = [move first]() !i32 => {
                     io.println(first.id + 10)!;
                     Attempt.Failed
                 };
@@ -6296,10 +6299,10 @@ func main() !void {
                     raw fallback
                 };
                 var second = Item{id: 2};
-                var accepted = [move(second)]() i32 => second.id + 20;
+                var accepted = [move second]() i32 => second.id + 20;
                 io.println(unsafe { *once.getOrInitOwned(move(accepted)) })!;
                 var third = Item{id: 3};
-                var unused = [move(third)]() i32 => third.id + 30;
+                var unused = [move third]() i32 => third.id + 30;
                 io.println(unsafe { *once.getOrInitOwned(move(unused)) })!;
             }
         """, "11\n1\n2\n22\n3\n22\n", "-O2")
@@ -6342,7 +6345,7 @@ func main() !void {
             }
             func main() void {
                 var item = Item{id: 7};
-                var callback = [move(item)]() void => { io.println(item.id + 10) catch {}; };
+                var callback = [move item]() void => { io.println(item.id + 10) catch {}; };
                 var cleanup = guard(move(callback));
                 cleanup.runNow();
                 cleanup.runNow();
@@ -6873,8 +6876,8 @@ func main() !void {
         """, "true\n" * 3)
 
         for case, statement, expected in (
-            ("writer", "var bytes = io.MemoryWriter.intoBytes(writer);", b"move parameter requires move(object)"),
-            ("buffer", "var data = bytes.Buffer.intoVec(buffer);", b"move parameter requires move(object)"),
+            ("writer", "var bytes = io.MemoryWriter.intoBytes(writer);", b"move parameter requires 'move object'"),
+            ("buffer", "var data = bytes.Buffer.intoVec(buffer);", b"move parameter requires 'move object'"),
             ("reuse", "var data = io.MemoryWriter.intoBytes(move(writer)); writer.flush()!;", b"not initialized"),
         ):
             with self.subTest(case=case):
@@ -7362,7 +7365,7 @@ func main() !void {
                 var calls = 0;
                 {
                     var held = Resource{label: 71};
-                    var make = [ref# calls, move(held)]() !i32 => {
+                    var make = [ref# calls, move held]() !i32 => {
                         if held.label != 71 { panic("initializer was consumed"); }
                         calls++;
                         if calls == 1 { return Failure.Retry; }
@@ -7508,7 +7511,7 @@ func main() !void {
                 io.println(job.join()!)!;
                 io.println(job.join() catch i32(-2))!;
                 var transfer = Record{value: 17};
-                var owner = [move(transfer)]() Record => move(transfer);
+                var owner = [move transfer]() Record => move(transfer);
                 var ownership = thread.Thread<Record>.spawnOwned(move(owner))!;
                 var result = ownership.join()!;
                 io.println(result.value)!;
@@ -7541,7 +7544,7 @@ func main() !void {
             import (thread)
             func launch() !void {
                 var state = new i32(1)!;
-                var callback = [move(state)]() i32 => state.intoInner();
+                var callback = [move state]() i32 => state.intoInner();
                 var worker = thread.Thread<i32>.spawnOwned(callback)!;
             }
         """)
@@ -7566,7 +7569,7 @@ func main() !void {
             }
             export "C" func try_start(which: c_int) c_int {
                 var resource = Probe{id: which};
-                var callback = [move(resource)]() Probe => {
+                var callback = [move resource]() Probe => {
                     unsafe { await_permission(); }
                     move(resource)
                 };
@@ -7622,7 +7625,7 @@ func main() !void {
             }
             export "C" func exercise() c_int {
                 var probe = Probe();
-                var callback = [move(probe)]() i32 => 23;
+                var callback = [move probe]() i32 => 23;
                 var worker = thread.Thread<i32>.spawnOwned(move(callback)) catch { return 1; };
                 unsafe { await_cleanup(); }
                 var premature = worker.isFinished();
@@ -7710,7 +7713,7 @@ func main() !void {
                         var signal = sync.CondVar.new();
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_mutex_guards_and_once(self):
         self.hosted('''
@@ -7967,7 +7970,7 @@ func main() !void {
             }
         """)
         diagnostic = self.process(VAQC, "check", missing_move, good=False).stderr
-        self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+        self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_shared_weak_ownership_and_native_transfer(self):
         self.hosted('''
@@ -8005,9 +8008,9 @@ func main() !void {
                 }
                 var common = mem.Shared<sync.Mutex<u32>>.new(sync.Mutex<u32>.new(5))!;
                 var weak = common.downgrade();
-                var job = [move(weak)]() !u32 => {
+                var job = [move weak]() !u32 => {
                     var clone = weak.upgrade();
-                    var owned = move(clone).unwrap();
+                    var owned = (move clone).unwrap();
                     var guard = owned.asPtr().lock()!;
                     var value = guard.get();
                     *value += 9;
@@ -8191,7 +8194,7 @@ func main() !void {
                         var item = Owned{id: 2};
                 """ + "tx." + operation + ";\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_channel_buffered_ownership_close_and_optional_values(self):
         self.hosted('''
@@ -8320,7 +8323,7 @@ func main() !void {
                     channel.TrySendResult.Full(item) => { io.println(item)!; },
                     _ => { panic("without a receiver, trySend must fail"); },
                 }
-                var producer = [move(tx)]() !i32 => { tx.send(15)!; 17 };
+                var producer = [move tx]() !i32 => { tx.send(15)!; 17 };
                 var worker = thread.Thread<i32>.spawn(move(producer))!;
                 io.println(receiveReady(raw rx))!;
                 io.println(worker.join()!)!;
@@ -8328,7 +8331,7 @@ func main() !void {
                 io.println(core.isNone<i32>(finished))!;
 
                 out, incoming := channel.bounded<i32>(0)!;
-                var consumer = [move(incoming)]() !i32 => {
+                var consumer = [move incoming]() !i32 => {
                     var reader = move(incoming);
                     reader.recv()!.unwrap()
                 };
@@ -8345,10 +8348,10 @@ func main() !void {
 
                 source, sink := channel.bounded<i32>(8)!;
                 var another = source;
-                var putFirst = [move(source)]() !void => {
+                var putFirst = [move source]() !void => {
                     for n in 0..1000 { source.send(n)!; }
                 };
-                var putSecond = [move(another)]() !void => {
+                var putSecond = [move another]() !void => {
                     for n in 1000..2000 { another.send(n)!; }
                 };
                 var first = thread.Thread<void>.spawn(move(putFirst))!;
@@ -8398,7 +8401,7 @@ func main() !void {
                     null
                 };
                 var writer = first.clone();
-                var startSend = [move(writer)]() i32 => {
+                var startSend = [move writer]() i32 => {
                     switch writer.sendPreserving(76) {
                         channel.SendResult.Closed(value) => value,
                         _ => { panic("closing receiver must return unsent value"); },
@@ -8533,14 +8536,14 @@ func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
                 tx, rx := channel.bounded<i32>(0)!;
                 sideTx, sideRx := channel.bounded<i32>(0)!;
-                var sending = [move(tx), move(sideTx)]() !i32 => {
+                var sending = [move tx, move sideTx]() !i32 => {
                     var message = 41;
                     (select {
                         tx.send(move(message)) => 7,
                         sideTx.send(move(message)) => 8,
                     })!
                 };
-                var listening = [move(rx)]() !i32 => {
+                var listening = [move rx]() !i32 => {
                     var reader = move(rx);
                     (select { item := reader.recv() => item.unwrap() })!
                 };
@@ -8549,7 +8552,7 @@ func main() !void {
                 io.println(a.join()! + b.join()!)!;
 
                 ordinaryTx, selectedRx := channel.bounded<i32>(0)!;
-                var received = [move(selectedRx)]() !i32 => {
+                var received = [move selectedRx]() !i32 => {
                     var reader = move(selectedRx);
                     (select { item := reader.recv() => item.unwrap() })!
                 };
@@ -8558,7 +8561,7 @@ func main() !void {
                 io.println(observe.join()!)!;
 
                 selectedTx, ordinaryRx := channel.bounded<i32>(0)!;
-                var output = [move(selectedTx)]() !void => {
+                var output = [move selectedTx]() !void => {
                     (select { selectedTx.send(63) => {} })!;
                 };
                 var sendingJob = group.spawn<void>(move(output))!;
@@ -8566,7 +8569,7 @@ func main() !void {
                 sendingJob.join()!;
 
                 waitingTx, waitingRx := channel.bounded<i32>(0)!;
-                var both = [move(waitingTx), move(waitingRx)]() !i32 => {
+                var both = [move waitingTx, move waitingRx]() !i32 => {
                     var reader = move(waitingRx);
                     var value = 1;
                     (select {
@@ -8619,12 +8622,12 @@ func main() !void {
             func exchange(capacity: usize, receiveFirst: bool) !void {
                 var group = task.TaskGroup.withWorkers(1)!;
                 tx, rx := channel.bounded<i32>(capacity)!;
-                var put = [move(tx)]() !void => {
+                var put = [move tx]() !void => {
                     tx.send(41)!;
                     tx.send(42)!;
                     tx.close();
                 };
-                var get = [move(rx)]() !i32 => {
+                var get = [move rx]() !i32 => {
                     var reader = move(rx);
                     var first = reader.recv()!.unwrap();
                     var next = reader.recv()!.unwrap();
@@ -8651,7 +8654,7 @@ func main() !void {
 
                 var group = task.TaskGroup.withWorkers(1)!;
                 tx, rx := channel.bounded<i32>(0)!;
-                var waitReceiver = [move(rx)]() !bool => {
+                var waitReceiver = [move rx]() !bool => {
                     var reader = move(rx);
                     reader.recv() catch (reason) { return reason == channel.ChannelError.Cancelled; };
                     false
@@ -8664,7 +8667,7 @@ func main() !void {
                 io.println(receiver.join()!)!;
 
                 delayed, sink := channel.bounded<i32>(0)!;
-                var waitSender = [move(delayed)]() !i32 => {
+                var waitSender = [move delayed]() !i32 => {
                     switch delayed.sendPreserving(73) {
                         channel.SendResult.Cancelled(value) => value,
                         _ => -1,
@@ -8681,7 +8684,7 @@ func main() !void {
                 }
 
                 timeoutTx, timeoutRx := channel.bounded<i32>(0)!;
-                var timeout = [move(timeoutRx)]() !bool => {
+                var timeout = [move timeoutRx]() !bool => {
                     var reader = move(timeoutRx);
                     reader.recvTimeout(time.Duration.fromMillis(5)) catch (reason) {
                         return reason == channel.ChannelError.Timeout;
@@ -8693,7 +8696,7 @@ func main() !void {
 
                 timedTx, timedRx := channel.bounded<i32>(1)!;
                 timedTx.send(7)!;
-                var sendWithDeadline = [move(timedTx)]() !i32 => {
+                var sendWithDeadline = [move timedTx]() !i32 => {
                     switch timedTx.sendTimeout(11, time.Duration.fromMillis(5)) {
                         channel.SendResult.Cancelled(value) => value,
                         _ => -1,
@@ -8768,19 +8771,19 @@ func main() !void {
                 }
                 {
                     var owned = Owned{id: 31};
-                    var callback = [move(owned)]() i32 => owned.id;
+                    var callback = [move owned]() i32 => owned.id;
                     var submitted = group.spawnOwned<i32>(move(callback))!;
                     io.println(submitted.join()!)!;
                 }
                 {
                     var owned = Owned{id: 32};
-                    var callback = [move(owned)]() i32 => owned.id;
+                    var callback = [move owned]() i32 => owned.id;
                     var submitted = group.spawnOwned<i32>({ move(callback) })!;
                     io.println(submitted.join()!)!;
                 }
                 {
                     var owned = Owned{id: 33};
-                    var callback = [move(owned)]() !i32 => {
+                    var callback = [move owned]() !i32 => {
                         task.sleep(time.Duration.fromSeconds(30))!;
                         owned.id
                     };
@@ -8793,7 +8796,7 @@ func main() !void {
                 }
                 group.close()!;
                 var owned = Owned{id: 41};
-                var callback = [move(owned)]() void => { io.println(999) catch {}; };
+                var callback = [move owned]() void => { io.println(999) catch {}; };
                 group.spawnOwned<void>(move(callback)) catch (reason) {
                     if reason != task.TaskError.GroupClosed { return reason; }
                     io.println(51)!;
@@ -8803,7 +8806,7 @@ func main() !void {
             }
         """, "5\n103\n8\n103\n203\n3\n103\n203\n3\n3\n203\n203\n31\n31\n32\n32\n33\n34\n41\n51\n", "-O2")
         for name, body, expected in (
-            ("named_owner", "group.spawnOwned<i32>(callback);", b"move parameter requires move(object)"),
+            ("named_owner", "group.spawnOwned<i32>(callback);", b"move parameter requires 'move object'"),
             ("value_owner", "group.spawn<i32>(move(callback));", b"no accessible overload"),
             ("value_as_move", "group.spawnOwned<i32>(plain);", b"requires an owning, movable, non-Copyable type"),
         ):
@@ -8818,7 +8821,7 @@ func main() !void {
                     func f() !void {
                         var group = task.TaskGroup();
                         var owner = Transfer{id: 6};
-                        var callback = [move(owner)]() i32 => owner.id;
+                        var callback = [move owner]() i32 => owner.id;
                 """ + body + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
                 self.assertIn(expected, diagnostic)
@@ -8835,14 +8838,14 @@ func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
                 var definite = mem.Shared<atomic.Atomic<u8>>.new(atomic.Atomic<u8>(0))!;
                 var other = definite.clone();
-                var waitForOther = [move(other)]() !i32 => {
+                var waitForOther = [move other]() !i32 => {
                     var id = task.currentId();
                     if core.isNone<task.TaskId>(id) { panic("missing task ID"); }
                     while other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
                     44
                 };
                 var first = group.spawn<i32>(move(waitForOther))!;
-                var source = [move(definite)]() !void => {
+                var source = [move definite]() !void => {
                     var moved = move(definite);
                     var flag = moved.asPtr();
                     // This fixture has a unique writer and the cell operations are atomic.
@@ -8867,7 +8870,7 @@ func main() !void {
                 var tick = group.spawn<i32>(timer)!;
                 io.println(tick.join()!)!;
                 var carried = Resource{code: 71};
-                var make = [move(carried)]() Resource => move(carried);
+                var make = [move carried]() Resource => move(carried);
                 var unclaimed = group.spawnOwned<Resource>(move(make))!;
                 group.joinAll()!;
                 io.println(group.activeCount())!;

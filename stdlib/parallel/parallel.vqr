@@ -131,7 +131,7 @@ pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
         unsafe { *ptrFromInt<*?U>(target).offset(index) = some(move(mapped)); }
     };
     parallelFor(0, input.len(), options, apply)!;
-    for item in coll.Vec<?U>.intoIter(move(slots)) { output.push(move(item).unwrap())!; }
+    for item in coll.Vec<?U>.intoIter(move(slots)) { output.push((move item).unwrap())!; }
     move(output)
 }
 

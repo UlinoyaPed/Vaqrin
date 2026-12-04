@@ -100,14 +100,14 @@ func example() void {
                 f(item)
             }
             func update<F: func#(item: in i32) i32>(f: mut F) i32 { f#(1) }
-            func once<F: move func() i32>(f: move F) i32 { move(f)() }
+            func once<F: move func() i32>(f: move F) i32 { (move f)() }
             func check() !i32 {
                 var number = 3;
                 var a = inspect(number, item => item);
                 var counter = [number](item: in i32) i32 => { number += item; number };
                 var b = update(counter);
                 var box = new i32(5)!;
-                var consumer = [move(box)]() i32 => box.intoInner();
+                var consumer = [move box]() i32 => box.intoInner();
                 a + b + once(move(consumer))
             }
         """)
@@ -124,11 +124,13 @@ func example() void {
         source = self.source("constraints.vqr", """func read<F:func(item: in i32) ref i32 from item+Copyable>() void {}
 func write<F:func # (item: in i32) i32+Movable>() void {}
 func take<F:Movable+move   func(item: move ^i32) void>() void {}
+func transfer(box: move ^i32) ^i32 { move ( (box) ) }
 """)
         self.process(VAQC, "fmt", "--write", source)
         self.assertEqual(source.read_text(), """func read<F: func(item: in i32) ref i32 from item + Copyable>() void {}
 func write<F: func#(item: in i32) i32 + Movable>() void {}
 func take<F: Movable + move func(item: move ^i32) void>() void {}
+func transfer(box: move ^i32) ^i32 { move box }
 """)
         self.process(VAQC, "fmt", "--check", source)
         self.process(VAQC, "check", "--syntax-only", source)

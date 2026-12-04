@@ -32,7 +32,7 @@ class Mailbox<T: Movable + Sendable> {
         if offer == Offer.Committed || (offer == Offer.Pending && !closed && !hasExpired(sendDeadline)) {
             var item = opt.take<T>(handoff);
             offer = if offer == Offer.Pending { Offer.Claimed } else { Offer.Empty };
-            return TryRecv<T>.Value(move(item).unwrap());
+            return TryRecv<T>.Value((move item).unwrap());
         }
         switch queue.pop() {
             some(item) => TryRecv<T>.Value(move(item)),
@@ -333,8 +333,8 @@ pub class Sender<T: Movable + Sendable> {
                 var recovered = unsafe { opt.takeRaw<T>(raw data.handoff) };
                 data.offer = Offer.Empty;
                 state.notifyAll();
-                if closed { return SendResult<T>.Closed(move(recovered).unwrap()); }
-                return SendResult<T>.Cancelled(move(recovered).unwrap());
+                if closed { return SendResult<T>.Closed((move recovered).unwrap()); }
+                return SendResult<T>.Cancelled((move recovered).unwrap());
             }
             guard = state.wait(move(guard), deadline);
         }

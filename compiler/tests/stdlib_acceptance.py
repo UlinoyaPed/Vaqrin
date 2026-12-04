@@ -996,7 +996,7 @@ class StandardLibraryAcceptance(CompilerCase):
         """, "", "-O2")
         for name, call, diagnostic in (
             ("copy_owner", "unsafe { mem.write(slot, value); }", b"no accessible overload"),
-            ("missing_move", "unsafe { mem.writeOwned(slot, value); }", b"move parameter requires move(object)"),
+            ("missing_move", "unsafe { mem.writeOwned(slot, value); }", b"move parameter requires 'move object'"),
             ("move_copy", "unsafe { mem.writeOwned(scalar, move(number)); }",
              b"move parameter requires an owning, movable, non-Copyable type"),
             ("safe_copy", "mem.write(scalar, number);", b"requires an unsafe block"),
@@ -2470,12 +2470,12 @@ class StandardLibraryAcceptance(CompilerCase):
         """, "true\n" * 6)
 
         for case, action, diagnostic in (
-            ("push", "array.push(input)!;", b"move parameter requires move(object)"),
-            ("insert", "array.insert(0, input)!;", b"move parameter requires move(object)"),
-            ("replace", "var previous = array.replace(0, input);", b"move parameter requires move(object)"),
-            ("object", 'var old = object.insert("name", input)!;', b"move parameter requires move(object)"),
-            ("reader", "var reader = json.JsonDomDeserializer(input);", b"move parameter requires move(object)"),
-            ("pointer", 'json.pointerSet(raw target, "", input)!;', b"move parameter requires move(object)"),
+            ("push", "array.push(input)!;", b"move parameter requires 'move object'"),
+            ("insert", "array.insert(0, input)!;", b"move parameter requires 'move object'"),
+            ("replace", "var previous = array.replace(0, input);", b"move parameter requires 'move object'"),
+            ("object", 'var old = object.insert("name", input)!;', b"move parameter requires 'move object'"),
+            ("reader", "var reader = json.JsonDomDeserializer(input);", b"move parameter requires 'move object'"),
+            ("pointer", 'json.pointerSet(raw target, "", input)!;', b"move parameter requires 'move object'"),
             ("use_after_move", "array.push(move(input))!; var reused = move(input);", b"not initialized"),
         ):
             with self.subTest(case=case):
@@ -2770,7 +2770,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     }
                 """)
                 error = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", error)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", error)
 
     def test_codec_round_trip(self):
         lines = self.example("stdlib/serde/examples/manual_codec.vqr").splitlines()
@@ -2880,7 +2880,7 @@ class StandardLibraryAcceptance(CompilerCase):
                         var sink = errors.ErrorSink();
                 """ + call + "}")
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object)", result.stderr)
+                self.assertIn(b"move parameter requires 'move object'", result.stderr)
 
     def test_log_and_error_nested_attributes_keep_order_and_ownership(self):
         self.hosted("""

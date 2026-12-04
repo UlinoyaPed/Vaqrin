@@ -129,7 +129,7 @@ class IoAcceptance(CompilerCase):
                     }
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_filesystem_wrappers_require_transfer_of_host_handles(self):
         result = self.run_source(r"""
@@ -174,7 +174,7 @@ class IoAcceptance(CompilerCase):
                     }}
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_standard_streams_and_legacy_println(self):
         result = self.run_source(r'''

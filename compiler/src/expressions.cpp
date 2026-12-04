@@ -658,7 +658,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
         fail(n->span, "postfix '?' requires an Optional return channel ('?U' or '!?U')", "E201");
       }
       if (v.borrowed && !p.copyable(v.type->parts[0]))
-        fail(n->span, "cannot copy the Optional payload; use 'move(value)?' to consume a movable owner",
+        fail(n->span, "cannot copy the Optional payload; use '(move value)?' to consume a movable owner",
              "E230");
     } else if (v.type->kind != Kind::Result || !result || result->kind != Kind::Result) {
       fail(n->span, "error propagation requires a result and a fallible function");
@@ -1902,7 +1902,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
           (referenceValue && (!scoped || !p.copyable(local.type) || p.drops(local.type))))
         fail(item->span, "scoped closure captures require a tracked borrow", "E230");
       if (item->kind == NodeKind::Name && !p.copyable(local.type))
-        fail(item->span, "copy capture requires a Copyable value; use move(name) or ref name", "E230");
+        fail(item->span, "copy capture requires a Copyable value; use 'move name' or 'ref name'", "E230");
       if (!reference && !p.movable(local.type))
         fail(item->span, "immovable values require a reference capture", "E290");
       const bool writable = reference ? mutableCapture : local.writable && !scoped;
@@ -2408,7 +2408,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         auto *address = ir.CreateExtractValue(box, 0);
         auto *value = inner == p.voidTy ? nullptr : ir.CreateLoad(p.storage(inner), address);
         if (v.borrowed) {
-          // This is an ownership transfer just like move(capture). Mark
+          // This is an ownership transfer just like 'move capture'. Mark
           // the closure consuming before clearing the captured Box's slot.
           if (locals[v.local].captureFlag) closure->callableReceiver = ParameterMode::Move;
           invalidateOwnedAddresses(v);

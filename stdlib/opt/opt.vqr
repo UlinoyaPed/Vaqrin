@@ -25,7 +25,7 @@ pub class Transform<T: Movable> {
                 value: ?T, transform: move F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => some(move(transform)(move(item))),
+                some(item) => some((move transform)(move(item))),
             }
         }
 
@@ -41,7 +41,7 @@ pub class Transform<T: Movable> {
                 value: ?T, transform: move F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => move(transform)(move(item)),
+                some(item) => (move transform)(move(item)),
             }
         }
     } else {
@@ -57,7 +57,7 @@ pub class Transform<T: Movable> {
                 value: move ?T, transform: move F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => some(move(transform)(move(item))),
+                some(item) => some((move transform)(move(item))),
             }
         }
 
@@ -73,7 +73,7 @@ pub class Transform<T: Movable> {
                 value: move ?T, transform: move F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => move(transform)(move(item)),
+                some(item) => (move transform)(move(item)),
             }
         }
     }
@@ -283,6 +283,6 @@ pub class Collection<T: Movable> {
 pub func transpose<T: Copyable + Movable>(value: core.OptionalResult<T>) core.ResultOptional<T> {
     switch move(value) {
         null => null,
-        some(inner) => some(move(inner)!),
+        some(inner) => some((move inner)!),
     }
 }

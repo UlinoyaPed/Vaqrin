@@ -197,7 +197,7 @@ class ContainerAcceptance(CompilerCase):
         for operation, diagnostic in (
             ("opt.take(raw slot);", "no accessible overload"),
             ("opt.takeRaw(raw slot);", "requires an unsafe block"),
-            ("opt.Storage<Owned>.replace(slot, value);", "move parameter requires move(object)"),
+            ("opt.Storage<Owned>.replace(slot, value);", "move parameter requires 'move object'"),
             ("var other = ref slot; opt.take(slot);", "active borrow"),
         ):
             with self.subTest(operation=operation):
@@ -259,7 +259,7 @@ class ContainerAcceptance(CompilerCase):
         """)
         self.assertEqual(sorted(map(int, result)), [1, 2, 2, 3, 4, 5, 102])
         for body, diagnostic in (
-            ("core.Exchange<Owned>.replace(owner, incoming);", "move parameter requires move(object)"),
+            ("core.Exchange<Owned>.replace(owner, incoming);", "move parameter requires 'move object'"),
             ("core.Exchange<Owned>.replace(raw owner, move(incoming));", "no accessible overload"),
             ("var loan = ref owner; core.Exchange<Owned>.replace(owner, move(incoming));", "active borrow"),
             ("core.Exchange<Owned>.replace(owner, { owner = Owned(6); Owned(7) });", "active borrow"),
@@ -330,7 +330,7 @@ class ContainerAcceptance(CompilerCase):
                         var manual = mem.ManuallyDrop<Counted>.new(Counted(5));
                 """ + operation + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires move(object)", diagnostic)
+                self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_conditional_vec_methods_do_not_force_recursive_layout(self):
         self.assertEqual(self.run_container(r"""
@@ -366,7 +366,7 @@ class ContainerAcceptance(CompilerCase):
             }
         """)
         diagnostic = self.process(VAQC, "check", implicit, good=False).stderr
-        self.assertIn(b"move parameter requires move(object)", diagnostic)
+        self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_conditional_copy_and_deinit_are_resolved_when_requested(self):
         self.assertEqual(self.run_container(r"""
@@ -486,7 +486,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(4, 41);
                 """ + expression + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object)", diagnostic)
+                self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_map_copyable_arguments_are_copied_only_at_the_public_boundary(self):
         result = self.run_container(r"""
@@ -597,7 +597,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(2, 12);
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires move(object)", diagnostic)
+                self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_consuming_vec_drops_each_slot_once(self):
         output = self.run_container(r"""
@@ -680,7 +680,7 @@ class ContainerAcceptance(CompilerCase):
                 }}
             """)
             diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-            self.assertIn(b"move parameter requires move(object)", diagnostic)
+            self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_vec_insert_replace_modes_preserve_ownership_and_error_payloads(self):
         self.assertEqual(self.run_container(r"""
@@ -746,7 +746,7 @@ class ContainerAcceptance(CompilerCase):
                         var replacement = coll.Vec<Item>();
                 """ + operation + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object)", diagnostic)
+                self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_stable_sort_ranges_and_map_projections(self):
         output = self.run_container(r"""
@@ -893,7 +893,7 @@ class ContainerAcceptance(CompilerCase):
                 """.replace("TYPE", "u8" if projection.startswith("Set") else "i32")
                     .replace("PROJECTION", projection))
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
         after_move = self.source("moved/main.vqr", """
             import (coll)
             func main() !void {
@@ -1094,7 +1094,7 @@ class ContainerAcceptance(CompilerCase):
                         var ring = coll.VecDeque<Owned>();
                 """ + f"ring.{operation}(item){post};" + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_fixed_insertions_keep_copies_and_failed_owners_distinct(self):
         setup = """
@@ -1245,7 +1245,7 @@ class ContainerAcceptance(CompilerCase):
                     }}
                 """)
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_deques_wrap_and_preserve_noncopy_values(self):
         dropped = self.run_container('''
@@ -1268,7 +1268,7 @@ class ContainerAcceptance(CompilerCase):
                 var suffix = ring.splitOff(2)!;
                 ring.append(suffix)!;
                 var out = ring.remove(1);
-                var removed = move(out).unwrap();
+                var removed = (move out).unwrap();
                 if removed.id != 4 { panic("wrapped remove"); }
                 var fixed = coll.FixedDeque<Probe, 2>();
                 switch fixed.pushBack(Probe{id: 7}) { coll.PushResult.Stored => {}, _ => panic("fixed push"), }
@@ -1420,7 +1420,7 @@ class ContainerAcceptance(CompilerCase):
                     }}
                 """)
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", diagnostic)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
 
     def test_list_stack_queue_heap_and_priority_queue(self):
         self.assertEqual(self.run_container('''
@@ -1526,7 +1526,7 @@ class ContainerAcceptance(CompilerCase):
         for expression, diagnostic in (
             ("coll.BinaryHeap<i32>.fromIter(it, less, coll.HeapOrder.Min)", b"no accessible overload"),
             ("coll.BinaryHeap<i32>.fromOwnedIter(it, less, coll.HeapOrder.Min)",
-             b"move parameter requires move(object) or an owning temporary"),
+             b"move parameter requires 'move object' or an owning temporary"),
             ("coll.BinaryHeap<i32>.fromOwnedIter(move(copyable), less, coll.HeapOrder.Min)",
              b"move parameter requires an owning, movable, non-Copyable type"),
         ):
@@ -1671,7 +1671,7 @@ class ContainerAcceptance(CompilerCase):
                         heap.{operation}(value);
                     }}
                 """)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary",
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary",
                               self.process(VAQC, "check", source, good=False).stderr)
 
     def test_hash_collisions_tombstones_and_move_only_rehash(self):
@@ -1696,7 +1696,7 @@ class ContainerAcceptance(CompilerCase):
                 for id in 1..81 { var old = map.insert(id, Probe{id: id})!; }
                 for id in 1..41 {
                     var taken = map.remove(id);
-                    var value = move(taken).unwrap();
+                    var value = (move taken).unwrap();
                     if value.id != id { panic("wrong removal"); }
                 }
                 for id in 41..81 {
@@ -1705,7 +1705,7 @@ class ContainerAcceptance(CompilerCase):
                 for id in 81..121 { var old = map.insert(id, Probe{id: id})!; }
                 var key = 55;
                 var replacement = map.insert(key, Probe{id: 121})!;
-                var old = move(replacement).unwrap();
+                var old = (move replacement).unwrap();
                 if old.id != 55 || map.get(key).unwrap().id != 121 { panic("replace failed"); }
                 var iterator = map.iterRef()!;
                 var count = 0;
@@ -1760,7 +1760,7 @@ class ContainerAcceptance(CompilerCase):
                 for step in 0..129 {
                     var id = (step * 107) % 129;
                     var picked = tree.remove(id);
-                    var item = move(picked).unwrap();
+                    var item = (move picked).unwrap();
                     if item.id != id || tree.containsKey(id) { panic("incorrect removal"); }
                 }
                 if !tree.isEmpty() { panic("root did not contract"); }
@@ -1869,7 +1869,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(1, 12);
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires move(object)", diagnostic)
+                self.assertIn(b"move parameter requires 'move object'", diagnostic)
 
     def test_allocator_failure_preserves_value_and_layout(self):
         self.assertEqual(self.run_container('''

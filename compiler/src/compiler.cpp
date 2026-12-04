@@ -2266,7 +2266,7 @@ void checkCallableBody(const Decl &decl) {
           if (signature->children.size() + 1 != node->children.size())
             fail(node->span, "argument count does not match the callable constraint");
           if (signature->callableReceiver == ParameterMode::Move) {
-            if (!consumes) fail(node->span, "a consuming callable constraint requires move(callback)(...)", "E230");
+            if (!consumes) fail(node->span, "a consuming callable constraint requires '(move callback)(...)'", "E230");
             if (passing != ParameterMode::Move)
               fail(node->span, "a consuming callable requires an owning parameter", "E230");
           } else {

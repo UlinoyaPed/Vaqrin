@@ -168,7 +168,7 @@ func runIsolatedBatch(selected: []const IsolatedCase, program: path.Path, direct
     waitIsolatedWorkers(raw workers)!;
     if launchError != null { return launchError.unwrap(); }
     for slot in coll.Vec<?IsolatedOutcome>.intoIter(move(slots)) {
-        reports.push(move(slot).unwrap()!)!;
+        reports.push((move slot).unwrap()!)!;
     }
     move(reports)
 }

@@ -40,7 +40,7 @@ func main() !void {
     switch result.errorOf(wait) {
         some(reason) => { require(reason == grpc.RpcError.DeadlineExceeded)!; },
         null => {
-            var reply = move(wait)!;
+            var reply = (move wait)!;
             require(reply.status.code == grpc.StatusCode.DeadlineExceeded)!;
         },
     };

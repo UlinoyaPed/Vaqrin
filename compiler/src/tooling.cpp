@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <charconv>
 #include <iostream>
+#include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -87,6 +89,8 @@ struct Layout {
   std::set<std::size_t> followingBounds;
   std::set<std::size_t> referenceMarkers;
   std::set<std::size_t> receiverMarkers;
+  std::set<std::size_t> movePrefixes;
+  std::map<std::size_t, std::size_t> simpleMoveOperands;
 
   void visit(const Ast &node) {
     if (!node) return;
@@ -100,6 +104,11 @@ struct Layout {
       calls.insert(node->span.begin);
     if (node->kind == NodeKind::Call && node->text == "#")
       receiverMarkers.insert(node->bindingSpans.front().begin);
+    if (node->kind == NodeKind::Move) {
+      movePrefixes.insert(node->span.begin);
+      const auto &operand = node->children.front();
+      if (operand->kind == NodeKind::Name) simpleMoveOperands.emplace(node->span.begin, operand->span.begin);
+    }
     for (const auto &child : node->children) visit(child);
     for (const auto &parameter : node->parameters) visit(parameter.type);
     visit(node->type);
@@ -134,6 +143,7 @@ std::string_view tokenGap(const Token &prior, const Token &next, std::string_vie
   if (layout.receiverMarkers.contains(next.span.begin)) return "";
   if (layout.receiverMarkers.contains(prior.span.begin))
     return next.text == "(" || next.text == "<" ? "" : " ";
+  if (layout.movePrefixes.contains(prior.span.begin)) return " ";
   if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
   if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
   if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
@@ -187,11 +197,39 @@ struct Indentation {
   }
 };
 
+std::optional<std::string> simplifyMoveOperandGroups(const Source &source,
+                                                     const std::vector<Token> &tokens,
+                                                     const Layout &layout) {
+  std::optional<std::string> code;
+  auto sameLine = [&](std::size_t left) {
+    auto end = tokens[left].span.end;
+    return horizontal(std::string_view(source.bytes).substr(end, tokens[left + 1].span.begin - end));
+  };
+  for (std::size_t i = tokens.size(); i-- > 0;) {
+    auto operand = layout.simpleMoveOperands.find(tokens[i].span.begin);
+    if (operand == layout.simpleMoveOperands.end() || i + 1 >= tokens.size()) continue;
+    auto name = i + 1;
+    while (name + 1 < tokens.size() && tokens[name].text == "(" && sameLine(name - 1)) ++name;
+    auto groups = name - i - 1;
+    if (!groups || tokens[name].span.begin != operand->second || !sameLine(name - 1) ||
+        groups >= tokens.size() - name)
+      continue;
+    auto close = name;
+    while (close < name + groups && tokens[close + 1].text == ")" && sameLine(close)) ++close;
+    if (close != name + groups) continue;
+    if (!code) code = source.bytes;
+    code->replace(tokens[i].span.end, tokens[close].span.end - tokens[i].span.end, " " + tokens[name].text);
+  }
+  return code;
+}
+
 std::string format(const Source &source, Indentation indent) {
   const auto file = parse(source);
   Layout layout;
   for (const auto &decl : file.declarations) layout.visit(decl);
   auto tokens = lex(source);
+  if (auto simplified = simplifyMoveOperandGroups(source, tokens, layout))
+    return format({source.path, std::move(*simplified)}, indent);
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     const auto &token = tokens[i];
     if (i && token.text == "#" && tokens[i - 1].text == "ref")

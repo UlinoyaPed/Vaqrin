@@ -111,7 +111,7 @@ class ProtocolAcceptance(CompilerCase):
                 (explicit, "", None),
                 ("service.rpc_SayHello(generated.Msg_HelloRequest(), context)!", "", None),
                 ("service.rpc_SayHello(request, context)!", "",
-                 b"move parameter requires move(object) or an owning temporary"),
+                 b"move parameter requires 'move object' or an owning temporary"),
                 (explicit, "request.f_name;", b"not initialized"),
             ):
                 with self.subTest(service=service, call=call, following=following):
@@ -167,7 +167,7 @@ class ProtocolAcceptance(CompilerCase):
                     func invalid({params}) void {{ {call} }}
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_async_http_stream_and_connection_reuse(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
@@ -364,7 +364,7 @@ class ProtocolAcceptance(CompilerCase):
                 var endpoint = net.parseSocketAddr("127.0.0.1:0")!;
                 var listener = http.AsyncServer.bind(endpoint)!;
                 var target = url(listener.localAddr()!)!;
-                var serve = [move(listener)]() !void => {
+                var serve = [move listener]() !void => {
                     var config = tls.TlsConfig();
                     var acceptor = tls.TlsAcceptor.fromPem(CERT, KEY, move(config))!;
                     var server = move(listener);
@@ -372,7 +372,7 @@ class ProtocolAcceptance(CompilerCase):
                     var deadline = some(time.Deadline.after(time.Duration.fromSeconds(4))!);
                     server.serveOneTls(raw handler, raw acceptor, deadline)
                 };
-                var call = [move(target)]() !bool => {
+                var call = [move target]() !bool => {
                     var client = http.AsyncClient();
                     client.setRootFile(CERT)!;
                     var request = http.Body.fromBytes("payload".asBytes())!;
@@ -386,12 +386,12 @@ class ProtocolAcceptance(CompilerCase):
 
                 var idle = net.AsyncTcpListener.bind(endpoint)!;
                 var idleTarget = url(idle.localAddr()!)!;
-                var stall = [move(idle)]() !void => {
+                var stall = [move idle]() !void => {
                     var listener = move(idle);
                     socket, peer := listener.accept(null)!;
                     task.sleep(time.Duration.fromMillis(300))!;
                 };
-                var request = [move(idleTarget)]() !bool => {
+                var request = [move idleTarget]() !bool => {
                     var client = http.AsyncClient();
                     client.setRootFile(CERT)!;
                     client.setTimeout(time.Duration.fromMillis(100));
@@ -450,7 +450,7 @@ class ProtocolAcceptance(CompilerCase):
                     }}
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_tls_client_alpn(self):
         cert, key = self.make_certificate()
@@ -613,7 +613,7 @@ class ProtocolAcceptance(CompilerCase):
             }
         """)
         result = self.process(VAQC, "check", source, good=False)
-        self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+        self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_http2_client_tls(self):
         from h2.config import H2Configuration
@@ -877,7 +877,7 @@ class ProtocolAcceptance(CompilerCase):
                     }}
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_grpc_vaqrin_to_vaqrin(self):
         cert, key = self.make_certificate()
@@ -1024,7 +1024,7 @@ class ProtocolAcceptance(CompilerCase):
         self.assertEqual(self.process("./map-entry").stdout, b"true\n" * 5)
 
         for body, diagnostic in (
-            ("values.put_labels(entry)!;", b"move parameter requires move(object) or an owning temporary"),
+            ("values.put_labels(entry)!;", b"move parameter requires 'move object' or an owning temporary"),
             ("values.put_labels(move(entry))!; entry.f_key;", b"not initialized"),
         ):
             with self.subTest(body=body):

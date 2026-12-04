@@ -396,7 +396,7 @@ pub class LinkedList<T: Movable> {
                 (*nodes.getMutPtr(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex;
             }
             node.ownerIndex = result.nodes.len();
-            result.nodes.push(move(owner).unwrap())!;
+            result.nodes.push((move owner).unwrap())!;
         }
 
         result.firstNode = some(split);

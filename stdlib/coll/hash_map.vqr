@@ -568,7 +568,7 @@ pub class HashMap<K: Movable, V: Movable> {
                 },
                 null => {},
             }
-            var initial: V = move(create)();
+            var initial: V = (move create)();
             var address = getOrInsertPair((move(key), move(initial)))!;
             unsafe { __vqr_borrow_from_self(address) }
         }
@@ -584,7 +584,7 @@ pub class HashMap<K: Movable, V: Movable> {
                 },
                 null => {},
             }
-            var initial: V = move(create)();
+            var initial: V = (move create)();
             var address = getOrInsertPair((move(key), move(initial)))!;
             unsafe { __vqr_borrow_from_self(address) }
         }
@@ -702,7 +702,7 @@ pub class Entry<K: Movable, V: Movable> {
     pub func getMut() ?*V { map.getMutPtr(queryPtr()) }
     pub func andModify<F: Movable + Copyable>(callback: F) *Self {
         switch getMut() {
-            some(address) => { move(callback)(address); },
+            some(address) => { (move callback)(address); },
             null => {},
         }
         self
@@ -720,7 +720,7 @@ pub class Entry<K: Movable, V: Movable> {
             },
             null => {},
         }
-        var initial: V = move(create)();
+        var initial: V = (move create)();
         map.getOrInsertPtr(takeKey(), move(initial))
     }
     pub func removeEntry() ?(K, V) {
@@ -741,7 +741,7 @@ pub class Entry<K: Movable, V: Movable> {
     }
     func takeKey() K {
         var value = core.Exchange<?K>.replace(query, null);
-        move(value).unwrap()
+        (move value).unwrap()
     }
 }
 

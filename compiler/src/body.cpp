@@ -516,7 +516,7 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
   if (transfersOwnership) {
     auto v = expression(n, t);
     if (v.type != p.neverTy && v.borrowed)
-      fail(n->span, "move parameter requires move(object) or an owning temporary", "E230");
+      fail(n->span, "move parameter requires 'move object' or an owning temporary", "E230");
     return v;
   }
   if (t->kind != Kind::Reference) {

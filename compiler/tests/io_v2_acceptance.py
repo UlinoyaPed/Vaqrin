@@ -440,7 +440,7 @@ class IoV2Acceptance(CompilerCase):
                 var local = net.parseSocketAddr("127.0.0.1:0")!;
                 var receiver = net.AsyncUdpSocket.bind(local)!;
                 var address = receiver.localAddr()!;
-                var collect = [move(receiver)]() !bool => {
+                var collect = [move receiver]() !bool => {
                     var receiver = move(receiver);
                     var scratch = [3]u8{0, 0, 0};
                     var deadline = some(time.Deadline.after(time.Duration.fromSeconds(2))!);
@@ -532,7 +532,7 @@ class IoV2Acceptance(CompilerCase):
                     }}
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"move parameter requires move(object) or an owning temporary", result.stderr)
+                self.assertIn(b"move parameter requires 'move object' or an owning temporary", result.stderr)
 
     def test_async_tcp_one_worker_and_deadlines(self):
         self.hosted(r"""
@@ -542,7 +542,7 @@ class IoV2Acceptance(CompilerCase):
                 var listener = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 var address = listener.localAddr()!;
                 var group = task.TaskGroup.withWorkers(1)!;
-                var serve = [move(listener)] () !i32 => {
+                var serve = [move listener] () !i32 => {
                     var count: i32 = 0;
                     for index in 0..32 {
                         var deadline = time.Deadline.after(time.Duration.fromSeconds(4))!;
@@ -580,7 +580,7 @@ class IoV2Acceptance(CompilerCase):
                 io.println(count == 32 && server.join()! == 32)!;
 
                 var waiting = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
-                var timeout = [move(waiting)] () !bool => {
+                var timeout = [move waiting] () !bool => {
                     var deadline = time.Deadline.after(time.Duration.fromMillis(40))!;
                     var expired = waiting.accept(some(deadline));
                     result.errorOf(expired).unwrap() == io.IoError.DeadlineExceeded
@@ -603,7 +603,7 @@ class IoV2Acceptance(CompilerCase):
                 var listener = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 var address = listener.localAddr()!;
                 var group = task.TaskGroup.withWorkers(1)!;
-                var accept = [move(listener)] () !void => {
+                var accept = [move listener] () !void => {
                     var peers = coll.Vec<net.AsyncTcpStream>();
                     for index in 0..64 {
                         var deadline = time.Deadline.after(time.Duration.fromSeconds(5))!;

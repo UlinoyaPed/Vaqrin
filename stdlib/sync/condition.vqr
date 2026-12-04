@@ -71,7 +71,7 @@ pub class Once {
     pub static func new() Self { Once() }
 
     pub func callOnce<F: func#() !void + Movable + Copyable>(callback: F) !void {
-        var initialize = [move(callback)]() !bool => {
+        var initialize = [move callback]() !bool => {
             callback#()!;
             true
         };

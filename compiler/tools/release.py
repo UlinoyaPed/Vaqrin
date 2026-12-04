@@ -72,7 +72,7 @@ func synchronizationWorks() !bool {
     var local = probe.asPtr();
     var guard = local.mutex.lock()!;
     var shared = probe;
-    var update = [move(shared)]() !void => {
+    var update = [move shared]() !void => {
         var remote = shared.asPtr();
         var held = remote.mutex.lock()!;
         *held.get() = 23;
@@ -95,7 +95,7 @@ func synchronizationWorks() !bool {
     var group = mem.Shared<sync.WaitGroup>.new(sync.WaitGroup.new())!;
     group.asPtr().add(1)!;
     var participant = group;
-    var finish = [move(participant)]() void => { participant.asPtr().done(); };
+    var finish = [move participant]() void => { participant.asPtr().done(); };
     var detached = thread.Thread<void>.spawn(move(finish))!;
     detached.detach();
     group.asPtr().wait()!;

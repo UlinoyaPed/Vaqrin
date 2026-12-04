@@ -3,7 +3,7 @@ import (core, io, json)
 func main() !void {
     var parsed = json.parse("{\"ok\":true,\"items\":[1,2,{\"name\":\"Vaqrin\"}],\"rocket\":\"\\uD83D\\uDE80\"}");
     io.println(core.isOk(parsed))!;
-    var value = move(parsed)!;
+    var value = (move parsed)!;
     io.println(json.stringify(value)!)!;
     io.println(json.stringifyPretty(value, 2)!)!;
 

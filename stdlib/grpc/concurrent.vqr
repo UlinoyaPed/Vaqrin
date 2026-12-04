@@ -116,7 +116,7 @@ class ConcurrentCalls {
         running.reserve(running.len() + 1)!;
         var deadline = request.deadline;
         var input = ConcurrentInput(handler, move(request));
-        var run = [move(input), limit]() !ConcurrentOutput => {
+        var run = [move input, limit]() !ConcurrentOutput => {
             var owned = move(input);
             owned.run(limit)
         };
@@ -138,7 +138,7 @@ class ConcurrentCalls {
         var stream = ConcurrentServerStream(move(command), move(replies), completionDescriptor()!,
                                             move(request), options);
         var input = ConcurrentStreamInput(handler, move(stream));
-        var run = [move(input)]() !void => {
+        var run = [move input]() !void => {
             var owned = move(input);
             owned.run()
         };

@@ -194,7 +194,7 @@ pub class StreamBuffer<T: Movable + Sendable> {
         tx, rx := channel.bounded<T>(capacity)!;
         var group = task.TaskGroup.withWorkers(1)!;
         var input = Producer<T, S>(pending, move(tx));
-        var produce = [move(input)]() !void => {
+        var produce = [move input]() !void => {
             var producer = move(input);
             producer.run()
         };

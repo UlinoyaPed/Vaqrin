@@ -7073,7 +7073,9 @@ func main() !void {
             func view(ptr: *const Pair) *const i32 { raw ptr.number }
             func edit(ptr: *Pair) *i32 { raw ptr.number }
             func twelve() i32 { 12 }
-            func makeLazy<F: Movable + Copyable>(callback: F) cell.Lazy<i32, F> { cell.Lazy<i32, F>(move(callback)) }
+            func makeLazy<F: mut func() !i32 + Movable + Copyable>(callback: F) cell.Lazy<i32, F> {
+                cell.Lazy<i32, F>(move(callback))
+            }
             func main() !void {
                 var small = cell.Cell<i32>.new(2);
                 var triple = (value: i32) i32 => value * 3;

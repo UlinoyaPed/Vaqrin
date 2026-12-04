@@ -8,7 +8,7 @@ pub class Cell<T: Copyable + Movable> {
     pub const func get() T { slot.unwrap() }
     pub func set(value: T) void { slot = some(move(value)); }
     pub func replace(value: T) T { opt.Storage<T>.replace(slot, move(value)).unwrap() }
-    pub func update<F: Movable + Copyable>(transform: F) void { set(transform(get())); }
+    pub func update<F: mut func(value: T) T + Movable + Copyable>(transform: F) void { set(transform(get())); }
     pub static func intoInner(value: Self) T { opt.take<T>(value.slot).unwrap() }
 }
 
@@ -40,7 +40,7 @@ pub class OnceCell<T: Movable> {
         opt.take<T>(slot)
     }
 
-    pub func getOrInit<F: Movable + Copyable>(factory: F) *const T {
+    pub func getOrInit<F: mut func() T + Movable + Copyable>(factory: F) *const T {
         switch get() {
             some(ptr) => ptr,
             null => {
@@ -68,7 +68,7 @@ pub class OnceCell<T: Movable> {
         get().unwrap()
     }
 
-    pub func getOrTryInit<F: Movable + Copyable>(factory: F) !*const T {
+    pub func getOrTryInit<F: mut func() !T + Movable + Copyable>(factory: F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
@@ -83,7 +83,7 @@ pub class OnceCell<T: Movable> {
     }
 
     // The factory stays with the caller and is only invoked for a new attempt.
-    pub func getOrTryInitMut<F>(factory: mut F) !*const T {
+    pub func getOrTryInitMut<F: mut func() !T>(factory: mut F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
@@ -98,7 +98,7 @@ pub class OnceCell<T: Movable> {
     }
 }
 
-pub class Lazy<T: Movable, F: Movable> {
+pub class Lazy<T: Movable, F: mut func() !T + Movable> {
     #copy: disabled
     var slot: ?T;
     var factory: F;

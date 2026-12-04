@@ -11,13 +11,15 @@ pub class BorrowRef<T> {
 
     pub const func get() *const T { pointer }
 
-    pub const func map<U, F: Movable + Copyable>(project: F) BorrowRef<U> {
+    pub const func map<U, F: mut func(value: *const T) *const U + Movable + Copyable>(project: F) BorrowRef<U> {
         var target = project(pointer);
-        (*counter)++;
-        unsafe { BorrowRef<U>(target, counter) }
+        unsafe {
+            (*counter)++;
+            BorrowRef<U>(target, counter)
+        }
     }
 
-    pub func deinit() void { *counter -= 1; }
+    pub func deinit() void { unsafe { *counter -= 1; } }
 }
 
 pub class BorrowMut<T> {
@@ -30,7 +32,8 @@ pub class BorrowMut<T> {
 
     pub func get() *T { pointer }
 
-    pub static func map<U, F: Movable + Copyable>(value: move Self, project: F) BorrowMut<U> {
+    pub static func map<U, F: mut func(value: *T) *U + Movable + Copyable>(
+            value: move Self, project: F) BorrowMut<U> {
         var target = project(value.pointer);
         var state = value.counter;
         value.ownsBorrow = false;
@@ -39,7 +42,7 @@ pub class BorrowMut<T> {
 
     pub func deinit() void {
         if ownsBorrow {
-            *counter = 0;
+            unsafe { *counter = 0; }
         }
     }
 }

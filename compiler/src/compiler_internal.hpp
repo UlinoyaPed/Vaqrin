@@ -168,8 +168,13 @@ struct ValueAt {
   bool noPayload = false;
 
   bool hasBorrowPayload() const {
+    if (noPayload) return false;
     auto *constant = dyn_cast_or_null<Constant>(value);
-    return !noPayload && (!constant || !constant->isNullValue());
+    if (constant && type && type->kind == Kind::Result) {
+      auto *tag = dyn_cast_or_null<ConstantInt>(constant->getAggregateElement(0u));
+      return !tag || tag->isZero();
+    }
+    return !constant || !constant->isNullValue();
   }
 };
 
@@ -486,7 +491,7 @@ public:
   bool hasReference(Type *t);
   bool generatorBorrowed(Type *t, Span span, bool includeViews = true);
   bool readonlyView(Type *t) const;
-  bool optionalReadonlyView(Type *t) const;
+  bool wrappedReadonlyView(Type *t) const;
   bool checkedViewResult(Type *t) const;
   bool scopedViewInput(Type *t) const;
   bool canAdaptViewInput(Type *from, Type *target) const;

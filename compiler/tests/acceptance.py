@@ -2002,6 +2002,66 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
+    def test_v020_result_view_contracts(self):
+        prelude = """
+            error Lookup { Missing }
+            func view(owner: in [2]u8, fail: bool) ![]const u8 from owner {
+                if fail { return Lookup.Missing; }
+                ok(owner[:])
+            }
+            func forward(owner: in [2]u8, fail: bool) ![]const u8 from owner {
+                var lookup: func(source: in [2]u8, fail: bool) ![]const u8 from source = view;
+                lookup(owner, fail)!
+            }
+        """
+        self.hosted(prelude + """
+            func label(owner: in string, fail: bool) !str from owner {
+                if fail { Lookup.Missing } else { ok(owner) }
+            }
+            func length<F: Copyable>(factory: F) !usize { factory()!.len() }
+            func main() !void {
+                var owner = [2]u8{12, 30};
+                var alternative = [2]u8{40, 50};
+                {
+                    var bytes = forward(owner, false)!;
+                    io.println(bytes[0])!;
+                }
+                var failure = forward(owner, true);
+                var fallback = failure catch (reason) {
+                    if reason != Lookup.Missing { return reason; }
+                    forward(alternative, false)!
+                };
+                io.println(fallback[1])!;
+                io.println(forward([2]u8{4, 9}, false)![1])!;
+                io.println(length(() ![]const u8 => ok("other".asBytes()))!)!;
+                var message: string = "shared";
+                io.println(label(message, false)!)!;
+                io.println(label(message, true) catch { label(message, false)! })!;
+            }
+        """, "12\n50\n9\n5\nshared\nshared\n")
+
+        cases = {
+            "unchecked_success": ("""func bad(source: in [2]u8) ![]const u8 from source {
+                ok("literal".asBytes())
+            }""", "returned view must borrow from its declared source"),
+            "temporary": ("""func bad() !void {
+                var bytes = forward([2]u8{2, 3}, false)!;
+            }""", "borrow from a temporary cannot escape"),
+            "write": ("""func bad() !void {
+                var owner = [2]u8{2, 3};
+                var result = forward(owner, false);
+                owner = [2]u8{4, 5};
+                result!;
+            }""", "access conflicts with active borrow"),
+            "untracked_fallback": ("""func bad(source: in [2]u8) void {
+                var bytes = view(source, false) catch { "literal".asBytes() };
+            }""", "checked and untracked views cannot be merged"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", prelude + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_checked_view_consumers_are_scoped(self):
         self.hosted("""
             import (parse);

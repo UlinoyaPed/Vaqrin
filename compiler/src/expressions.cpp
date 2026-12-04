@@ -44,7 +44,10 @@ Type *standaloneLambdaType(Program &p, const Ast &n, Resolve resolve) {
   auto signature = lambdaAnnotations(n, nullptr, resolve);
   // Borrow-return contracts can depend on the expected callable. Do
   // not guess a source or an environment-backed closure type.
-  if (p.hasReference(signature.result) || p.checkedViewResult(signature.result)) return nullptr;
+  if (p.hasReference(signature.result) ||
+      (p.checkedViewResult(signature.result) && std::ranges::any_of(signature.parameters,
+          [&](Type *param) { return p.viewContractSource(param); })))
+    return nullptr;
   signature.parameters.push_back(signature.result);
   return p.aggregate(Kind::Function, signature.parameters, 0, false, std::move(signature.moves));
 }
@@ -919,7 +922,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   merge(other ? std::vector{initial, initialized} : std::vector<std::vector<bool>>{initial}, initial.size());
   Borrow origin = v.origin;
   const bool reference = p.hasReference(inner);
-  const bool view = p.optionalReadonlyView(v.type);
+  const bool view = p.wrappedReadonlyView(v.type);
   bool borrowPayload = (reference || view) && v.hasBorrowPayload();
   if (other) {
     if (reference || view) mergeValueBorrow(origin, borrowPayload, alt, n->span);
@@ -985,7 +988,7 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
     auto value = expression(n->children[1], target && target->kind == kind ? target->parts[0] : nullptr);
     if (!live()) return neverValue();
     auto *wrappedType = p.aggregate(kind, {value.type});
-    if (!p.optionalReadonlyView(wrappedType)) rejectViewEscape(value, n->span);
+    if (!p.wrappedReadonlyView(wrappedType)) rejectViewEscape(value, n->span);
     auto wrapped = wrap(wrappedType, read(value, n->span), true);
     wrapped.temporaryBorrow = value.temporaryBorrow;
     wrapped.origin = value.origin;

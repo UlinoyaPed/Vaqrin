@@ -359,7 +359,7 @@ ValueAt Body::match(const Ast &n, Type *expected) {
   for (auto [v, b] : edges)
     phi->addIncoming(v, b);
   return trackView({resultType, phi, nullptr, false, -1, false, temporaryBorrow, origin,
-                    (p.hasReference(resultType) || p.optionalReadonlyView(resultType)) && !borrowPayload}, n->span);
+                    (p.hasReference(resultType) || p.wrappedReadonlyView(resultType)) && !borrowPayload}, n->span);
 }
 
 } // namespace vqr::detail

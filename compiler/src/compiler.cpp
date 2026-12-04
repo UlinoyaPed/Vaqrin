@@ -151,13 +151,12 @@ bool Program::readonlyView(Type *t) const {
   return kind == Kind::Int || kind == Kind::Bool || kind == Kind::Char || kind == Kind::Float;
 }
 
-bool Program::optionalReadonlyView(Type *t) const {
-  // One nullable layer preserves the same owner contract as its readonly payload.
-  return t && t->kind == Kind::Optional && readonlyView(t->parts[0]);
+bool Program::wrappedReadonlyView(Type *t) const {
+  return t && (t->kind == Kind::Optional || t->kind == Kind::Result) && readonlyView(t->parts[0]);
 }
 
 bool Program::checkedViewResult(Type *t) const {
-  return readonlyView(t) || optionalReadonlyView(t);
+  return readonlyView(t) || wrappedReadonlyView(t);
 }
 
 bool Program::scopedViewInput(Type *t) const {

@@ -86,6 +86,7 @@ struct Layout {
   std::set<std::size_t> callableBounds;
   std::set<std::size_t> followingBounds;
   std::set<std::size_t> referenceMarkers;
+  std::set<std::size_t> receiverMarkers;
 
   void visit(const Ast &node) {
     if (!node) return;
@@ -97,6 +98,8 @@ struct Layout {
       for (auto span : node->bindingSpans) operators.insert(span.begin);
     if (node->kind == NodeKind::Call && node->children.size() > 2)
       calls.insert(node->span.begin);
+    if (node->kind == NodeKind::Call && node->text == "#")
+      receiverMarkers.insert(node->bindingSpans.front().begin);
     for (const auto &child : node->children) visit(child);
     for (const auto &parameter : node->parameters) visit(parameter.type);
     visit(node->type);
@@ -128,6 +131,9 @@ std::string_view tokenGap(const Token &prior, const Token &next, std::string_vie
   if (!horizontal(gap)) return gap;
   if (layout.referenceMarkers.contains(next.span.begin)) return "";
   if (layout.referenceMarkers.contains(prior.span.begin)) return " ";
+  if (layout.receiverMarkers.contains(next.span.begin)) return "";
+  if (layout.receiverMarkers.contains(prior.span.begin))
+    return next.text == "(" || next.text == "<" ? "" : " ";
   if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
   if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
   if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
@@ -190,6 +196,8 @@ std::string format(const Source &source, Indentation indent) {
     const auto &token = tokens[i];
     if (i && token.text == "#" && tokens[i - 1].text == "ref")
       layout.referenceMarkers.insert(token.span.begin);
+    if (i && token.text == "#" && tokens[i - 1].text == "func")
+      layout.receiverMarkers.insert(token.span.begin);
     if (token.kind == TokenKind::Punctuation && (token.text == "=" || token.text == ":="))
       layout.operators.insert(token.span.begin);
     if (token.kind == TokenKind::Punctuation && token.text == "+" && i + 1 < tokens.size() &&

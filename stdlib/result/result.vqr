@@ -6,57 +6,57 @@ pub enum ResultState { Ok, Err }
 pub func isOk<T>(value: in !T) bool { core.isOk(value) }
 pub func isErr<T>(value: in !T) bool { core.isErr(value) }
 
-pub func map<T: Copyable + Movable, U: Movable, F: mut func(item: T) U + Copyable + Movable>(
+pub func map<T: Copyable + Movable, U: Movable, F: func#(item: T) U + Copyable + Movable>(
         value: !T, transform: F) !U {
-    ok(transform(move(value)!))
+    ok(transform#(move(value)!))
 }
 
-pub func andThen<T: Copyable + Movable, U: Movable, F: mut func(item: T) !U + Copyable + Movable>(
+pub func andThen<T: Copyable + Movable, U: Movable, F: func#(item: T) !U + Copyable + Movable>(
         value: !T, transform: F) !U {
-    transform(move(value)!)
+    transform#(move(value)!)
 }
 
-pub func orElse<T: Copyable + Movable, F: mut func(reason: ErrorId) !T + Copyable + Movable>(
+pub func orElse<T: Copyable + Movable, F: func#(reason: ErrorId) !T + Copyable + Movable>(
         value: !T, fallback: F) !T {
-    var item = move(value) catch (errorId) { return fallback(errorId); };
+    var item = move(value) catch (errorId) { return fallback#(errorId); };
     ok(move(item))
 }
 
-pub func inspect<T: Copyable + Movable, F: mut func(item: in T) void + Copyable + Movable>(
+pub func inspect<T: Copyable + Movable, F: func#(item: in T) void + Copyable + Movable>(
         value: !T, observer: F) !T {
     var item = move(value)!;
-    observer(ref item);
+    observer#(ref item);
     ok(move(item))
 }
 
-pub func inspectErr<T: Copyable + Movable, F: mut func(reason: ErrorId) void + Copyable + Movable>(
+pub func inspectErr<T: Copyable + Movable, F: func#(reason: ErrorId) void + Copyable + Movable>(
         value: !T, observer: F) !T {
     var item = move(value) catch (errorId) {
-        observer(errorId);
+        observer#(errorId);
         return errorId;
     };
     ok(move(item))
 }
 
 // Observe a copied Result through an immediate loan of the callback.
-pub func inspectMut<T: Copyable + Movable, F: mut func(item: in T) void>(value: !T, observer: mut F) !T {
+pub func inspectMut<T: Copyable + Movable, F: func#(item: in T) void>(value: !T, observer: mut F) !T {
     var item = move(value)!;
-    observer(ref item);
+    observer#(ref item);
     ok(move(item))
 }
 
-pub func inspectErrMut<T: Copyable + Movable, F: mut func(reason: ErrorId) void>(value: !T, observer: mut F) !T {
+pub func inspectErrMut<T: Copyable + Movable, F: func#(reason: ErrorId) void>(value: !T, observer: mut F) !T {
     var item = move(value) catch (errorId) {
-        observer(errorId);
+        observer#(errorId);
         return errorId;
     };
     ok(move(item))
 }
 
 pub func unwrapOr<T: Copyable + Movable>(value: !T, fallback: T) T { move(value) catch move(fallback) }
-pub func unwrapOrElse<T: Copyable + Movable, F: mut func(reason: ErrorId) T + Copyable + Movable>(
+pub func unwrapOrElse<T: Copyable + Movable, F: func#(reason: ErrorId) T + Copyable + Movable>(
         value: !T, fallback: F) T {
-    move(value) catch (errorId) { fallback(errorId) }
+    move(value) catch (errorId) { fallback#(errorId) }
 }
 pub func expect<T: Copyable + Movable>(value: !T, message: str) T { move(value) catch panic(message) }
 

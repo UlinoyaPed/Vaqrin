@@ -1,21 +1,21 @@
 package algo
 import (cmp)
 
-pub func allOf<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
+pub func allOf<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
     for i in usize(0)..values.len() {
-        if !predicate(values[i]) { return false; }
+        if !predicate#(values[i]) { return false; }
     }
     true
 }
 
-pub func anyOf<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
+pub func anyOf<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
     for i in usize(0)..values.len() {
-        if predicate(values[i]) { return true; }
+        if predicate#(values[i]) { return true; }
     }
     false
 }
 
-pub func noneOf<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
+pub func noneOf<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
     !anyOf<T, F>(values, move(predicate))
 }
 
@@ -27,10 +27,10 @@ pub func count<T>(values: []const T, needle: *const T) usize {
     found
 }
 
-pub func countIf<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) usize {
+pub func countIf<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) usize {
     var found: usize = 0;
     for i in usize(0)..values.len() {
-        if predicate(values[i]) { found++; }
+        if predicate#(values[i]) { found++; }
     }
     found
 }
@@ -51,23 +51,23 @@ pub func findLast<T>(values: []const T, needle: *const T) ?usize {
     null
 }
 
-pub func findIf<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) ?usize {
+pub func findIf<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) ?usize {
     for i in usize(0)..values.len() {
-        if predicate(values[i]) { return some(i); }
+        if predicate#(values[i]) { return some(i); }
     }
     null
 }
 
-pub func findIfNot<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) ?usize {
+pub func findIfNot<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) ?usize {
     for i in usize(0)..values.len() {
-        if !predicate(values[i]) { return some(i); }
+        if !predicate#(values[i]) { return some(i); }
     }
     null
 }
 
-pub func adjacentFind<T, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(values: []const T, equals: F) ?usize {
+pub func adjacentFind<T, F: func#(left: in T, right: in T) bool + Movable + Copyable>(values: []const T, equals: F) ?usize {
     for i in usize(1)..values.len() {
-        if equals(values[i - 1], values[i]) { return some(i - 1); }
+        if equals#(values[i - 1], values[i]) { return some(i - 1); }
     }
     null
 }

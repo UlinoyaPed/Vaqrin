@@ -1648,6 +1648,7 @@ void Body::build(FunctionEntry &entry) {
       arg->setName(param.name);
       auto id = bind(param.name, t, true, arg, param.span);
       indexLocal(id, param.span);
+      locals[id].callableContract = callableReceiverContract(d, param.type);
       // A moved closure owns its environment. Its captured referents live
       // outside this parameter slot, even after moving the environment again.
       if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))

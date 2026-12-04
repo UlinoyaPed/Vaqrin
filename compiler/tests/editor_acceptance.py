@@ -99,7 +99,7 @@ func example() void {
             func inspect<T, F: func(item: in T) ref T from item>(item: in T, f: in F) ref T from item {
                 f(item)
             }
-            func update<F: mut func(item: in i32) i32>(f: mut F) i32 { f(1) }
+            func update<F: func#(item: in i32) i32>(f: mut F) i32 { f#(1) }
             func once<F: move func() i32>(f: move F) i32 { move(f)() }
             func check() !i32 {
                 var number = 3;
@@ -122,12 +122,12 @@ func example() void {
 
     def test_formatter_preserves_callable_receiver_and_argument_modes(self):
         source = self.source("constraints.vqr", """func read<F:func(item: in i32) ref i32 from item+Copyable>() void {}
-func write<F:mut   func(item: in i32) i32+Movable>() void {}
+func write<F:func # (item: in i32) i32+Movable>() void {}
 func take<F:Movable+move   func(item: move ^i32) void>() void {}
 """)
         self.process(VAQC, "fmt", "--write", source)
         self.assertEqual(source.read_text(), """func read<F: func(item: in i32) ref i32 from item + Copyable>() void {}
-func write<F: mut func(item: in i32) i32 + Movable>() void {}
+func write<F: func#(item: in i32) i32 + Movable>() void {}
 func take<F: Movable + move func(item: move ^i32) void>() void {}
 """)
         self.process(VAQC, "fmt", "--check", source)

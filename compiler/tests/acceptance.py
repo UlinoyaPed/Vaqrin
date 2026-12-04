@@ -317,8 +317,8 @@ class Acceptance(CompilerCase):
             func inspect<F: func(value: in i32) i32>(callback: in F, value: in i32) i32 {
                 callback(value)
             }
-            func update<F: mut func(value: in i32) i32>(callback: mut F, value: in i32) i32 {
-                callback(value) + callback(value)
+            func update<F: func#(value: in i32) i32>(callback: mut F, value: in i32) i32 {
+                callback#(value) + callback#(in value)
             }
             func forward<F: func(value: in i32) i32>(callback: mut F, value: in i32) i32 {
                 inspect(callback, value)
@@ -398,10 +398,55 @@ class Acceptance(CompilerCase):
                 self.hosted(program, "6\n11\n7\n10\n10\n13\n26\n20\n21\n30\n40\n70\n50\n51\n60\n61\n"
                                      "80\n88\n8\n90\n99\n9\n10\n", optimization)
 
+    def test_v020_writable_receiver_markers_are_independent_of_arguments(self):
+        setup = """
+            class Counter {
+                pub var count: i32;
+                pub func init() : count(1) {}
+                pub const func read() i32 { count }
+                pub func# update<T: Copyable>(amount: T) ref# i32 from self {
+                    count += amount;
+                    ref# count
+                }
+                pub func getOther(other: mut i32) ref# i32 { ref# other }
+            }
+            func increase(value: mut i32) void { value++; }
+            func inspect(value: in i32) i32 { value }
+        """
+        for optimization in ("-O0", "-O2"):
+            with self.subTest(optimization=optimization):
+                self.hosted(setup + """
+                    func main() !void {
+                        var obj = Counter();
+                        var other = 7;
+                        increase(mut obj.getOther(mut other));
+                        increase(mut obj.update#<i32>(2));
+                        obj.update#(1);
+                        io.println(inspect(obj.read()))!;
+                        io.println(other)!;
+                    }
+                """, "5\n8\n", optimization)
+        cases = {
+            "plain_call": ("inspect#(1);", "'#' requires a writable receiver"),
+            "readonly_method": ("var obj = Counter(); obj.read#();", "'#' requires a writable receiver"),
+            "readonly_receiver": ("const obj = Counter(); obj.update#(1);", "'#' requires a writable receiver"),
+            "post_generic": ("var obj = Counter(); obj.update<i32>#(1);", "write '#' before the generic arguments"),
+            "no_call": ("var obj = Counter(); obj.update#;", "expected '('"),
+        }
+        for name, (body, message) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + ".vqr", setup + "func bad() void { " + body + " }")
+                self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+        source = self.source("receiver_field.vqr", setup.replace(
+            "pub func getOther(other: mut i32) ref# i32 { ref# other }",
+            "pub const func getOther(other: mut i32) ref# i32 { ref# count }"))
+        self.assertIn(b"cannot borrow a read-only object mutably",
+                      self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_callable_receiver_constraint_rejections(self):
         cases = {
             "read_only_parameter": ("""
-                func bad<F: mut func() void>(f: in F) void { f(); }
+                func bad<F: func#() void>(f: in F) void { f(); }
             """, "a mutable callable requires a writable receiver"),
             "implicit_consume": ("""
                 func bad<F: move func() void>(f: move F) void { f(); }
@@ -409,7 +454,14 @@ class Acceptance(CompilerCase):
             "borrowed_consume": ("""
                 func bad<F: move func() void>(f: mut F) void { move(f)(); }
             """, "a consuming callable requires an owning parameter"),
-            "mode_outside_constraint": ("type Bad = mut func() void;", "parameter mode"),
+            "mode_outside_constraint": ("type Bad = func#() void;", "only a function type in callable constraints"),
+            "old_writable_constraint": ("func bad<F: mut func() void>() void {}", "write 'func#'"),
+            "missing_writable_marker": ("""
+                func bad<F: func#() void>(f: mut F) void { f(); }
+            """, "a writable callable constraint requires '#'"),
+            "readonly_writable_marker": ("""
+                func bad<F: func() void>(f: mut F) void { f#(); }
+            """, "'#' requires a writable callable constraint"),
             "incorrect_arity": ("""
                 func bad<F: func(i32) void>(f: in F) void { f(); }
             """, "argument count does not match the callable constraint"),
@@ -423,7 +475,7 @@ class Acceptance(CompilerCase):
                 func bad<F: func(move ^i32) void>(f: in F, owner: move ^i32) void { f(owner); }
             """, "a callable move parameter requires an explicit move"),
             "callback_value_needs_copy": ("""
-                func bad<T, F: mut func(value: T) void>(f: mut F) void {}
+                func bad<T, F: func#(value: T) void>(f: mut F) void {}
             """, "generic Value parameter requires a declared Copyable proof"),
             "copyable_consume": ("""
                 func apply<F: move func() void>(f: in F) void {}
@@ -478,8 +530,8 @@ class Acceptance(CompilerCase):
                 }
             }
             func measure<T, F: func(item: in T) i32>(measure: in F, item: in T) i32 { measure(item) }
-            func combine<F: mut func(left: in i32, right: in i32) i32 + Copyable>(operation: F) i32 {
-                operation(5, 8)
+            func combine<F: func#(left: in i32, right: in i32) i32 + Copyable>(operation: F) i32 {
+                operation#(5, 8)
             }
             func main() !void {
                 var edge = Edge(7);
@@ -499,7 +551,7 @@ class Acceptance(CompilerCase):
     def test_v020_inline_capturing_lambda_uses_callable_context(self):
         program = """
             func inspect<T, F: func(value: in T) i32>(value: in T, f: in F) i32 { f(value) }
-            func edit<F: mut func(value: in i32) i32 + Copyable>(f: F) i32 { f(2) }
+            func edit<F: func#(value: in i32) i32 + Copyable>(f: F) i32 { f#(2) }
             func once<F: move func() i32>(f: move F) i32 { move(f)() }
             func main() !void {
                 var number = 3;
@@ -2648,7 +2700,7 @@ class Acceptance(CompilerCase):
         package = self.source("stdlib/fixture/module.vqr",
                               "package fixture\n" + " // cached source\n" * 2200 +
                               """
-                              func apply<F: mut func() i32>(callback: mut F) i32 { callback() }
+                              func apply<F: func#() i32>(callback: mut F) i32 { callback#() }
                               pub func value() i32 {
                                   var count = 0;
                                   var callback = [count]() i32 => { count++; 19 };
@@ -7228,7 +7280,7 @@ func main() !void {
             func view(ptr: *const Pair) *const i32 { raw ptr.number }
             func edit(ptr: *Pair) *i32 { raw ptr.number }
             func twelve() i32 { 12 }
-            func makeLazy<F: mut func() !i32 + Movable + Copyable>(callback: F) cell.Lazy<i32, F> {
+            func makeLazy<F: func#() !i32 + Movable + Copyable>(callback: F) cell.Lazy<i32, F> {
                 cell.Lazy<i32, F>(move(callback))
             }
             func main() !void {

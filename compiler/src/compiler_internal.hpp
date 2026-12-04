@@ -87,7 +87,19 @@ struct Capture {
   Span declaration{};
   Type *safeAlias = nullptr;
   bool scoped = false;
+  ParameterMode callableContract = ParameterMode::Value;
 };
+
+inline ParameterMode callableReceiverContract(const Decl &declaration, Ast type) {
+  if (!type) return ParameterMode::Value;
+  if (parameterMode(type) != ParameterMode::Value) type = type->children.front();
+  if (type->kind != NodeKind::TypeName || !type->children.empty()) return ParameterMode::Value;
+  auto generic = std::ranges::find(declaration.generics, type->text, &Parameter::name);
+  if (generic != declaration.generics.end() && !generic->comptime)
+    for (auto bound = generic->type; bound; bound = bound->tail)
+      if (bound->kind == NodeKind::TypeFunction) return bound->callableReceiver;
+  return ParameterMode::Value;
+}
 
 struct Type {
   Kind kind;
@@ -225,6 +237,7 @@ struct Local {
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
   bool lambdaCapture = false;
+  ParameterMode callableContract = ParameterMode::Value;
 };
 struct Loop {
   BasicBlock *leave, *next;

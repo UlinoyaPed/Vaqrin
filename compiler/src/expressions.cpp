@@ -1147,6 +1147,10 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
   fail(n->span, "unknown built-in '" + std::string(key) + "'");
 }
 
+static void rejectWritableMarker(const Ast &n) {
+  if (n->text == "#") fail(n->span, "'#' requires a writable receiver", "E230");
+}
+
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
                      bool typeOnly) {
@@ -1158,6 +1162,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     std::vector<unsigned> ranks;
   };
   std::vector<Candidate> candidates;
+  const bool markedReceiver = n->text == "#";
+  bool receiverMismatch = false;
+  if (markedReceiver && (!receiver || !receiver->writable)) {
+    if (typeOnly) return {};
+    rejectWritableMarker(n);
+  }
   Ast mismatchedMarker;
   std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
@@ -1188,6 +1198,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (d.kind != DeclKind::Function || d.params.size() + 1 != n->children.size()) continue;
     if (classType && (!d.visible || !def.publicPath) && owner != classType) continue;
     if (receiver && !d.readOnly && !receiver->writable) continue;
+    if (markedReceiver && d.readOnly) {
+      receiverMismatch = true;
+      continue;
+    }
     if (args.size() > d.generics.size()) continue;
     auto *declaring = def.declaringType ? def.declaringType : classType;
     Types subst = declaring ? p.classTypes(declaring) : Types{};
@@ -1506,6 +1520,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, "ambiguous overload for capturing lambda", "E202");
   }
   if (!best) {
+    if (receiverMismatch) rejectWritableMarker(n);
     if (mismatchedMarker)
       fail(mismatchedMarker->span, "explicit '" + mismatchedMarker->text +
                                       "' argument requires a matching parameter mode", "E230");
@@ -1831,6 +1846,7 @@ void Body::bindCapture(const Capture &capture, Value *environment, Span span) {
   locals.back().declaration = capture.declaration;
   locals.back().reference = capture.safeAlias;
   locals.back().lambdaCapture = true;
+  locals.back().callableContract = capture.callableContract;
   if (capture.scoped) locals.back().origin.root = i;
   initialized.push_back(true);
   (void)span;
@@ -1891,7 +1907,8 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
         fail(item->span, "immovable values require a reference capture", "E290");
       const bool writable = reference ? mutableCapture : local.writable && !scoped;
       captures.push_back({original->text, local.type, reference, writable,
-                          static_cast<unsigned>(fields.size()), local.declaration, safeAlias, scoped});
+                          static_cast<unsigned>(fields.size()), local.declaration, safeAlias, scoped,
+                          local.callableContract});
       fields.push_back(p.storage(reference ? p.pointer(local.type, !writable) : local.type));
       fields.push_back(p.boolTy->ir);
     }
@@ -2186,6 +2203,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (!ds.empty()) {
       auto *d = ds.front().decl;
       if (d->kind == DeclKind::Function) {
+        rejectWritableMarker(n);
         if (ds.front().file->standard && ds.front().file->package == "debug" && d->name == "sourceLocation") {
           if (!types.empty() || n->children.size() != 1 || defer)
             fail(n->span, "sourceLocation requires a direct call with no arguments", "E202");
@@ -2201,6 +2219,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         return invoke(n, ds, types, std::nullopt, nullptr, false, defer);
       }
       if (d->kind == DeclKind::Class || d->kind == DeclKind::Alias) {
+        rejectWritableMarker(n);
         auto *t = p.named(key, file, n->span, generics, types, visibleConstants(), callee->span);
         if (t->kind == Kind::Class) return construct(n, t, p.methods(t, "init", false));
         if (n->children.size() != 2) fail(n->span, "conversion requires one value");
@@ -2211,10 +2230,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
                                                 "ptrCast",    "constCast",  "volatileLoad", "volatileStore",
                                                 "truncToInt", "roundToInt", "panic"};
     if (dot == key.npos && intrinsics.contains(key)) {
+      rejectWritableMarker(n);
       if (defer) fail(n->span, "intrinsics cannot be deferred directly", "E290");
       return builtin(key, n, types, expected);
     }
     if (dot == key.npos && key.starts_with("__vqr_")) {
+      rejectWritableMarker(n);
       if (!file.standard) fail(n->span, "intrinsic is private to the Vaqrin standard library");
       if (key == "__vqr_println") return builtin("io.println", n, types, expected);
       return standardIntrinsic(key, n, types);
@@ -2223,6 +2244,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         (key == "usize" || key == "isize" || key == "f32" || key == "f64" ||
          (key.size() > 1 && (key[0] == 'i' || key[0] == 'u') && key[1] >= '0' && key[1] <= '9') ||
          generics.contains(key))) {
+      rejectWritableMarker(n);
       if (n->children.size() != 2 || !types.empty()) fail(n->span, "conversion requires one value");
       return castNumber(p.named(key, file, n->span, generics), n->children[1], n->span);
     }
@@ -2231,6 +2253,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto base = callee->children[0];
     if ((key == "Box.intoRaw" || key == "Box.intoRawParts") && findLocal("Box") < 0 &&
         p.resolve(file, "Box", n->span).empty()) {
+      rejectWritableMarker(n);
       if (n->children.size() != 2) fail(n->span, "Box raw conversion takes one Box value");
       auto box = expression(n->children[1]);
       if (!live()) return neverValue();
@@ -2250,6 +2273,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (base->kind == NodeKind::Generic && path(base->children[0]) == "Box" &&
         (callee->text == "fromRaw" || callee->text == "fromRawParts") &&
         findLocal("Box") < 0 && p.resolve(file, "Box", n->span).empty()) {
+      rejectWritableMarker(n);
       bool withContext = callee->text == "fromRawParts";
       if (!unsafeDepth) fail(n->span, "Box reconstruction requires an unsafe block", "E240");
       if (base->children.size() != 2 || n->children.size() != (withContext ? 3u : 2u))
@@ -2283,6 +2307,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
                   : p.resolve(file, basePath, n->span);
     if (ds.size() == 1 && (ds[0].decl->kind == DeclKind::Class || ds[0].decl->kind == DeclKind::Enum ||
                            ds[0].decl->kind == DeclKind::Alias)) {
+      rejectWritableMarker(n);
       std::vector<Ast> args;
       if (target != base) args.assign(base->children.begin() + 1, base->children.end());
       auto *t = p.named(basePath, file, n->span, generics, args, visibleConstants(), target->span);
@@ -2340,6 +2365,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (callee->text == "toRaw" && callee->names.empty() && n->children.size() == 1) {
       auto *reference = referenceHint(base);
       if (reference && reference->kind == Kind::Reference) {
+        rejectWritableMarker(n);
         auto borrowed = expression(base, reference);
         if (!live()) return neverValue();
         auto location = dereference(borrowed, n->span);
@@ -2367,6 +2393,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       v = payload(v, 1, v.type->parts[0]);
     }
     auto invokeMember = [&]() -> ValueAt {
+      if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
+          v.type->kind != Kind::Generator && v.type->kind != Kind::Reference &&
+          (v.type->kind != Kind::Pointer || v.type->ir->isPointerTy()))
+        rejectWritableMarker(n);
       if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1) {
         auto *inner = v.type->parts[0];
         if (!p.movable(inner)) fail(n->span, "Box.intoInner requires a movable payload", "E230");
@@ -2474,6 +2504,16 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     fail(n->span, "expression is not callable");
   if (target.type->cAbi && !unsafeDepth)
     fail(n->span, "external function pointer call requires unsafe", "E240");
+  auto contract = calleeLocal >= 0 ? locals[calleeLocal].callableContract : ParameterMode::Value;
+  if (calleeLocal < 0 && owner && callee->kind == NodeKind::Name) {
+    auto field = std::ranges::find_if(owner->fields, [&](const Field &f) { return f.decl->name == callee->text; });
+    if (field != owner->fields.end()) contract = callableReceiverContract(*owner->def.decl, field->decl->type);
+  }
+  const auto callableReceiver = contract != ParameterMode::Value ? contract : target.type->callableReceiver;
+  if (contract == ParameterMode::Mut && n->text != "#")
+    fail(n->span, "a writable callable constraint requires '#'", "E230");
+  if (n->text == "#" && (callableReceiver != ParameterMode::Mut || !target.writable))
+    rejectWritableMarker(n);
   if (closureCall && target.type->callableReceiver == ParameterMode::Move && callee->kind != NodeKind::Move)
     fail(n->span, "this closure must be consumed with move", "E230");
   Value *address = closureCall ? target.type->callEntry : read(target, n->span);
@@ -2491,7 +2531,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   enter();
   if (closureCall) {
     requireInit(target, n->span);
-    const bool writableInvocation = target.type->callableReceiver != ParameterMode::In;
+    const bool writableInvocation = target.type->callableReceiver != ParameterMode::In || n->text == "#";
     // The payload origin describes the referents captured by the closure.
     // Invoking it accesses those borrows but writes writable captures in the
     // environment itself, not through the independent read-only referents.

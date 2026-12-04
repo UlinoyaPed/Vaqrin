@@ -2261,6 +2261,8 @@ void checkCallableBody(const Decl &decl) {
       if (callee->kind == NodeKind::Name && !shadowed.contains(callee->text)) {
         if (auto found = parameters.find(callee->text); found != parameters.end()) {
           auto [signature, passing] = found->second;
+          if (node->text == "#" && signature->callableReceiver != ParameterMode::Mut)
+            fail(node->span, "'#' requires a writable callable constraint", "E230");
           if (signature->children.size() + 1 != node->children.size())
             fail(node->span, "argument count does not match the callable constraint");
           if (signature->callableReceiver == ParameterMode::Move) {
@@ -2271,6 +2273,8 @@ void checkCallableBody(const Decl &decl) {
             if (consumes) fail(node->span, "a consuming call requires a consuming callable constraint", "E230");
             if (signature->callableReceiver == ParameterMode::Mut && passing == ParameterMode::In)
               fail(node->span, "a mutable callable requires a writable receiver", "E230");
+            if (signature->callableReceiver == ParameterMode::Mut && node->text != "#")
+              fail(node->span, "a writable callable constraint requires '#'", "E230");
           }
           for (std::size_t i = 0; i < signature->children.size(); ++i) {
             const auto &syntax = node->children[i + 1];

@@ -188,7 +188,7 @@ private:
   void members(std::vector<Decl> &out, bool iface);
   void parameters(Decl &d);
   void genericParameters(Decl &d);
-  Ast type(bool inferArray = false);
+  Ast type(bool inferArray = false, bool callableConstraint = false);
   Ast parameterType();
   std::vector<Ast> genericArguments();
   Ast block();
@@ -296,16 +296,20 @@ void Parser::genericParameters(Decl &d) {
     if (eat(":")) {
       auto constraintItem = [&]() {
         auto prefix = current();
-        if (atWord("mut") || at("move")) {
+        if (atWord("mut") && current(1).text == "func")
+          fail(prefix.span, "write 'func#' for a writable callable constraint", "E110");
+        if (at("move")) {
           take();
           if (!at("func"))
             fail(current().span, "a callable receiver mode must be followed by 'func'", "E110");
-          auto item = type();
+          auto item = type(false, true);
+          if (item->callableReceiver == ParameterMode::Mut)
+            fail(prefix.span, "a consuming callable constraint cannot use '#'", "E110");
           item->span.begin = prefix.span.begin;
-          item->callableReceiver = prefix.text == "move" ? ParameterMode::Move : ParameterMode::Mut;
+          item->callableReceiver = ParameterMode::Move;
           return item;
         }
-        return type();
+        return type(false, true);
       };
       constraint = c ? type() : constraintItem();
       if (!c) {
@@ -371,9 +375,12 @@ Decl Parser::declaration(bool member, bool iface) {
     fail(d.span, "generators must be native runtime functions declared at package scope", "E110");
   if (isOperator || d.generator || eat("func")) {
     d.kind = DeclKind::Function;
+    const bool markedReceiver = !isOperator && !d.generator && eat("#");
     d.readOnly = isConst;
     auto n = (isOperator || at("select") || (d.associated && at("new"))) ? take() : name();
     d.name = isOperator ? "operator" + n.text : n.text;
+    if (markedReceiver && (!member || d.associated || isConst || d.name == "init" || d.name == "deinit"))
+      fail(n.span, "'func#' requires a writable instance method", "E110");
     if (!isOperator) d.nameSpan = n.span;
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     genericParameters(d);
@@ -537,7 +544,7 @@ Ast Parser::parameterType() {
   return make(NodeKind::TypePrefix, start.span, start.text, {data});
 }
 
-Ast Parser::type(bool inferArray) {
+Ast Parser::type(bool inferArray, bool callableConstraint) {
   Nest nesting(*this);
   auto start = current();
   if (at("in") || atWord("mut") || at("move"))
@@ -584,6 +591,9 @@ Ast Parser::type(bool inferArray) {
   }
   if (c || at("func")) {
     require("func");
+    const bool markedReceiver = eat("#");
+    if (markedReceiver && !callableConstraint)
+      fail(start.span, "'func#' is only a function type in callable constraints", "E110");
     require("(");
     std::vector<Ast> types;
     std::vector<Parameter> parameters;
@@ -601,6 +611,7 @@ Ast Parser::type(bool inferArray) {
       types.push_back(parameterType());
     });
     auto n = make(NodeKind::TypeFunction, start.span, c ? "C" : "", std::move(types));
+    if (markedReceiver) n->callableReceiver = ParameterMode::Mut;
     if (atWord("borrow") && current(1).text == "(")
       fail(current().span, "use named parameters and 'from name' to specify a borrow source", "E110");
     n->type = type();
@@ -1095,7 +1106,20 @@ Ast Parser::primary(bool excludeFields) {
 Ast Parser::postfix(Ast base, bool excludeFields) {
   for (;;) {
     auto t = current();
-    if (eat("(")) {
+    if (eat("#")) {
+      if (base->kind == NodeKind::Generic)
+        fail(t.span, "write '#' before the generic arguments", "E110");
+      if (at("<")) {
+        auto arguments = genericArguments();
+        arguments.insert(arguments.begin(), base);
+        base = make(NodeKind::Generic, t.span, "", std::move(arguments));
+      }
+      auto opening = require("(");
+      auto arguments = args(")");
+      arguments.insert(arguments.begin(), base);
+      base = make(NodeKind::Call, opening.span, "#", std::move(arguments));
+      base->bindingSpans.push_back(t.span);
+    } else if (eat("(")) {
       auto arguments = args(")");
       arguments.insert(arguments.begin(), base);
       base = make(NodeKind::Call, t.span, "", std::move(arguments));
@@ -1140,7 +1164,7 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
         split = oldSplit;
         break;
       }
-      if (types.empty() || !(at("(") || at(".") || (!excludeFields && at("{")))) {
+      if (types.empty() || !(at("(") || at("#") || at(".") || (!excludeFields && at("{")))) {
         pos = oldPos;
         split = oldSplit;
         break;

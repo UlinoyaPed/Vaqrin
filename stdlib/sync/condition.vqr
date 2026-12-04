@@ -70,9 +70,9 @@ pub class Once {
     func init() : cell(cell.OnceLock<bool>.new()) {}
     pub static func new() Self { Once() }
 
-    pub func callOnce<F: mut func() !void + Movable + Copyable>(callback: F) !void {
+    pub func callOnce<F: func#() !void + Movable + Copyable>(callback: F) !void {
         var initialize = [move(callback)]() !bool => {
-            callback()!;
+            callback#()!;
             true
         };
         var published = cell.getOrTryInit(move(initialize))!;

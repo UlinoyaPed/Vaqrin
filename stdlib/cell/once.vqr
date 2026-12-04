@@ -8,7 +8,7 @@ pub class Cell<T: Copyable + Movable> {
     pub const func get() T { slot.unwrap() }
     pub func set(value: T) void { slot = some(move(value)); }
     pub func replace(value: T) T { opt.Storage<T>.replace(slot, move(value)).unwrap() }
-    pub func update<F: mut func(value: T) T + Movable + Copyable>(transform: F) void { set(transform(get())); }
+    pub func update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set(transform#(get())); }
     pub static func intoInner(value: Self) T { opt.take<T>(value.slot).unwrap() }
 }
 
@@ -40,13 +40,13 @@ pub class OnceCell<T: Movable> {
         opt.take<T>(slot)
     }
 
-    pub func getOrInit<F: mut func() T + Movable + Copyable>(factory: F) *const T {
+    pub func getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
         switch get() {
             some(ptr) => ptr,
             null => {
                 if initializing { panic("recursive once cell initialization"); }
                 initializing = true;
-                slot = some(factory());
+                slot = some(factory#());
                 initializing = false;
                 get().unwrap()
             },
@@ -68,11 +68,11 @@ pub class OnceCell<T: Movable> {
         get().unwrap()
     }
 
-    pub func getOrTryInit<F: mut func() !T + Movable + Copyable>(factory: F) !*const T {
+    pub func getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
-                var value = factory() catch (reason) {
+                var value = factory#() catch (reason) {
                     initializing = false;
                     return reason;
                 };
@@ -83,11 +83,11 @@ pub class OnceCell<T: Movable> {
     }
 
     // The factory stays with the caller and is only invoked for a new attempt.
-    pub func getOrTryInitMut<F: mut func() !T>(factory: mut F) !*const T {
+    pub func getOrTryInitMut<F: func#() !T>(factory: mut F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
-                var value = factory() catch (reason) {
+                var value = factory#() catch (reason) {
                     initializing = false;
                     return reason;
                 };
@@ -98,7 +98,7 @@ pub class OnceCell<T: Movable> {
     }
 }
 
-pub class Lazy<T: Movable, F: mut func() !T + Movable> {
+pub class Lazy<T: Movable, F: func#() !T + Movable> {
     #copy: disabled
     var slot: ?T;
     var factory: F;
@@ -115,7 +115,7 @@ pub class Lazy<T: Movable, F: mut func() !T + Movable> {
             null => {
                 if initializing { return CellError.RecursiveInitialization; }
                 initializing = true;
-                var result: !T = factory();
+                var result: !T = factory#();
                 var value = move(result) catch (reason) {
                     initializing = false;
                     return reason;

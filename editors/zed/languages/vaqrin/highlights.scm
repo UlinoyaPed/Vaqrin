@@ -21,6 +21,7 @@
 (source_file (identifier) @function . (bracket "("))
 (source_file (keyword "const") . (identifier) @constant)
 (source_file (keyword ["func" "generator"]) . (identifier) @function)
+(source_file (keyword "func") . (operator "#") . (identifier) @function)
 (source_file (keyword ["class" "interface" "enum" "type" "error"]) . (identifier) @type)
 ((source_file (identifier) @type.builtin)
  (#match? @type.builtin "^([iu][1-9][0-9]*|isize|usize|f16|f32|f64|bool|char|str|string|void|never|ErrorId|Self|c_int|c_char)$"))
@@ -34,13 +35,6 @@
   [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
  (#eq? @keyword "mut"))
 
-; Callable bounds can begin after the colon or a trait intersection.
-((source_file
-   [(delimiter ":") (operator "+")] .
-   [(line_comment) (block_comment)]* . (identifier) @keyword .
-   [(line_comment) (block_comment)]* . (keyword "func"))
- (#eq? @keyword "mut"))
-
 ; Reference types, borrow expressions and patterns, and local aliases.
 ; At a token boundary, an operand must follow; e.g. ref(), x.ref and
 ; a binding named ref do not match. Operators/keywords cover expression starts.
@@ -52,10 +46,9 @@
 ((source_file
   [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
    (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move"])] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword . (identifier) @keyword .
+  [(line_comment) (block_comment)]* . (identifier) @keyword . (operator "#") .
   [(identifier) (keyword "self") (operator "*")])
- (#any-eq? @keyword "ref")
- (#any-eq? @keyword "mut"))
+ (#eq? @keyword "ref"))
 
 ; Raw address expressions accept a place name, self, or an explicit dereference.
 ((source_file
@@ -82,3 +75,5 @@
 ; also matches a contextual keyword in the surrounding flat token stream.
 (source_file [(delimiter ".") (operator "?.")] . (identifier) @property)
 (source_file [(delimiter ".") (operator "?.")] . (identifier) @function.method . (bracket "("))
+(source_file [(delimiter ".") (operator "?.")] . (identifier) @function.method . (operator "#") .
+  [(bracket "(") (operator "<")])

@@ -1,10 +1,10 @@
 package algo
 import (core)
 
-pub func partition<T: Movable, F: mut func(value: in T) bool + Movable + Copyable>(values: []T, predicate: F) usize {
+pub func partition<T: Movable, F: func#(value: in T) bool + Movable + Copyable>(values: []T, predicate: F) usize {
     var boundary: usize = 0;
     for index in usize(0)..values.len() {
-        if predicate(values[index]) {
+        if predicate#(values[index]) {
             if index != boundary { core.swap<T>(raw values[boundary], raw values[index]); }
             boundary++;
         }
@@ -12,9 +12,9 @@ pub func partition<T: Movable, F: mut func(value: in T) bool + Movable + Copyabl
     boundary
 }
 
-func stablePartitionRange<T: Movable, F: mut func(value: in T) bool>(values: []T, predicate: mut F) usize {
+func stablePartitionRange<T: Movable, F: func#(value: in T) bool>(values: []T, predicate: mut F) usize {
     if values.len() == 0 { return 0; }
-    if values.len() == 1 { return if predicate(values[0]) { 1 } else { 0 }; }
+    if values.len() == 1 { return if predicate#(values[0]) { 1 } else { 0 }; }
 
     var middle = values.len() / 2;
     var left = stablePartitionRange<T, F>(values[0..middle], predicate);
@@ -26,14 +26,14 @@ func stablePartitionRange<T: Movable, F: mut func(value: in T) bool>(values: []T
     left + right
 }
 
-pub func stablePartition<T: Movable, F: mut func(value: in T) bool + Movable + Copyable>(values: []T, predicate: F) !usize {
+pub func stablePartition<T: Movable, F: func#(value: in T) bool + Movable + Copyable>(values: []T, predicate: F) !usize {
     stablePartitionRange<T, F>(values, predicate)
 }
 
-pub func isPartitioned<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
+pub func isPartitioned<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) bool {
     var seenRejected = false;
     for index in usize(0)..values.len() {
-        if predicate(values[index]) {
+        if predicate#(values[index]) {
             if seenRejected { return false; }
         } else {
             seenRejected = true;
@@ -42,12 +42,12 @@ pub func isPartitioned<T, F: mut func(value: in T) bool + Movable + Copyable>(va
     true
 }
 
-pub func partitionPoint<T, F: mut func(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) usize {
+pub func partitionPoint<T, F: func#(value: in T) bool + Movable + Copyable>(values: []const T, predicate: F) usize {
     var low: usize = 0;
     var high = values.len();
     while low < high {
         var middle = low + (high - low) / 2;
-        if predicate(values[middle]) { low = middle + 1; }
+        if predicate#(values[middle]) { low = middle + 1; }
         else { high = middle; }
     }
     low

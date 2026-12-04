@@ -13,11 +13,11 @@ pub func flatten<T: Copyable + Movable>(value: core.NestedOptional<T>) ?T {
 // across the branch or invokes it for an absent optional.
 pub class Transform<T: Movable> {
     comptime if meta.isCopyable<T>() {
-        pub static func map<U: Movable, F: mut func(item: T) U + Copyable + Movable>(
+        pub static func map<U: Movable, F: func#(item: T) U + Copyable + Movable>(
                 value: ?T, transform: F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => some(transform(move(item))),
+                some(item) => some(transform#(move(item))),
             }
         }
 
@@ -29,11 +29,11 @@ pub class Transform<T: Movable> {
             }
         }
 
-        pub static func andThen<U: Movable, F: mut func(item: T) ?U + Copyable + Movable>(
+        pub static func andThen<U: Movable, F: func#(item: T) ?U + Copyable + Movable>(
                 value: ?T, transform: F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => transform(move(item)),
+                some(item) => transform#(move(item)),
             }
         }
 
@@ -45,11 +45,11 @@ pub class Transform<T: Movable> {
             }
         }
     } else {
-        pub static func map<U: Movable, F: mut func(item: move T) U + Copyable + Movable>(
+        pub static func map<U: Movable, F: func#(item: move T) U + Copyable + Movable>(
                 value: move ?T, transform: F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => some(transform(move(item))),
+                some(item) => some(transform#(move(item))),
             }
         }
 
@@ -61,11 +61,11 @@ pub class Transform<T: Movable> {
             }
         }
 
-        pub static func andThen<U: Movable, F: mut func(item: move T) ?U + Copyable + Movable>(
+        pub static func andThen<U: Movable, F: func#(item: move T) ?U + Copyable + Movable>(
                 value: move ?T, transform: F) ?U {
             switch move(value) {
                 null => null,
-                some(item) => transform(move(item)),
+                some(item) => transform#(move(item)),
             }
         }
 
@@ -79,19 +79,19 @@ pub class Transform<T: Movable> {
     }
 }
 
-pub func map<T: Copyable + Movable, U: Movable, F: mut func(item: T) U + Copyable + Movable>(
+pub func map<T: Copyable + Movable, U: Movable, F: func#(item: T) U + Copyable + Movable>(
         value: ?T, transform: F) ?U {
     switch move(value) {
         null => null,
-        some(item) => some(transform(move(item))),
+        some(item) => some(transform#(move(item))),
     }
 }
 
-pub func andThen<T: Copyable + Movable, U: Movable, F: mut func(item: T) ?U + Copyable + Movable>(
+pub func andThen<T: Copyable + Movable, U: Movable, F: func#(item: T) ?U + Copyable + Movable>(
         value: ?T, transform: F) ?U {
     switch move(value) {
         null => null,
-        some(item) => transform(move(item)),
+        some(item) => transform#(move(item)),
     }
 }
 
@@ -116,30 +116,30 @@ pub func asMutRef<T>(value: mut ?T) ?ref# T {
     }
 }
 
-pub func filter<T: Copyable + Movable, F: mut func(item: in T) bool + Copyable + Movable>(value: ?T, pred: F) ?T {
+pub func filter<T: Copyable + Movable, F: func#(item: in T) bool + Copyable + Movable>(value: ?T, pred: F) ?T {
     switch move(value) {
         null => null,
-        some(item) => if pred(ref item) { some(move(item)) } else { null },
+        some(item) => if pred#(ref item) { some(move(item)) } else { null },
     }
 }
 
-pub func inspect<T: Copyable + Movable, F: mut func(item: in T) void + Copyable + Movable>(
+pub func inspect<T: Copyable + Movable, F: func#(item: in T) void + Copyable + Movable>(
         value: ?T, observer: F) ?T {
     switch move(value) {
         null => null,
         some(item) => {
-            observer(ref item);
+            observer#(ref item);
             some(move(item))
         },
     }
 }
 
 // The observer is only invoked here; its environment stays with the caller.
-pub func inspectMut<T: Copyable + Movable, F: mut func(item: in T) void>(value: ?T, observer: mut F) ?T {
+pub func inspectMut<T: Copyable + Movable, F: func#(item: in T) void>(value: ?T, observer: mut F) ?T {
     switch move(value) {
         null => null,
         some(item) => {
-            observer(ref item);
+            observer#(ref item);
             some(move(item))
         },
     }
@@ -156,13 +156,13 @@ pub func zip<A: Copyable + Movable, B: Copyable + Movable>(a: ?A, b: ?B) ?(A, B)
 }
 
 pub func zipWith<A: Copyable + Movable, B: Copyable + Movable, U: Movable,
-        F: mut func(left: A, right: B) U + Copyable + Movable>(
+        F: func#(left: A, right: B) U + Copyable + Movable>(
         a: ?A, b: ?B, combine: F) ?U {
     switch move(a) {
         null => null,
         some(x) => switch move(b) {
             null => null,
-            some(y) => some(combine(move(x), move(y))),
+            some(y) => some(combine#(move(x), move(y))),
         },
     }
 }
@@ -180,9 +180,9 @@ pub func xor<T: Copyable + Movable>(a: ?T, b: ?T) ?T {
 }
 
 pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: T) T { move(value) ?? move(fallback) }
-pub func unwrapOrElse<T: Copyable + Movable, F: mut func() T + Copyable + Movable>(
+pub func unwrapOrElse<T: Copyable + Movable, F: func#() T + Copyable + Movable>(
         value: ?T, fallback: F) T {
-    move(value) ?? fallback()
+    move(value) ?? fallback#()
 }
 pub func expect<T: Copyable + Movable>(value: ?T, message: str) T { move(value) ?? panic(message) }
 
@@ -190,17 +190,17 @@ pub func okOr<T: Copyable + Movable>(value: ?T, reason: ErrorId) !T {
     ok(move(value) ?? { return reason; })
 }
 
-pub func okOrElse<T: Copyable + Movable, F: mut func() ErrorId + Copyable + Movable>(value: ?T, reason: F) !T {
+pub func okOrElse<T: Copyable + Movable, F: func#() ErrorId + Copyable + Movable>(value: ?T, reason: F) !T {
     ok(move(value) ?? {
-        var failure: ErrorId = reason();
+        var failure: ErrorId = reason#();
         return failure;
     })
 }
 
 // Borrow a scoped callback only for this conversion. Some does not call it.
-pub func okOrElseMut<T: Copyable + Movable, F: mut func() ErrorId>(value: ?T, reason: mut F) !T {
+pub func okOrElseMut<T: Copyable + Movable, F: func#() ErrorId>(value: ?T, reason: mut F) !T {
     ok(move(value) ?? {
-        var failure: ErrorId = reason();
+        var failure: ErrorId = reason#();
         return failure;
     })
 }
@@ -243,9 +243,9 @@ pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from 
     asMutRef<T>(slot).unwrap()
 }
 
-pub func getOrInsertWith<T: Copyable + Movable, F: mut func() T + Copyable + Movable>(
+pub func getOrInsertWith<T: Copyable + Movable, F: func#() T + Copyable + Movable>(
         slot: mut ?T, factory: F) ref# T from slot {
-    if isNone<T>(slot) { return insert(slot, factory()); }
+    if isNone<T>(slot) { return insert(slot, factory#()); }
     asMutRef<T>(slot).unwrap()
 }
 

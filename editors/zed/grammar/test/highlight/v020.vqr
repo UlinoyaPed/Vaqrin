@@ -8,9 +8,9 @@ pub func inspect(x: mut i32) ref i32 from x {
                                   // ^ keyword
     defer log();
  // ^ keyword
-    ref mut alias = x;
+    ref# alias = x;
  // ^ keyword
-     // ^ keyword
+    // ^ operator
     while true { break; }
  // ^ keyword
     outer: while !stop() { break outer; }
@@ -27,6 +27,9 @@ pub func inspect(x: mut i32) ref i32 from x {
      // ^ function.method
     log.while();
      // ^ function.method
+    log.write#<i32>();
+     // ^ function.method
+          // ^ operator
     var raw = 0;
      // ^ variable
     var ref = 0;
@@ -48,8 +51,9 @@ class Legacy {
     public:
  // ^ variable
 }
-func withWriter<F: Copyable + mut func(item: in i32) void>() void {}
+func withWriter<F: Copyable + func#(item: in i32) void>() void {}
                            // ^ keyword
+                               // ^ operator
 func withOwner<F: move func(item: move ^i32) void>() void {}
                // ^ keyword
 func choose<F: func(item: in i32) ref i32 from item + Copyable>() void {}

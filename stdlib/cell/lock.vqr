@@ -29,10 +29,10 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func getOrInit<F: mut func() T + Movable + Copyable>(factory: F) *const T {
+    pub func getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
         switch beginInit() {
             some(ptr) => ptr,
-            null => publish(factory()),
+            null => publish(factory#()),
         }
     }
 
@@ -55,11 +55,11 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func getOrTryInit<F: mut func() !T + Movable + Copyable>(factory: F) !*const T {
+    pub func getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
         switch beginInit() {
             some(ptr) => ptr,
             null => {
-                var value = factory() catch (reason) {
+                var value = factory#() catch (reason) {
                     state.store(0, atomic.Order.Release);
                     return reason;
                 };

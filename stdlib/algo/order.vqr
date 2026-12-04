@@ -13,19 +13,19 @@ pub func rotate<T: Movable>(values: []T, middle: usize) void {
     reverse<T>(values);
 }
 
-func siftDown<T: Movable, F: mut func(left: in T, right: in T) bool>(
+func siftDown<T: Movable, F: func#(left: in T, right: in T) bool>(
         values: []T, start: usize, end: usize, less: mut F) void {
     var root = start;
     while root < end / 2 {
         var child = root * 2 + 1;
-        if child + 1 < end && less(values[child], values[child + 1]) { child++; }
-        if !less(values[root], values[child]) { return; }
+        if child + 1 < end && less#(values[child], values[child + 1]) { child++; }
+        if !less#(values[root], values[child]) { return; }
         core.swap<T>(raw values[root], raw values[child]);
         root = child;
     }
 }
 
-func buildHeap<T: Movable, F: mut func(left: in T, right: in T) bool>(values: []T, less: mut F) void {
+func buildHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, less: mut F) void {
     var i = values.len() / 2;
     while i > 0 {
         i--;
@@ -33,7 +33,7 @@ func buildHeap<T: Movable, F: mut func(left: in T, right: in T) bool>(values: []
     }
 }
 
-func drainHeap<T: Movable, F: mut func(left: in T, right: in T) bool>(values: []T, less: mut F) void {
+func drainHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, less: mut F) void {
     var end = values.len();
     while end > 1 {
         end--;
@@ -42,24 +42,24 @@ func drainHeap<T: Movable, F: mut func(left: in T, right: in T) bool>(values: []
     }
 }
 
-pub func heapify<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func heapify<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     buildHeap<T, F>(values, less);
 }
 
-pub func pushHeap<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func pushHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     if values.len() == 0 { return; }
     var child = values.len() - 1;
     while child > 0 {
         var parent = (child - 1) / 2;
-        if !less(values[parent], values[child]) { return; }
+        if !less#(values[parent], values[child]) { return; }
         core.swap<T>(raw values[parent], raw values[child]);
         child = parent;
     }
 }
 
-pub func popHeap<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func popHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     if values.len() < 2 { return; }
     var last = values.len() - 1;
@@ -67,12 +67,12 @@ pub func popHeap<T: Movable, F: mut func(left: in T, right: in T) bool + Movable
     siftDown<T, F>(values, 0, last, less);
 }
 
-pub func sortHeap<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func sortHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     drainHeap<T, F>(values, less);
 }
 
-pub func sortBy<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func sortBy<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     buildHeap<T, F>(values, less);
     drainHeap<T, F>(values, less);
@@ -85,10 +85,10 @@ pub func sort<T: Movable>(values: []T) void {
 
 // Merge adjacent sorted runs with rotations. Split the longer run and use
 // complementary lower/upper bounds to keep equal elements in input order.
-func mergeStable<T: Movable, F: mut func(left: in T, right: in T) bool>(
+func mergeStable<T: Movable, F: func#(left: in T, right: in T) bool>(
         values: []T, middle: usize, less: mut F) void {
     if middle == 0 || middle == values.len() { return; }
-    if !less(values[middle], values[middle - 1]) { return; }
+    if !less#(values[middle], values[middle - 1]) { return; }
     if values.len() == 2 {
         core.swap<T>(raw values[0], raw values[1]);
         return;
@@ -101,7 +101,7 @@ func mergeStable<T: Movable, F: mut func(left: in T, right: in T) bool>(
         var hi = values.len();
         while lo < hi {
             var mid = lo + (hi - lo) / 2;
-            if less(values[mid], values[left]) { lo = mid + 1; }
+            if less#(values[mid], values[left]) { lo = mid + 1; }
             else { hi = mid; }
         }
         right = lo;
@@ -111,7 +111,7 @@ func mergeStable<T: Movable, F: mut func(left: in T, right: in T) bool>(
         var hi = middle;
         while lo < hi {
             var mid = lo + (hi - lo) / 2;
-            if less(values[right], values[mid]) { hi = mid; }
+            if less#(values[right], values[mid]) { hi = mid; }
             else { lo = mid + 1; }
         }
         left = lo;
@@ -124,13 +124,13 @@ func mergeStable<T: Movable, F: mut func(left: in T, right: in T) bool>(
 
 // Merge two already sorted runs that meet at middle. Equal elements retain
 // their original order relative to both runs.
-pub func stableMergeAdjacent<T: Movable, F: mut func(left: in T, right: in T) bool + Copyable>(
+pub func stableMergeAdjacent<T: Movable, F: func#(left: in T, right: in T) bool + Copyable>(
         values: []T, middle: usize, less: F) void {
     if middle > values.len() { panic("merge midpoint outside the slice"); }
     mergeStable<T, F>(values, middle, less);
 }
 
-func sortStableRange<T: Movable, F: mut func(left: in T, right: in T) bool>(values: []T, less: mut F) void {
+func sortStableRange<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, less: mut F) void {
     if values.len() < 2 { return; }
     var middle = values.len() / 2;
     sortStableRange<T, F>(values[0..middle], less);
@@ -138,7 +138,7 @@ func sortStableRange<T: Movable, F: mut func(left: in T, right: in T) bool>(valu
     mergeStable<T, F>(values, middle, less);
 }
 
-pub func stableSortBy<T: Movable, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func stableSortBy<T: Movable, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []T, less: F) void {
     sortStableRange<T, F>(values, less);
 }
@@ -148,27 +148,27 @@ pub func stableSort<T: Movable>(values: []T) void {
     stableSortBy<T, func(in T, in T) bool>(values, less);
 }
 
-pub func isHeapUntil<T, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func isHeapUntil<T, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []const T, less: F) usize {
     for i in usize(1)..values.len() {
-        if less(values[(i - 1) / 2], values[i]) { return i; }
+        if less#(values[(i - 1) / 2], values[i]) { return i; }
     }
     values.len()
 }
 
-pub func isHeap<T, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(values: []const T, less: F) bool {
+pub func isHeap<T, F: func#(left: in T, right: in T) bool + Movable + Copyable>(values: []const T, less: F) bool {
     isHeapUntil<T, F>(values, move(less)) == values.len()
 }
 
-pub func isSortedUntil<T, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func isSortedUntil<T, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []const T, less: F) usize {
     for i in usize(1)..values.len() {
-        if less(values[i], values[i - 1]) { return i; }
+        if less#(values[i], values[i - 1]) { return i; }
     }
     values.len()
 }
 
-pub func isSorted<T, F: mut func(left: in T, right: in T) bool + Movable + Copyable>(
+pub func isSorted<T, F: func#(left: in T, right: in T) bool + Movable + Copyable>(
         values: []const T, less: F) bool {
     isSortedUntil<T, F>(values, move(less)) == values.len()
 }

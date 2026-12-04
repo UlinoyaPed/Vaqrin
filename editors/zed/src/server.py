@@ -206,6 +206,8 @@ def call_head(code, opening):
                     arguments = generic_arguments(head[start + 1:-1])
                     head = head[:start].rstrip()
                     break
+    if head.endswith("#"):
+        head = head[:-1].rstrip()
     if name := re.search(rf"{IDENT}$", head):
         return name[0], member_qualifier(code, name.start()), arguments, name.start()
 
@@ -266,7 +268,7 @@ class SourceIndex:
         return self.text[start:finish].strip()
 
     def parse_declarations(self):
-        heads = re.compile(rf"\b(func|generator|class|interface|enum|error|type)\s+(?:C\s+)?({IDENT})")
+        heads = re.compile(rf"\b(func|generator|class|interface|enum|error|type)(?:[ \t]*#)?\s+(?:C\s+)?({IDENT})")
         for match in heads.finditer(self.code):
             kind, name = match.groups()
             start = match.start(2)
@@ -661,7 +663,7 @@ class Server:
 
         detail = substitute(symbol.detail)
         if arguments and len(arguments) == len(symbol.type_parameters):
-            generic = re.search(rf"\b(?:func|generator)\s+{re.escape(symbol.name)}\s*<", symbol.detail)
+            generic = re.search(rf"\b(?:func[ \t]*#?|generator)\s+{re.escape(symbol.name)}\s*<", symbol.detail)
             if generic:
                 end = matching_delimiter(symbol.detail, generic.end() - 1, "<", ">")
                 detail = symbol.detail[:generic.end()] + ", ".join(arguments) + substitute(symbol.detail[end:])
@@ -955,7 +957,7 @@ class Server:
         parameters = [f"{item['name'] or f'value{index + 1}'}: {item['type']}"
                       for index, item in enumerate(context["parameters"])]
         arguments = "(" + ", ".join(parameters) + ")"
-        receiver = {"in": "func", "mut": "mut func", "move": "move func"}[context["receiver"]]
+        receiver = {"in": "func", "mut": "func#", "move": "move func"}[context["receiver"]]
         signature = f"{receiver}{arguments} {context['result']}"
         if context["source"]:
             signature += " from " + parameters[context["source"] - 1].split(":", 1)[0]

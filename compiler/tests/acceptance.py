@@ -5195,7 +5195,7 @@ func main() !void {
             ("callback", "opt.Transform<i32>.mapOwned<i32>(1, callback);",
              b"move parameter requires move(object) or an owning temporary"),
             ("copy_as_move", "opt.Transform<Owned>.mapOwned<i32>(move(payload), takeItem);",
-             b"requires an owning, movable, non-Copyable type"),
+             b"no accessible overload matches the argument types and receiver"),
         )
         for name, statement, expected in cases:
             with self.subTest(name=name):
@@ -5543,7 +5543,8 @@ func main() !void {
                     }}
                 """)
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"expected '*const i32', found 'ref i32'", diagnostic)
+                self.assertIn(b"no accessible overload matches the argument types and receiver", diagnostic)
+                self.assertIn(b"candidate inspect", diagnostic)
 
     def test_v020_grpc_typed_response_selects_payload_ownership(self):
         self.hosted("""

@@ -6776,7 +6776,7 @@ func main() !void {
             ("interface Read { func# read() i32; } class Missing { #implements: Read\n }",
              "public implementation"),
             ("interface Read { func read() i32; } class Cell { #implements: Read\n "
-             "pub func read() i32 { 1 } }", "public implementation"),
+             "pub func# read() i32 { 1 } }", "public implementation"),
             ("class Base { pub func value() i32 { 1 } } class Bad { pub embed base: Base; "
              "pub func value() bool { true } }", "conflicts with an embedded method"),
             ("class Base { pub func value() i32 { 1 } } class Bad { pub embed first: Base; "

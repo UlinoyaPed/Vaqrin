@@ -8728,12 +8728,8 @@ func main() !void {
         self.process(VAQC, "build", project, "-o", "example")
         self.assertEqual(self.process("./example").stdout, b"42\n")
 
-    def test_spec_task_example(self):
-        spec = (REPOSITORY / "docs/language-spec-v0.1.5.md").read_text(encoding="utf-8")
-        section = spec.split("## 19.", 1)[1].split("## 20.", 1)[0]
-        example = next(block.removeprefix("cpp\n") for block in section.split("```")
-                       if "package main\nimport (io, task, channel)" in block)
-        source = self.source("spec.vqr", example)
+    def test_shipped_task_channel_example(self):
+        source = REPOSITORY / "examples/stdlib/task_channel.vqr"
         self.process(VAQC, "build", source, "-o", "spec")
         self.assertEqual(self.process("./spec").stdout.decode(), "".join(f"{i*i}\n" for i in range(10)))
 

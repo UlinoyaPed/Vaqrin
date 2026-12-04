@@ -52,10 +52,12 @@ pub class HmacSha256 {
     pub func init(key: []const u8) !void
         : key(SecretBytes.new(key)!), handle(0), active(false) { reset()!; }
     pub func reset() !void {
-        var bytes = key.asSlice();
-        var sentinel: u8 = 0;
-        var data: *const u8 = if bytes.len() == 0 { raw sentinel } else { raw bytes[0] };
-        var replacement = unsafe { __vqr_crypto_hmac_new(data, bytes.len()) };
+        var replacement = {
+            var bytes = key.asSlice();
+            var sentinel: u8 = 0;
+            var data: *const u8 = if bytes.len() == 0 { raw sentinel } else { raw bytes[0] };
+            unsafe { __vqr_crypto_hmac_new(data, bytes.len()) }
+        };
         if replacement == 0 { return CryptoError.BackendFailure; }
         unsafe { __vqr_crypto_digest_free(handle); }
         handle = replacement;
@@ -101,19 +103,19 @@ pub func pbkdf2Sha256(password: []const u8, salt: []const u8, rounds: u32, out: 
 }
 
 pub func secureRandom(dst: []u8) !void { random.fillSystem(dst) }
-pub func constantTimeEq(left: []const u8, right: []const u8) bool {
+pub func constantTimeEq(left: in []const u8, right: in []const u8) bool {
     if left.len() != right.len() { return false; }
     if left.len() == 0 { return true; }
     unsafe { __vqr_crypto_equal(raw left[0], raw right[0], left.len()) != 0 }
 }
-pub func verifyTag(expected: []const u8, actual: []const u8) bool { constantTimeEq(expected, actual) }
+pub func verifyTag(expected: in []const u8, actual: in []const u8) bool { constantTimeEq(expected, actual) }
 
 pub class SecretBytes {
     #copy: disabled
     var bytes: coll.Vec<u8>;
     func init(value: move coll.Vec<u8>) : bytes(move(value)) {}
     pub static func new(value: []const u8) !Self { SecretBytes(coll.Vec<u8>.fromSlice(value)!) }
-    pub const func asSlice() []const u8 { bytes.asConstSlice() }
+    pub const func asSlice() []const u8 from self { bytes.borrowSlice() }
     pub func clear() void {
         if bytes.len() == 0 { return; }
         var data = bytes.asSlice();

@@ -203,9 +203,8 @@ pub class Decompressor {
         }
     }
 
-    // The view is valid until the next mutation or destruction. Available
-    // only after the single-member decoder has reached the member boundary.
-    pub const func bufferedTail() []const u8 {
+    // Available after the single-member decoder reaches its member boundary.
+    pub const func bufferedTail() []const u8 from self {
         if !atBoundary || concatenateGzip { return input[0..0]; }
         input[first..last]
     }

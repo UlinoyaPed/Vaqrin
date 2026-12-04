@@ -707,7 +707,9 @@ class Acceptance(CompilerCase):
         self.source("workers/worker.vqr", """
             package workers
             import (meta)
+            pub func reset<T>() void {}
             pub class Worker<Tag> {
+                pub const func reset<U: Copyable>() void {}
                 pub const func use<U: Copyable>(argument: in U) void {}
                 pub const func pair<A: Copyable, B: Copyable>(a: in A, b: in B) void {}
                 pub const func choose<U: Copyable>(argument: in U) void {}
@@ -734,6 +736,19 @@ class Acceptance(CompilerCase):
                     if not bound:
                         self.assertIn(b"generic call requires a declared Copyable proof", result.stderr)
 
+        bodies = {
+            "local": "var worker: pkg.Worker<i32> = pkg.Worker<i32>(); { worker.use(value); }",
+            "lambda": "var callback = (worker: in pkg.Worker<i32>) void => worker.reset<T>();",
+        }
+        for case, body in bodies.items():
+            for bound in ("", ": Copyable"):
+                with self.subTest(receiver=case, bound=bound):
+                    source = self.source(case + ".vqr", prelude +
+                                         f"func caller<T{bound}>(value: in T) void {{ {body} }}")
+                    result = self.process(VAQC, "check", "--audit-generic-copy", source, good=bool(bound))
+                    if not bound:
+                        self.assertIn(b"generic call requires a declared Copyable proof", result.stderr)
+
         deferred = self.source("deferred.vqr", prelude + """
             func fallback<T>(worker: in pkg.Worker<i32>, argument: *const T) void {
                 worker.choose<T>(argument);
@@ -744,6 +759,15 @@ class Acceptance(CompilerCase):
             func shadow<T>(worker: in pkg.Worker<i32>, argument: in T) void {
                 { var worker = 0; }
                 worker.use<T>(argument);
+            }
+            func lexical<T>() void {
+                pkg.reset<T>();
+                { var pkg: pkg.Worker<i32> = pkg.Worker<i32>(); }
+                pkg.reset<T>();
+            }
+            func uncaptured<T>() void {
+                var pkg: pkg.Worker<i32> = pkg.Worker<i32>();
+                var callback = () void => pkg.reset<T>();
             }
             func unknown<T, F>(worker: in F, argument: in T) void {
                 worker.use<T>(argument);

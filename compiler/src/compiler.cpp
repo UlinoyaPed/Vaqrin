@@ -1895,7 +1895,7 @@ void auditGenericCopyExpression(Program &program, const File &file, const Ast &n
 struct GenericAuditBindings {
   std::map<std::string, Ast> types;
   std::set<std::string> shadowed;
-  std::set<std::string> formals;
+  std::set<std::string> visibleReceivers;
 
   void add(const std::string &name, const Ast &type = {}) {
     if (name.empty() || name == "_") return;
@@ -2009,9 +2009,7 @@ std::vector<Definition> genericAuditInstanceMethods(Program &program, const File
                                                     const GenericAuditBindings &bindings) {
   if (callee->kind != NodeKind::Member || !callee->names.empty()) return {};
   const auto &base = callee->children.front();
-  // Formals are in scope throughout the body. An explicitly typed local
-  // would also need a lexical scope proof before it can identify a receiver.
-  if (base->kind != NodeKind::Name || !bindings.formals.contains(base->text)) return {};
+  if (base->kind != NodeKind::Name || !bindings.visibleReceivers.contains(base->text)) return {};
   auto syntax = bindings.typeOf(base->text);
   if (!syntax) return {};
   if (parameterMode(syntax) != ParameterMode::Value ||
@@ -2115,9 +2113,34 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
 }
 
 void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
-                           const GenericCopyFacts &facts, const GenericAuditBindings &bindings,
+                           const GenericCopyFacts &facts, GenericAuditBindings &bindings,
                            bool implicitReceiver) {
   if (!node || facts.empty()) return;
+  if (node->kind == NodeKind::Block) {
+    std::vector<const std::string *> introduced;
+    for (const auto &statement : node->children) {
+      auditGenericCopyCalls(program, file, statement, facts, bindings, implicitReceiver);
+      if (statement->kind != NodeKind::Binding || statement->names.size() != 1 || !statement->type)
+        continue;
+      const auto &name = statement->names.front();
+      if (bindings.typeOf(name) == statement->type && bindings.visibleReceivers.insert(name).second)
+        introduced.push_back(&name);
+    }
+    auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
+    for (auto name : introduced)
+      bindings.visibleReceivers.erase(*name);
+    return;
+  }
+  if (node->kind == NodeKind::Lambda) {
+    // A lambda has its own parameter scope. Keep capture types deferred.
+    auto outer = std::exchange(bindings.visibleReceivers, {});
+    for (const auto &parameter : node->parameters)
+      if (parameter.type && bindings.typeOf(parameter.name) == parameter.type)
+        bindings.visibleReceivers.insert(parameter.name);
+    auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
+    bindings.visibleReceivers = std::move(outer);
+    return;
+  }
   if (node->kind == NodeKind::Call)
     auditGenericCopyCall(program, file, node, facts, bindings, implicitReceiver);
   // A generic class constructor or static receiver also contains an
@@ -2195,7 +2218,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) {
       bindings.add(parameter.name, parameter.type);
-      if (!parameter.comptime) bindings.formals.insert(parameter.name);
+      if (!parameter.comptime) bindings.visibleReceivers.insert(parameter.name);
     }
     for (const auto &[name, value] : decl.initializers) collectGenericAuditBindings(value, bindings);
     collectGenericAuditBindings(decl.body, bindings);

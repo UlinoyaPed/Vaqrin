@@ -153,7 +153,7 @@ def parameter_bindings(code):
 
 
 def unqualified_type(type_name):
-    return re.sub(r"^(?:(?:[!?*^]\s*|(?:ref|const|in|mut|move)\s+))+", "", type_name).strip()
+    return re.sub(r"^(?:(?:[!?*^]\s*|(?:ref#?|const|in|mut|move)\s+))+", "", type_name).strip()
 
 
 def call_tokens(code, start=0):
@@ -334,7 +334,7 @@ class SourceIndex:
     def parse_bindings(self):
         pattern = re.compile(
             rf"(?m)(?:\b(var|const)\s+&?({IDENT})(?:\s*:\s*([^=;\n{{]+))?\s*(=|;)"
-            rf"|(?<!\w)&?({IDENT})\s*:=|(?:^|(?<=[;{{}}]))[ \t]*ref[ \t]+(?:mut[ \t]+)?({IDENT})\s*=(?!=))"
+            rf"|(?<!\w)&?({IDENT})\s*:=|(?:^|(?<=[;{{}}]))[ \t]*ref(?:[ \t]*#)?[ \t]+({IDENT})\s*=(?!=))"
         )
         for match in pattern.finditer(self.code):
             binding = 6 if match[6] else 5 if match[5] else 2

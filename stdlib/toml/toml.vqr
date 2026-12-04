@@ -494,7 +494,7 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
             child = current.getMut(key);
         }
         switch *child.unwrap() {
-            Value.Table(ref mut table) => {
+            Value.Table(ref# table) => {
                 if rejectDuplicate {
                     var kind = table.tableKind();
                     if kind != TableKind.Implicit && kind != TableKind.Dotted { return TomlError.DuplicateTable; }
@@ -516,7 +516,7 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
 func arrayTable(array: *coll.Vec<Value>) !*Document {
     var tail = array.lastMut() ?? { return TomlError.TypeConflict; };
     switch *tail {
-        Value.Table(ref mut table) => {
+        Value.Table(ref# table) => {
             if table.tableKind() != TableKind.ArrayElement { return TomlError.TypeConflict; }
             var address: *Document = table.toRaw();
             return address;
@@ -535,11 +535,11 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
             child = current.getMut(key);
         }
         switch *child.unwrap() {
-            Value.Table(ref mut table) => {
+            Value.Table(ref# table) => {
                 if table.tableKind() == TableKind.Inline { return TomlError.DuplicateTable; }
                 current = table.toRaw();
             },
-            Value.Array(ref mut tables) => { current = arrayTable(tables.toRaw())!; },
+            Value.Array(ref# tables) => { current = arrayTable(tables.toRaw())!; },
             _ => return TomlError.TypeConflict,
         }
     }
@@ -552,7 +552,7 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
             current.set(text.fromBytes(key.asBytes())!, Value.Array(move(tables)))!;
             child = current.getMut(key);
             switch *child.unwrap() {
-                Value.Array(ref mut list) => return arrayTable(list.toRaw()),
+                Value.Array(ref# list) => return arrayTable(list.toRaw()),
                 _ => panic("TOML array table invariant"),
             }
         }
@@ -560,14 +560,14 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
         child = current.getMut(key);
     }
     switch *child.unwrap() {
-        Value.Table(ref mut table) => {
+        Value.Table(ref# table) => {
             if array { return TomlError.TypeConflict; }
             if table.tableKind() != TableKind.Implicit { return TomlError.DuplicateTable; }
             table.setTableKind(TableKind.Explicit);
             var address: *Document = table.toRaw();
             return address;
         },
-        Value.Array(ref mut tables) => {
+        Value.Array(ref# tables) => {
             if !array { return TomlError.TypeConflict; }
             var previous = arrayTable(tables.toRaw())!;
             tables.push(Value.Table(Document(TableKind.ArrayElement)))!;

@@ -85,6 +85,7 @@ struct Layout {
   std::set<std::size_t> firstBounds;
   std::set<std::size_t> callableBounds;
   std::set<std::size_t> followingBounds;
+  std::set<std::size_t> referenceMarkers;
 
   void visit(const Ast &node) {
     if (!node) return;
@@ -125,6 +126,8 @@ bool horizontal(std::string_view gap) { return gap.find_first_not_of(" \t") == g
 
 std::string_view tokenGap(const Token &prior, const Token &next, std::string_view gap, const Layout &layout) {
   if (!horizontal(gap)) return gap;
+  if (layout.referenceMarkers.contains(next.span.begin)) return "";
+  if (layout.referenceMarkers.contains(prior.span.begin)) return " ";
   if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
   if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
   if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
@@ -185,6 +188,8 @@ std::string format(const Source &source, Indentation indent) {
   auto tokens = lex(source);
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     const auto &token = tokens[i];
+    if (i && token.text == "#" && tokens[i - 1].text == "ref")
+      layout.referenceMarkers.insert(token.span.begin);
     if (token.kind == TokenKind::Punctuation && (token.text == "=" || token.text == ":="))
       layout.operators.insert(token.span.begin);
     if (token.kind == TokenKind::Punctuation && token.text == "+" && i + 1 < tokens.size() &&

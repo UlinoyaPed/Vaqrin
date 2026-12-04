@@ -541,7 +541,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub func getMut(query: in K) ?ref mut V from self {
+    pub func getMut(query: in K) ?ref# V from self {
         var key = query.toRaw();
         var current = root;
         while current != null {

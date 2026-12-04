@@ -172,7 +172,14 @@ private:
   }
   std::vector<Ast> args(std::string_view end) {
     std::vector<Ast> items;
-    list(end, [&] { items.push_back(expression()); });
+    list(end, [&] {
+      if (end == ")" && (at("in") || atWord("mut"))) {
+        auto mode = take();
+        items.push_back(make(NodeKind::Argument, mode.span, mode.text, {expression()}));
+      } else {
+        items.push_back(expression());
+      }
+    });
     return items;
   }
 
@@ -536,11 +543,12 @@ Ast Parser::type(bool inferArray) {
   if (at("in") || atWord("mut") || at("move"))
     fail(start.span, "parameter mode is only permitted in parameter lists", "E110");
   if (eatWord("ref")) {
-    bool writable = eatWord("mut");
-    return make(NodeKind::TypePrefix, start.span, writable ? "ref mut" : "ref", {type()});
+    if (atWord("mut")) fail(current().span, "write 'ref#' for a writable reference", "E110");
+    bool writable = eat("#");
+    return make(NodeKind::TypePrefix, start.span, writable ? "ref#" : "ref", {type()});
   }
   if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
-    fail(start.span, "legacy reference type; use 'ref T' or 'ref mut T'", "E110");
+    fail(start.span, "legacy reference type; use 'ref T' or 'ref# T'", "E110");
   if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || eat("const")) {
     auto key = start.text == "??" ? "?" : start.text;
     if (key == "*" && eat("const")) key = "*const";
@@ -639,13 +647,13 @@ bool Parser::bindingAhead(bool iteration) const {
 
 Ast Parser::statement(bool header) {
   if (atWord("ref") && (current(2).text == "=" ||
-                    (current(1).text == "mut" && current(3).text == "="))) {
+                    (current(1).text == "#" && current(3).text == "="))) {
     auto start = take();
-    bool writable = eatWord("mut");
+    bool writable = eat("#");
     auto binding = name();
     require("=");
     auto n = make(NodeKind::Binding, start.span, "var",
-                  {make(NodeKind::Unary, start.span, writable ? "ref mut" : "ref", {expression(1, header)})});
+                  {make(NodeKind::Unary, start.span, writable ? "ref#" : "ref", {expression(1, header)})});
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
     return n;
@@ -655,7 +663,7 @@ Ast Parser::statement(bool header) {
     if (t.text == "comptime") require("const");
     auto n = make(NodeKind::Binding, t.span, t.text);
     if (t.text == "var" && at("&"))
-      fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref mut name = place'", "E110");
+      fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref# name = place'", "E110");
     auto binding = name(t.text == "var");
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
@@ -669,7 +677,7 @@ Ast Parser::statement(bool header) {
     auto n = make(NodeKind::Binding, current().span, ":=");
     do {
       if (at("&"))
-        fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref mut name = place'", "E110");
+        fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref# name = place'", "E110");
       auto binding = name(true);
       n->names.push_back(binding.text);
       n->bindingSpans.push_back(binding.span);
@@ -767,13 +775,13 @@ Ast Parser::loop() {
   if (at("{")) return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, block()});
   const bool explicitRef = atWord("ref");
   const bool shared = explicitRef && current(1).kind == TokenKind::Name && current(2).text == "in";
-  const bool exclusive = explicitRef && current(1).text == "mut" &&
+  const bool exclusive = explicitRef && current(1).text == "#" &&
                          current(2).kind == TokenKind::Name && current(3).text == "in";
   if (shared || exclusive || bindingAhead(true)) {
     auto n = make(NodeKind::ForIn, t.span);
     if (shared || exclusive) {
       take(); // contextual ref
-      if (exclusive) take(); // contextual mut
+      if (exclusive) require("#");
       auto binding = name();
       n->names.push_back(binding.text);
       n->bindingSpans.push_back(binding.span);
@@ -781,7 +789,7 @@ Ast Parser::loop() {
     } else {
       do {
         if (at("&"))
-          fail(current().span, "legacy '&' iteration binding; use 'for ref', 'for ref mut', or an explicit dereference", "E110");
+          fail(current().span, "legacy '&' iteration binding; use 'for ref', 'for ref#', or an explicit dereference", "E110");
         auto binding = name(true);
         n->names.push_back(binding.text);
         n->bindingSpans.push_back(binding.span);
@@ -808,9 +816,9 @@ Ast Parser::pattern() {
   if (eat("_")) return make(NodeKind::PatternAny, t.span);
   if (at("&"))
     fail(t.span, "legacy indirect pattern; bind the payload, then explicitly dereference a Box or pointer", "E110");
-  if (t.kind == TokenKind::Name && t.text == "ref" && current(1).kind == TokenKind::Name) {
+  if (atWord("ref") && (current(1).kind == TokenKind::Name || current(1).text == "#")) {
     take();
-    const bool writable = eatWord("mut");
+    const bool writable = eat("#");
     auto binding = name();
     return make(writable ? NodeKind::PatternMutRef : NodeKind::PatternRef, binding.span, binding.text);
   }
@@ -927,11 +935,9 @@ Ast Parser::lambda(bool excludeFields) {
           node->children.push_back(
               make(NodeKind::Move, t.span, "", {make(NodeKind::Name, id.span, id.text)}));
           require(")");
-        } else if (atWord("ref") && current(1).kind == TokenKind::Name) {
+        } else if (atWord("ref") && (current(1).kind == TokenKind::Name || current(1).text == "#")) {
           take();
-          const bool writable = atWord("mut") && current(1).kind == TokenKind::Name;
-          if (writable) take();
-          const auto mode = writable ? "ref mut" : "ref";
+          const auto mode = eat("#") ? "ref#" : "ref";
           auto id = name();
           node->children.push_back(
               make(NodeKind::Unary, t.span, mode, {make(NodeKind::Name, id.span, id.text)}));
@@ -963,7 +969,7 @@ Ast Parser::lambda(bool excludeFields) {
     return nullptr;
   }
   if (legacyCapture)
-    fail(*legacyCapture, "legacy closure capture; use 'ref name' or 'ref mut name'", "E110");
+    fail(*legacyCapture, "legacy closure capture; use 'ref name' or 'ref# name'", "E110");
   node->tail = expression(1, excludeFields);
   return node;
 }
@@ -990,9 +996,10 @@ Ast Parser::primary(bool excludeFields) {
   const auto next = current(1);
   const bool parenthesizedRaw = atWord("raw") && next.text == "(" && next.span.begin > t.span.end;
   if ((atWord("ref") || atWord("raw")) &&
-      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" || parenthesizedRaw)) {
+      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" ||
+       (atWord("ref") && next.text == "#") || parenthesizedRaw)) {
     take();
-    auto operation = t.text == "ref" && eatWord("mut") ? "ref mut" : t.text;
+    auto operation = t.text == "ref" && eat("#") ? "ref#" : t.text;
     return make(NodeKind::Unary, t.span, operation, {expression(14, excludeFields)});
   }
   if (t.kind == TokenKind::Name || at("self")) {

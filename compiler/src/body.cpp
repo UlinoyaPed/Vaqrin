@@ -494,9 +494,13 @@ ValueAt Body::borrowExpression(const Ast &n, Type *t) {
   return borrow(expression(n), t, n->span, false);
 }
 
-ValueAt Body::argument(const Ast &n, Type *t, bool transfersOwnership) {
+ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
+  const auto passing = transfersOwnership ? ParameterMode::Move : t->parameterMode;
+  if (!argumentModeMatches(syntax, passing))
+    fail(syntax->span, "explicit '" + syntax->text + "' argument requires a matching parameter mode", "E230");
+  const auto &n = argumentExpression(syntax);
   validateScopedCallArgument(n, t);
-  p.verifyValueParameter(t, transfersOwnership ? ParameterMode::Move : t->parameterMode, n->span);
+  p.verifyValueParameter(t, passing, n->span);
   if (scopedCallableInput(t)) {
     if (deferredCleanup)
       fail(n->span, "a scoped callable cannot be borrowed through a deferred block", "E230");
@@ -595,7 +599,7 @@ std::string bindingType(Type *type, const Source *source) {
     return std::string(type->parameterMode == ParameterMode::In ? "in "
                        : type->parameterMode == ParameterMode::Mut ? "mut "
                        : type->readOnly ? "ref "
-                                        : "ref mut ") +
+                                        : "ref# ") +
            bindingType(type->parts[0], source);
   case Kind::Slice:
     return std::string(type->readOnly ? "[]const " : "[]") + bindingType(type->parts[0], source);
@@ -2003,7 +2007,7 @@ ValueAt Body::loop(const Ast &n) {
            (array.origin.root == array.local && locals[array.local].reference &&
             locals[array.local].reference->readOnly))) {
         if (exclusive)
-          fail(range->span, "cannot iterate a checked readonly slice with ref mut", "E230");
+          fail(range->span, "cannot iterate a checked readonly slice with ref#", "E230");
         // Read the checked descriptor while its proof is live. Keep every
         // possible storage owner pinned for the entire loop, including
         // between iterations and when the descriptor itself is a parameter.
@@ -2036,7 +2040,7 @@ ValueAt Body::loop(const Ast &n) {
           iterationSource = {array.local};
         }
         if (exclusive && !array.writable)
-          fail(range->span, "cannot iterate a read-only array with ref mut", "E230");
+          fail(range->span, "cannot iterate a read-only array with ref#", "E230");
         checkAccess(array, exclusive, range->span);
         arrayPtr = array.address;
         length = ConstantInt::get(p.sizeTy->ir, array.type->count);
@@ -2310,6 +2314,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   }
   ValueAt v;
   switch (n->kind) {
+  case NodeKind::Argument:
+    fail(n->span, "explicit '" + n->text + "' argument requires a matching parameter mode", "E230");
   case NodeKind::Name:
     // Borrow-mode locals can themselves contain scoped references. When the
     // expected type is the pointee, copy that value rather than its handle.

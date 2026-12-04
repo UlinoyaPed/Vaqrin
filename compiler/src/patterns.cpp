@@ -141,7 +141,7 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
       if (p.hasReference(subject.type))
         fail(pat->span, "bind the reference payload by value; move an owning subject for mutable references", "E230");
       if (pat->kind == NodeKind::PatternMutRef && !subject.writable)
-        fail(pat->span, "ref mut pattern requires writable storage", "E230");
+        fail(pat->span, "ref# pattern requires writable storage", "E230");
       auto *reference = p.reference(subject.type, !subject.writable || pat->kind == NodeKind::PatternRef);
       auto origin = subject.origin;
       if (subject.local >= 0 &&

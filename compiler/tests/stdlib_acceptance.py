@@ -1873,7 +1873,7 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var vector = linalg.Vector<f64>.zeros(2)!;
                 {
-                    var slot: ref mut f64 = vector.getMut(1).unwrap();
+                    var slot: ref# f64 = vector.getMut(1).unwrap();
                     slot = 7.0;
                 }
                 {
@@ -1885,7 +1885,7 @@ class StandardLibraryAcceptance(CompilerCase):
 
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                 {
-                    var slot: ref mut f64 = matrix.getMut(1, 1).unwrap();
+                    var slot: ref# f64 = matrix.getMut(1, 1).unwrap();
                     slot = 3.0;
                 }
                 {

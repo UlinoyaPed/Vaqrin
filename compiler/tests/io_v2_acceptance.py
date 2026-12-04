@@ -268,7 +268,7 @@ class IoV2Acceptance(CompilerCase):
                     result.errorOf(outOfRange).unwrap() == io.IoError.InvalidCount)!;
                 sent = 0;
                 {
-                    var loan: ref mut usize = ref mut sent;
+                    var loan: ref# usize = ref# sent;
                     io.writeAll(raw writer, payload, loan)!;
                     io.println(loan == payload.len())!;
                 }

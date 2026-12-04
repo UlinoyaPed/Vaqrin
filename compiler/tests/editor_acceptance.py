@@ -133,6 +133,18 @@ func take<F: Movable + move func(item: move ^i32) void>() void {}
         self.process(VAQC, "fmt", "--check", source)
         self.process(VAQC, "check", "--syntax-only", source)
 
+    def test_formatter_canonicalizes_writable_references_and_preserves_explicit_in(self):
+        source = self.source("markers.vqr", """func read(x: in i32) i32 { x }
+func apply(x: mut i32) void {
+    ref # alias = x;
+    var n = read(in alias);
+}
+""")
+        self.process(VAQC, "fmt", "--write", source)
+        self.assertIn("ref# alias = x;\n    var n = read(in alias);", source.read_text())
+        self.process(VAQC, "fmt", "--check", source)
+        self.process(VAQC, "check", source)
+
     def test_generator_diagnostics_and_inferred_binding(self):
         source = self.source("generator.vqr", """
             generator pair() (i64, i64) { yield (1, 2); }
@@ -415,7 +427,7 @@ func sample(value: i32) !i32 {
             source = """func bindings() void {
     a, b := (i16(1), i64(2));
     /* 🚀 */ var total = i16(2);
-    ref mut alias = total;
+    ref# alias = total;
     for i in i64(0)..b { alias += a; }
     for j := i16(0); j < a; j++ { alias += j; }
     var opt: ?*i16 = some(alias.toRaw());
@@ -434,7 +446,7 @@ func sample(value: i32) !i32 {
             expected = {}
             short = {1, 5}
             for row, name, hint in ((1, "a", "i16"), (1, "b", "i64"), (2, "total", "i16"),
-                                    (3, "alias", "ref mut i16"), (4, "i", "i64"), (5, "j", "i16"),
+                                    (3, "alias", "ref# i16"), (4, "i", "i64"), (5, "j", "i16"),
                                     (7, "ptr", "*i16"), (8, "borrowed", "ref *i16")):
                 line = source.splitlines()[row]
                 end = line.index(name, 8 if row == 4 else 0) + len(name)

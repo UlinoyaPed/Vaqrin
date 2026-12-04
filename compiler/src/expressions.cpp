@@ -101,7 +101,7 @@ Type *Body::hint(const Ast &n) {
                                                                                             : nullptr;
     if (n->text == "post!") return t->kind == Kind::Result ? t->parts[0] : nullptr;
     if (n->text == "post?") return t->kind == Kind::Optional ? t->parts[0] : nullptr;
-    if (n->text == "ref" || n->text == "ref mut") return p.reference(t, n->text == "ref");
+    if (n->text == "ref" || n->text == "ref#") return p.reference(t, n->text == "ref");
     if (n->text == "raw" && n->children[0]->kind == NodeKind::Name) {
       int i = findLocal(n->children[0]->text);
       if (i >= 0) return p.pointer(t, !locals[i].writable);
@@ -610,7 +610,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
 
 ValueAt Body::unary(const Ast &n, Type *expected) {
   const auto &op = n->text;
-  if (op == "ref" || op == "ref mut") {
+  if (op == "ref" || op == "ref#") {
     struct Guard {
       unsigned &depth;
       ~Guard() { --depth; }
@@ -1158,6 +1158,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     std::vector<unsigned> ranks;
   };
   std::vector<Candidate> candidates;
+  Ast mismatchedMarker;
   std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
   const bool queryCallables = !typeOnly && hints && hints->callableContexts && n->span.source &&
@@ -1272,7 +1273,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
                  parameterMode(pattern) == ParameterMode::Mut)
           recurse(recurse, pattern->children[0], actual->kind == Kind::Reference ? actual->parts[0] : actual, alias);
         else if (!actual->parts.empty() && (((op == "*" || op == "*const") && actual->kind == Kind::Pointer) ||
-                 ((op == "ref" || op == "ref mut") && actual->kind == Kind::Reference) ||
+                 ((op == "ref" || op == "ref#") && actual->kind == Kind::Reference) ||
                  ((op == "[]" || op == "[]const") && actual->kind == Kind::Slice) ||
                  (op == "?" && actual->kind == Kind::Optional) ||
                  (op == "!" && actual->kind == Kind::Result) || (op == "^" && actual->kind == Kind::Box)))
@@ -1282,7 +1283,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (args.size() < d.generics.size()) {
       std::vector<std::pair<Ast, Type *>> untyped;
       for (unsigned j = 0; j < d.params.size(); ++j) {
-        auto node = n->children[j + 1];
+        auto node = argumentExpression(n->children[j + 1]);
         auto parameter = d.params[j].type;
         auto *actual = referenceHint(node);
         if (!actual)
@@ -1350,7 +1351,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     // Resolve the callable context once the other arguments have supplied
     // its types. Only lower a capturing lambda for a single candidate.
     for (std::size_t i = 0; i < d.params.size(); ++i) {
-      const auto &lambda = n->children[i + 1];
+      const auto &lambda = argumentExpression(n->children[i + 1]);
       if (lambda->kind != NodeKind::Lambda) continue;
       const bool capturing = !lambda->children.empty();
       if (capturing && (typeOnly || parameterMode(d.params[i].type) == ParameterMode::Mut)) continue;
@@ -1399,7 +1400,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     unsigned offset = receiver ? 1 : 0;
     for (unsigned i = 0; i < d.params.size(); ++i) {
       auto *t = c.parameters[offset + i];
-      auto a = n->children[i + 1];
+      auto syntax = n->children[i + 1];
+      if (!argumentModeMatches(syntax, parameterMode(d.params[i].type))) {
+        mismatchedMarker = syntax;
+        valid = false;
+        break;
+      }
+      auto a = argumentExpression(syntax);
       if (a->kind == NodeKind::Lambda && !a->children.empty() &&
           (t->parameterMode == ParameterMode::Value ? t : t->parts[0])->kind != Kind::Closure) {
         valid = false;
@@ -1499,6 +1506,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, "ambiguous overload for capturing lambda", "E202");
   }
   if (!best) {
+    if (mismatchedMarker)
+      fail(mismatchedMarker->span, "explicit '" + mismatchedMarker->text +
+                                      "' argument requires a matching parameter mode", "E230");
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
       const auto &candidate = *definition.decl;
@@ -1861,9 +1871,9 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
         fail(item->span, "a scoped callable parameter cannot be captured", "E230");
       indexSymbol(original->span, local.declaration);
       const bool reference = item->kind == NodeKind::Unary;
-      if (reference && item->text != "ref" && item->text != "ref mut")
-        fail(item->span, "legacy closure capture; use 'ref name' or 'ref mut name'", "E110");
-      const bool mutableCapture = reference && item->text == "ref mut";
+      if (reference && item->text != "ref" && item->text != "ref#")
+        fail(item->span, "legacy closure capture; use 'ref name' or 'ref# name'", "E110");
+      const bool mutableCapture = reference && item->text == "ref#";
       const bool referenceValue = p.hasReference(local.type);
       Type *safeAlias = nullptr;
       if (reference) {

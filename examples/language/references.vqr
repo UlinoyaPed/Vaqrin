@@ -17,7 +17,7 @@ func main() !void {
     var n = 10;
     var p: *i32 = raw n;
     {
-        ref mut x = n;
+        ref# x = n;
         increment(x);
         var ro: ref i32 = identity(x);
         io.println(readStrict(ro))!;

@@ -66,7 +66,7 @@ pub class Vector<T: Copyable + Movable> {
     pub static func fromSlice(values: []const T) !Self { Vector<T>(coll.Vec<T>.fromSlice(values)!) }
     pub const func len() usize { values.len() }
     pub const func get(index: usize) ?ref T from self { values.get(index) }
-    pub func getMut(index: usize) ?ref mut T from self { values.getMut(index) }
+    pub func getMut(index: usize) ?ref# T from self { values.getMut(index) }
     pub const func asSlice() []const T from self { values.borrowSlice() }
     pub func asMutSlice() []T { values.asSlice() }
     pub const func clone() !Self { Vector<T>(values.clone()!) }
@@ -125,7 +125,7 @@ pub class Matrix<T: Copyable + Movable> {
         if row >= height || col >= width { return null; }
         values.get(row * width + col)
     }
-    pub func getMut(row: usize, col: usize) ?ref mut T from self {
+    pub func getMut(row: usize, col: usize) ?ref# T from self {
         if row >= height || col >= width { return null; }
         values.getMut(row * width + col)
     }

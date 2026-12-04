@@ -245,7 +245,7 @@ class Generators(CompilerCase):
             generator recursive(n: i64) i64 {
                 var result = n;
                 {
-                    ref mut alias = result;
+                    ref# alias = result;
                     if n > 0 { alias += sum(n - 1); }
                 }
                 yield result;

@@ -109,10 +109,10 @@ pub func asRef<T>(value: in ?T) ?ref T {
     }
 }
 
-pub func asMutRef<T>(value: mut ?T) ?ref mut T {
+pub func asMutRef<T>(value: mut ?T) ?ref# T {
     switch value {
         null => { return null; },
-        some(ref mut item) => { return item; },
+        some(ref# item) => { return item; },
     }
 }
 
@@ -233,18 +233,18 @@ pub class Storage<T: Movable> {
     }
 }
 
-pub func insert<T: Copyable + Movable>(slot: mut ?T, value: T) ref mut T from slot {
+pub func insert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
     var previous = Storage<T>.replace(slot, move(value));
     asMutRef<T>(slot).unwrap()
 }
 
-pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) ref mut T from slot {
+pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
     if isNone<T>(slot) { return insert(slot, move(value)); }
     asMutRef<T>(slot).unwrap()
 }
 
 pub func getOrInsertWith<T: Copyable + Movable, F: mut func() T + Copyable + Movable>(
-        slot: mut ?T, factory: F) ref mut T from slot {
+        slot: mut ?T, factory: F) ref# T from slot {
     if isNone<T>(slot) { return insert(slot, factory()); }
     asMutRef<T>(slot).unwrap()
 }

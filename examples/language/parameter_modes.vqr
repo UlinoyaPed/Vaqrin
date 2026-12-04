@@ -25,7 +25,7 @@ func main() !void {
     io.println(doubled(score))!;
 
     {
-        ref mut view = score;
+        ref# view = score;
         increment(view);
         io.println(read(view))!;
     }

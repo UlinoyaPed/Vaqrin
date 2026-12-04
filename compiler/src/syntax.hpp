@@ -56,7 +56,8 @@ enum class NodeKind {
   TypePrefix,
   TypeFunction,
   Defer,
-  Yield
+  Yield,
+  Argument
 };
 
 struct Node;
@@ -90,6 +91,20 @@ inline ParameterMode parameterMode(const Ast &syntax) {
   if (syntax->text == "mut") return ParameterMode::Mut;
   if (syntax->text == "move") return ParameterMode::Move;
   return ParameterMode::Value;
+}
+
+inline ParameterMode argumentMode(const Ast &syntax) {
+  if (syntax->kind != NodeKind::Argument) return ParameterMode::Value;
+  return syntax->text == "mut" ? ParameterMode::Mut : ParameterMode::In;
+}
+
+inline const Ast &argumentExpression(const Ast &syntax) {
+  return syntax->kind == NodeKind::Argument ? syntax->children.front() : syntax;
+}
+
+inline bool argumentModeMatches(const Ast &syntax, ParameterMode parameter) {
+  const auto declared = argumentMode(syntax);
+  return declared == ParameterMode::Value || declared == parameter;
 }
 
 struct Attribute {

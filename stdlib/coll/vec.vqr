@@ -465,7 +465,7 @@ pub class Vec<T: Movable> {
         unsafe { __vqr_borrow_from_self(getPtr(index).unwrap()) }
     }
 
-    pub func getMut(index: usize) ?ref mut T from self {
+    pub func getMut(index: usize) ?ref# T from self {
         if index >= length { return null; }
         unsafe { __vqr_borrow_from_self(getMutPtr(index).unwrap()) }
     }

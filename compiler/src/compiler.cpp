@@ -114,7 +114,7 @@ Type *Program::pointer(Type *t, bool readOnly) {
 
 Type *Program::reference(Type *t, bool readOnly, ParameterMode mode) {
   auto key = std::string(mode == ParameterMode::In ? "in " : mode == ParameterMode::Mut ? "mut "
-                         : readOnly ? "ref " : "ref mut ") + t->name;
+                         : readOnly ? "ref " : "ref# ") + t->name;
   if (auto i = canonical.find(key); i != canonical.end()) return i->second;
   auto *ref = add(Kind::Reference, pointer(t, readOnly)->ir, key, {t});
   ref->readOnly = readOnly;
@@ -532,10 +532,10 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
         !(mode == ParameterMode::In && inner->kind != Kind::Reference && copyable(inner) && !drops(inner)))
       fail(n->span, "indirect storage of a reference-bearing type is not supported", "E230");
     if (n->text == "*" || n->text == "*const") return pointer(inner, n->text == "*const");
-    if (n->text == "ref" || n->text == "ref mut" ||
+    if (n->text == "ref" || n->text == "ref#" ||
         mode == ParameterMode::In || mode == ParameterMode::Mut) {
       if (inner == voidTy || inner == neverTy) fail(n->span, "reference requires an object type");
-      return reference(inner, n->text != "ref mut" && mode != ParameterMode::Mut, mode);
+      return reference(inner, n->text != "ref#" && mode != ParameterMode::Mut, mode);
     }
     if (n->text == "^") return box(inner);
     if (n->text == "[]" || n->text == "[]const") return slice(inner, n->text == "[]const");
@@ -1759,7 +1759,7 @@ GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast 
     const auto &prefix = type->text;
     if (prefix == "?" || prefix == "!")
       return proveGenericCopy(program, file, type->children.front(), facts, active);
-    if (prefix == "^" || prefix == "ref mut") return Proof::Missing;
+    if (prefix == "^" || prefix == "ref#") return Proof::Missing;
     if (prefix == "*" || prefix == "*const" || prefix == "[]" ||
         prefix == "[]const" || prefix == "ref") return Proof::Proven;
     return Proof::Deferred;
@@ -2012,7 +2012,7 @@ Ast genericAuditActual(const Ast &argument, const Ast &parameter,
   } else if (mode == ParameterMode::Move) {
     actual = actual->children.front();
   } else if (actual->kind == NodeKind::TypePrefix &&
-             (actual->text == "ref" || actual->text == "ref mut")) {
+             (actual->text == "ref" || actual->text == "ref#")) {
     return {};
   }
   return actual;
@@ -2027,7 +2027,7 @@ std::vector<Definition> genericAuditInstanceMethods(Program &program, const File
   auto syntax = bindings.typeOf(base->text);
   if (!syntax) return {};
   if (parameterMode(syntax) != ParameterMode::Value ||
-      (syntax->kind == NodeKind::TypePrefix && (syntax->text == "ref" || syntax->text == "ref mut")))
+      (syntax->kind == NodeKind::TypePrefix && (syntax->text == "ref" || syntax->text == "ref#")))
     syntax = syntax->children.front();
   if (syntax->kind != NodeKind::TypeName || syntax->text == "Self" || facts.contains(syntax->text))
     return {};
@@ -2273,8 +2273,11 @@ void checkCallableBody(const Decl &decl) {
               fail(node->span, "a mutable callable requires a writable receiver", "E230");
           }
           for (std::size_t i = 0; i < signature->children.size(); ++i) {
-            const auto &argument = node->children[i + 1];
+            const auto &syntax = node->children[i + 1];
             const auto mode = parameterMode(signature->children[i]);
+            if (!argumentModeMatches(syntax, mode))
+              fail(syntax->span, "explicit '" + syntax->text + "' argument requires a matching parameter mode", "E230");
+            const auto &argument = argumentExpression(syntax);
             if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
               fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
             if (argument->kind != NodeKind::Name || shadowed.contains(argument->text)) continue;

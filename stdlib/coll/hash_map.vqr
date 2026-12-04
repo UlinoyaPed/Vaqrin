@@ -481,7 +481,7 @@ pub class HashMap<K: Movable, V: Movable> {
             pub func insert(key: K, value: V) core.ResultOptional<V> {
                 insertValuePair((move(key), move(value)))
             }
-            pub func getOrInsert(key: K, initial: V) !ref mut V from self {
+            pub func getOrInsert(key: K, initial: V) !ref# V from self {
                 var address = getOrInsertPair((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
@@ -495,7 +495,7 @@ pub class HashMap<K: Movable, V: Movable> {
             pub func insert(key: K, value: move V) core.ResultOptional<V> {
                 insertValuePair((move(key), move(value)))
             }
-            pub func getOrInsert(key: K, initial: move V) !ref mut V from self {
+            pub func getOrInsert(key: K, initial: move V) !ref# V from self {
                 var address = getOrInsertPair((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
@@ -511,7 +511,7 @@ pub class HashMap<K: Movable, V: Movable> {
             pub func insert(key: move K, value: V) core.ResultOptional<V> {
                 insertValuePair((move(key), move(value)))
             }
-            pub func getOrInsert(key: move K, initial: V) !ref mut V from self {
+            pub func getOrInsert(key: move K, initial: V) !ref# V from self {
                 var address = getOrInsertPair((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
@@ -525,7 +525,7 @@ pub class HashMap<K: Movable, V: Movable> {
             pub func insert(key: move K, value: move V) core.ResultOptional<V> {
                 insertValuePair((move(key), move(value)))
             }
-            pub func getOrInsert(key: move K, initial: move V) !ref mut V from self {
+            pub func getOrInsert(key: move K, initial: move V) !ref# V from self {
                 var address = getOrInsertPair((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
@@ -540,7 +540,7 @@ pub class HashMap<K: Movable, V: Movable> {
         unsafe { __vqr_borrow_from_self(buckets.getPtr(index).unwrap().valueRef()) }
     }
 
-    pub func getMut(key: in K) ?ref mut V from self {
+    pub func getMut(key: in K) ?ref# V from self {
         var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
         unsafe { __vqr_borrow_from_self(buckets.getMutPtr(index).unwrap().valueMut()) }
     }
@@ -560,7 +560,7 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     comptime if meta.isCopyable<K>() {
-        pub func getOrInsertWith<F: Movable + Copyable>(key: K, create: F) !ref mut V from self {
+        pub func getOrInsertWith<F: Movable + Copyable>(key: K, create: F) !ref# V from self {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
@@ -576,7 +576,7 @@ pub class HashMap<K: Movable, V: Movable> {
         // Keep the map at this address and use this entry exclusively while it is live.
         pub unsafe func entry(key: K) Entry<K, V> { unsafe { Entry<K, V>(self, move(key)) } }
     } else {
-        pub func getOrInsertWith<F: Movable + Copyable>(key: move K, create: F) !ref mut V from self {
+        pub func getOrInsertWith<F: Movable + Copyable>(key: move K, create: F) !ref# V from self {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {

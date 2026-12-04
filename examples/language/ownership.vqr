@@ -14,7 +14,7 @@ func main() !void {
     var owner = new Counter(41)!;
     {
         // End the mutable borrow before transferring the Box.
-        ref mut value = (*owner).value;
+        ref# value = (*owner).value;
         increment(value);
     }
     var nextOwner = move(owner);

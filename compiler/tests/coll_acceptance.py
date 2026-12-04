@@ -103,7 +103,7 @@ class ContainerAcceptance(CompilerCase):
             "growth": ("var view = owner.borrowSlice(); owner.reserve(128)!;", "active borrow"),
             "remove": ("var view = owner.borrowSlice(); owner.remove(0);", "active borrow"),
             "move": ("var view = owner.borrowSlice(); var moved = move(owner);", "active borrow"),
-            "mutable": ("var view = owner.borrowSlice(); var item = ref mut view[0];",
+            "mutable": ("var view = owner.borrowSlice(); var item = ref# view[0];",
                         "cannot borrow a read-only object mutably"),
             "temporary": ("var view = coll.Vec<i32>().borrowSlice();", "bind the owner first"),
             "wrong_return_source": ("return owner.borrowSlice();", "declared source"),

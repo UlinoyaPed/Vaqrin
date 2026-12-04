@@ -187,8 +187,6 @@ int Program::borrowParameter(Definition def, const std::vector<Type *> &params, 
     return -1;
   }
   if (receiver && source == "self") {
-    if (view && !def.decl->readOnly)
-      fail(def.decl->span, "a checked view from self requires a const method", "E230");
     if (def.decl->readOnly && mutableReferenceResult(result))
       fail(def.decl->span, "mutable reference result requires a mutable source", "E230");
     return 0;

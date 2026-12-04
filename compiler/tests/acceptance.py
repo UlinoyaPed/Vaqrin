@@ -1719,30 +1719,36 @@ class Acceptance(CompilerCase):
         """, "")
 
     def test_v020_peek_buffered_borrows_reader(self):
-        source = self.source("reader.vqr", """
-            import (bufio, io)
-            func f(source: *io.Reader) !void {
-                var reader = bufio.BufferedReader(source, 4)!;
-                reader.preparePeek(2)!;
-                var view = reader.peekBuffered(2);
-                reader.discard(1)!;
-            }
-        """)
-        error = self.process(VAQC, "check", source, good=False).stderr
-        self.assertIn(b"active borrow", error)
+        for peek in ("reader.peekBuffered(2)", "reader.peek(2)!"):
+            with self.subTest(peek=peek):
+                source = self.source("reader.vqr", f"""
+                    import (bufio, io)
+                    func f(source: *io.Reader) !void {{
+                        var reader = bufio.BufferedReader(source, 4)!;
+                        reader.preparePeek(2)!;
+                        var view = {peek};
+                        reader.discard(1)!;
+                    }}
+                """)
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"active borrow", error)
         self.hosted("""
             import (bufio, bytes)
             func main() !void {
                 var input = io.MemoryReader("abcd".asBytes());
                 var reader = bufio.BufferedReader(raw input, 4)!;
                 if reader.peekBuffered(2) != null { panic("unexpected buffered bytes"); }
-                reader.preparePeek(2)!;
                 {
-                    var view = reader.peekBuffered(2).unwrap();
+                    var view = reader.peek(2)!;
                     if !bytes.equal(view, "ab".asBytes()) { panic("incorrect peek"); }
                 }
                 if reader.discard(1)! != 1 { panic("incorrect discard"); }
                 if reader.peekBuffered(1).unwrap()[0] != 98 { panic("peek consumed input"); }
+                reader.peek(5) catch (reason) {
+                    if reason != bufio.BufferError.BufferFull { return reason; }
+                    return;
+                };
+                panic("peek past capacity unexpectedly succeeded");
             }
         """, "")
 

@@ -146,7 +146,7 @@ Vec、HashMap 和 BTreeMap 的安全查询 `get/getMut` 返回随接收者存活
 
 `ByteToken.bytes()` 返回 `[]const u8 from self`。保存字节视图前先绑定令牌，视图仍存活时不能移动或覆盖令牌。`bytes.equal` 和 `text.fromBytes` 可短暂借用该视图。
 
-需要保存缓冲区视图时，先调用 `reader.preparePeek(count)!`，再通过 `reader.peekBuffered(count)` 借出所需字节。`peekBuffered` 本身不读底层流，在缓冲数据不足或分隔符读取尚未完成时返回 `null`。视图存活期间禁止修改或移动 Reader。旧 `reader.peek(count)!` 的视图有效期由调用方维护。
+用 `reader.peek(count)!` 填充并借用所需字节。也可用 `reader.preparePeek(count)!` 和 `reader.peekBuffered(count)` 分两步完成。`peekBuffered` 本身不读底层流，在缓冲数据不足或分隔符读取尚未完成时返回 `null`。视图存活期间禁止修改或移动 Reader。
 
 `bufio.Scanner.nextFloat<T>()` 在 EOF 时返回 `null`，`readFloat<T>()` 返回
 `IoError.UnexpectedEof`。十进制转换在原生链接时需要 hosted GNU/Linux x86-64

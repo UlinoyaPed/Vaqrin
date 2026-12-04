@@ -102,9 +102,9 @@ pub class BufferedReader {
         if !pending.isEmpty() || count > filled - position { return null; }
         some(data.borrowSlice()[position..position + count])
     }
-    pub func peek(count: usize) ![]const u8 {
+    pub func peek(count: usize) ![]const u8 from self {
         preparePeek(count)!;
-        data.asConstSlice()[position..position + count]
+        data.borrowSlice()[position..position + count]
     }
     pub func discard(count: usize) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }

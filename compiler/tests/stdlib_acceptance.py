@@ -612,10 +612,12 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(!reports[0].termination().unwrap().success());
                 debug.assert(reports[1].status == testing.IsolatedStatus.TimedOut);
                 debug.assert(reports[2].status == testing.IsolatedStatus.OutputLimit);
-                debug.assert(reports[3].status == testing.IsolatedStatus.Failed && reports[3].stderr().len() > 0);
+                debug.assert(reports.get(1).unwrap().stdout().len() == 0 && reports.get(1).unwrap().stderr().len() == 0);
+                debug.assert(reports.get(2).unwrap().stdout().len() == 0 && reports.get(2).unwrap().stderr().len() == 0);
+                debug.assert(reports[3].status == testing.IsolatedStatus.Failed && reports.get(3).unwrap().stderr().len() > 0);
                 debug.assert(reports[4].status == testing.IsolatedStatus.Skipped);
                 debug.assert(reports[5].status == testing.IsolatedStatus.Incomplete);
-                debug.assert(reports[6].status == testing.IsolatedStatus.Passed && reports[6].stdout().len() == 18);
+                debug.assert(reports[6].status == testing.IsolatedStatus.Passed && reports.get(6).unwrap().stdout().len() == 18);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -655,7 +657,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(reports.len() == 2);
                 debug.assert(reports[0].name == "first" && reports[0].status == testing.IsolatedStatus.Passed);
                 debug.assert(reports[1].name == "second" && reports[1].status == testing.IsolatedStatus.Passed);
-                debug.assert(reports[0].stdout().len() == 6 && reports[1].stdout().len() == 7);
+                debug.assert(reports.get(0).unwrap().stdout().len() == 6 && reports.get(1).unwrap().stdout().len() == 7);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -1637,6 +1639,36 @@ class StandardLibraryAcceptance(CompilerCase):
                 };
             }
         """, "works\nstderr\n37\n" + "true\n" * 6)
+
+    def test_process_output_views_follow_owner(self):
+        prelude = """
+            import (coll, process)
+            func capture() process.Output {
+                process.Output(process.ExitStatus(0, 0), coll.Vec<u8>(), coll.Vec<u8>())
+            }
+            func byteCount(bytes: in []const u8) usize { bytes.len() }
+        """
+        source = self.source("views.vqr", prelude + """
+            func main() i32 {
+                var output = capture();
+                var stdout = output.stdout();
+                var stderr = output.stderr();
+                if byteCount(stdout) == 0 && byteCount(stderr) == 0 &&
+                   capture().stdout().len() == 0 { 0 } else { 1 }
+            }
+        """)
+        self.process(VAQC, "run", source)
+
+        cases = {
+            "temporary": ("var view = capture().stdout();", "borrow from a temporary cannot escape"),
+            "move": ("var output = capture(); var view = output.stderr(); var moved = move(output);",
+                     "access conflicts with active borrow"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", prelude + f"func main() void {{ {body} }}")
+                failure = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), failure.stderr)
 
     def test_spawn_child_pipes_and_file_redirection(self):
         self.hosted(r"""

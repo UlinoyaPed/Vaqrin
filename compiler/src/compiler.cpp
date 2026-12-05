@@ -1394,9 +1394,12 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     validateCAbi(ret, params, decl.span);
   }
   if (owner && decl.name == "deinit" && (ret != voidTy || !decl.params.empty() || decl.readOnly))
-    fail(decl.span, "deinit must be a mutable instance method with no arguments returning void");
+    fail(decl.span, "deinit must have no arguments and return void");
   if (owner && decl.name == "copy" && (ret != owner || !decl.params.empty() || !decl.readOnly))
-    fail(decl.span, "copy must be a const instance method with no arguments returning Self");
+    fail(decl.span, "copy must have no arguments and return Self");
+  if (owner && !decl.associated && decl.name == "clone" &&
+      (ret != owner && !(ret->kind == Kind::Result && ret->parts[0] == owner)))
+    fail(decl.span, "clone must return Self or !Self");
   if (owner && decl.name == "init" &&
       (decl.readOnly || decl.associated ||
        (ret != voidTy && !(ret->kind == Kind::Result && ret->parts[0] == voidTy))))

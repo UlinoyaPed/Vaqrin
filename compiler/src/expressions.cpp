@@ -2214,6 +2214,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   auto dot = key.find('.');
   auto first = key.substr(0, dot);
   if (!key.empty() && findLocal(first) < 0) {
+    if (owner && owner->kind == Kind::Class && key == "Self") {
+      rejectWritableMarker(n);
+      if (!types.empty()) fail(n->span, "Self construction does not take type arguments", "E201");
+      return construct(n, owner, p.methods(owner, "init", false));
+    }
     if (owner && dot == key.npos && findLocal("self") >= 0) {
       auto ms = p.methods(owner, key, false);
       if (!ms.empty()) {

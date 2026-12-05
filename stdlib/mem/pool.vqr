@@ -14,14 +14,14 @@ pub class Pool<T> {
     var available: ?*PoolNode<T>;
     var count: usize;
     var active: usize;
-    pub func init(backing: AllocatorRef)
+    pub init(backing: AllocatorRef)
         : backing(backing), nodes(null), available(null), count(0), active(0) {}
 
-    pub func allocated() usize { count }
-    pub func live() usize { active }
+    pub method allocated() usize { count }
+    pub method live() usize { active }
 
     // The returned slot is raw storage. The caller manages the T stored there.
-    pub func# acquire() core.ResultOptional<*T> {
+    pub method# acquire() core.ResultOptional<*T> {
         var node: *PoolNode<T>;
         switch available {
             some(cached) => {
@@ -44,7 +44,7 @@ pub class Pool<T> {
     }
 
     // Destroy an initialized value before releasing its slot.
-    pub unsafe func# release(address: *T) void {
+    pub unsafe method# release(address: *T) void {
         var offset = slotOffset();
         var raw = __vqr_pointer_address(address);
         if raw < offset { panic("invalid pool slot"); }
@@ -56,7 +56,7 @@ pub class Pool<T> {
         active--;
     }
 
-    pub func# clear() void {
+    pub method# clear() void {
         if active != 0 { panic("cannot clear a pool with live slots"); }
         var allocation = nodeLayout() catch { panic("invalid pool node layout"); };
         while nodes != null {
@@ -69,12 +69,12 @@ pub class Pool<T> {
         count = 0;
     }
 
-    pub func deinit() void { clear(); }
+    pub deinit() { clear(); }
 
-    func slotOffset() usize {
+    method slotOffset() usize {
         alignUp(layout<PoolNode<T>>().size(), layout<T>().align()) catch { panic("invalid pool slot offset"); }
     }
-    func nodeLayout() !Layout {
+    method nodeLayout() !Layout {
         var item = layout<T>();
         if item.size() == 0 { item = Layout.fromSizeAlign(1, item.align())!; }
         layout<PoolNode<T>>().extend(item)
@@ -85,21 +85,21 @@ pub class Cow<T: Copyable + Movable> {
     #copy: disabled
     var borrowed: ?*const T;
     var owned: ?T;
-    func init(source: ?*const T, value: ?T) : borrowed(source), owned(move(value)) {}
+    init(source: ?*const T, value: ?T) : borrowed(source), owned(move(value)) {}
     pub static func fromOwned(value: T) Self { Cow<T>(null, some(move(value))) }
     pub unsafe static func borrow(source: *const T) Self { Cow<T>(some(source), null) }
 
-    pub func isBorrowed() bool { borrowed != null }
-    pub func isOwned() bool { borrowed == null }
+    pub method isBorrowed() bool { borrowed != null }
+    pub method isOwned() bool { borrowed == null }
 
-    pub func asRef() *const T {
+    pub method asRef() *const T {
         switch borrowed {
             some(source) => source,
             null => __vqr_optional_pointer(raw owned).unwrap(),
         }
     }
 
-    pub func# toMut() *T {
+    pub method# toMut() *T {
         switch borrowed {
             some(source) => { owned = some(*source); borrowed = null; },
             null => {},

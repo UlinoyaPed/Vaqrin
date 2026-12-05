@@ -8,7 +8,7 @@ class TomlWriteFrame {
     pub var array: coll.Vec<Value>;
     pub var table: Document;
     pub var pendingKey: ?string;
-    pub func init(isMap: bool)
+    pub init(isMap: bool)
         : mapMode(isMap), array(coll.Vec<Value>()), table(Document()), pendingKey(null) {}
 }
 
@@ -16,22 +16,22 @@ pub class TomlDomSerializer {
     #implements: serde.Serializer
     var frames: coll.Vec<TomlWriteFrame>;
     var root: ?Value;
-    pub func init() : frames(coll.Vec<TomlWriteFrame>()), root(null) {}
-    pub func# writeNull() !void { return serde.SerdeError.Unsupported; }
-    pub func# writeBool(value: bool) !void { appendValue(Value.Bool(value)) }
-    pub func# writeI64(value: i64) !void { appendValue(Value.Integer(value)) }
-    pub func# writeU64(value: u64) !void {
+    pub init() : frames(coll.Vec<TomlWriteFrame>()), root(null) {}
+    pub method# writeNull() !void { return serde.SerdeError.Unsupported; }
+    pub method# writeBool(value: bool) !void { appendValue(Value.Bool(value)) }
+    pub method# writeI64(value: i64) !void { appendValue(Value.Integer(value)) }
+    pub method# writeU64(value: u64) !void {
         if value > 9223372036854775807 { return serde.SerdeError.IntegerOutOfRange; }
         var narrowed = convert.narrow<i64>(value)!;
         appendValue(Value.Integer(narrowed))
     }
-    pub func# writeF64(value: f64) !void {
+    pub method# writeF64(value: f64) !void {
         if math.isNan(value) { return writeNumber(if math.signbit(value) { "-nan" } else { "nan" }); }
         if math.isInfinite(value) { return writeNumber(if math.signbit(value) { "-inf" } else { "inf" }); }
         var raw = fmt.formatShortestScientific(value)!;
         writeNumber(raw)
     }
-    pub func# writeNumber(value: str) !void {
+    pub method# writeNumber(value: str) !void {
         var options = TomlOptions();
         var parsed = parseValue(value, 0, options)!;
         switch move(parsed) {
@@ -40,35 +40,35 @@ pub class TomlDomSerializer {
             _ => TomlSerdeError.UnsupportedValue,
         }
     }
-    pub func# writeString(value: str) !void {
+    pub method# writeString(value: str) !void {
         var owned = text.fromBytes(value.asBytes())!;
         appendValue(Value.String(move(owned)))
     }
-    pub func# beginSeq(length: ?usize) !void { frames.push(TomlWriteFrame(false))!; }
-    pub func# endSeq() !void {
+    pub method# beginSeq(length: ?usize) !void { frames.push(TomlWriteFrame(false))!; }
+    pub method# endSeq() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
         appendValue(Value.Array(core.Exchange<coll.Vec<Value>>.replace(mut frame.array, coll.Vec<Value>())))
     }
-    pub func# beginMap(length: ?usize) !void { frames.push(TomlWriteFrame(true))!; }
-    pub func# writeKey(value: str) !void {
+    pub method# beginMap(length: ?usize) !void { frames.push(TomlWriteFrame(true))!; }
+    pub method# writeKey(value: str) !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if !frame.mapMode || frame.pendingKey != null { return TomlSerdeError.InvalidState; }
         frame.pendingKey = some(text.fromBytes(value.asBytes())!);
     }
-    pub func# endMap() !void {
+    pub method# endMap() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if !frame.mapMode || frame.pendingKey != null { return TomlSerdeError.InvalidState; }
         appendValue(Value.Table(core.Exchange<Document>.replace(mut frame.table, Document())))
     }
-    pub func# takeValue() !Value {
+    pub method# takeValue() !Value {
         if !frames.isEmpty() { return TomlSerdeError.InvalidState; }
         core.Exchange<?Value>.replace(mut root, null) ?? { return TomlSerdeError.MissingRoot; }
     }
-    func# appendValue(value: move Value) !void {
+    method# appendValue(value: move Value) !void {
         if frames.isEmpty() {
             if root != null { return TomlSerdeError.InvalidState; }
             root = some(move(value));
@@ -88,7 +88,7 @@ class TomlReadFrame {
     pub var mapMode: bool;
     pub var parent: *const Value;
     pub var index: usize;
-    pub func init(isMap: bool, parent: *const Value)
+    pub init(isMap: bool, parent: *const Value)
         : mapMode(isMap), parent(parent), index(0) {}
 }
 
@@ -97,11 +97,11 @@ pub class TomlDomDeserializer {
     var root: Value;
     var current: ?*const Value;
     var frames: coll.Vec<TomlReadFrame>;
-    pub func init(value: move Value)
+    pub init(value: move Value)
         : root(move(value)), current(null), frames(coll.Vec<TomlReadFrame>()) {
         current = some(raw root);
     }
-    pub func# kind() !serde.DataKind {
+    pub method# kind() !serde.DataKind {
         var value = current ?? { return serde.SerdeError.InvalidState; };
         switch *value {
             Value.String(_) => serde.DataKind.String,
@@ -112,19 +112,19 @@ pub class TomlDomDeserializer {
             Value.DateTime(_) => serde.DataKind.String,
         }
     }
-    pub func# readNull() !void { return serde.SerdeError.TypeMismatch; }
-    pub func# readBool() !bool {
+    pub method# readNull() !void { return serde.SerdeError.TypeMismatch; }
+    pub method# readBool() !bool {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue { Value.Bool(value) => value, _ => serde.SerdeError.TypeMismatch }
     }
-    pub func# readI64() !i64 {
+    pub method# readI64() !i64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Integer(value) => value,
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readU64() !u64 {
+    pub method# readU64() !u64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Integer(value) => {
@@ -134,14 +134,14 @@ pub class TomlDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readF64() !f64 {
+    pub method# readF64() !f64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Integer(_), Value.Float(_) => asF64(currentValue),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readNumber() !string {
+    pub method# readNumber() !string {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Integer(value) => serdeIntegerText(value),
@@ -149,7 +149,7 @@ pub class TomlDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readString() !string {
+    pub method# readString() !string {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.String(value) => text.fromBytes(value.asBytes()),
@@ -157,7 +157,7 @@ pub class TomlDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# beginSeq() core.ResultOptional<usize> {
+    pub method# beginSeq() core.ResultOptional<usize> {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Array(ref array) => {
@@ -167,7 +167,7 @@ pub class TomlDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# nextElement() !bool {
+    pub method# nextElement() !bool {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
@@ -177,7 +177,7 @@ pub class TomlDomDeserializer {
         frame.index++;
         true
     }
-    pub func# endSeq() !void {
+    pub method# endSeq() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
@@ -185,7 +185,7 @@ pub class TomlDomDeserializer {
         if frame.index != array.len() { return serde.SerdeError.InvalidLength; }
         current = some(frame.parent);
     }
-    pub func# beginMap() core.ResultOptional<usize> {
+    pub method# beginMap() core.ResultOptional<usize> {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Table(ref table) => {
@@ -195,7 +195,7 @@ pub class TomlDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# nextKey() core.ResultOptional<string> {
+    pub method# nextKey() core.ResultOptional<string> {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if !frame.mapMode { return TomlSerdeError.InvalidState; }
@@ -206,7 +206,7 @@ pub class TomlDomDeserializer {
         frame.index++;
         some(text.fromBytes(key.asBytes())!)
     }
-    pub func# endMap() !void {
+    pub method# endMap() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if !frame.mapMode { return TomlSerdeError.InvalidState; }
@@ -214,7 +214,7 @@ pub class TomlDomDeserializer {
         if frame.index != table.len() { return serde.SerdeError.InvalidLength; }
         current = some(frame.parent);
     }
-    pub func# finish() !void {
+    pub method# finish() !void {
         if !frames.isEmpty() || current == null { return TomlSerdeError.InvalidState; }
     }
 }

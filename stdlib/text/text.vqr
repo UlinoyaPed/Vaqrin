@@ -16,8 +16,8 @@ pub func scalarCount(value: str) usize {
 pub class Scalars {
     var bytes: []const u8;
     var index: usize;
-    pub func init(value: str) : bytes(value.asBytes()), index(0) {}
-    pub func# next() ?char {
+    pub init(value: str) : bytes(value.asBytes()), index(0) {}
+    pub method# next() ?char {
         if index == bytes.len() { return null; }
         var head = u32(bytes[index]);
         index++;
@@ -67,17 +67,17 @@ pub func fromBytes(values: in []const u8) !string {
 
 pub class StringBuilder {
     var buffer: coll.Vec<u8>;
-    pub func init() : buffer(coll.Vec<u8>()) {}
-    pub func byteLen() usize { buffer.len() }
-    pub func# clear() void { buffer.clear(); }
+    pub init() : buffer(coll.Vec<u8>()) {}
+    pub method byteLen() usize { buffer.len() }
+    pub method# clear() void { buffer.clear(); }
 
-    pub func# append(value: str) !void {
+    pub method# append(value: str) !void {
         if value.byteLen() > ~usize(0) - buffer.len() { return coll.CapacityError.Overflow; }
         buffer.reserve(buffer.len() + value.byteLen())!;
         for byte in value.asBytes() { buffer.push(byte)!; }
     }
 
-    pub func build() !string {
+    pub method build() !string {
         unsafe { __vqr_text_from_utf8(buffer.asSlice()) }
     }
 }

@@ -173,15 +173,15 @@ def main() -> int:
     btree = loaded.get("stdlib/coll/btree.vqr", "")
     hash_source = loaded.get("stdlib/hash/hash.vqr", "")
 
-    check("func# allocationLayout(capacity: usize) !mem.Layout" in vec,
+    check("method# allocationLayout(capacity: usize) !mem.Layout" in vec,
           "Vec lacks checked allocation layout helper", errors)
     check("owner.free(bytes, layout)" in vec and "freeBuffer(previous, reserved)" in vec,
           "Vec allocation/free paths do not share the same allocator layout", errors)
-    check("func# reserveAdditional(extra: usize) !void" in vec,
+    check("method# reserveAdditional(extra: usize) !void" in vec,
           "Vec lacks checked additional-capacity reservation", errors)
     check("PushResult<T>.Full(move(value))" in fixed,
           "FixedVec does not preserve values on capacity exhaustion", errors)
-    check("func# splitOff(index: usize) !Self" in fixed,
+    check("method# splitOff(index: usize) !Self" in fixed,
           "FixedVec splitOff is missing", errors)
 
     check("if cap == 0 { return 0; }" in deque,
@@ -190,8 +190,8 @@ def main() -> int:
           "deque swap must address initialized logical elements", errors)
     check("if N == 0 { return 0; }" in deque,
           "FixedDeque physical-index mapping lacks N=0 guard", errors)
-    check("func# append(other: mut Self) !void" in deque and
-          "func# splitOff(index: usize) !Self" in deque,
+    check("method# append(other: mut Self) !void" in deque and
+          "method# splitOff(index: usize) !Self" in deque,
           "FixedDeque transfer operations are missing", errors)
 
     check("ownerIndex: usize" in linked and "nodes: Vec<^ListNode<T>>" in linked,
@@ -205,13 +205,13 @@ def main() -> int:
           "BinaryHeap lacks a stored comparator", errors)
     check("HeapOrder.Min" in adapters and "HeapOrder.Max" in adapters,
           "BinaryHeap lacks min/max ordering", errors)
-    check("func# pushPop(value: T) T" in adapters,
+    check("method# pushPop(value: T) T" in adapters,
           "BinaryHeap pushPop is missing", errors)
 
     check(re.search(r"^class HashBucket<", hash_map, re.MULTILINE) is not None and
           "pub class HashBucket" not in hash_map,
           "HashMap bucket storage must remain package-private", errors)
-    check("func iterRef() !MapIterRef<K, V>" in hash_map,
+    check("method iterRef() !MapIterRef<K, V>" in hash_map,
           "HashMap iterator must report pointer-index allocation failure", errors)
     check("state = BucketState.Empty;" in hash_map,
           "HashMap clear path does not restore Empty bucket state", errors)
@@ -228,11 +228,11 @@ def main() -> int:
     check("btreeMinimumDegree: usize = 4" in btree and
           "btreeMaximumEntries: usize = 7" in btree,
           "B-tree degree/capacity invariants are missing", errors)
-    check("func# splitChild(" in btree and "func# mergeChildren(" in btree and
-          "func# borrowFromPrevious(" in btree and "func# borrowFromNext(" in btree,
+    check("method# splitChild(" in btree and "method# mergeChildren(" in btree and
+          "method# borrowFromPrevious(" in btree and "method# borrowFromNext(" in btree,
           "B-tree split/merge/borrow operations are incomplete", errors)
-    check("contractRoot();" in btree and "func lowerBound(" in btree and
-          "func upperBound(" in btree,
+    check("contractRoot();" in btree and "method lowerBound(" in btree and
+          "method upperBound(" in btree,
           "B-tree root contraction or bound lookup is missing", errors)
     check("compareTotal" not in btree and "cmp." not in btree,
           "B-tree must use its explicit comparator callback", errors)

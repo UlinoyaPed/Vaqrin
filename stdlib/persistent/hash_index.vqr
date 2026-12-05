@@ -10,7 +10,7 @@ class HashNode {
     pub var left: ?mem.Shared<HashNode>;
     pub var right: ?mem.Shared<HashNode>;
 
-    pub func init(sample: usize, bit: usize, indices: PersistentVec<usize>,
+    pub init(sample: usize, bit: usize, indices: PersistentVec<usize>,
                   left: ?mem.Shared<HashNode>, right: ?mem.Shared<HashNode>)
         : sample(sample), bit(bit), indices(move(indices)), left(move(left)), right(move(right)) {}
 

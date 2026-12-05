@@ -553,6 +553,10 @@
     "extra": true
   },
   {
+    "type": "method",
+    "named": false
+  },
+  {
     "type": "move",
     "named": false
   },

@@ -6,24 +6,24 @@ pub class MapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
     var transform: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     }
-    pub func# next() ?U {
+    pub method# next() ?U {
         switch source.next() {
             null => null,
             some(item) => some(transform(move(item))),
         }
     }
-    pub func sizeHint() SizeHint { SizeHint(0, null) }
+    pub method sizeHint() SizeHint { SizeHint(0, null) }
 }
 
 pub class FilterIter<I: Movable, T: Movable, F: func#(item: in T) bool + Movable> {
@@ -31,18 +31,18 @@ pub class FilterIter<I: Movable, T: Movable, F: func#(item: in T) bool + Movable
     var predicate: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
         } else {
-            pub func init(source: I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
         } else {
-            pub func init(source: move I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: move I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
         }
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         for {
             switch source.next() {
                 null => return null,
@@ -52,7 +52,7 @@ pub class FilterIter<I: Movable, T: Movable, F: func#(item: in T) bool + Movable
             }
         }
     }
-    pub func sizeHint() SizeHint { SizeHint(0, null) }
+    pub method sizeHint() SizeHint { SizeHint(0, null) }
 }
 
 pub class FilterMapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
@@ -60,18 +60,18 @@ pub class FilterMapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
     var transform: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     }
-    pub func# next() ?U {
+    pub method# next() ?U {
         for {
             switch source.next() {
                 null => return null,
@@ -84,7 +84,7 @@ pub class FilterMapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
             }
         }
     }
-    pub func sizeHint() SizeHint { SizeHint(0, null) }
+    pub method sizeHint() SizeHint { SizeHint(0, null) }
 }
 
 pub class TryMapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
@@ -92,18 +92,18 @@ pub class TryMapIter<I: Movable, T: Movable, U: Movable, F: Movable> {
     var transform: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: F) : source(move(source)), transform(move(transform)) {}
         } else {
-            pub func init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
+            pub init(source: move I, transform: move F) : source(move(source)), transform(move(transform)) {}
         }
     }
-    pub func# next() core.ResultOptional<U> {
+    pub method# next() core.ResultOptional<U> {
         switch source.next() {
             null => null,
             some(item) => some(transform(move(item))!),
@@ -116,18 +116,18 @@ pub class TryFilterIter<I: Movable, T: Movable, F: func#(item: in T) !bool + Mov
     var predicate: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
         } else {
-            pub func init(source: I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
         } else {
-            pub func init(source: move I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
+            pub init(source: move I, predicate: move F) : source(move(source)), predicate(move(predicate)) {}
         }
     }
-    pub func# next() core.ResultOptional<T> {
+    pub method# next() core.ResultOptional<T> {
         for {
             switch source.next() {
                 null => return null,
@@ -145,18 +145,18 @@ pub class MapWhileIter<I: Movable, T: Movable, U: Movable, F: Movable> {
     var ended: bool;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, transform: F) : source(move(source)), transform(move(transform)), ended(false) {}
+            pub init(source: I, transform: F) : source(move(source)), transform(move(transform)), ended(false) {}
         } else {
-            pub func init(source: I, transform: move F) : source(move(source)), transform(move(transform)), ended(false) {}
+            pub init(source: I, transform: move F) : source(move(source)), transform(move(transform)), ended(false) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, transform: F) : source(move(source)), transform(move(transform)), ended(false) {}
+            pub init(source: move I, transform: F) : source(move(source)), transform(move(transform)), ended(false) {}
         } else {
-            pub func init(source: move I, transform: move F) : source(move(source)), transform(move(transform)), ended(false) {}
+            pub init(source: move I, transform: move F) : source(move(source)), transform(move(transform)), ended(false) {}
         }
     }
-    pub func# next() ?U {
+    pub method# next() ?U {
         if ended { return null; }
         var value = switch source.next() {
             null => { var missing: ?U = null; missing },
@@ -174,18 +174,18 @@ pub class InspectIter<I: Movable, T: Movable, F: func#(item: in T) void + Movabl
     var observer: F;
     comptime if meta.isCopyable<I>() {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: I, observer: F) : source(move(source)), observer(move(observer)) {}
+            pub init(source: I, observer: F) : source(move(source)), observer(move(observer)) {}
         } else {
-            pub func init(source: I, observer: move F) : source(move(source)), observer(move(observer)) {}
+            pub init(source: I, observer: move F) : source(move(source)), observer(move(observer)) {}
         }
     } else {
         comptime if meta.isCopyable<F>() {
-            pub func init(source: move I, observer: F) : source(move(source)), observer(move(observer)) {}
+            pub init(source: move I, observer: F) : source(move(source)), observer(move(observer)) {}
         } else {
-            pub func init(source: move I, observer: move F) : source(move(source)), observer(move(observer)) {}
+            pub init(source: move I, observer: move F) : source(move(source)), observer(move(observer)) {}
         }
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         switch source.next() {
             null => null,
             some(item) => {

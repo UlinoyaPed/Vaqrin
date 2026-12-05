@@ -22,7 +22,7 @@ module.exports = grammar({
 
     identifier: _ => /[_\p{XID_Start}][_\p{XID_Continue}]*/,
     keyword: _ => choice(
-      "as", "pub", "var", "const", "comptime", "func", "generator", "class",
+      "as", "pub", "var", "const", "comptime", "func", "method", "generator", "class",
       "interface", "enum", "error", "type", "static", "operator",
       "embed", "self", "extern", "export", "unsafe", "return", "yield", "break", "continue",
       "if", "else", "switch", "select", "for", "in", "move", "new", "catch", "defer", "_"

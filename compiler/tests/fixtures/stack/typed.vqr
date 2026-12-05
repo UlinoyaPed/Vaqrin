@@ -39,19 +39,19 @@ func inputs() !void {
 
 class Handler {
     #implements: types.EchoService
-    pub func# rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest) !grpc.TypedResponse<interop.Msg_Child> {
+    pub method# rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest) !grpc.TypedResponse<interop.Msg_Child> {
         var result = interop.Msg_Child();
         result.f_left = (request.f_count ?? 0) * 2;
         grpc.typedResponseOwned<interop.Msg_Child>(move(result))
     }
-    pub func# rpc_Broadcast(stream: *types.Stream_Echo_Broadcast) !grpc.Status {
+    pub method# rpc_Broadcast(stream: *types.Stream_Echo_Broadcast) !grpc.Status {
         var request = stream.recv()! ?? { return TestError.Unexpected; };
         var value = interop.Msg_Child();
         value.f_left = request.f_count ?? 0;
         stream.send(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
-    pub func# rpc_Sum(stream: *types.Stream_Echo_Sum) !grpc.Status {
+    pub method# rpc_Sum(stream: *types.Stream_Echo_Sum) !grpc.Status {
         var value = interop.Msg_Child();
         for {
             var request = stream.recv()! ?? { break; };
@@ -60,7 +60,7 @@ class Handler {
         stream.send(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
-    pub func# rpc_Mirror(stream: *types.Stream_Echo_Mirror) !grpc.Status {
+    pub method# rpc_Mirror(stream: *types.Stream_Echo_Mirror) !grpc.Status {
         for {
             var request = stream.recv()! ?? { break; };
             var value = interop.Msg_Child();

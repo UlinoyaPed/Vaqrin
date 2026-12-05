@@ -3,7 +3,7 @@ import (core, mem, meta)
 
 pub class Stack<T: Movable> {
     var values: Vec<T>;
-    pub func init() : values(Vec<T>()) {}
+    pub init() : values(Vec<T>()) {}
 
     pub static func withCapacity(n: usize) !Self {
         var result = Stack<T>();
@@ -23,24 +23,24 @@ pub class Stack<T: Movable> {
         move(result)
     }
 
-    pub func len() usize { values.len() }
-    pub func isEmpty() bool { values.isEmpty() }
+    pub method len() usize { values.len() }
+    pub method isEmpty() bool { values.isEmpty() }
     comptime if meta.isCopyable<T>() {
-        pub func# push(value: T) !void { values.push(move(value)) }
-        pub func# pushPreserving(value: T) PushResult<T> { values.pushPreserving(move(value)) }
+        pub method# push(value: T) !void { values.push(move(value)) }
+        pub method# pushPreserving(value: T) PushResult<T> { values.pushPreserving(move(value)) }
     } else {
-        pub func# push(value: move T) !void { values.push(move(value)) }
-        pub func# pushPreserving(value: move T) PushResult<T> { values.pushPreserving(move(value)) }
+        pub method# push(value: move T) !void { values.push(move(value)) }
+        pub method# pushPreserving(value: move T) PushResult<T> { values.pushPreserving(move(value)) }
     }
-    pub func# pop() ?T { values.pop() }
-    pub func peek() ?*const T { values.last() }
-    pub func# peekMut() ?*T { values.lastMut() }
-    pub func# clear() void { values.clear(); }
+    pub method# pop() ?T { values.pop() }
+    pub method peek() ?*const T { values.last() }
+    pub method# peekMut() ?*T { values.lastMut() }
+    pub method# clear() void { values.clear(); }
 }
 
 pub class Queue<T: Movable> {
     var values: VecDeque<T>;
-    pub func init() : values(VecDeque<T>()) {}
+    pub init() : values(VecDeque<T>()) {}
 
     pub static func withCapacity(n: usize) !Self {
         var result = Queue<T>();
@@ -60,19 +60,19 @@ pub class Queue<T: Movable> {
         move(result)
     }
 
-    pub func len() usize { values.len() }
-    pub func isEmpty() bool { values.isEmpty() }
+    pub method len() usize { values.len() }
+    pub method isEmpty() bool { values.isEmpty() }
     comptime if meta.isCopyable<T>() {
-        pub func# enqueue(value: T) !void { values.pushBack(move(value)) }
-        pub func# enqueuePreserving(value: T) PushResult<T> { values.pushBackPreserving(move(value)) }
+        pub method# enqueue(value: T) !void { values.pushBack(move(value)) }
+        pub method# enqueuePreserving(value: T) PushResult<T> { values.pushBackPreserving(move(value)) }
     } else {
-        pub func# enqueue(value: move T) !void { values.pushBack(move(value)) }
-        pub func# enqueuePreserving(value: move T) PushResult<T> { values.pushBackPreserving(move(value)) }
+        pub method# enqueue(value: move T) !void { values.pushBack(move(value)) }
+        pub method# enqueuePreserving(value: move T) PushResult<T> { values.pushBackPreserving(move(value)) }
     }
-    pub func# dequeue() ?T { values.popFront() }
-    pub func front() ?*const T { values.front() }
-    pub func back() ?*const T { values.back() }
-    pub func# clear() void { values.clear(); }
+    pub method# dequeue() ?T { values.popFront() }
+    pub method front() ?*const T { values.front() }
+    pub method back() ?*const T { values.back() }
+    pub method# clear() void { values.clear(); }
 }
 
 pub enum HeapOrder { Min, Max }
@@ -84,7 +84,7 @@ pub class BinaryHeap<T: Movable> {
     var values: Vec<T>;
     var less: func(*const T, *const T) bool;
     var order: HeapOrder;
-    pub func init(less: func(*const T, *const T) bool, order: HeapOrder)
+    pub init(less: func(*const T, *const T) bool, order: HeapOrder)
         : values(Vec<T>()), less(less), order(order) {}
 
     pub static func withComparator(
@@ -165,18 +165,18 @@ pub class BinaryHeap<T: Movable> {
         move(result)
     }
 
-    pub func len() usize { values.len() }
-    pub func capacity() usize { values.capacity() }
-    pub func isEmpty() bool { values.isEmpty() }
-    pub func peek() ?*const T { values.first() }
+    pub method len() usize { values.len() }
+    pub method capacity() usize { values.capacity() }
+    pub method isEmpty() bool { values.isEmpty() }
+    pub method peek() ?*const T { values.first() }
 
     comptime if meta.isCopyable<T>() {
-        pub func# push(value: T) !void {
+        pub method# push(value: T) !void {
             values.push(move(value))!;
             siftUp(values.len() - 1);
         }
 
-        pub func# pushPreserving(value: T) PushResult<T> {
+        pub method# pushPreserving(value: T) PushResult<T> {
             switch values.pushPreserving(move(value)) {
                 PushResult.Stored => {
                     siftUp(values.len() - 1);
@@ -187,7 +187,7 @@ pub class BinaryHeap<T: Movable> {
             }
         }
 
-        pub func# replaceTop(value: T) core.ResultOptional<T> {
+        pub method# replaceTop(value: T) core.ResultOptional<T> {
             if values.isEmpty() {
                 values.push(move(value))!;
                 return null;
@@ -197,7 +197,7 @@ pub class BinaryHeap<T: Movable> {
             some(move(previous))
         }
 
-        pub func# pushPop(value: T) T {
+        pub method# pushPop(value: T) T {
             if values.isEmpty() { return move(value); }
             var root = values.at(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
@@ -210,12 +210,12 @@ pub class BinaryHeap<T: Movable> {
             }
         }
     } else {
-        pub func# push(value: move T) !void {
+        pub method# push(value: move T) !void {
             values.push(move(value))!;
             siftUp(values.len() - 1);
         }
 
-        pub func# pushPreserving(value: move T) PushResult<T> {
+        pub method# pushPreserving(value: move T) PushResult<T> {
             switch values.pushPreserving(move(value)) {
                 PushResult.Stored => {
                     siftUp(values.len() - 1);
@@ -226,7 +226,7 @@ pub class BinaryHeap<T: Movable> {
             }
         }
 
-        pub func# replaceTop(value: move T) core.ResultOptional<T> {
+        pub method# replaceTop(value: move T) core.ResultOptional<T> {
             if values.isEmpty() {
                 values.push(move(value))!;
                 return null;
@@ -236,7 +236,7 @@ pub class BinaryHeap<T: Movable> {
             some(move(previous))
         }
 
-        pub func# pushPop(value: move T) T {
+        pub method# pushPop(value: move T) T {
             if values.isEmpty() { return move(value); }
             var root = values.at(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
@@ -250,7 +250,7 @@ pub class BinaryHeap<T: Movable> {
         }
     }
 
-    pub func# pop() ?T {
+    pub method# pop() ?T {
         if values.isEmpty() { return null; }
         if values.len() == 1 { return values.pop(); }
         values.swap(0, values.len() - 1);
@@ -259,9 +259,9 @@ pub class BinaryHeap<T: Movable> {
         some(move(result))
     }
 
-    pub func# clear() void { values.clear(); }
+    pub method# clear() void { values.clear(); }
 
-    pub func# intoSortedVec() !Vec<T> {
+    pub method# intoSortedVec() !Vec<T> {
         var result = Vec<T>.withCapacity(values.len())!;
         while values.len() > 0 {
             var item = pop().unwrap();
@@ -270,12 +270,12 @@ pub class BinaryHeap<T: Movable> {
         move(result)
     }
 
-    func# higherPriority(a: usize, b: usize) bool {
+    method# higherPriority(a: usize, b: usize) bool {
         if order == HeapOrder.Max { less(values.getPtr(b).unwrap(), values.getPtr(a).unwrap()) }
         else { less(values.getPtr(a).unwrap(), values.getPtr(b).unwrap()) }
     }
 
-    func# siftUp(index: usize) void {
+    method# siftUp(index: usize) void {
         var child = index;
         while child > 0 {
             var parent = (child - 1) / 2;
@@ -285,7 +285,7 @@ pub class BinaryHeap<T: Movable> {
         }
     }
 
-    func# siftDown(index: usize) void {
+    method# siftDown(index: usize) void {
         var root = index;
         while root < values.len() / 2 {
             var child = root * 2 + 1;
@@ -296,7 +296,7 @@ pub class BinaryHeap<T: Movable> {
         }
     }
 
-    func# heapify() void {
+    method# heapify() void {
         var i = values.len() / 2;
         while i > 0 {
             i--;

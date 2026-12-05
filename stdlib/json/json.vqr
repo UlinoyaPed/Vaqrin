@@ -18,7 +18,7 @@ pub class ParseOptions {
     pub var maxBytes: usize;
     pub var maxElements: usize;
     pub var duplicateKeys: DuplicateKeyPolicy;
-    pub func init()
+    pub init()
         : maxDepth(128), maxBytes(16 * 1024 * 1024),
           maxElements(1_000_000), duplicateKeys(DuplicateKeyPolicy.Reject) {}
 }
@@ -28,29 +28,29 @@ pub class EncodeOptions {
     pub var maxDepth: usize;
     pub var escapeNonAscii: bool;
     pub var sortKeys: bool;
-    pub func init()
+    pub init()
         : indent(0), maxDepth(128), escapeNonAscii(false), sortKeys(false) {}
 }
 
 pub class JsonNumber {
     var raw: string;
-    func init(value: string) : raw(move(value)) {}
+    init(value: string) : raw(move(value)) {}
     pub static func parse(value: str) !Self {
         validateNumber(value)!;
         var owned = text.fromBytes(value.asBytes())!;
         JsonNumber(move(owned))
     }
-    pub func text() str { raw }
-    pub func isInteger() bool { !hasFractionOrExponent(raw.asBytes()) }
-    pub func asI64() !i64 {
+    pub method text() str { raw }
+    pub method isInteger() bool { !hasFractionOrExponent(raw.asBytes()) }
+    pub method asI64() !i64 {
         if !isInteger() { return JsonError.InexactNumber; }
         parse.parseInt<i64>(raw, 10)
     }
-    pub func asU64() !u64 {
+    pub method asU64() !u64 {
         if !isInteger() { return JsonError.InexactNumber; }
         parse.parseUint<u64>(raw, 10)
     }
-    pub func asF64() !f64 {
+    pub method asF64() !f64 {
         if isInteger() {
             var integer = parse.parseInt<i64>(raw, 10)!;
             if integer < -9007199254740992 || integer > 9007199254740992 {
@@ -63,20 +63,20 @@ pub class JsonNumber {
 
 pub class JsonArray {
     var values: coll.Vec<Value>;
-    pub func init() : values(coll.Vec<Value>()) {}
-    pub func len() usize { values.len() }
-    pub func isEmpty() bool { values.isEmpty() }
-    pub func# reserve(count: usize) !void { values.reserve(count) }
-    pub func get(index: usize) ?*const Value { values.getPtr(index) }
-    pub func getRef(index: usize) ?ref Value from self { values.get(index) }
-    pub func# getMut(index: usize) ?*Value { values.getMutPtr(index) }
-    pub func# push(value: move Value) !void { values.push(move(value)) }
-    pub func# pop() ?Value { values.pop() }
-    pub func# insert(index: usize, value: move Value) !void { values.insert(index, move(value)) }
-    pub func# remove(index: usize) ?Value { values.remove(index) }
-    pub func# replace(index: usize, value: move Value) ?Value { values.replace(index, move(value)) }
-    pub func asSlice() []const Value { values.asConstSlice() }
-    pub func iterRef() iterator.SliceIterRef<Value> {
+    pub init() : values(coll.Vec<Value>()) {}
+    pub method len() usize { values.len() }
+    pub method isEmpty() bool { values.isEmpty() }
+    pub method# reserve(count: usize) !void { values.reserve(count) }
+    pub method get(index: usize) ?*const Value { values.getPtr(index) }
+    pub method getRef(index: usize) ?ref Value from self { values.get(index) }
+    pub method# getMut(index: usize) ?*Value { values.getMutPtr(index) }
+    pub method# push(value: move Value) !void { values.push(move(value)) }
+    pub method# pop() ?Value { values.pop() }
+    pub method# insert(index: usize, value: move Value) !void { values.insert(index, move(value)) }
+    pub method# remove(index: usize) ?Value { values.remove(index) }
+    pub method# replace(index: usize, value: move Value) ?Value { values.replace(index, move(value)) }
+    pub method asSlice() []const Value { values.asConstSlice() }
+    pub method iterRef() iterator.SliceIterRef<Value> {
         iterator.SliceIterRef<Value>(values.asConstSlice())
     }
 }
@@ -85,35 +85,35 @@ class JsonEntry {
     pub var key: string;
     pub var value: Value;
 
-    pub func init(key: string, value: move Value) : key(move(key)), value(move(value)) {}
+    pub init(key: string, value: move Value) : key(move(key)), value(move(value)) {}
 }
 
 pub class JsonObject {
     var entries: coll.Vec<JsonEntry>;
-    pub func init() : entries(coll.Vec<JsonEntry>()) {}
-    pub func len() usize { entries.len() }
-    pub func isEmpty() bool { entries.isEmpty() }
-    pub func containsKey(key: str) bool {
+    pub init() : entries(coll.Vec<JsonEntry>()) {}
+    pub method len() usize { entries.len() }
+    pub method isEmpty() bool { entries.isEmpty() }
+    pub method containsKey(key: str) bool {
         for index in usize(0)..entries.len() {
             if entries[index].key == key { return true; }
         }
         false
     }
-    pub func get(key: str) ?*const Value {
+    pub method get(key: str) ?*const Value {
         for index in usize(0)..entries.len() {
             var entry = entries.getPtr(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
         }
         null
     }
-    pub func# getMut(key: str) ?*Value {
+    pub method# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
             var entry = entries.getMutPtr(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
         }
         null
     }
-    pub func# insert(key: string, value: move Value) core.ResultOptional<Value> {
+    pub method# insert(key: string, value: move Value) core.ResultOptional<Value> {
         for index in usize(0)..entries.len() {
             var entry = entries.getMut(index).unwrap();
             if entry.key == key {
@@ -124,7 +124,7 @@ pub class JsonObject {
         entries.push(JsonEntry(move(key), move(value)))!;
         null
     }
-    pub func# remove(key: str) ?Value {
+    pub method# remove(key: str) ?Value {
         for index in usize(0)..entries.len() {
             if entries[index].key == key {
                 var removed = entries.remove(index);
@@ -136,32 +136,32 @@ pub class JsonObject {
         }
         null
     }
-    pub func keyAt(index: usize) ?str {
+    pub method keyAt(index: usize) ?str {
         if index >= entries.len() { return null; }
         some(entries[index].key)
     }
-    pub func valueRefAt(index: usize) ?ref Value from self {
+    pub method valueRefAt(index: usize) ?ref Value from self {
         if index >= entries.len() { return null; }
         var entry = entries.get(index).unwrap();
         some(ref entry.value)
     }
-    pub func valueAt(index: usize) ?*const Value {
+    pub method valueAt(index: usize) ?*const Value {
         if index >= entries.len() { return null; }
         some(raw entries.getPtr(index).unwrap().value)
     }
-    pub func# valueAtMut(index: usize) ?*Value {
+    pub method# valueAtMut(index: usize) ?*Value {
         if index >= entries.len() { return null; }
         some(raw entries.getMutPtr(index).unwrap().value)
     }
-    pub func keys() JsonKeyIter { JsonKeyIter(self) }
-    pub func items() JsonItemIter { JsonItemIter(self) }
+    pub method keys() JsonKeyIter { JsonKeyIter(self) }
+    pub method items() JsonItemIter { JsonItemIter(self) }
 }
 
 pub class JsonKeyIter {
     var object: *const JsonObject;
     var index: usize;
-    pub func init(object: *const JsonObject) : object(object), index(0) {}
-    pub func# next() ?str {
+    pub init(object: *const JsonObject) : object(object), index(0) {}
+    pub method# next() ?str {
         switch object.keyAt(index) {
             null => null,
             some(key) => { index++; some(key) },
@@ -172,8 +172,8 @@ pub class JsonKeyIter {
 pub class JsonItemIter {
     var object: *const JsonObject;
     var index: usize;
-    pub func init(object: *const JsonObject) : object(object), index(0) {}
-    pub func# next() ?(str, *const Value) {
+    pub init(object: *const JsonObject) : object(object), index(0) {}
+    pub method# next() ?(str, *const Value) {
         if index >= object.len() { return null; }
         var key = object.keyAt(index).unwrap();
         var value = object.valueAt(index).unwrap();

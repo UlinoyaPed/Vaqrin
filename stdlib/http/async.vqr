@@ -21,7 +21,7 @@ func dialAsync(host: str, port: u16, deadline: ?time.Deadline) !net.AsyncTcpStre
 }
 
 pub interface ResponseConsumer {
-    func# consume(head: *const Response, body: *io.Reader) !void;
+    method# consume(head: *const Response, body: *io.Reader) !void;
 }
 
 // One sequential HTTP/1.1 session to a fixed origin.
@@ -32,11 +32,11 @@ pub class AsyncConnection {
     var authority: string;
     var limits: HttpLimits;
     var usable: bool;
-    pub func init(plain: move ?net.AsyncTcpStream, encrypted: move ?tls.TlsStream, authority: string, limits: HttpLimits)
+    pub init(plain: move ?net.AsyncTcpStream, encrypted: move ?tls.TlsStream, authority: string, limits: HttpLimits)
         : plain(move(plain)), encrypted(move(encrypted)), authority(move(authority)), limits(limits), usable(true) {}
-    pub func isOpen() bool { usable }
+    pub method isOpen() bool { usable }
 
-    pub func# close() !void {
+    pub method# close() !void {
         usable = false;
         switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
             some(socket) => return socket.close(),
@@ -48,11 +48,11 @@ pub class AsyncConnection {
         }
     }
 
-    pub func# send(request: *Request) !Response {
+    pub method# send(request: *Request) !Response {
         sendUntil(request, some(time.Deadline.after(limits.timeout)!))
     }
 
-    pub func# sendUntil(request: *Request, deadline: ?time.Deadline) !Response {
+    pub method# sendUntil(request: *Request, deadline: ?time.Deadline) !Response {
         if !usable { return io.IoError.Closed; }
         request.headers().set("Host", authority)!;
         var requestClose = connectionClose(request.headers());
@@ -65,15 +65,15 @@ pub class AsyncConnection {
         move(reply)
     }
 
-    pub func# sendStreaming(request: *Request, consumer: *ResponseConsumer) !void {
+    pub method# sendStreaming(request: *Request, consumer: *ResponseConsumer) !void {
         sendStreamUntil(request, null, consumer, some(time.Deadline.after(limits.timeout)!))
     }
 
-    pub func# sendWithBodyStream(request: *Request, source: *io.Reader, consumer: *ResponseConsumer) !void {
+    pub method# sendWithBodyStream(request: *Request, source: *io.Reader, consumer: *ResponseConsumer) !void {
         sendStreamUntil(request, some(source), consumer, some(time.Deadline.after(limits.timeout)!))
     }
 
-    pub func# sendStreamUntil(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
+    pub method# sendStreamUntil(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
                       deadline: ?time.Deadline) !void {
         if !usable { return io.IoError.Closed; }
         request.headers().set("Host", authority)!;
@@ -85,7 +85,7 @@ pub class AsyncConnection {
         if requestClose || !persisted { close() catch {}; }
     }
 
-    func# streamResponse(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
+    method# streamResponse(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
                         deadline: ?time.Deadline) !bool {
         switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
             some(socket) => {
@@ -101,7 +101,7 @@ pub class AsyncConnection {
         exchangeStreamed(secure, secure, request, source, limits, consumer) catch (reason) { return httpTlsError(reason); }
     }
 
-    func# exchangeOnStream(request: *Request, deadline: ?time.Deadline) !(Response, bool) {
+    method# exchangeOnStream(request: *Request, deadline: ?time.Deadline) !(Response, bool) {
         switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
             some(socket) => {
                 socket.setReadDeadline(deadline);
@@ -147,15 +147,15 @@ func exchangeStreamed(reader: *io.Reader, writer: *io.Writer, request: *Request,
 pub class AsyncClient {
     pub var limits: HttpLimits;
     var tlsOptions: tls.TlsConfig;
-    pub func init() : limits(HttpLimits()), tlsOptions(tls.TlsConfig()) {}
-    pub func# setTimeout(timeout: time.Duration) void { limits.timeout = timeout; }
-    pub func# setRootFile(path: str) !void { tlsOptions.setRootFile(path) }
+    pub init() : limits(HttpLimits()), tlsOptions(tls.TlsConfig()) {}
+    pub method# setTimeout(timeout: time.Duration) void { limits.timeout = timeout; }
+    pub method# setRootFile(path: str) !void { tlsOptions.setRootFile(path) }
 
-    pub func connect(address: str) !AsyncConnection {
+    pub method connect(address: str) !AsyncConnection {
         connectUntil(address, some(time.Deadline.after(limits.timeout)!))
     }
 
-    pub func connectUntil(address: str, deadline: ?time.Deadline) !AsyncConnection {
+    pub method connectUntil(address: str, deadline: ?time.Deadline) !AsyncConnection {
         var target = parseUrl(address)!;
         var secure = sameName(target.scheme(), "https");
         if !secure && !sameName(target.scheme(), "http") { return HttpError.UnsupportedScheme; }
@@ -172,21 +172,21 @@ pub class AsyncClient {
         AsyncConnection(some(move(socket)), null, move(authority), limits)
     }
 
-    pub func send(address: str, request: *Request) !Response {
+    pub method send(address: str, request: *Request) !Response {
         var target = parseUrl(address)!;
         sendTo(raw target, request)
     }
-    pub func request(address: str, method: Method, body: move Body) !Response {
+    pub method request(address: str, method: Method, body: move Body) !Response {
         var target = parseUrl(address)!;
         var path = pathTarget(raw target)!;
         var message = Request.new(method, path)!;
         message.setBody(move(body));
         sendTo(raw target, raw message)
     }
-    pub func get(address: str) !Response { request(address, Method.GET, Body()) }
-    pub func head(address: str) !Response { request(address, Method.HEAD, Body()) }
-    pub func post(address: str, body: move Body) !Response { request(address, Method.POST, move(body)) }
-    func sendTo(target: *const Url, request: *Request) !Response {
+    pub method get(address: str) !Response { request(address, Method.GET, Body()) }
+    pub method head(address: str) !Response { request(address, Method.HEAD, Body()) }
+    pub method post(address: str, body: move Body) !Response { request(address, Method.POST, move(body)) }
+    method sendTo(target: *const Url, request: *Request) !Response {
         var deadline = some(time.Deadline.after(limits.timeout)!);
         var secure = sameName(target.scheme(), "https");
         if !secure && !sameName(target.scheme(), "http") { return HttpError.UnsupportedScheme; }
@@ -211,19 +211,19 @@ pub class AsyncClient {
 }
 
 pub interface RequestConsumer {
-    func# consume(head: *const Request, body: *io.Reader) !Response;
+    method# consume(head: *const Request, body: *io.Reader) !Response;
 }
 
 pub class AsyncServer {
     #copy: disabled
     var listener: net.AsyncTcpListener;
     pub var limits: HttpLimits;
-    func init(value: move net.AsyncTcpListener) : listener(move(value)), limits(HttpLimits()) {}
+    init(value: move net.AsyncTcpListener) : listener(move(value)), limits(HttpLimits()) {}
     pub static func bind(address: net.SocketAddr) !Self { AsyncServer(net.AsyncTcpListener.bind(address)!) }
-    pub func localAddr() !net.SocketAddr { listener.localAddr() }
-    pub func# close() !void { listener.close() }
+    pub method localAddr() !net.SocketAddr { listener.localAddr() }
+    pub method# close() !void { listener.close() }
 
-    pub func# serveOne(handler: *Handler, acceptDeadline: ?time.Deadline) !void {
+    pub method# serveOne(handler: *Handler, acceptDeadline: ?time.Deadline) !void {
         socket, peer := listener.accept(acceptDeadline)!;
         var deadline = some(time.Deadline.after(limits.timeout)!);
         socket.setReadDeadline(deadline);
@@ -231,7 +231,7 @@ pub class AsyncServer {
         serveHttp(raw socket, raw socket, handler, limits)
     }
 
-    pub func# serveOneStreaming(handler: *RequestConsumer, acceptDeadline: ?time.Deadline) !void {
+    pub method# serveOneStreaming(handler: *RequestConsumer, acceptDeadline: ?time.Deadline) !void {
         socket, peer := listener.accept(acceptDeadline)!;
         var deadline = some(time.Deadline.after(limits.timeout)!);
         socket.setReadDeadline(deadline);
@@ -239,7 +239,7 @@ pub class AsyncServer {
         serveStreamedHttp(raw socket, raw socket, handler, limits)
     }
 
-    pub func# serveOneStreamingTls(handler: *RequestConsumer, config: *const tls.TlsAcceptor,
+    pub method# serveOneStreamingTls(handler: *RequestConsumer, config: *const tls.TlsAcceptor,
                               acceptDeadline: ?time.Deadline) !void {
         socket, peer := listener.accept(acceptDeadline)!;
         var deadline = some(time.Deadline.after(limits.timeout)!);
@@ -247,7 +247,7 @@ pub class AsyncServer {
         serveStreamedHttp(raw stream, raw stream, handler, limits)
     }
 
-    pub func# serveOneTls(handler: *Handler, config: *const tls.TlsAcceptor, acceptDeadline: ?time.Deadline) !void {
+    pub method# serveOneTls(handler: *Handler, config: *const tls.TlsAcceptor, acceptDeadline: ?time.Deadline) !void {
         socket, peer := listener.accept(acceptDeadline)!;
         var deadline = some(time.Deadline.after(limits.timeout)!);
         var stream = config.acceptAsync(move(socket), deadline)!;

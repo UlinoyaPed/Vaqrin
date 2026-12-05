@@ -6,7 +6,7 @@ class Timespec {
     pub var seconds: i64;
     pub var nanoseconds: i64;
 
-    pub func init(seconds, nanoseconds: i64) : seconds(seconds), nanoseconds(nanoseconds) {}
+    pub init(seconds, nanoseconds: i64) : seconds(seconds), nanoseconds(nanoseconds) {}
 }
 
 class WindowsFileTime {
@@ -14,7 +14,7 @@ class WindowsFileTime {
     pub var low: u32;
     pub var high: u32;
 
-    pub func init(low, high: u32) : low(low), high(high) {}
+    pub init(low, high: u32) : low(low), high(high) {}
 }
 
 const monotonicClock: i32 = 1;
@@ -126,23 +126,23 @@ func readClock(clock: i32) !Timespec { NativeClock.read(clock) }
 
 pub class Instant {
     var offset: Duration;
-    func init(offset: Duration) : offset(offset) {}
+    init(offset: Duration) : offset(offset) {}
     pub static func now() !Self {
         var time = readClock(monotonicClock)!;
         var nanos = i32(time.nanoseconds) catch { return TimeError.ClockUnavailable; };
         Instant(Duration.fromParts(time.seconds, nanos)!)
     }
 
-    pub func compare(other: Self) cmp.Ordering { offset.compare(other.offset) }
-    pub func elapsed() !Duration { Instant.now()!.durationSince(Instant(offset)) }
-    pub func durationSince(earlier: Instant) !Duration { offset.sub(earlier.offset) }
+    pub method compare(other: Self) cmp.Ordering { offset.compare(other.offset) }
+    pub method elapsed() !Duration { Instant.now()!.durationSince(Instant(offset)) }
+    pub method durationSince(earlier: Instant) !Duration { offset.sub(earlier.offset) }
 
-    pub func checkedAdd(value: Duration) !Self { Instant(offset.add(value)!) }
-    pub func checkedSub(value: Duration) !Self { Instant(offset.sub(value)!) }
+    pub method checkedAdd(value: Duration) !Self { Instant(offset.add(value)!) }
+    pub method checkedSub(value: Duration) !Self { Instant(offset.sub(value)!) }
 
-    pub unsafe func monotonicParts() (i64, i32) { (offset.seconds(), offset.nanosPart()) }
+    pub unsafe method monotonicParts() (i64, i32) { (offset.seconds(), offset.nanosPart()) }
 
-    pub func waitUntil() !void {
+    pub method waitUntil() !void {
         if offset.isNegative() || offset.isZero() { return; }
         NativeClock.waitUntil(offset.seconds(), offset.nanosPart())
     }
@@ -157,24 +157,24 @@ pub func sleep(duration: Duration) !void {
 }
 
 pub interface Clock {
-    func monotonicNow() !Instant;
-    func utcNow() !UtcDateTime;
+    method monotonicNow() !Instant;
+    method utcNow() !UtcDateTime;
 }
 
 pub class Deadline {
     var target: Instant;
-    func init(target: Instant) : target(target) {}
+    init(target: Instant) : target(target) {}
     pub static func at(instant: Instant) Self { Deadline(instant) }
     pub static func after(delay: Duration) !Self { Deadline(Instant.now()!.checkedAdd(delay)!) }
 
-    pub func instant() Instant { target }
+    pub method instant() Instant { target }
 
-    pub func expired() !bool {
+    pub method expired() !bool {
         var now = Instant.now()!;
         now.compare(target) != cmp.Ordering.Less
     }
 
-    pub func remaining() !Duration {
+    pub method remaining() !Duration {
         var now = Instant.now()!;
         if now.compare(target) != cmp.Ordering.Less { return Duration.zero(); }
         target.durationSince(now)
@@ -184,34 +184,34 @@ pub class Deadline {
 pub class Timer {
     #copy: disabled
     var target: ?Instant;
-    func init(target: Instant) : target(some(target)) {}
+    init(target: Instant) : target(some(target)) {}
     pub static func at(deadline: Instant) !Self { Timer(deadline) }
     pub static func after(delay: Duration) !Self { Timer(Instant.now()!.checkedAdd(delay)!) }
 
-    pub func# wait() !void {
+    pub method# wait() !void {
         var deadline = target ?? { return TimeError.TimerCancelled; };
         sleepUntil(deadline)
     }
-    pub func# cancel() void { target = null; }
-    pub func# reset(delay: Duration) !void { target = some(Instant.now()!.checkedAdd(delay)!); }
+    pub method# cancel() void { target = null; }
+    pub method# reset(delay: Duration) !void { target = some(Instant.now()!.checkedAdd(delay)!); }
 }
 
 pub class Ticker {
     #copy: disabled
     var due: ?Instant;
     var period: Duration;
-    func init(due: Instant, period: Duration) : due(some(due)), period(period) {}
+    init(due: Instant, period: Duration) : due(some(due)), period(period) {}
     pub static func every(period: Duration) !Self {
         if period.isNegative() || period.isZero() { return TimeError.InvalidTime; }
         Ticker(Instant.now()!.checkedAdd(period)!, period)
     }
 
-    pub func# next() !Instant {
+    pub method# next() !Instant {
         var tick = due ?? { return TimeError.TimerCancelled; };
         var following = tick.checkedAdd(period)!;
         sleepUntil(tick)!;
         due = some(following);
         tick
     }
-    pub func# stop() void { due = null; }
+    pub method# stop() void { due = null; }
 }

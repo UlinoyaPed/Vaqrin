@@ -10,8 +10,8 @@ extern "C" func __vqr_rt_signal_ready(descriptor: i32, status: *i32) i32;
 pub class Shutdown {
     #copy: disabled
     var fd: i32;
-    func init(fd: i32) : fd(fd) {}
-    func deinit() void { unsafe { __vqr_rt_close_signal(fd); } }
+    init(fd: i32) : fd(fd) {}
+    deinit() { unsafe { __vqr_rt_close_signal(fd); } }
 
     pub static func open() !Self {
         __vqr_task_validate();
@@ -21,12 +21,12 @@ pub class Shutdown {
         Shutdown(fd)
     }
 
-    pub func request() !void {
+    pub method request() !void {
         var status = unsafe { __vqr_rt_signal_completion_fd(fd) };
         if status != 0 { return io.systemError(status); }
     }
 
-    pub func requested() !bool {
+    pub method requested() !bool {
         var status: i32 = 0;
         var ready = unsafe { __vqr_rt_signal_ready(fd, raw status) };
         if ready < 0 { return io.systemError(status); }
@@ -34,5 +34,5 @@ pub class Shutdown {
     }
 
     // This descriptor stays readable after request(). The token owns it.
-    pub func descriptor() i32 { fd }
+    pub method descriptor() i32 { fd }
 }

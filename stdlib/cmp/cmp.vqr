@@ -3,15 +3,15 @@ package cmp
 pub enum Ordering { Less, Equal, Greater }
 
 pub interface Equal<T> {
-    func equals(other: *const T) bool;
+    method equals(other: *const T) bool;
 }
 
 pub interface Compare<T> {
-    func compare(other: *const T) Ordering;
+    method compare(other: *const T) Ordering;
 }
 
 pub interface TotalOrder<T> {
-    func compareTotal(other: *const T) Ordering;
+    method compareTotal(other: *const T) Ordering;
 }
 
 pub func eq<T>(a: *const T, b: *const T) bool { *a == *b }

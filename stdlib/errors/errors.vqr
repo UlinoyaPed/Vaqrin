@@ -10,7 +10,7 @@ pub class SourceLocation {
     var endLineValue: u32;
     var endColumnValue: u32;
     var functionValue: string;
-    pub func init(file: str, startLine: u32, startColumn: u32,
+    pub init(file: str, startLine: u32, startColumn: u32,
         endLine: u32, endColumn: u32, function: str) !void
         : fileValue(text.fromBytes(file.asBytes())!), startLineValue(startLine),
           startColumnValue(startColumn), endLineValue(endLine), endColumnValue(endColumn),
@@ -19,27 +19,27 @@ pub class SourceLocation {
             return ReportError.InvalidLocation;
         }
     }
-    pub func file() str { fileValue }
-    pub func startLine() u32 { startLineValue }
-    pub func startColumn() u32 { startColumnValue }
-    pub func endLine() u32 { endLineValue }
-    pub func endColumn() u32 { endColumnValue }
-    pub func function() str { functionValue }
+    pub method file() str { fileValue }
+    pub method startLine() u32 { startLineValue }
+    pub method startColumn() u32 { startColumnValue }
+    pub method endLine() u32 { endLineValue }
+    pub method endColumn() u32 { endColumnValue }
+    pub method function() str { functionValue }
 }
 
 pub class Frame {
     var messageValue: string;
     var locationValue: ?SourceLocation;
     var attrsValue: coll.Vec<log.Attr>;
-    pub func init(message: str, location: ?SourceLocation, attrs: []const log.Attr) !void
+    pub init(message: str, location: ?SourceLocation, attrs: []const log.Attr) !void
         : messageValue(text.fromBytes(message.asBytes())!), locationValue(move(location)),
           attrsValue(coll.Vec<log.Attr>()) {
         for index in usize(0)..attrs.len() { attrsValue.push(attrs[index].clone()!)!; }
     }
-    pub func message() str { messageValue }
-    pub func location() ?SourceLocation { locationValue }
-    pub func attrs() []const log.Attr { attrsValue.asConstSlice() }
-    pub func clone() !Self { Frame(messageValue, locationValue, attrsValue.asConstSlice())! }
+    pub method message() str { messageValue }
+    pub method location() ?SourceLocation { locationValue }
+    pub method attrs() []const log.Attr { attrsValue.asConstSlice() }
+    pub clone() !Self { Frame(messageValue, locationValue, attrsValue.asConstSlice())! }
 }
 
 pub class Report {
@@ -49,7 +49,7 @@ pub class Report {
     var severityValue: ErrorSeverity;
     var frames: coll.Vec<Frame>;
     var children: coll.Vec<Report>;
-    pub func init(message: str, cause: ?ErrorId) !void
+    pub init(message: str, cause: ?ErrorId) !void
         : errorValue(cause), messageValue(text.fromBytes(message.asBytes())!),
           severityValue(ErrorSeverity.Error), frames(coll.Vec<Frame>()),
           children(coll.Vec<Report>()) {}
@@ -57,10 +57,10 @@ pub class Report {
         Report("error", some(cause))!
     }
     pub static func new(message: str) !Self { Report(message, null)! }
-    pub func message() str { messageValue }
-    pub func severity() ErrorSeverity { severityValue }
-    pub func# setSeverity(value: ErrorSeverity) void { severityValue = value; }
-    pub func rootError() ?ErrorId {
+    pub method message() str { messageValue }
+    pub method severity() ErrorSeverity { severityValue }
+    pub method# setSeverity(value: ErrorSeverity) void { severityValue = value; }
+    pub method rootError() ?ErrorId {
         for index in usize(0)..children.len() {
             switch children[index].rootError() {
                 some(cause) => { return some(cause); },
@@ -69,40 +69,40 @@ pub class Report {
         }
         errorValue
     }
-    pub func contextFrames() []const Frame { frames.asConstSlice() }
-    pub func causeSlice() []const Report { children.asConstSlice() }
-    pub func frameCount() usize { frames.len() }
-    pub func# reserveFrames(count: usize) !void { frames.reserve(count)!; }
-    pub func# reserveCauses(count: usize) !void { children.reserve(count)!; }
-    pub func causeCount() usize { children.len() }
+    pub method contextFrames() []const Frame { frames.asConstSlice() }
+    pub method causeSlice() []const Report { children.asConstSlice() }
+    pub method frameCount() usize { frames.len() }
+    pub method# reserveFrames(count: usize) !void { frames.reserve(count)!; }
+    pub method# reserveCauses(count: usize) !void { children.reserve(count)!; }
+    pub method causeCount() usize { children.len() }
 
-    pub func# addContext(message: str) !void {
+    pub method# addContext(message: str) !void {
         var empty = [0]log.Attr{};
         frames.push(Frame(message, null, empty[:])!)!
     }
-    pub func# addContextAt(message: str, location: SourceLocation, attrs: []const log.Attr) !void {
+    pub method# addContextAt(message: str, location: SourceLocation, attrs: []const log.Attr) !void {
         frames.push(Frame(message, some(move(location)), attrs)!)!
     }
-    pub func# withContext(message: str) !Self {
+    pub method# withContext(message: str) !Self {
         var result = clone()!;
         result.addContext(message)!;
         move(result)
     }
-    pub func# addCause(report: move Report) !void { children.push(move(report))!; }
-    pub func join(other: move Report) !Self {
+    pub method# addCause(report: move Report) !void { children.push(move(report))!; }
+    pub method join(other: move Report) !Self {
         var result = Report.new("multiple errors")!;
         result.reserveCauses(2)!;
         result.addCause(clone()!)!;
         result.addCause(move(other))!;
         move(result)
     }
-    pub func matches(cause: ErrorId) bool {
+    pub method matches(cause: ErrorId) bool {
         switch errorValue { some(value) => { if value == cause { return true; } }, null => {} }
         for index in usize(0)..children.len() { if children[index].matches(cause) { return true; } }
         false
     }
-    pub func causes() ReportCauseIter { ReportCauseIter(children.asConstSlice()) }
-    pub func clone() !Self {
+    pub method causes() ReportCauseIter { ReportCauseIter(children.asConstSlice()) }
+    pub clone() !Self {
         var result = Report(messageValue, errorValue)!;
         result.severityValue = severityValue;
         result.reserveFrames(frames.len())!;
@@ -111,11 +111,11 @@ pub class Report {
         for index in usize(0)..children.len() { result.children.push(children[index].clone()!)!; }
         move(result)
     }
-    pub func format(writer: *io.Writer) !void {
+    pub method format(writer: *io.Writer) !void {
         formatNode(messageValue, errorValue, frames.asConstSlice(),
             children.asConstSlice(), writer, 0)
     }
-    pub func formatString() !string {
+    pub method formatString() !string {
         var writer = io.MemoryWriter();
         formatNode(messageValue, errorValue, frames.asConstSlice(),
             children.asConstSlice(), raw writer, 0)!;
@@ -130,8 +130,8 @@ pub error ReportError { Empty, InvalidLocation, FormatFailed, TooManyCauses }
 pub class ReportCauseIter {
     var values: []const Report;
     var index: usize;
-    pub func init(values: []const Report) : values(values), index(0) {}
-    pub func# next() ?*const Report {
+    pub init(values: []const Report) : values(values), index(0) {}
+    pub method# next() ?*const Report {
         if index >= values.len() { return null; }
         var item = raw values[index];
         index++;
@@ -206,17 +206,17 @@ func formatU32(value: u32) !string {
 
 pub class ErrorSink {
     var reports: coll.Vec<Report>;
-    pub func init() : reports(coll.Vec<Report>()) {}
-    pub func# push(report: move Report) !void { reports.push(move(report))!; }
-    pub func len() usize { reports.len() }
-    pub func isEmpty() bool { reports.isEmpty() }
-    pub func# clear() void { reports.clear(); }
-    pub func# drain() ReportDrain {
+    pub init() : reports(coll.Vec<Report>()) {}
+    pub method# push(report: move Report) !void { reports.push(move(report))!; }
+    pub method len() usize { reports.len() }
+    pub method isEmpty() bool { reports.isEmpty() }
+    pub method# clear() void { reports.clear(); }
+    pub method# drain() ReportDrain {
         var owned = core.Exchange<coll.Vec<Report>>.replace(mut reports, coll.Vec<Report>());
         owned.reverse();
         ReportDrain(move(owned))
     }
-    pub func# toReport() !Report {
+    pub method# toReport() !Report {
         if reports.isEmpty() { return ReportError.Empty; }
         if reports.len() == 1 { return reports.pop().unwrap(); }
         var result = Report.new("multiple errors")!;
@@ -231,8 +231,8 @@ pub class ErrorSink {
 
 pub class ReportDrain {
     var items: coll.Vec<Report>;
-    pub func init(items: move coll.Vec<Report>) : items(move(items)) {}
-    pub func# next() ?Report { items.pop() }
+    pub init(items: move coll.Vec<Report>) : items(move(items)) {}
+    pub method# next() ?Report { items.pop() }
 }
 
 pub func fromError(cause: ErrorId) !Report { Report.fromError(cause) }

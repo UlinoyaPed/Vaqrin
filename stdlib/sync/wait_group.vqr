@@ -6,10 +6,10 @@ pub error SyncError { CountOverflow }
 pub class WaitGroup {
     #copy: disabled
     var pending: u32;
-    func init() : pending(0) {}
+    init() : pending(0) {}
     pub static func new() Self { WaitGroup() }
 
-    pub func add(n: usize) !void {
+    pub method add(n: usize) !void {
         var amount = u32(n) catch { return SyncError.CountOverflow; };
         var state = unsafe { constCast<*u32>(raw pending) };
         var old = __vqr_atomic_load(state, atomic.Order.Relaxed);
@@ -22,7 +22,7 @@ pub class WaitGroup {
         }
     }
 
-    pub func done() void {
+    pub method done() void {
         var state = unsafe { constCast<*u32>(raw pending) };
         var old = __vqr_atomic_load(state, atomic.Order.Relaxed);
         for {
@@ -37,9 +37,9 @@ pub class WaitGroup {
         }
     }
 
-    pub func count() usize { usize(__vqr_atomic_load(raw pending, atomic.Order.Acquire)) }
+    pub method count() usize { usize(__vqr_atomic_load(raw pending, atomic.Order.Acquire)) }
 
-    pub func wait() !void {
+    pub method wait() !void {
         var state = raw pending;
         for {
             var left = __vqr_atomic_load(state, atomic.Order.Acquire);

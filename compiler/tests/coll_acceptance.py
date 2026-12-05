@@ -15,7 +15,7 @@ class ContainerAcceptance(CompilerCase):
             class Item {
                 #copy: disabled
                 pub var id: i32;
-                pub func deinit() void { io.println(id) catch {}; }
+                pub deinit() { io.println(id) catch {}; }
             }
             func less(a, b: *const i32) bool { unsafe { *a < *b } }
             func main() !void {
@@ -172,8 +172,8 @@ class ContainerAcceptance(CompilerCase):
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                func deinit() void { io.println(id) catch {}; }
+                pub init(id: i32) : id(id) {}
+                deinit() { io.println(id) catch {}; }
             }
         """
         result = self.run_container(definitions + """
@@ -214,18 +214,18 @@ class ContainerAcceptance(CompilerCase):
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                pub func copy() Self {
+                pub init(id: i32) : id(id) {}
+                pub copy() Self {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                func deinit() void { io.println(id) catch {}; }
+                pub init(id: i32) : id(id) {}
+                deinit() { io.println(id) catch {}; }
             }
             error Refusal { NoReplacement }
             func rejected() !Owned { Refusal.NoReplacement }
@@ -278,18 +278,18 @@ class ContainerAcceptance(CompilerCase):
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                pub func copy() Counted {
+                pub init(id: i32) : id(id) {}
+                pub copy() Counted {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                func deinit() void { io.println(id) catch {}; }
+                pub init(id: i32) : id(id) {}
+                deinit() { io.println(id) catch {}; }
             }
         """
         output = self.run_container(definitions + """
@@ -375,15 +375,15 @@ class ContainerAcceptance(CompilerCase):
             class Value<T> {
                 #copy: enable
                 pub var number: i32;
-                pub func init(n: i32) : number(n) {}
+                pub init(n: i32) : number(n) {}
                 comptime if meta.isCopyable<T>() {
-                    pub func copy() Self {
+                    pub copy() Self {
                         io.println(100 + number) catch {};
                         Value<T>(number)
                     }
-                    func deinit() void { io.println(number) catch {}; }
+                    deinit() { io.println(number) catch {}; }
                 } else {
-                    pub func copy() Self { Value<T>(number) }
+                    pub copy() Self { Value<T>(number) }
                 }
             }
             func main() void {
@@ -424,8 +424,8 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub var lifetime: i32;
-                pub func init(key: i32, lifetime: i32) : id(key), lifetime(lifetime) {}
-                func deinit() void { io.println(lifetime) catch {}; }
+                pub init(key: i32, lifetime: i32) : id(key), lifetime(lifetime) {}
+                deinit() { io.println(lifetime) catch {}; }
             }
             func hashOwned(key: *const Owned, seed: u32) usize {
                 hash.hashI32(raw key.id, seed)
@@ -493,12 +493,12 @@ class ContainerAcceptance(CompilerCase):
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                pub func copy() Counted {
+                pub init(id: i32) : id(id) {}
+                pub copy() Counted {
                     io.println(100 + id) catch {};
                     Counted(id)
                 }
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             func keyHash(key: *const Counted, seed: u32) usize {
                 hash.hashI32(raw key.id, seed)
@@ -523,19 +523,19 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub var label: i32;
-                pub func init(id: i32, label: i32) : id(id), label(label) {}
-                func deinit() void { io.println(label) catch {}; }
+                pub init(id: i32, label: i32) : id(id), label(label) {}
+                deinit() { io.println(label) catch {}; }
             }
             func keyHash(key: *const Owned, seed: u32) usize { hash.hashI32(raw key.id, seed) }
             func keyEquals(a, b: *const Owned) bool { a.id == b.id }
             func create() Owned { io.println(90) catch {}; Owned(3, 32) }
             class RefusingAllocator {
                 #implements: mem.Allocator
-                pub func init() {}
-                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub init() {}
+                pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     mem.AllocationError.OutOfMemory
                 }
-                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void { panic("unallocated storage"); }
+                pub unsafe method# free(ptr: *u8, layout: mem.Layout) void { panic("unallocated storage"); }
             }
         """
         output = self.run_container(definitions + """
@@ -604,7 +604,7 @@ class ContainerAcceptance(CompilerCase):
             class Owned {
                 #copy: disabled
                 pub var value: i32;
-                func deinit() void { io.println(value) catch {}; }
+                deinit() { io.println(value) catch {}; }
             }
             func main() !void {
                 var vector = coll.Vec<Owned>();
@@ -626,8 +626,8 @@ class ContainerAcceptance(CompilerCase):
             class Counted {
                 #copy: enable
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                pub func copy() Self {
+                pub init(id: i32) : id(id) {}
+                pub copy() Self {
                     io.println(id) catch {};
                     Counted(id)
                 }
@@ -687,8 +687,8 @@ class ContainerAcceptance(CompilerCase):
             class Item {
                 #copy: disabled
                 pub var id: i32;
-                pub func init(value: i32) : id(value) {}
-                func deinit() void { io.println(id) catch {}; }
+                pub init(value: i32) : id(value) {}
+                deinit() { io.println(id) catch {}; }
             }
             func main() !void {
                 var numbers = coll.Vec<i32>();
@@ -911,7 +911,7 @@ class ContainerAcceptance(CompilerCase):
             class Tag {
                 #copy: disabled
                 pub var id: i32;
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             func main() !void {
                 var source = coll.Vec<Tag>();
@@ -941,14 +941,14 @@ class ContainerAcceptance(CompilerCase):
                 var backing: mem.GlobalAllocator;
                 pub var fail: bool;
                 pub var live: usize;
-                pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
+                pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var out = backing.alloc(layout)!;
                     if out != null { live += layout.size(); }
                     out
                 }
-                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe method# free(ptr: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(ptr, layout); }
                 }
@@ -958,19 +958,19 @@ class ContainerAcceptance(CompilerCase):
                 var copies: *i32;
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(copies: *i32, drops: *i32, id: i32) : copies(copies), drops(drops), id(id) {}
-                pub func copy() Self {
+                pub init(copies: *i32, drops: *i32, id: i32) : copies(copies), drops(drops), id(id) {}
+                pub copy() Self {
                     unsafe { (*copies)++; }
                     CopyProbe(copies, drops, id)
                 }
-                func deinit() void { unsafe { (*drops)++; } }
+                deinit() { unsafe { (*drops)++; } }
             }
             class Owned {
                 #copy: disabled
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(drops: *i32, id: i32) : drops(drops), id(id) {}
-                func deinit() void { unsafe { (*drops)++; } }
+                pub init(drops: *i32, id: i32) : drops(drops), id(id) {}
+                deinit() { unsafe { (*drops)++; } }
             }
         """
         self.assertEqual(self.run_container(setup + """
@@ -1103,19 +1103,19 @@ class ContainerAcceptance(CompilerCase):
                 var copies: *i32;
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub func copy() Self {
+                pub init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
+                pub copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, drops, id)
                 }
-                func deinit() void { unsafe { (*drops)++; } }
+                deinit() { unsafe { (*drops)++; } }
             }
             class Owned {
                 #copy: disabled
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(d: *i32, id: i32) : drops(d), id(id) {}
-                func deinit() void { unsafe { (*drops)++; } }
+                pub init(d: *i32, id: i32) : drops(d), id(id) {}
+                deinit() { unsafe { (*drops)++; } }
             }
         """
         self.assertEqual(self.run_container(setup + """
@@ -1252,7 +1252,7 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             func main() !void {
                 var ring = coll.VecDeque<Probe>.withCapacity(4)!;
@@ -1294,14 +1294,14 @@ class ContainerAcceptance(CompilerCase):
                 var backing: mem.GlobalAllocator;
                 pub var fail: bool;
                 pub var live: usize;
-                pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
+                pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var address = backing.alloc(layout)!;
                     if address != null { live += layout.size(); }
                     address
                 }
-                pub unsafe func# free(address: *u8, layout: mem.Layout) void {
+                pub unsafe method# free(address: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(address, layout); }
                 }
@@ -1311,19 +1311,19 @@ class ContainerAcceptance(CompilerCase):
                 var copies: *i32;
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub func copy() Self {
+                pub init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
+                pub copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, drops, id)
                 }
-                func deinit() void { unsafe { (*drops)++; } }
+                deinit() { unsafe { (*drops)++; } }
             }
             class Owner {
                 #copy: disabled
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(d: *i32, id: i32) : drops(d), id(id) {}
-                func deinit() void { unsafe { (*drops)++; } }
+                pub init(d: *i32, id: i32) : drops(d), id(id) {}
+                deinit() { unsafe { (*drops)++; } }
             }
             func main() !void {
                 var allocator = Allocator();
@@ -1464,12 +1464,12 @@ class ContainerAcceptance(CompilerCase):
                 #copy: enable
                 var copies: *i32;
                 var current: i32;
-                pub func init(copies: *i32, at: i32) : copies(copies), current(at) {}
-                pub func copy() Self {
+                pub init(copies: *i32, at: i32) : copies(copies), current(at) {}
+                pub copy() Self {
                     (*copies)++;
                     Cursor(copies, current)
                 }
-                pub func# next() ?i32 {
+                pub method# next() ?i32 {
                     if current == 0 { return null; }
                     var currentValue = current;
                     current--;
@@ -1480,8 +1480,8 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 var drops: *i32;
-                pub func init(id: i32, drops: *i32) : id(id), drops(drops) {}
-                func deinit() void { (*drops)++; }
+                pub init(id: i32, drops: *i32) : id(id), drops(drops) {}
+                deinit() { (*drops)++; }
             }
             func lessInt(a, b: *const i32) bool { *a < *b }
             func lessOwner(a, b: *const Owner) bool { a.id < b.id }
@@ -1551,14 +1551,14 @@ class ContainerAcceptance(CompilerCase):
                 var backing: mem.GlobalAllocator;
                 pub var fail: bool;
                 pub var live: usize;
-                pub func init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub init() : backing(mem.GlobalAllocator()), fail(false), live(0) {}
+                pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Capacity; }
                     var address = backing.alloc(layout)!;
                     if address != null { live += layout.size(); }
                     address
                 }
-                pub unsafe func# free(address: *u8, layout: mem.Layout) void {
+                pub unsafe method# free(address: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { backing.free(address, layout); }
                 }
@@ -1568,19 +1568,19 @@ class ContainerAcceptance(CompilerCase):
                 var copies: *i32;
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
-                pub func copy() Self {
+                pub init(c: *i32, d: *i32, id: i32) : copies(c), drops(d), id(id) {}
+                pub copy() Self {
                     (*copies)++;
                     Counted(copies, drops, id)
                 }
-                func deinit() void { (*drops)++; }
+                deinit() { (*drops)++; }
             }
             class Owner {
                 #copy: disabled
                 var drops: *i32;
                 pub var id: i32;
-                pub func init(d: *i32, id: i32) : drops(d), id(id) {}
-                func deinit() void { (*drops)++; }
+                pub init(d: *i32, id: i32) : drops(d), id(id) {}
+                deinit() { (*drops)++; }
             }
             func lessCounted(a, b: *const Counted) bool { a.id < b.id }
             func lessOwner(a, b: *const Owner) bool { a.id < b.id }
@@ -1679,17 +1679,17 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             func collision(value: *const i32, seed: u32) usize { 7 }
             class Key {
                 #implements: hash.HashKey
                 pub var tag: u8;
-                pub func hash(state: *hash.Hasher) void {
+                pub method hash(state: *hash.Hasher) void {
                     var value = [1]u8{tag};
                     state.write(value[:]);
                 }
-                pub func equals(other: *const Self) bool { tag == other.tag }
+                pub method equals(other: *const Self) bool { tag == other.tag }
             }
             func main() !void {
                 var map = coll.HashMap<i32, Probe>.withHasher(collision, hash.eqI32);
@@ -1737,7 +1737,7 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                func deinit() void { io.println(id) catch {}; }
+                deinit() { io.println(id) catch {}; }
             }
             func less(a, b: *const i32) bool { *a < *b }
             func main() !void {
@@ -1813,8 +1813,8 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub var label: i32;
-                pub func init(id: i32, label: i32) : id(id), label(label) {}
-                func deinit() void { io.println(label) catch {}; }
+                pub init(id: i32, label: i32) : id(id), label(label) {}
+                deinit() { io.println(label) catch {}; }
             }
             func lessInt(a, b: *const i32) bool { *a < *b }
             func lessOwned(a, b: *const Owned) bool { a.id < b.id }
@@ -1879,14 +1879,14 @@ class ContainerAcceptance(CompilerCase):
                 var owner: mem.GlobalAllocator;
                 pub var fail: bool;
                 pub var live: usize;
-                pub func init() : owner(mem.GlobalAllocator()), fail(false), live(0) {}
-                pub func# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
+                pub init() : owner(mem.GlobalAllocator()), fail(false), live(0) {}
+                pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if fail { return Injected.Exhausted; }
                     var allocation = owner.alloc(layout)!;
                     if allocation != null { live += layout.size(); }
                     allocation
                 }
-                pub unsafe func# free(ptr: *u8, layout: mem.Layout) void {
+                pub unsafe method# free(ptr: *u8, layout: mem.Layout) void {
                     live -= layout.size();
                     unsafe { owner.free(ptr, layout); }
                 }
@@ -2020,8 +2020,8 @@ class ContainerAcceptance(CompilerCase):
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                pub func init(id: i32) : id(id) {}
-                func deinit() void { unsafe { record_owned_drop(id); } }
+                pub init(id: i32) : id(id) {}
+                deinit() { unsafe { record_owned_drop(id); } }
             }
             func lessOwned(a, b: *const Owned) bool { a.id < b.id }
             func try_insert() !i32 {

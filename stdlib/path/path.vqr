@@ -9,11 +9,11 @@ pub class PathComponents {
     var value: string;
     var position: usize;
     var rootPending: bool;
-    pub func init(source: string) : value(move(source)), position(0), rootPending(false) {
+    pub init(source: string) : value(move(source)), position(0), rootPending(false) {
         rootPending = value.byteLen() != 0 && value.asBytes()[0] == 47u8;
         if rootPending { position = 1; }
     }
-    pub func# next() ?Component {
+    pub method# next() ?Component {
         if rootPending { rootPending = false; return some(Component.Root); }
         var bytes = value.asBytes();
         while position < bytes.len() && bytes[position] == 47u8 { position++; }
@@ -29,16 +29,16 @@ pub class PathComponents {
 
 pub class Path {
     var value: string;
-    pub func init(source: string) : value(move(source)) {}
+    pub init(source: string) : value(move(source)) {}
     pub static func fromString(source: str) !Self { Path(text.fromBytes(source.asBytes())!) }
-    pub func asString() str { value }
-    pub func isAbsolute() bool {
+    pub method asString() str { value }
+    pub method isAbsolute() bool {
         var bytes = value.asBytes();
         bytes.len() != 0 && bytes[0] == 47u8
     }
-    pub func isRelative() bool { !isAbsolute() }
+    pub method isRelative() bool { !isAbsolute() }
 
-    pub func filename() ?str {
+    pub method filename() ?str {
         var bytes = value.asBytes();
         var end = bytes.len();
         while end > 0 && bytes[end - 1] == 47u8 { end--; }
@@ -48,7 +48,7 @@ pub class Path {
         some(unsafe { __vqr_text_borrow_utf8(bytes[start..end]) })
     }
 
-    pub func parent() core.ResultOptional<Path> {
+    pub method parent() core.ResultOptional<Path> {
         var bytes = value.asBytes();
         var end = bytes.len();
         while end > 0 && bytes[end - 1] == 47u8 { end--; }
@@ -62,7 +62,7 @@ pub class Path {
         some(Path(text.fromBytes(bytes[0..parentEnd])!))
     }
 
-    pub func extension() ?str {
+    pub method extension() ?str {
         var name = filename() ?? { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
@@ -71,7 +71,7 @@ pub class Path {
         some(unsafe { __vqr_text_borrow_utf8(bytes[index..bytes.len()]) })
     }
 
-    pub func stem() ?str {
+    pub method stem() ?str {
         var name = filename() ?? { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
@@ -80,9 +80,9 @@ pub class Path {
         some(unsafe { __vqr_text_borrow_utf8(bytes[0..index - 1]) })
     }
 
-    pub func components() PathComponents { PathComponents(value) }
+    pub method components() PathComponents { PathComponents(value) }
 
-    pub func normalize() !Path {
+    pub method normalize() !Path {
         var bytes = value.asBytes();
         var absolute = isAbsolute();
         var segments = coll.Vec<string>();
@@ -112,7 +112,7 @@ pub class Path {
         Path(output.build()!)
     }
 
-    pub func withExtension(extension: str) !Path {
+    pub method withExtension(extension: str) !Path {
         var original = filename() ?? { return PathError.Empty; };
         var name = stem() ?? { return PathError.Empty; };
         for byte in extension.asBytes() {

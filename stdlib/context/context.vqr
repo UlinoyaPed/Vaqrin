@@ -7,16 +7,16 @@ class CancelState {
     pub var parent: ?mem.Shared<CancelState>;
     var requested: atomic.Atomic<bool>;
 
-    pub func init(parent: ?mem.Shared<CancelState>)
+    pub init(parent: ?mem.Shared<CancelState>)
         : parent(move(parent)), requested(atomic.Atomic<bool>(false)) {}
 
-    pub func request() void {
+    pub method request() void {
         // The shared payload is otherwise immutable. All accesses to this flag are atomic.
         var flag = unsafe { constCast<*atomic.Atomic<bool>>(raw requested) };
         flag.store(true, atomic.Order.Release);
     }
 
-    pub func isRequested() bool { requested.load(atomic.Order.Acquire) }
+    pub method isRequested() bool { requested.load(atomic.Order.Acquire) }
 }
 
 func cancellationRequested(state: *const CancelState) bool {
@@ -32,27 +32,27 @@ func cancellationRequested(state: *const CancelState) bool {
 
 pub class CancelHandle {
     var state: mem.Shared<CancelState>;
-    pub func init(state: mem.Shared<CancelState>) : state(move(state)) {}
+    pub init(state: mem.Shared<CancelState>) : state(move(state)) {}
 
-    pub func cancel() void { state.asPtr().request(); }
-    pub func isCancelled() bool { cancellationRequested(state.asPtr()) }
+    pub method cancel() void { state.asPtr().request(); }
+    pub method isCancelled() bool { cancellationRequested(state.asPtr()) }
 }
 
 pub class Context {
     var state: ?mem.Shared<CancelState>;
     var limit: ?time.Deadline;
-    func init(state: ?mem.Shared<CancelState>, limit: ?time.Deadline)
+    init(state: ?mem.Shared<CancelState>, limit: ?time.Deadline)
         : state(move(state)), limit(limit) {}
 
     pub static func background() Self { Context(null, null) }
 
-    pub func child() Self { Context(state, limit) }
+    pub method child() Self { Context(state, limit) }
 
-    pub func withCancel() !(Self, CancelHandle) {
+    pub method withCancel() !(Self, CancelHandle) {
         makeChild(limit)
     }
 
-    pub func withDeadline(deadline: time.Deadline) !(Self, CancelHandle) {
+    pub method withDeadline(deadline: time.Deadline) !(Self, CancelHandle) {
         var effective = switch limit {
             null => deadline,
             some(inherited) => if inherited.instant().compare(deadline.instant()) == cmp.Ordering.Less {
@@ -64,13 +64,13 @@ pub class Context {
         makeChild(some(effective))
     }
 
-    pub func withTimeout(duration: time.Duration) !(Self, CancelHandle) {
+    pub method withTimeout(duration: time.Duration) !(Self, CancelHandle) {
         withDeadline(time.Deadline.after(duration)!)
     }
 
-    pub func deadline() ?time.Deadline { limit }
+    pub method deadline() ?time.Deadline { limit }
 
-    pub func checkCancelled() !void {
+    pub method checkCancelled() !void {
         switch state {
             some(owner) => {
                 if cancellationRequested(owner.asPtr()) { return ContextError.Cancelled; }
@@ -83,7 +83,7 @@ pub class Context {
         }
     }
 
-    func makeChild(deadline: ?time.Deadline) !(Self, CancelHandle) {
+    method makeChild(deadline: ?time.Deadline) !(Self, CancelHandle) {
         var owned = mem.Shared<CancelState>.new(CancelState(state))!;
         (Context(some(owned), deadline), CancelHandle(move(owned)))
     }

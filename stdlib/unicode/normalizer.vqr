@@ -4,10 +4,10 @@ import (coll, convert, text, core)
 pub class Normalizer {
     var form: NormalForm;
     var pending: coll.Vec<u32>;
-    pub func init(form: NormalForm) : form(form), pending(coll.Vec<u32>()) {}
-    pub func# reset() void { pending.clear(); }
+    pub init(form: NormalForm) : form(form), pending(coll.Vec<u32>()) {}
+    pub method# reset() void { pending.clear(); }
 
-    pub func# push(ch: char) !void {
+    pub method# push(ch: char) !void {
         var cp = convert.fromChar(ch);
         var compatibility = form == NormalForm.NFKC || form == NormalForm.NFKD;
         var expanded = coll.Vec<u32>();
@@ -15,7 +15,7 @@ pub class Normalizer {
         for scalar in expanded.asSlice() { insertOrdered(raw pending, scalar)!; }
     }
 
-    pub func# finish() !string {
+    pub method# finish() !string {
         var compose = form == NormalForm.NFC || form == NormalForm.NFKC;
         var scalars = if compose { composeSegment(pending.asConstSlice())! } else { pending.clone()! };
         var output = coll.Vec<u8>();
@@ -23,7 +23,7 @@ pub class Normalizer {
         text.fromBytes(output.asConstSlice())
     }
 
-    pub func# flushTo(dst: []u8) !usize {
+    pub method# flushTo(dst: []u8) !usize {
         var value = finish()!;
         var bytes = value.asBytes();
         if dst.len() < bytes.len() { return UnicodeError.OutputTooSmall; }
@@ -151,13 +151,13 @@ pub class StreamingNormalizer {
     var position: usize;
     var finished: bool;
     var failure: ?ErrorId;
-    pub func init(form: NormalForm, maxSegmentScalars: usize)
+    pub init(form: NormalForm, maxSegmentScalars: usize)
         : form(form), maximum(maxSegmentScalars), segment(coll.Vec<u32>()), ready(coll.Vec<u8>()),
           position(0), finished(false), failure(null) {}
 
-    pub func available() usize { ready.len() - position }
+    pub method available() usize { ready.len() - position }
 
-    pub func# readOutput(dst: []u8) usize {
+    pub method# readOutput(dst: []u8) usize {
         var count = if dst.len() < available() { dst.len() } else { available() };
         var source = ready.asConstSlice();
         for i in usize(0)..count { dst[i] = source[position + i]; }
@@ -169,7 +169,7 @@ pub class StreamingNormalizer {
         count
     }
 
-    pub func# push(ch: char) !void {
+    pub method# push(ch: char) !void {
         if failure != null { return failure.unwrap(); }
         if finished { return UnicodeError.Finished; }
         if available() != 0 { return UnicodeError.OutputPending; }
@@ -185,7 +185,7 @@ pub class StreamingNormalizer {
         }
     }
 
-    pub func# finish() !void {
+    pub method# finish() !void {
         if failure != null { return failure.unwrap(); }
         if finished { return; }
         if available() != 0 { return UnicodeError.OutputPending; }
@@ -197,9 +197,9 @@ pub class StreamingNormalizer {
         finished = true;
     }
 
-    func composes() bool { form == NormalForm.NFC || form == NormalForm.NFKC }
+    method composes() bool { form == NormalForm.NFC || form == NormalForm.NFKC }
 
-    func# append(cp: u32) !void {
+    method# append(cp: u32) !void {
         if combiningClass(__vqr_char(cp)) == 0 && !segment.isEmpty() {
             if flushSegment(some(cp))! { return; }
         }
@@ -209,7 +209,7 @@ pub class StreamingNormalizer {
 
     // A zero-class scalar can still combine with the previous starter.
     // The composed segment must consist of just that starter for this to happen.
-    func# flushSegment(next: ?u32) !bool {
+    method# flushSegment(next: ?u32) !bool {
         if segment.isEmpty() { return false; }
         if composes() {
             var normalized = composeSegment(segment.asConstSlice())!;

@@ -5,11 +5,11 @@ pub class LimitedReader {
     #implements: Reader
     var source: *Reader;
     var limit: u64;
-    pub func init(reader: *Reader, limit: u64) : source(reader), limit(limit) {}
+    pub init(reader: *Reader, limit: u64) : source(reader), limit(limit) {}
 
-    pub func remaining() u64 { limit }
+    pub method remaining() u64 { limit }
 
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if limit == 0 || dst.len() == 0 { return 0; }
         var capacity = usableBytes(limit, dst.len());
         var count = source.read(dst[0..capacity])!;
@@ -25,10 +25,10 @@ pub class CountingReader {
     #implements: Reader
     var source: *Reader;
     var processed: u64;
-    pub func init(reader: *Reader) : source(reader), processed(0) {}
-    pub func count() u64 { processed }
+    pub init(reader: *Reader) : source(reader), processed(0) {}
+    pub method count() u64 { processed }
 
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         var count = source.read(dst)!;
         if count > dst.len() || u64(count) > ~u64(0) - processed { return IoError.InvalidCount; }
@@ -41,10 +41,10 @@ pub class CountingWriter {
     #implements: Writer
     var target: *Writer;
     var processed: u64;
-    pub func init(writer: *Writer) : target(writer), processed(0) {}
-    pub func count() u64 { processed }
+    pub init(writer: *Writer) : target(writer), processed(0) {}
+    pub method count() u64 { processed }
 
-    pub func# write(src: []const u8) !usize {
+    pub method# write(src: []const u8) !usize {
         if src.len() == 0 { return 0; }
         var count = target.write(src)!;
         if count > src.len() || u64(count) > ~u64(0) - processed { return IoError.InvalidCount; }
@@ -53,16 +53,16 @@ pub class CountingWriter {
         count
     }
 
-    pub func# flush() !void { target.flush() }
+    pub method# flush() !void { target.flush() }
 }
 
 pub class MultiReader {
     #implements: Reader
     var sources: []const *Reader;
     var index: usize;
-    pub func init(sources: []const *Reader) : sources(sources), index(0) {}
+    pub init(sources: []const *Reader) : sources(sources), index(0) {}
 
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         while index < sources.len() {
             var count = sources[index].read(dst)!;
@@ -81,11 +81,11 @@ pub class MultiWriter {
     var pending: coll.Vec<u8>;
     var targetIndex: usize;
     var processed: usize;
-    pub func init(targets: []const *Writer)
+    pub init(targets: []const *Writer)
         : targets(targets), pending(coll.Vec<u8>()), targetIndex(0), processed(0) {}
 
     // After an error, retry with the same unacknowledged prefix.
-    pub func# write(data: []const u8) !usize {
+    pub method# write(data: []const u8) !usize {
         if data.len() == 0 || targets.len() == 0 { return data.len(); }
         if pending.isEmpty() {
             pending.reserve(data.len())!;
@@ -107,7 +107,7 @@ pub class MultiWriter {
         count
     }
 
-    pub func# flush() !void {
+    pub method# flush() !void {
         if !pending.isEmpty() { return IoError.WouldBlock; }
         for target in targets { target.flush()!; }
     }
@@ -122,9 +122,9 @@ pub class TeeReader {
     var filled: usize;
     var written: usize;
     var delivered: usize;
-    pub func init(reader: *Reader, writer: *Writer)
+    pub init(reader: *Reader, writer: *Writer)
         : source(reader), mirror(writer), pending(mem.zeroedBytes<4096>()), filled(0), written(0), delivered(0) {}
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         var buffer = pending[:];
         if delivered == filled {

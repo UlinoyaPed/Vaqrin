@@ -7,19 +7,23 @@ pub class BorrowRef<T> {
     #copy: disabled
     var pointer: *const T;
     var counter: *isize;
-    pub unsafe func init(pointer: *const T, counter: *isize) : pointer(pointer), counter(counter) {}
+    init(pointer: *const T, counter: *isize) : pointer(pointer), counter(counter) {}
 
-    pub func get() *const T { pointer }
+    pub unsafe static func fromRaw(pointer: *const T, counter: *isize) Self {
+        Self(pointer, counter)
+    }
 
-    pub func map<U, F: func#(value: *const T) *const U + Movable + Copyable>(project: F) BorrowRef<U> {
+    pub method get() *const T { pointer }
+
+    pub method map<U, F: func#(value: *const T) *const U + Movable + Copyable>(project: F) BorrowRef<U> {
         var target = project#(pointer);
         unsafe {
             (*counter)++;
-            BorrowRef<U>(target, counter)
+            BorrowRef<U>.fromRaw(target, counter)
         }
     }
 
-    pub func deinit() void { unsafe { *counter -= 1; } }
+    pub deinit() { unsafe { *counter -= 1; } }
 }
 
 pub class BorrowMut<T> {
@@ -27,20 +31,24 @@ pub class BorrowMut<T> {
     var pointer: *T;
     var counter: *isize;
     var ownsBorrow: bool;
-    pub unsafe func init(pointer: *T, counter: *isize)
+    init(pointer: *T, counter: *isize)
         : pointer(pointer), counter(counter), ownsBorrow(true) {}
 
-    pub func# get() *T { pointer }
+    pub unsafe static func fromRaw(pointer: *T, counter: *isize) Self {
+        Self(pointer, counter)
+    }
+
+    pub method# get() *T { pointer }
 
     pub static func map<U, F: func#(value: *T) *U + Movable + Copyable>(
             value: move Self, project: F) BorrowMut<U> {
         var target = project#(value.pointer);
         var state = value.counter;
         value.ownsBorrow = false;
-        unsafe { BorrowMut<U>(target, state) }
+        unsafe { BorrowMut<U>.fromRaw(target, state) }
     }
 
-    pub func deinit() void {
+    pub deinit() {
         if ownsBorrow {
             unsafe { *counter = 0; }
         }
@@ -52,45 +60,45 @@ pub class RefCell<T: Movable> {
     var value: ?T;
     var count: isize;
     comptime if meta.isCopyable<T>() {
-        func init(initial: T) : value(some(move(initial))), count(0) {}
+        init(initial: T) : value(some(move(initial))), count(0) {}
         pub static func new(value: T) Self { RefCell<T>(move(value)) }
-        pub func# replace(replacement: T) !T {
+        pub method# replace(replacement: T) !T {
             if count != 0 { return CellError.Borrowed; }
             opt.Storage<T>.replace(mut value, move(replacement)).unwrap()
         }
     } else {
-        func init(initial: move T) : value(some(move(initial))), count(0) {}
+        init(initial: move T) : value(some(move(initial))), count(0) {}
         pub static func new(value: move T) Self { RefCell<T>(move(value)) }
-        pub func# replace(replacement: move T) !T {
+        pub method# replace(replacement: move T) !T {
             if count != 0 { return CellError.Borrowed; }
             opt.Storage<T>.replace(mut value, move(replacement)).unwrap()
         }
     }
 
-    pub func# tryBorrow() ?BorrowRef<T> {
+    pub method# tryBorrow() ?BorrowRef<T> {
         if count < 0 { return null; }
         count++;
         unsafe {
-            some(BorrowRef<T>(opt.asPtr<T>(raw value).unwrap(), raw count))
+            some(BorrowRef<T>.fromRaw(opt.asPtr<T>(raw value).unwrap(), raw count))
         }
     }
 
-    pub func# borrow() !BorrowRef<T> {
+    pub method# borrow() !BorrowRef<T> {
         switch tryBorrow() {
             null => CellError.Borrowed,
             some(held) => move(held),
         }
     }
 
-    pub func# tryBorrowMut() ?BorrowMut<T> {
+    pub method# tryBorrowMut() ?BorrowMut<T> {
         if count != 0 { return null; }
         count = -1;
         unsafe {
-            some(BorrowMut<T>(opt.asMutPtr<T>(raw value).unwrap(), raw count))
+            some(BorrowMut<T>.fromRaw(opt.asMutPtr<T>(raw value).unwrap(), raw count))
         }
     }
 
-    pub func# borrowMut() !BorrowMut<T> {
+    pub method# borrowMut() !BorrowMut<T> {
         switch tryBorrowMut() {
             null => CellError.Borrowed,
             some(held) => move(held),

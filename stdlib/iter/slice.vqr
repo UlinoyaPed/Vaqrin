@@ -4,30 +4,30 @@ pub class SizeHint {
     pub var lower: usize;
     pub var upper: ?usize;
 
-    pub func init(lower: usize, upper: ?usize) : lower(lower), upper(upper) {}
+    pub init(lower: usize, upper: ?usize) : lower(lower), upper(upper) {}
 }
 
 pub class SliceIter<T: Copyable + Movable> {
     var values: []const T;
     var front: usize;
     var back: usize;
-    pub func init(values: []const T) : values(values), front(0), back(values.len()) {}
+    pub init(values: []const T) : values(values), front(0), back(values.len()) {}
 
-    pub func# next() ?T {
+    pub method# next() ?T {
         if front == back { return null; }
         var value = values[front];
         front++;
         some(move(value))
     }
 
-    pub func# nextBack() ?T {
+    pub method# nextBack() ?T {
         if front == back { return null; }
         back--;
         some(values[back])
     }
 
-    pub func remaining() usize { back - front }
-    pub func sizeHint() SizeHint {
+    pub method remaining() usize { back - front }
+    pub method sizeHint() SizeHint {
         var n = remaining();
         SizeHint(n, some(n))
     }
@@ -39,22 +39,22 @@ pub class SliceIterRef<T> {
     var values: []const T;
     var front: usize;
     var back: usize;
-    pub func init(values: []const T) : values(values), front(0), back(values.len()) {}
+    pub init(values: []const T) : values(values), front(0), back(values.len()) {}
 
-    pub func# next() ?*const T {
+    pub method# next() ?*const T {
         if front == back { return null; }
         var value = raw values[front];
         front++;
         some(move(value))
     }
 
-    pub func# nextBack() ?*const T {
+    pub method# nextBack() ?*const T {
         if front == back { return null; }
         back--;
         some(raw values[back])
     }
 
-    pub func remaining() usize { back - front }
+    pub method remaining() usize { back - front }
 }
 
 pub func iterRef<T>(values: []const T) SliceIterRef<T> { SliceIterRef<T>(values) }
@@ -63,22 +63,22 @@ pub class SliceIterMut<T> {
     var values: []T;
     var front: usize;
     var back: usize;
-    pub func init(values: []T) : values(values), front(0), back(values.len()) {}
+    pub init(values: []T) : values(values), front(0), back(values.len()) {}
 
-    pub func# next() ?*T {
+    pub method# next() ?*T {
         if front == back { return null; }
         var value = raw values[front];
         front++;
         some(move(value))
     }
 
-    pub func# nextBack() ?*T {
+    pub method# nextBack() ?*T {
         if front == back { return null; }
         back--;
         some(raw values[back])
     }
 
-    pub func remaining() usize { back - front }
+    pub method remaining() usize { back - front }
 }
 
 pub func iterMut<T>(values: []T) SliceIterMut<T> { SliceIterMut<T>(values) }

@@ -7,7 +7,7 @@ pub class Interest {
     pub var readable: bool;
     pub var writable: bool;
 
-    pub func init(readable, writable: bool) : readable(readable), writable(writable) {}
+    pub init(readable, writable: bool) : readable(readable), writable(writable) {}
     pub static func read() Interest { Interest(true, false) }
     pub static func write() Interest { Interest(false, true) }
     pub static func both() Interest { Interest(true, true) }
@@ -16,7 +16,7 @@ pub class Interest {
 pub class WatchId {
     pub var value: u64;
 
-    pub func init(value: u64) : value(value) {}
+    pub init(value: u64) : value(value) {}
 }
 
 pub class Event {
@@ -26,7 +26,7 @@ pub class Event {
     pub var hangup: bool;
     pub var failed: bool;
 
-    pub func init(watch: WatchId, readable, writable, hangup, failed: bool)
+    pub init(watch: WatchId, readable, writable, hangup, failed: bool)
         : watch(watch), readable(readable), writable(writable), hangup(hangup), failed(failed) {}
 }
 
@@ -34,7 +34,7 @@ class Watch {
     pub var identity: u64;
     pub var descriptor: i32;
 
-    pub func init(identity: u64, descriptor: i32) : identity(identity), descriptor(descriptor) {}
+    pub init(identity: u64, descriptor: i32) : identity(identity), descriptor(descriptor) {}
 }
 
 extern "C" func __vqr_io_reactor_open(reason: *i32) i32;
@@ -60,8 +60,8 @@ pub class Reactor {
     var epoll: i32;
     var watches: coll.Vec<Watch>;
     var generation: u64;
-    func init(fd: i32) : epoll(fd), watches(coll.Vec<Watch>()), generation(0) {}
-    func deinit() void { close(); }
+    init(fd: i32) : epoll(fd), watches(coll.Vec<Watch>()), generation(0) {}
+    deinit() { close(); }
     pub static func open() !Self {
         var reason: i32 = 0;
         var fd = unsafe { __vqr_io_reactor_open(raw reason) };
@@ -69,11 +69,11 @@ pub class Reactor {
         Reactor(fd)
     }
     // Wait for readability, then use wait() to recover the ready watch.
-    pub func systemDescriptor() !i32 {
+    pub method systemDescriptor() !i32 {
         if epoll < 0 { return io.IoError.Closed; }
         epoll
     }
-    pub func# register(descriptor: i32, interest: Interest) !WatchId {
+    pub method# register(descriptor: i32, interest: Interest) !WatchId {
         if epoll < 0 { return io.IoError.Closed; }
         if generation == ~u64(0) { return ReactorError.WatchLimit; }
         var mask = encode(interest)!;
@@ -90,7 +90,7 @@ pub class Reactor {
         };
         WatchId(generation)
     }
-    pub func# update(watch: WatchId, interest: Interest) !void {
+    pub method# update(watch: WatchId, interest: Interest) !void {
         if epoll < 0 { return io.IoError.Closed; }
         var index = locate(watch) ?? { return ReactorError.UnknownWatch; };
         var mask = encode(interest)!;
@@ -98,7 +98,7 @@ pub class Reactor {
         var reason = unsafe { __vqr_io_reactor_update(epoll, descriptor, watch.value, mask) };
         if reason != 0 { return io.systemError(reason); }
     }
-    pub func# remove(watch: WatchId) !void {
+    pub method# remove(watch: WatchId) !void {
         if epoll < 0 { return io.IoError.Closed; }
         var index = locate(watch) ?? { return ReactorError.UnknownWatch; };
         var descriptor = watches[index].descriptor;
@@ -107,7 +107,7 @@ pub class Reactor {
         watches.swapRemove(index);
         unsafe { __vqr_io_reactor_close(descriptor); }
     }
-    pub func# wait(timeout: ?time.Duration) core.ResultOptional<Event> {
+    pub method# wait(timeout: ?time.Duration) core.ResultOptional<Event> {
         if epoll < 0 { return io.IoError.Closed; }
         var deadline: ?time.Deadline = null;
         if timeout != null {
@@ -133,7 +133,7 @@ pub class Reactor {
             if deadline != null && deadline.unwrap().expired()! { return null; }
         }
     }
-    pub func# close() void {
+    pub method# close() void {
         if epoll < 0 { return; }
         unsafe { __vqr_io_reactor_close(epoll); }
         epoll = -1;
@@ -142,7 +142,7 @@ pub class Reactor {
         }
         watches.clear();
     }
-    func locate(watch: WatchId) ?usize {
+    method locate(watch: WatchId) ?usize {
         for index in usize(0)..watches.len() {
             if watches[index].identity == watch.value { return some(index); }
         }

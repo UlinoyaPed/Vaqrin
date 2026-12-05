@@ -8,12 +8,12 @@ var choiceRotation: usize = 0;
 
 class ChoiceLock {
     #copy: disabled
-    pub func init() {
+    pub init() {
         while __vqr_atomic_swap(raw choiceLock, 1u32, atomic.Order.Acquire) != 0 {
             __vqr_sync_wait(raw choiceLock, 1u32);
         }
     }
-    pub func deinit() void {
+    pub deinit() {
         __vqr_atomic_store(raw choiceLock, 0u32, atomic.Order.Release);
         __vqr_sync_wake(raw choiceLock, 1u32);
     }
@@ -23,30 +23,30 @@ class Choice {
     #copy: disabled
     pub var index: usize;
     pub var failure: ?ErrorId;
-    pub func init() : index(~usize(0)), failure(null) {
+    pub init() : index(~usize(0)), failure(null) {
         var old = __vqr_atomic_add(raw activeChoices, 1u32, atomic.Order.Relaxed);
         if old == ~u32(0) { panic("too many active selections"); }
     }
-    pub func deinit() void {
+    pub deinit() {
         var old = __vqr_atomic_sub(raw activeChoices, 1u32, atomic.Order.Relaxed);
     }
     // Caller holds ChoiceLock while accessing these fields.
-    pub func pending() bool { index == ~usize(0) && failure == null }
-    pub func# observeCancellation() void {
+    pub method pending() bool { index == ~usize(0) && failure == null }
+    pub method# observeCancellation() void {
         if !__vqr_task_channel_cancelled() { return; }
         var guard = ChoiceLock();
         if pending() { failure = some(ChannelError.Cancelled); }
     }
-    pub func decided() bool {
+    pub method decided() bool {
         var guard = ChoiceLock();
         !pending()
     }
-    pub func decision() !usize {
+    pub method decision() !usize {
         var guard = ChoiceLock();
         if failure != null { return failure.unwrap(); }
         index
     }
-    pub func# choose(candidate: usize) void {
+    pub method# choose(candidate: usize) void {
         var guard = ChoiceLock();
         if pending() { index = candidate; }
     }
@@ -110,7 +110,7 @@ class SelectNode<T: Movable + Sendable> {
     pub var source: ?*T;
     pub var value: ?T;
     pub var next: ?*SelectNode<T>;
-    pub func init(choice: *Choice, index: usize, source: ?*T)
+    pub init(choice: *Choice, index: usize, source: ?*T)
         : choice(choice), index(index), source(source), value(null), next(null) {}
 }
 
@@ -122,10 +122,10 @@ class Ticket<T: Movable + Sendable> {
     var state: mem.Shared<State<T>>;
     var node: SelectNode<T>;
     var linked: bool;
-    pub func init(state: mem.Shared<State<T>>, choice: *Choice, index: usize, source: ?*T)
+    pub init(state: mem.Shared<State<T>>, choice: *Choice, index: usize, source: ?*T)
         : state(move(state)), node(SelectNode<T>(choice, index, source)), linked(false) {}
 
-    pub func# link() void {
+    pub method# link() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
@@ -136,7 +136,7 @@ class Ticket<T: Movable + Sendable> {
         channel.notifyAll();
     }
 
-    pub func# unlink() void {
+    pub method# unlink() void {
         if !linked { return; }
         var channel = state.asPtr();
         var guard = channel.lock();
@@ -153,10 +153,10 @@ class Ticket<T: Movable + Sendable> {
         linked = false;
     }
 
-    pub func deinit() void { unlink(); }
-    pub func# take() ?T { opt.take<T>(mut node.value) }
+    pub deinit() { unlink(); }
+    pub method# take() ?T { opt.take<T>(mut node.value) }
 
-    pub func# probe() void {
+    pub method# probe() void {
         var channel = state.asPtr();
         var guard = channel.lock();
         var box = guard.get();
@@ -165,7 +165,7 @@ class Ticket<T: Movable + Sendable> {
         var changed = if node.source != null { probeSend(box) } else { probeReceive(box) };
         if changed { channel.notifyAll(); }
     }
-    func# probeSend(box: *Mailbox<T>) bool {
+    method# probeSend(box: *Mailbox<T>) bool {
         if box.closed {
             node.choice.failure = some(ChannelError.Closed);
             return true;
@@ -193,7 +193,7 @@ class Ticket<T: Movable + Sendable> {
         true
     }
 
-    func# probeReceive(box: *Mailbox<T>) bool {
+    method# probeReceive(box: *Mailbox<T>) bool {
         switch box.receiveQueue() {
             TryRecv.Value(item) => { node.value = some(move(item)); },
             TryRecv.Closed => {},

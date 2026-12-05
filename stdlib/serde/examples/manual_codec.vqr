@@ -4,13 +4,13 @@ class User {
     pub var name: string;
     pub var age: i32;
 
-    pub func init(name: string, age: i32) : name(move(name)), age(age) {}
+    pub init(name: string, age: i32) : name(move(name)), age(age) {}
 }
 
 class UserCodec {
     #implements: serde.Codec<User>
 
-    pub func# encode(value: *const User, serializer: *serde.Serializer) !void {
+    pub method# encode(value: *const User, serializer: *serde.Serializer) !void {
         serializer.beginMap(some(2))!;
         serializer.writeKey("name")!;
         serializer.writeString(value.name)!;
@@ -19,7 +19,7 @@ class UserCodec {
         serializer.endMap()
     }
 
-    pub func# decode(deserializer: *serde.Deserializer) !User {
+    pub method# decode(deserializer: *serde.Deserializer) !User {
         var count = deserializer.beginMap()!;
         var name = "";
         var age: i32 = 0;

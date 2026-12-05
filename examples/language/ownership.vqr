@@ -3,8 +3,8 @@ import (io)
 class Counter {
     #copy: disabled
     pub var value: i32;
-    pub func init(initial: i32) : value(initial) {}
-    func deinit() void { io.println("Counter released") catch {}; }
+    pub init(initial: i32) : value(initial) {}
+    deinit() { io.println("Counter released") catch {}; }
 }
 
 func increment(value: mut i32) void { value++; }

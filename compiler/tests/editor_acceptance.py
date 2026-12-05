@@ -67,7 +67,7 @@ class EditorAcceptance(CompilerCase):
         source = self.source("own.vqr", r'''
             class Counter {
                 pub var value: i32;
-                pub func init(start: i32) : value(start) {}
+                pub init(start: i32) : value(start) {}
             }
             func main() !void {
                 var owner = new Counter(41)!;
@@ -330,11 +330,11 @@ n
             self.assertTrue(diagnostics["diagnostics"][0]["code"].startswith("E1"))
             source = """import (parse as reader)
 interface Greeter {
-    func greet() i32;
+    method greet() i32;
 }
 class GreeterImpl {
     #implements: Greeter
-    pub func greet() i32 { 42 }
+    pub method greet() i32 { 42 }
 }
 func sample(value: i32) !i32 {
     var number = 3;
@@ -376,7 +376,7 @@ func sample(value: i32) !i32 {
             go("implementation", 5, "Greeter", 4)
             go("implementation", 2, "greet", 6)
             hover = request("hover", position=position(11, "greet"))
-            self.assertIn("func greet() i32", hover["contents"]["value"])
+            self.assertIn("method greet() i32", hover["contents"]["value"])
             hover = request("hover", position=position(13, "parsed"))
             self.assertIn("parsed: i32", hover["contents"]["value"])
             imported = request("definition", position=position(12, "parseInt"))
@@ -538,8 +538,8 @@ type MaybeValue<T> = ?T;
             helper.write_text("""package helper
 pub class Boxed<T: Copyable> {
     pub var size: T;
-    pub func init(input: T) : size(input) {}
-    pub func measure() T { size }
+    pub init(input: T) : size(input) {}
+    pub method measure() T { size }
 }
 pub class Other { pub var size: i32; }
 """, encoding="utf-8")

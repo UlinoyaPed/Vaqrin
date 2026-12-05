@@ -5,7 +5,7 @@ class Frame {
     pub var major: u8;
     pub var remaining: ?usize;
     pub var key: bool;
-    pub func init(major: u8, remaining: ?usize) : major(major), remaining(remaining), key(major == 5) {}
+    pub init(major: u8, remaining: ?usize) : major(major), remaining(remaining), key(major == 5) {}
 }
 
 pub class Encoder {
@@ -15,27 +15,27 @@ pub class Encoder {
     var root: bool;
     var limits: serde.DecodeLimits;
     var items: usize;
-    pub func init()
+    pub init()
         : frames(coll.Vec<Frame>()), output(coll.Vec<u8>()), root(false), limits(serde.DecodeLimits()), items(0) {}
-    pub func init(limits: serde.DecodeLimits)
+    pub init(limits: serde.DecodeLimits)
         : frames(coll.Vec<Frame>()), output(coll.Vec<u8>()), root(false), limits(limits), items(0) {}
-    pub func# serializer() *serde.Serializer { self }
+    pub method# serializer() *serde.Serializer { self }
 
-    pub func# writeNull() !void { value()!; byte(246) }
-    pub func# writeBool(content: bool) !void { value()!; byte(if content { 245 } else { 244 }) }
-    pub func# writeU64(content: u64) !void { value()!; argument(0, content) }
-    pub func# writeI64(content: i64) !void {
+    pub method# writeNull() !void { value()!; byte(246) }
+    pub method# writeBool(content: bool) !void { value()!; byte(if content { 245 } else { 244 }) }
+    pub method# writeU64(content: u64) !void { value()!; argument(0, content) }
+    pub method# writeI64(content: i64) !void {
         value()!;
         if content < 0 { return argument(1, u64(-(content + 1))!); }
         argument(0, u64(content)!)
     }
-    pub func# writeF64(content: f64) !void {
+    pub method# writeF64(content: f64) !void {
         value()!;
         byte(251)!;
         var encoded = binary.u64ToBytes(bitCast<u64>(content), binary.Endian.Big);
         bytes(encoded[:])
     }
-    pub func# writeNumber(content: str) !void {
+    pub method# writeNumber(content: str) !void {
         var floating = false;
         for ch in content.asBytes() {
             if ch == 46 || ch == 69 || ch == 101 { floating = true; break; }
@@ -52,13 +52,13 @@ pub class Encoder {
         var unsigned = parse.parseUint<u64>(content)!;
         writeU64(unsigned)
     }
-    pub func# writeString(content: str) !void { value()!; writeText(content) }
-    pub func# beginSeq(length: ?usize) !void { begin(4, length) }
-    pub func# endSeq() !void { end(4) }
-    pub func# beginMap(length: ?usize) !void { begin(5, length) }
-    pub func# endMap() !void { end(5) }
+    pub method# writeString(content: str) !void { value()!; writeText(content) }
+    pub method# beginSeq(length: ?usize) !void { begin(4, length) }
+    pub method# endSeq() !void { end(4) }
+    pub method# beginMap(length: ?usize) !void { begin(5, length) }
+    pub method# endMap() !void { end(5) }
 
-    pub func# writeKey(content: str) !void {
+    pub method# writeKey(content: str) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
         var parent = frames.atMut(frames.len() - 1);
         if parent.major != 5 || !parent.key || (parent.remaining != null && parent.remaining.unwrap() == 0) {
@@ -68,21 +68,21 @@ pub class Encoder {
         parent.key = false;
     }
 
-    pub func# takeBytes() !coll.Vec<u8> {
+    pub method# takeBytes() !coll.Vec<u8> {
         if !root || frames.len() != 0 { return serde.SerdeError.InvalidState; }
         root = false;
         items = 0;
         core.Exchange<coll.Vec<u8>>.replace(mut output, coll.Vec<u8>())
     }
-    func# byte(value: u8) !void {
+    method# byte(value: u8) !void {
         if output.len() == limits.maxBytes { return serde.SerdeError.ByteLimit; }
         output.push(value)
     }
-    func# bytes(data: []const u8) !void {
+    method# bytes(data: []const u8) !void {
         if data.len() > limits.maxBytes - output.len() { return serde.SerdeError.ByteLimit; }
         for item in data { output.push(item)!; }
     }
-    func# argument(major: u8, value: u64) !void {
+    method# argument(major: u8, value: u64) !void {
         var prefix = usize(major) * 32;
         if value < 24 { return byte(u8(prefix + usize(u8(value)!))!); }
         if value <= 255 {
@@ -103,11 +103,11 @@ pub class Encoder {
         var encoded = binary.u64ToBytes(value, binary.Endian.Big);
         bytes(encoded[:])
     }
-    func# writeText(content: str) !void {
+    method# writeText(content: str) !void {
         argument(3, u64(content.byteLen()))!;
         bytes(content.asBytes())
     }
-    func# value() !void {
+    method# value() !void {
         if items == limits.maxElements { return serde.SerdeError.ElementLimit; }
         if frames.len() == 0 {
             if root { return serde.SerdeError.InvalidState; }
@@ -124,14 +124,14 @@ pub class Encoder {
         }
         items++;
     }
-    func# begin(major: u8, count: ?usize) !void {
+    method# begin(major: u8, count: ?usize) !void {
         if frames.len() == limits.maxDepth { return serde.SerdeError.DepthLimit; }
         value()!;
         if count != null { argument(major, u64(count.unwrap()))!; }
         else { byte(u8(usize(major) * 32 + 31)!)!; }
         frames.push(Frame(major, count))
     }
-    func# end(major: u8) !void {
+    method# end(major: u8) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
         var parent = frames.at(frames.len() - 1);
         if parent.major != major || (major == 5 && !parent.key) { return serde.SerdeError.InvalidState; }
@@ -149,14 +149,14 @@ pub class Decoder {
     var ready: bool;
     var budget: serde.DecodeBudget;
     var limits: serde.DecodeLimits;
-    pub func init()
+    pub init()
         : input(coll.Vec<u8>()), frames(coll.Vec<Frame>()), position(0), ready(false),
           budget(serde.DecodeBudget(serde.DecodeLimits())), limits(serde.DecodeLimits()) {}
-    pub func init(limits: serde.DecodeLimits)
+    pub init(limits: serde.DecodeLimits)
         : input(coll.Vec<u8>()), frames(coll.Vec<Frame>()), position(0), ready(false),
           budget(serde.DecodeBudget(limits)), limits(limits) {}
 
-    pub func# load(data: []const u8) !void {
+    pub method# load(data: []const u8) !void {
         var checked = serde.DecodeBudget(limits);
         checked.consumeBytes(data.len())!;
         input = coll.Vec<u8>.fromSlice(data)!;
@@ -165,12 +165,12 @@ pub class Decoder {
         ready = true;
         budget = move(checked);
     }
-    pub func# deserializer() *serde.Deserializer { self }
-    pub func# finish() !void {
+    pub method# deserializer() *serde.Deserializer { self }
+    pub method# finish() !void {
         if frames.len() != 0 || ready { return serde.SerdeError.InvalidState; }
         if position != input.len() { return serde.SerdeError.TrailingInput; }
     }
-    pub func# kind() !serde.DataKind {
+    pub method# kind() !serde.DataKind {
         if !ready { return serde.SerdeError.InvalidState; }
         var head = peek()!;
         switch head >> 5 {
@@ -188,23 +188,23 @@ pub class Decoder {
             _ => { return serde.SerdeError.Unsupported; },
         }
     }
-    pub func# readNull() !void {
+    pub method# readNull() !void {
         require(serde.DataKind.Null)!;
         position++;
     }
-    pub func# readBool() !bool {
+    pub method# readBool() !bool {
         require(serde.DataKind.Bool)!;
         readByte()! == 245
     }
-    pub func# readI64() !i64 {
+    pub method# readI64() !i64 {
         var number = integer()!;
         i64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
     }
-    pub func# readU64() !u64 {
+    pub method# readU64() !u64 {
         var number = integer()!;
         u64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
     }
-    pub func# readF64() !f64 {
+    pub method# readF64() !f64 {
         if kind()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
         var head = peek()!;
         if head < 64 {
@@ -215,7 +215,7 @@ pub class Decoder {
         position++;
         floatValue(head)
     }
-    pub func# readNumber() !string {
+    pub method# readNumber() !string {
         if kind()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
         if peek()! < 64 {
             var number = integer()!;
@@ -223,42 +223,42 @@ pub class Decoder {
         }
         fmt.formatShortestScientific(readF64()!)
     }
-    pub func# readString() !string {
+    pub method# readString() !string {
         require(serde.DataKind.String)!;
         readText()
     }
-    pub func# beginSeq() core.ResultOptional<usize> { begin(4, serde.DataKind.Sequence) }
-    pub func# beginMap() core.ResultOptional<usize> { begin(5, serde.DataKind.Map) }
-    pub func# endSeq() !void { end(4) }
-    pub func# endMap() !void { end(5) }
-    pub func# nextElement() !bool {
+    pub method# beginSeq() core.ResultOptional<usize> { begin(4, serde.DataKind.Sequence) }
+    pub method# beginMap() core.ResultOptional<usize> { begin(5, serde.DataKind.Map) }
+    pub method# endSeq() !void { end(4) }
+    pub method# endMap() !void { end(5) }
+    pub method# nextElement() !bool {
         if !available(4)! { return false; }
         ready = true;
         true
     }
-    pub func# nextKey() core.ResultOptional<string> {
+    pub method# nextKey() core.ResultOptional<string> {
         if !available(5)! { return null; }
         var key = readText()!;
         ready = true;
         some(move(key))
     }
-    func peek() !u8 {
+    method peek() !u8 {
         if position == input.len() { return serde.SerdeError.UnexpectedEnd; }
         input[position]
     }
-    func# readByte() !u8 {
+    method# readByte() !u8 {
         var head = peek()!;
         position++;
         head
     }
-    func# readBytes(count: usize) ![]const u8 {
+    method# readBytes(count: usize) ![]const u8 {
         if count > input.len() - position { return serde.SerdeError.UnexpectedEnd; }
         var start = position;
         position += count;
         var bytes = input.asConstSlice();
         bytes[start..position]
     }
-    func# argument(head: u8) !u64 {
+    method# argument(head: u8) !u64 {
         var argument = head & 31;
         if argument < 24 { return u64(argument); }
         switch argument {
@@ -269,12 +269,12 @@ pub class Decoder {
             _ => { return serde.SerdeError.Unsupported; },
         }
     }
-    func# require(expected: serde.DataKind) !void {
+    method# require(expected: serde.DataKind) !void {
         if kind()! != expected { return serde.SerdeError.TypeMismatch; }
         budget.consumeElement()!;
         ready = false;
     }
-    func# integer() !i128 {
+    method# integer() !i128 {
         var head = peek()!;
         if head >= 64 { return serde.SerdeError.TypeMismatch; }
         require(serde.DataKind.Number)!;
@@ -283,7 +283,7 @@ pub class Decoder {
         if head >= 32 { return -1i128 - value; }
         value
     }
-    func# floatValue(head: u8) !f64 {
+    method# floatValue(head: u8) !f64 {
         if head == 251 { return bitCast<f64>(binary.readU64(readBytes(8)!, binary.Endian.Big)!); }
         if head == 250 {
             var bits = binary.readU32(readBytes(4)!, binary.Endian.Big)!;
@@ -303,14 +303,14 @@ pub class Decoder {
         var biased = if exponent == 31 { 2047u64 } else { exponent + 1008 };
         bitCast<f64>(sign | (biased << 52) | (fraction << 42))
     }
-    func# readText() !string {
+    method# readText() !string {
         var head = readByte()!;
         if head >> 5 != 3 { return serde.SerdeError.TypeMismatch; }
         var rawLength = argument(head)!;
         var length = convert.narrow<usize>(rawLength) catch { return serde.SerdeError.ByteLimit; };
         text.fromBytes(readBytes(length)!)
     }
-    func# begin(major: u8, expected: serde.DataKind) core.ResultOptional<usize> {
+    method# begin(major: u8, expected: serde.DataKind) core.ResultOptional<usize> {
         require(expected)!;
         budget.enter()!;
         var head = readByte()!;
@@ -324,7 +324,7 @@ pub class Decoder {
         frames.push(Frame(major, count))!;
         count
     }
-    func# available(major: u8) !bool {
+    method# available(major: u8) !bool {
         if frames.len() == 0 || ready { return serde.SerdeError.InvalidState; }
         var frame = frames.atMut(frames.len() - 1);
         if frame.major != major { return serde.SerdeError.InvalidState; }
@@ -334,7 +334,7 @@ pub class Decoder {
         frame.remaining = some(count - 1);
         true
     }
-    func# end(major: u8) !void {
+    method# end(major: u8) !void {
         if frames.len() == 0 || ready { return serde.SerdeError.InvalidState; }
         var frame = frames.at(frames.len() - 1);
         if frame.major != major { return serde.SerdeError.InvalidState; }

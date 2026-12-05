@@ -10,11 +10,11 @@ extern "C" func __vqr_gzip_stream_free(handle: usize) void;
 class StreamState {
     #copy: disabled
     var handle: usize;
-    pub func init(encode: i32, format: Format, level: Level) !void : handle(0) {
+    pub init(encode: i32, format: Format, level: Level) !void : handle(0) {
         handle = unsafe { __vqr_gzip_stream_open(encode, formatCode(format), levelCode(level)) };
         if handle == 0 { return CompressError.OutOfMemory; }
     }
-    pub func# step(mode: i32, input: []const u8, output: []u8) !(usize, usize, bool) {
+    pub method# step(mode: i32, input: []const u8, output: []u8) !(usize, usize, bool) {
         if handle == 0 { return io.IoError.Closed; }
         var consumed: usize = 0;
         var produced: usize = 0;
@@ -25,17 +25,17 @@ class StreamState {
         if status < 0 { close(); return CompressError.InvalidData; }
         (consumed, produced, status == 1)
     }
-    pub func# resetDecoder() !void {
+    pub method# resetDecoder() !void {
         if unsafe { __vqr_gzip_stream_reset_decoder(handle) } == 0 {
             close();
             return CompressError.InvalidData;
         }
     }
-    pub func# close() void {
+    pub method# close() void {
         unsafe { __vqr_gzip_stream_free(handle); }
         handle = 0;
     }
-    func deinit() void { close(); }
+    deinit() { close(); }
 }
 
 pub class Compressor {
@@ -50,11 +50,11 @@ pub class Compressor {
     var last: usize;
     var finishing: bool;
     var ended: bool;
-    pub func init(writer: *io.Writer, format: Format, level: Level) !void
+    pub init(writer: *io.Writer, format: Format, level: Level) !void
         : stream(StreamState(1, format, level)!), writer(writer), format(format), level(level),
           pending(mem.zeroedBytes<8192>()),
           first(0), last(0), finishing(false), ended(false) {}
-    func# drain() !void {
+    method# drain() !void {
         var offset = usize(0);
         var result = io.writeAll(writer, pending[first..last], mut offset);
         first += offset;
@@ -62,7 +62,7 @@ pub class Compressor {
         first = 0;
         last = 0;
     }
-    pub func# write(data: []const u8) !usize {
+    pub method# write(data: []const u8) !usize {
         if finishing { return io.IoError.Closed; }
         if data.len() == 0 { return 0; }
         drain()!;
@@ -75,7 +75,7 @@ pub class Compressor {
             drain()!;
         }
     }
-    pub func# flush() !void {
+    pub method# flush() !void {
         if finishing { return finish(); }
         drain()!;
         for {
@@ -87,7 +87,7 @@ pub class Compressor {
         }
         writer.flush()
     }
-    pub func# finish() !void {
+    pub method# finish() !void {
         finishing = true;
         drain()!;
         while !ended {
@@ -100,7 +100,7 @@ pub class Compressor {
         }
         writer.flush()
     }
-    pub func# reset(writer: *io.Writer) !void {
+    pub method# reset(writer: *io.Writer) !void {
         finish()!;
         stream = StreamState(1, format, level)!;
         self.writer = writer;
@@ -114,7 +114,7 @@ pub class DecodeOptions {
     pub var maxOutputBytes: usize;
     pub var maxExpansion: ?usize;
     pub var concatenateGzip: bool;
-    pub func init(limit: usize)
+    pub init(limit: usize)
         : maxOutputBytes(limit), maxExpansion(null), concatenateGzip(false) {}
 }
 
@@ -134,9 +134,9 @@ pub class Decompressor {
     var atBoundary: bool;
     var exhausted: bool;
     var closed: bool;
-    pub func init(reader: *io.Reader, format: Format, limit: usize)
+    pub init(reader: *io.Reader, format: Format, limit: usize)
         !void : self(reader, format, DecodeOptions(limit)) {}
-    pub func init(reader: *io.Reader, format: Format, options: DecodeOptions) !void
+    pub init(reader: *io.Reader, format: Format, options: DecodeOptions) !void
         : stream(StreamState(0, format, Level.Default)!), reader(reader), input(mem.zeroedBytes<8192>()),
           first(0), last(0), available(options.maxOutputBytes), ratio(options.maxExpansion),
           memberInput(0), memberOutput(0), concatenateGzip(options.concatenateGzip),
@@ -146,7 +146,7 @@ pub class Decompressor {
         }
     }
 
-    func# refill() !bool {
+    method# refill() !bool {
         var storage: []u8 = input[:];
         var count = reader.read(storage)!;
         if count > storage.len() { close()!; return io.IoError.InvalidCount; }
@@ -155,7 +155,7 @@ pub class Decompressor {
         count != 0
     }
 
-    func# nextMember() !bool {
+    method# nextMember() !bool {
         if !concatenateGzip || (first == last && !refill()!) {
             exhausted = true;
             return false;
@@ -167,7 +167,7 @@ pub class Decompressor {
         true
     }
 
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if closed { return io.IoError.Closed; }
         if exhausted || dst.len() == 0 { return 0; }
         for {
@@ -204,12 +204,12 @@ pub class Decompressor {
     }
 
     // Available after the single-member decoder reaches its member boundary.
-    pub func bufferedTail() []const u8 from self {
+    pub method bufferedTail() []const u8 from self {
         if !atBoundary || concatenateGzip { return input[0..0]; }
         input[first..last]
     }
 
-    pub func# close() !void { stream.close(); closed = true; }
+    pub method# close() !void { stream.close(); closed = true; }
 }
 
 pub func gunzipMembers(data: []const u8, limit: usize) !coll.Vec<u8> {

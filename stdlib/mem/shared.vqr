@@ -8,12 +8,12 @@ class SharedState<T: Movable> {
     pub var weak: atomic.Atomic<usize>;
     pub var payload: MaybeUninit<T>;
     comptime if meta.isCopyable<T>() {
-        pub func init(value: T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
+        pub init(value: T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
                                  payload(MaybeUninit<T>.uninit()) {
             unsafe { payload.write(move(value)); }
         }
     } else {
-        pub func init(value: move T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
+        pub init(value: move T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
                                       payload(MaybeUninit<T>.uninit()) {
             unsafe { payload.write(move(value)); }
         }
@@ -53,7 +53,7 @@ func releaseWeak<T: Movable>(state: *SharedState<T>) void {
 pub class Shared<T: Movable> {
     #copy: enable
     var owner: ?*SharedState<T>;
-    func init(state: *SharedState<T>) : owner(some(state)) {}
+    init(state: *SharedState<T>) : owner(some(state)) {}
     // Only the public construction boundary copies a named Copyable payload.
     // Setup transfers that acquired value exactly once into shared storage.
     comptime if meta.isCopyable<T>() {
@@ -70,26 +70,26 @@ pub class Shared<T: Movable> {
 
     pub unsafe static func fromRetained(state: *SharedState<T>) Self { Shared<T>(state) }
 
-    pub func copy() Self {
+    pub copy() Self {
         var state = owner.unwrap();
         if !countReference(raw state.strong) { panic("copy requires a strong owner"); }
         Shared<T>(state)
     }
 
-    pub func clone() Self { copy() }
+    pub clone() Self { copy() }
 
-    pub func downgrade() Weak<T> {
+    pub method downgrade() Weak<T> {
         var state = owner.unwrap();
         if !countReference(raw state.weak) { panic("downgrade requires a strong owner"); }
         unsafe { Weak<T>.fromRetained(state) }
     }
 
-    pub func asPtr() *const T { owner.unwrap().payload.asConstPtr() }
-    pub func strongCount() usize { owner.unwrap().strong.load(atomic.Order.Acquire) }
-    pub func weakCount() usize { weakTotal(raw owner.unwrap().weak) - 1 }
-    pub func ptrEq(other: *const Self) bool { owner.unwrap() == other.owner.unwrap() }
+    pub method asPtr() *const T { owner.unwrap().payload.asConstPtr() }
+    pub method strongCount() usize { owner.unwrap().strong.load(atomic.Order.Acquire) }
+    pub method weakCount() usize { weakTotal(raw owner.unwrap().weak) - 1 }
+    pub method ptrEq(other: *const Self) bool { owner.unwrap() == other.owner.unwrap() }
 
-    pub func# getMut() ?*T {
+    pub method# getMut() ?*T {
         var state = owner.unwrap();
         var locked = state.weak.compareExchange(1, uniqueLock, atomic.Order.Acquire,
                                                atomic.Order.Relaxed);
@@ -109,7 +109,7 @@ pub class Shared<T: Movable> {
         move(item)
     }
 
-    pub func deinit() void {
+    pub deinit() {
         switch owner {
             some(state) => {
                 if state.strong.fetchSub(1, atomic.Order.AcqRel) == 1 {
@@ -125,29 +125,29 @@ pub class Shared<T: Movable> {
 pub class Weak<T: Movable> {
     #copy: enable
     var owner: *SharedState<T>;
-    func init(state: *SharedState<T>) : owner(state) {}
+    init(state: *SharedState<T>) : owner(state) {}
     pub unsafe static func fromRetained(state: *SharedState<T>) Self { Weak<T>(state) }
 
-    pub func copy() Self {
+    pub copy() Self {
         if !countReference(raw owner.weak) { panic("copy requires a weak owner"); }
         Weak<T>(owner)
     }
 
-    pub func clone() Self { copy() }
-    pub func strongCount() usize { owner.strong.load(atomic.Order.Acquire) }
-    pub func weakCount() usize {
+    pub clone() Self { copy() }
+    pub method strongCount() usize { owner.strong.load(atomic.Order.Acquire) }
+    pub method weakCount() usize {
         var strong = strongCount();
         var weak = weakTotal(raw owner.weak);
         if strong != 0 && weak != 0 { weak - 1 } else { weak }
     }
-    pub func ptrEq(other: *const Self) bool { owner == other.owner }
+    pub method ptrEq(other: *const Self) bool { owner == other.owner }
 
-    pub func upgrade() ?Shared<T> {
+    pub method upgrade() ?Shared<T> {
         if countReference(raw owner.strong) {
             return some(unsafe { Shared<T>.fromRetained(owner) });
         }
         null
     }
 
-    pub func deinit() void { releaseWeak<T>(owner); }
+    pub deinit() { releaseWeak<T>(owner); }
 }

@@ -359,6 +359,14 @@ reject('control.nonexhaustive-value-match','control','CONTROL','enum E { A,B }\n
 run('control.unicode-and-tuple','control','CONTROL',main('var 数量=3; a,b := (数量,4); out(a+b);'),'7\n')
 reject('control.short-binding-existing','control','CONTROL','func f() void { var x=1; x,y := (2,3); } // BAD','func f() void { var x=1; a,y := (2,3); }','binding|new|redecl|duplicate|already')
 run('control.static-and-special-members','methods','CONTROL',main('var a=Counted(2); var b=a.copy(); out(b.id+200);',COUNTED),'102\n202\n2\n2\n')
+run('methods.fallible-clone-of-noncopyable-owner','methods','CONTROL',main(
+    'var a=Item(4); var b=a.clone()!; a.value=8; out(a.value); out(b.value);',
+    'class Item { #copy: disabled; pub var value:i32; pub init(x:i32):value(x) {} '
+    'pub clone() !Self { Self(value) } }',result='!void'),'8\n4\n')
+reject('methods.clone-result-contract','methods','CONTROL',
+    'class Item { pub init() {} pub clone() i32 { 1 } } // BAD',
+    'class Item { pub init() {} pub clone() Self { Self() } }',
+    'clone must return Self')
 
 # Generator factory, optional yields, ownership of paused locals and close.
 run('generator.lazy-close-exhaustion','generator','GENERATOR D07',main('var g=gen(); out(100); out(g.next#()? orelse 0); g.close#(); g.close#(); out(g.next#()? orelse 0);','generator gen() i32 { var r=Resource(1); defer {out(9);} yield 7; out(8); }\n'+TRACED),'100\n7\n9\n1\n0\n')

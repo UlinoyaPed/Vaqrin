@@ -2,47 +2,47 @@ package serde
 import (core, coll, convert, opt, parse, text)
 
 pub class BoolCodec {
-    pub func# encode(value: *const bool, serializer: *Serializer) !void { serializer.writeBool(*value) }
-    pub func# decode(deserializer: *Deserializer) !bool { deserializer.readBool() }
+    pub method# encode(value: *const bool, serializer: *Serializer) !void { serializer.writeBool(*value) }
+    pub method# decode(deserializer: *Deserializer) !bool { deserializer.readBool() }
 }
 
 pub class SignedIntegerCodec<T> {
-    pub func# encode(value: *const T, serializer: *Serializer) !void {
+    pub method# encode(value: *const T, serializer: *Serializer) !void {
         serializer.writeI64(convert.widen<i64>(*value))
     }
-    pub func# decode(deserializer: *Deserializer) !T {
+    pub method# decode(deserializer: *Deserializer) !T {
         var value = deserializer.readI64()!;
         convert.narrow<T>(value)
     }
 }
 
 pub class UnsignedIntegerCodec<T> {
-    pub func# encode(value: *const T, serializer: *Serializer) !void {
+    pub method# encode(value: *const T, serializer: *Serializer) !void {
         serializer.writeU64(convert.widen<u64>(*value))
     }
-    pub func# decode(deserializer: *Deserializer) !T {
+    pub method# decode(deserializer: *Deserializer) !T {
         var value = deserializer.readU64()!;
         convert.narrow<T>(value)
     }
 }
 
 pub class FloatCodec<T> {
-    pub func# encode(value: *const T, serializer: *Serializer) !void {
+    pub method# encode(value: *const T, serializer: *Serializer) !void {
         serializer.writeF64(convert.widen<f64>(*value))
     }
-    pub func# decode(deserializer: *Deserializer) !T {
+    pub method# decode(deserializer: *Deserializer) !T {
         var value = deserializer.readF64()!;
         convert.narrow<T>(value)
     }
 }
 
 pub class StringCodec {
-    pub func# encode(value: *const string, serializer: *Serializer) !void { serializer.writeString(*value) }
-    pub func# decode(deserializer: *Deserializer) !string { deserializer.readString() }
+    pub method# encode(value: *const string, serializer: *Serializer) !void { serializer.writeString(*value) }
+    pub method# decode(deserializer: *Deserializer) !string { deserializer.readString() }
 }
 
 pub class CharCodec {
-    pub func# encode(value: *const char, serializer: *Serializer) !void {
+    pub method# encode(value: *const char, serializer: *Serializer) !void {
         var bytes = coll.Vec<u8>();
         var scalar = convert.fromChar(*value);
         if scalar < 0x80 {
@@ -63,7 +63,7 @@ pub class CharCodec {
         var encoded = text.fromBytes(bytes.asConstSlice())!;
         serializer.writeString(encoded)
     }
-    pub func# decode(deserializer: *Deserializer) !char {
+    pub method# decode(deserializer: *Deserializer) !char {
         var value = deserializer.readString()!;
         parse.parseChar(value)
     }
@@ -71,14 +71,14 @@ pub class CharCodec {
 
 pub class OptionalCodec<T> {
     var element: *Codec<T>;
-    pub func init(element: *Codec<T>) : element(element) {}
-    pub func# encode(value: *const ?T, serializer: *Serializer) !void {
+    pub init(element: *Codec<T>) : element(element) {}
+    pub method# encode(value: *const ?T, serializer: *Serializer) !void {
         switch *value {
             null => serializer.writeNull(),
             some(ref item) => element.encode(item.toRaw(), serializer),
         }
     }
-    pub func# decode(deserializer: *Deserializer) core.ResultOptional<T> {
+    pub method# decode(deserializer: *Deserializer) core.ResultOptional<T> {
         if deserializer.kind()! == DataKind.Null {
             deserializer.readNull()!;
             return null;
@@ -89,15 +89,15 @@ pub class OptionalCodec<T> {
 
 pub class SequenceCodec<T> {
     var element: *Codec<T>;
-    pub func init(element: *Codec<T>) : element(element) {}
-    pub func# encode(value: *const coll.Vec<T>, serializer: *Serializer) !void {
+    pub init(element: *Codec<T>) : element(element) {}
+    pub method# encode(value: *const coll.Vec<T>, serializer: *Serializer) !void {
         serializer.beginSeq(some(value.len()))!;
         for index in usize(0)..value.len() {
             element.encode(value.getPtr(index).unwrap(), serializer)!;
         }
         serializer.endSeq()
     }
-    pub func# decode(deserializer: *Deserializer) !coll.Vec<T> {
+    pub method# decode(deserializer: *Deserializer) !coll.Vec<T> {
         var length = deserializer.beginSeq()!;
         var output = coll.Vec<T>();
         switch length { some(count) => output.reserve(count)!, null => {}, }
@@ -112,8 +112,8 @@ pub class SequenceCodec<T> {
 
 pub class StringMapCodec<T> {
     var element: *Codec<T>;
-    pub func init(element: *Codec<T>) : element(element) {}
-    pub func# encode(value: *const coll.Vec<(string, T)>, serializer: *Serializer) !void {
+    pub init(element: *Codec<T>) : element(element) {}
+    pub method# encode(value: *const coll.Vec<(string, T)>, serializer: *Serializer) !void {
         serializer.beginMap(some(value.len()))!;
         for index in usize(0)..value.len() {
             var entry = value.getPtr(index).unwrap();
@@ -122,7 +122,7 @@ pub class StringMapCodec<T> {
         }
         serializer.endMap()
     }
-    pub func# decode(deserializer: *Deserializer) !coll.Vec<(string, T)> {
+    pub method# decode(deserializer: *Deserializer) !coll.Vec<(string, T)> {
         var length = deserializer.beginMap()!;
         var output = coll.Vec<(string, T)>();
         switch length { some(count) => output.reserve(count)!, null => {}, }

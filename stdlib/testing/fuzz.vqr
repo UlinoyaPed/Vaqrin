@@ -7,16 +7,16 @@ pub class F {
     var initialSeed: u64;
     var limit: usize;
 
-    pub func init(seed: u64, maxInputBytes: usize)
+    pub init(seed: u64, maxInputBytes: usize)
         : corpus(coll.Vec<coll.Vec<u8>>()), initialSeed(seed), limit(maxInputBytes) {}
 
-    pub func seed() u64 { initialSeed }
-    pub func# addBytes(value: []const u8) !void {
+    pub method seed() u64 { initialSeed }
+    pub method# addBytes(value: []const u8) !void {
         if value.len() > limit { return TestError.FuzzInputLimit; }
         corpus.push(coll.Vec<u8>.fromSlice(value)!)
     }
 
-    pub func# addInt(value: i64) !void {
+    pub method# addInt(value: i64) !void {
         var encoded = [8]u8{0, 0, 0, 0, 0, 0, 0, 0};
         binary.writeU64(encoded[:], convert.bitCast<u64>(value), binary.Endian.Little)!;
         addBytes(encoded[:])
@@ -24,7 +24,7 @@ pub class F {
 
     // Corpus entries are checked in insertion order. Each subsequent
     // mutation has a deterministic ordinal for the seed and corpus.
-    pub func findFailure<P>(trials: usize, predicate: mut P)
+    pub method findFailure<P>(trials: usize, predicate: mut P)
                                  core.ResultOptional<Counterexample<coll.Vec<u8>>> {
         var rng = random.Pcg64.seed(initialSeed);
         var input = coll.Vec<u8>();
@@ -46,12 +46,12 @@ pub class F {
         null
     }
 
-    pub func fuzz<P>(trials: usize, predicate: mut P) !void {
+    pub method fuzz<P>(trials: usize, predicate: mut P) !void {
         var failure = findFailure(trials, mut predicate)!;
         if failure != null { return TestError.FuzzFailed; }
     }
 
-    func mutate(input: *coll.Vec<u8>, rng: *random.Pcg64) !void {
+    method mutate(input: *coll.Vec<u8>, rng: *random.Pcg64) !void {
         if limit == 0 { return; }
         var count = input.len();
         var kind = rng.nextU32() % 3;

@@ -12,16 +12,16 @@ pub class Dimension {
     pub var temperature: i8;
     pub var amount: i8;
     pub var luminosity: i8;
-    pub func equals(other: Self) bool {
+    pub method equals(other: Self) bool {
         length == other.length && mass == other.mass && time == other.time &&
         current == other.current && temperature == other.temperature &&
         amount == other.amount && luminosity == other.luminosity
     }
 
-    pub func mul(other: Self) !Self { combine(other, 1) }
-    pub func div(other: Self) !Self { combine(other, -1) }
+    pub method mul(other: Self) !Self { combine(other, 1) }
+    pub method div(other: Self) !Self { combine(other, -1) }
 
-    func combine(other: Self, direction: i32) !Self {
+    method combine(other: Self, direction: i32) !Self {
         Dimension{
             length: checkedExponent(i32(length) + direction * i32(other.length))!,
             mass: checkedExponent(i32(mass) + direction * i32(other.mass))!,
@@ -33,7 +33,7 @@ pub class Dimension {
         }
     }
 
-    pub func pow(power: i16) !Self {
+    pub method pow(power: i16) !Self {
         var scale = i32(power);
         Dimension{
             length: checkedExponent(i32(length) * scale)!,
@@ -64,7 +64,7 @@ pub class DimensionExponents<comptime L: i8, comptime M: i8, comptime S: i8, com
 pub class RatioValue {
     var num: i64;
     var den: i64;
-    func init(num: i64, den: i64) : num(num), den(den) {}
+    init(num: i64, den: i64) : num(num), den(den) {}
 
     static func reduced(numerator: i128, denominator: i128) !Self {
         if denominator == 0 { return UnitError.InvalidRatio; }
@@ -93,13 +93,13 @@ pub class RatioValue {
     pub static func new(numerator: i64, denominator: i64) !Self {
         RatioValue.reduced(i128(numerator), i128(denominator))
     }
-    pub func numerator() i64 { num }
-    pub func denominator() i64 { den }
-    pub func invert() !Self { RatioValue.new(den, num) }
-    pub func mul(other: Self) !Self {
+    pub method numerator() i64 { num }
+    pub method denominator() i64 { den }
+    pub method invert() !Self { RatioValue.new(den, num) }
+    pub method mul(other: Self) !Self {
         RatioValue.mulParts(num, den, other.num, other.den)
     }
-    pub func div(other: Self) !Self {
+    pub method div(other: Self) !Self {
         RatioValue.divParts(num, den, other.num, other.den)
     }
 }
@@ -129,16 +129,16 @@ pub func ratioDiv<A, B>() !RatioValue {
 }
 
 pub class Ratio<comptime Num: i64, comptime Den: i64> {
-    pub func init() {}
-    pub func numerator() i64 { Num }
-    pub func denominator() i64 { Den }
+    pub init() {}
+    pub method numerator() i64 { Num }
+    pub method denominator() i64 { Den }
     pub static func parts() (i64, i64) { (Num, Den) }
     pub static func normalized() !RatioValue { RatioValue.new(Num, Den) }
-    pub func invert() Ratio<Den, Num> { Ratio<Den, Num>() }
+    pub method invert() Ratio<Den, Num> { Ratio<Den, Num>() }
 }
 
 pub class Unit<D, comptime Num: i64, comptime Den: i64> {
-    pub func init() {}
+    pub init() {}
     pub static func dimension() Dimension { D.dimension() }
     pub static func ratio() !(i64, i64) {
         if Num <= 0 || Den <= 0 { return UnitError.InvalidRatio; }
@@ -194,14 +194,14 @@ pub type Millisecond = Unit<Time, 1, 1000>;
 
 pub class Quantity<T: Copyable, U> {
     var magnitude: T;
-    pub func init(value: T) : magnitude(value) {}
+    pub init(value: T) : magnitude(value) {}
     pub static func new(value: T) Self { Quantity<T, U>(value) }
-    pub func value() T { magnitude }
-    pub func add(other: Self) Self { Quantity<T, U>(magnitude + other.magnitude) }
-    pub func sub(other: Self) Self { Quantity<T, U>(magnitude - other.magnitude) }
-    pub func scale(factor: T) Self { Quantity<T, U>(magnitude * factor) }
-    pub func compare(other: Self) cmp.Ordering { cmp.compare<T>(magnitude, other.magnitude) }
-    pub func convert<V>() !Quantity<f64, V> {
+    pub method value() T { magnitude }
+    pub method add(other: Self) Self { Quantity<T, U>(magnitude + other.magnitude) }
+    pub method sub(other: Self) Self { Quantity<T, U>(magnitude - other.magnitude) }
+    pub method scale(factor: T) Self { Quantity<T, U>(magnitude * factor) }
+    pub method compare(other: Self) cmp.Ordering { cmp.compare<T>(magnitude, other.magnitude) }
+    pub method convert<V>() !Quantity<f64, V> {
         if !compatible<U, V>() { return UnitError.IncompatibleDimension; }
         var scale = U.scale()! / V.scale()!;
         Quantity<f64, V>(cvt.toFloat<f64>(magnitude) * scale)

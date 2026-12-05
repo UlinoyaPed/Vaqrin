@@ -18,10 +18,10 @@ pub class BitReader {
     var order: BitOrder;
     var cursor: usize;
     var end: usize;
-    pub func init(source: []const u8, order: BitOrder)
+    pub init(source: []const u8, order: BitOrder)
         : source(source), order(order), cursor(0), end(bitLength(source.len())) {}
 
-    pub func peekBits(count: usize) core.ResultOptional<u64> {
+    pub method peekBits(count: usize) core.ResultOptional<u64> {
         if count > 64 { return BitError.OutOfRange; }
         if count > remaining() { return null; }
         var value = 0u64;
@@ -35,16 +35,16 @@ pub class BitReader {
         some(value)
     }
 
-    pub func# readBits(count: usize) core.ResultOptional<u64> {
+    pub method# readBits(count: usize) core.ResultOptional<u64> {
         switch peekBits(count)! {
             null => null,
             some(value) => { cursor += count; some(value) },
         }
     }
 
-    pub func# alignByte() void { cursor += (usize(8) - cursor % 8) % 8; }
-    pub func position() usize { cursor }
-    pub func remaining() usize { end - cursor }
+    pub method# alignByte() void { cursor += (usize(8) - cursor % 8) % 8; }
+    pub method position() usize { cursor }
+    pub method remaining() usize { end - cursor }
 }
 
 pub class BitWriter {
@@ -52,10 +52,10 @@ pub class BitWriter {
     var order: BitOrder;
     var cursor: usize;
     var end: usize;
-    pub func init(dest: []u8, order: BitOrder)
+    pub init(dest: []u8, order: BitOrder)
         : destination(dest), order(order), cursor(0), end(bitLength(dest.len())) {}
 
-    pub func# writeBits(value: u64, count: usize) !void {
+    pub method# writeBits(value: u64, count: usize) !void {
         if count > 64 || count > remaining() { return BitError.OutOfRange; }
         for i in usize(0)..count {
             var index = cursor + i;
@@ -67,11 +67,11 @@ pub class BitWriter {
         cursor += count;
     }
 
-    pub func# alignByte(fillBit: bool) !void {
+    pub method# alignByte(fillBit: bool) !void {
         writeBits(if fillBit { ~0u64 } else { 0u64 }, (usize(8) - cursor % 8) % 8)
     }
 
-    pub func position() usize { cursor }
-    pub func writtenBytes() usize { cursor / 8 + (if cursor % 8 == 0 { usize(0) } else { usize(1) }) }
-    pub func remaining() usize { end - cursor }
+    pub method position() usize { cursor }
+    pub method writtenBytes() usize { cursor / 8 + (if cursor % 8 == 0 { usize(0) } else { usize(1) }) }
+    pub method remaining() usize { end - cursor }
 }

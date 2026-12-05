@@ -8,7 +8,7 @@ pub class ParallelOptions {
     pub var minimumChunk: usize;
     pub var maximumTasks: usize;
     pub var schedule: Schedule;
-    pub func init() : minimumChunk(1), maximumTasks(4), schedule(Schedule.Static) {}
+    pub init() : minimumChunk(1), maximumTasks(4), schedule(Schedule.Static) {}
 }
 
 pub func chunkCount(length: usize, options: ParallelOptions) usize {

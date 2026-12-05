@@ -2,9 +2,9 @@ package protobuf
 import (coll)
 
 pub interface Codec<T> {
-    func# newValue() !T;
-    func# encode(value: *const T, writer: *Writer) !void;
-    func# merge(value: *T, reader: *Reader) !void;
+    method# newValue() !T;
+    method# encode(value: *const T, writer: *Writer) !void;
+    method# merge(value: *T, reader: *Reader) !void;
 }
 
 pub func encode<T>(value: *const T, codec: *Codec<T>, maxBytes: usize) !coll.Vec<u8> {

@@ -8,12 +8,12 @@ pub class UnaryRequest {
     pub var deadline: ?time.Deadline;
     pub var body: coll.Vec<u8>;
 
-    pub func init(path: string, metadata: move Metadata, deadline: ?time.Deadline, body: move coll.Vec<u8>)
+    pub init(path: string, metadata: move Metadata, deadline: ?time.Deadline, body: move coll.Vec<u8>)
         : path(move(path)), metadata(move(metadata)), deadline(deadline), body(move(body)) {}
 }
 
-pub interface UnaryHandler { func# call(request: move UnaryRequest) !UnaryResponse; }
-pub interface ConcurrentUnaryHandler { func call(request: move UnaryRequest) !UnaryResponse; }
+pub interface UnaryHandler { method# call(request: move UnaryRequest) !UnaryResponse; }
+pub interface ConcurrentUnaryHandler { method call(request: move UnaryRequest) !UnaryResponse; }
 
 enum UnaryRoute { Synchronous(*UnaryHandler), Concurrent(*const ConcurrentUnaryHandler) }
 
@@ -24,7 +24,7 @@ pub class ServeOptions {
     pub var compressResponses: bool;
     pub var applicationWorkers: usize;
     pub var shutdownTimeout: time.Duration;
-    pub func init() : timeout(time.Duration.fromSeconds(15)), maxMessageBytes(4 * 1024 * 1024),
+    pub init() : timeout(time.Duration.fromSeconds(15)), maxMessageBytes(4 * 1024 * 1024),
         maxConcurrentStreams(16), compressResponses(false), applicationWorkers(2),
         shutdownTimeout(time.Duration.fromSeconds(15)) {}
 }
@@ -47,7 +47,7 @@ class Route {
     pub var path: string;
     pub var handler: RouteHandler;
 
-    pub func init(path: string, handler: RouteHandler)
+    pub init(path: string, handler: RouteHandler)
         : path(move(path)), handler(handler) {}
 }
 
@@ -57,11 +57,11 @@ class Incoming {
     pub var route: UnaryRoute;
     pub var decoder: MessageReader;
     pub var head: HeaderInfo;
-    pub func init(stream: i32, route: UnaryRoute, incoming: move HeaderInfo, limit: usize)
+    pub init(stream: i32, route: UnaryRoute, incoming: move HeaderInfo, limit: usize)
         : stream(stream), route(route), decoder(MessageReader(limit)), head(move(incoming)) {
         if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression(Compression.Gzip); }
     }
-    pub func# request() !UnaryRequest {
+    pub method# request() !UnaryRequest {
         var body = decoder.next()! ?? { return RpcError.Protocol; };
         decoder.finish()!;
         var path = core.Exchange<string>.replace(mut head.path, "");
@@ -73,25 +73,25 @@ class Incoming {
 pub class Server {
     #copy: disabled
     var routes: coll.Vec<Route>;
-    pub func init() : routes(coll.Vec<Route>()) {}
-    pub func# register(path: str, handler: *UnaryHandler) !void {
+    pub init() : routes(coll.Vec<Route>()) {}
+    pub method# register(path: str, handler: *UnaryHandler) !void {
         registerRoute(path, RouteHandler.Unary(UnaryRoute.Synchronous(handler)))
     }
     // The shared handler must remain alive at a stable address while registered.
-    pub unsafe func# registerConcurrent<H: ConcurrentUnaryHandler + Shareable>(path: str, handler: *const H) !void {
+    pub unsafe method# registerConcurrent<H: ConcurrentUnaryHandler + Shareable>(path: str, handler: *const H) !void {
         var route: *const ConcurrentUnaryHandler = handler;
         registerRoute(path, RouteHandler.Unary(UnaryRoute.Concurrent(route)))
     }
-    pub func# registerStreaming(path: str, handler: *StreamingHandler) !void {
+    pub method# registerStreaming(path: str, handler: *StreamingHandler) !void {
         registerRoute(path, RouteHandler.Streaming(handler))
     }
     // The shared handler must remain alive at a stable address while registered.
-    pub unsafe func# registerConcurrentStreaming<H: ConcurrentStreamingHandler + Shareable>(
+    pub unsafe method# registerConcurrentStreaming<H: ConcurrentStreamingHandler + Shareable>(
         path: str, handler: *const H) !void {
         var route: *const ConcurrentStreamingHandler = handler;
         registerRoute(path, RouteHandler.ConcurrentStreaming(route))
     }
-    pub func# serveTls(socket: move tls.TlsStream, options: ServeOptions) !void {
+    pub method# serveTls(socket: move tls.TlsStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.openTls(http2.Role.Server, raw socket, settings)!;
@@ -99,7 +99,7 @@ pub class Server {
         stream.setTimeout(options.timeout)!;
         serve(raw stream, raw session, options, false, null)
     }
-    pub func# serveH2c(socket: move net.TcpStream, options: ServeOptions) !void {
+    pub method# serveH2c(socket: move net.TcpStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
@@ -107,21 +107,21 @@ pub class Server {
         stream.setTimeout(options.timeout)!;
         serve(raw stream, raw session, options, false, null)
     }
-    pub func# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions) !void {
+    pub method# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions) !void {
         serveConcurrentH2c(move(socket), options, null)
     }
-    pub func# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions, stop: ?*const Shutdown) !void {
+    pub method# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions, stop: ?*const Shutdown) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
         var stream = Transport(StreamSocket.AsyncClear(move(socket)));
         serve(raw stream, raw session, options, true, stop)
     }
-    pub func# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
+    pub method# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline) !void {
         acceptConcurrentTls(listener, acceptor, options, deadline, null)
     }
-    pub func# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
+    pub method# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline, stop: ?*const Shutdown) !void {
         socket, peer := listener.accept(deadline)!;
         var secure = acceptor.acceptAsync(move(socket), some(time.Deadline.after(options.timeout)!))!;
@@ -131,25 +131,25 @@ pub class Server {
         var stream = Transport(StreamSocket.AsyncSecure(move(secure)));
         serve(raw stream, raw session, options, true, stop)
     }
-    pub func# acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
+    pub method# acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
         raw, _ := listener.accept()!;
         raw.setReadTimeout(some(options.timeout))!;
         raw.setWriteTimeout(some(options.timeout))!;
         var secure = acceptor.accept(move(raw))!;
         serveTls(move(secure), options)
     }
-    func# registerRoute(path: str, handler: RouteHandler) !void {
+    method# registerRoute(path: str, handler: RouteHandler) !void {
         if !validMethod(path) || find(path) != null { return RpcError.InvalidMethod; }
         var name = text.fromBytes(path.asBytes())!;
         routes.push(Route(move(name), handler))
     }
-    func find(path: str) ?RouteHandler {
+    method find(path: str) ?RouteHandler {
         for route in routes.iterRef() {
             if route.path == path { return some(route.handler); }
         }
         null
     }
-    func# incoming(event: *const http2.Event, session: *http2.Connection) core.ResultOptional<HeaderInfo> {
+    method# incoming(event: *const http2.Event, session: *http2.Connection) core.ResultOptional<HeaderInfo> {
         var head = parseHeaders(event) catch {
             sendError(session, event.stream, StatusCode.InvalidArgument)!;
             return null;
@@ -164,7 +164,7 @@ pub class Server {
         }
         some(move(head))
     }
-    func# serve(wire: *Transport, session: *http2.Connection, options: ServeOptions, concurrent: bool,
+    method# serve(wire: *Transport, session: *http2.Connection, options: ServeOptions, concurrent: bool,
                stop: ?*const Shutdown) !void {
         var calls = ConcurrentCalls(if concurrent { options.applicationWorkers } else { 1 })!;
         var watched: ?CompletionWatch = null;

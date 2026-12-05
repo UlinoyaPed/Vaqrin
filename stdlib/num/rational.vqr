@@ -5,7 +5,7 @@ pub class Rational<T: Copyable + Movable> {
     var numeratorValue: T;
     var denominatorValue: T;
 
-    func init(numerator: T, denominator: T)
+    init(numerator: T, denominator: T)
         : numeratorValue(numerator), denominatorValue(denominator) {}
 
     static func fromBig(numerator: in BigInt, denominator: in BigInt) !Self {
@@ -27,10 +27,10 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub func numerator() T { numeratorValue }
-    pub func denominator() T { denominatorValue }
+    pub method numerator() T { numeratorValue }
+    pub method denominator() T { denominatorValue }
 
-    pub func add(other: in Self) !Self {
+    pub method add(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -42,7 +42,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub func sub(other: in Self) !Self {
+    pub method sub(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -54,7 +54,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub func mul(other: in Self) !Self {
+    pub method mul(other: in Self) !Self {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;
@@ -64,7 +64,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub func div(other: in Self) !Self {
+    pub method div(other: in Self) !Self {
         if other.numeratorValue == T(0) { return NumError.DivisionByZero; }
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightBottom = BigInt.fromInteger<T>(other.denominatorValue)!;
@@ -75,7 +75,7 @@ pub class Rational<T: Copyable + Movable> {
         Rational<T>.fromBig(top, bottom)
     }
 
-    pub func compare(other: in Self) !cmp.Ordering {
+    pub method compare(other: in Self) !cmp.Ordering {
         var leftTop = BigInt.fromInteger<T>(numeratorValue)!;
         var rightTop = BigInt.fromInteger<T>(other.numeratorValue)!;
         var leftBottom = BigInt.fromInteger<T>(denominatorValue)!;

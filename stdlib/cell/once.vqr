@@ -3,12 +3,12 @@ import (core, meta, opt)
 
 pub class Cell<T: Copyable + Movable> {
     var slot: ?T;
-    func init(value: T) : slot(some(move(value))) {}
+    init(value: T) : slot(some(move(value))) {}
     pub static func new(value: T) Self { Cell<T>(move(value)) }
-    pub func get() T { slot.unwrap() }
-    pub func# set(value: T) void { slot = some(move(value)); }
-    pub func# replace(value: T) T { opt.Storage<T>.replace(mut slot, move(value)).unwrap() }
-    pub func# update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set(transform#(get())); }
+    pub method get() T { slot.unwrap() }
+    pub method# set(value: T) void { slot = some(move(value)); }
+    pub method# replace(value: T) T { opt.Storage<T>.replace(mut slot, move(value)).unwrap() }
+    pub method# update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set(transform#(get())); }
     pub static func intoInner(value: Self) T { opt.take<T>(mut value.slot).unwrap() }
 }
 
@@ -16,31 +16,31 @@ pub class OnceCell<T: Movable> {
     #copy: disabled
     var slot: ?T;
     var initializing: bool;
-    func init() : slot(null), initializing(false) {}
+    init() : slot(null), initializing(false) {}
     pub static func new() Self { OnceCell<T>() }
-    pub func get() ?*const T { opt.asPtr<T>(raw slot) }
-    pub func# getMut() ?*T { opt.asMutPtr<T>(raw slot) }
+    pub method get() ?*const T { opt.asPtr<T>(raw slot) }
+    pub method# getMut() ?*T { opt.asMutPtr<T>(raw slot) }
 
     comptime if meta.isCopyable<T>() {
-        pub func# set(value: T) ?T {
+        pub method# set(value: T) ?T {
             if initializing || core.isSome<T>(slot) { return some(move(value)); }
             slot = some(move(value));
             null
         }
     } else {
-        pub func# set(value: move T) ?T {
+        pub method# set(value: move T) ?T {
             if initializing || core.isSome<T>(slot) { return some(move(value)); }
             slot = some(move(value));
             null
         }
     }
 
-    pub func# take() ?T {
+    pub method# take() ?T {
         if initializing { return null; }
         opt.take<T>(mut slot)
     }
 
-    pub func# getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
+    pub method# getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
         switch get() {
             some(ptr) => ptr,
             null => {
@@ -55,7 +55,7 @@ pub class OnceCell<T: Movable> {
 
     // A null success grants this caller the attempt; either a published
     // address or a recursive error leaves the state exactly as it was.
-    func# prepareTryInit() core.ResultOptional<*const T> {
+    method# prepareTryInit() core.ResultOptional<*const T> {
         var published = get();
         if published != null { return published; }
         if initializing { return CellError.RecursiveInitialization; }
@@ -63,12 +63,12 @@ pub class OnceCell<T: Movable> {
         null
     }
 
-    func# finishTryInit() *const T {
+    method# finishTryInit() *const T {
         initializing = false;
         get().unwrap()
     }
 
-    pub func# getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
+    pub method# getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
@@ -83,7 +83,7 @@ pub class OnceCell<T: Movable> {
     }
 
     // The factory stays with the caller and is only invoked for a new attempt.
-    pub func# getOrTryInitMut<F: func#() !T>(factory: mut F) !*const T {
+    pub method# getOrTryInitMut<F: func#() !T>(factory: mut F) !*const T {
         switch prepareTryInit()! {
             some(ptr) => ptr,
             null => {
@@ -104,12 +104,12 @@ pub class Lazy<T: Movable, F: func#() !T + Movable> {
     var factory: F;
     var initializing: bool;
     comptime if meta.isCopyable<F>() {
-        pub func init(factory: F) : slot(null), factory(move(factory)), initializing(false) {}
+        pub init(factory: F) : slot(null), factory(move(factory)), initializing(false) {}
     } else {
-        pub func init(factory: move F) : slot(null), factory(move(factory)), initializing(false) {}
+        pub init(factory: move F) : slot(null), factory(move(factory)), initializing(false) {}
     }
 
-    pub func# force() !*const T {
+    pub method# force() !*const T {
         switch opt.asPtr<T>(raw slot) {
             some(ptr) => ptr,
             null => {
@@ -132,12 +132,12 @@ pub class UnsafeCell<T: Movable> {
     #copy: disabled
     var slot: T;
     comptime if meta.isCopyable<T>() {
-        func init(value: T) : slot(move(value)) {}
+        init(value: T) : slot(move(value)) {}
         pub static func new(value: T) Self { UnsafeCell<T>(move(value)) }
     } else {
-        func init(value: move T) : slot(move(value)) {}
+        init(value: move T) : slot(move(value)) {}
         pub static func new(value: move T) Self { UnsafeCell<T>(move(value)) }
     }
 
-    pub unsafe func# get() *T { raw slot }
+    pub unsafe method# get() *T { raw slot }
 }

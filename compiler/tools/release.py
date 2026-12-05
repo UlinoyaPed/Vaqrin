@@ -64,7 +64,7 @@ func threadsWork() !bool {
 class SyncProbe {
     pub var mutex: sync.Mutex<i32>;
     pub var ready: sync.CondVar;
-    pub func init() : mutex(sync.Mutex<i32>.new(0)), ready(sync.CondVar.new()) {}
+    pub init() : mutex(sync.Mutex<i32>.new(0)), ready(sync.CondVar.new()) {}
 }
 
 func synchronizationWorks() !bool {

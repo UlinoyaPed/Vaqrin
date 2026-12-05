@@ -23,7 +23,7 @@ pub class QR<T: Copyable + Movable> {
     #copy: disabled
     var orthogonal: Matrix<T>;
     var triangular: Matrix<T>;
-    func init(q: move Matrix<T>, r: move Matrix<T>) : orthogonal(move(q)), triangular(move(r)) {}
+    init(q: move Matrix<T>, r: move Matrix<T>) : orthogonal(move(q)), triangular(move(r)) {}
     pub static func factor(matrix: in Matrix<T>) !Self {
         var rows = matrix.rows();
         var cols = matrix.cols();
@@ -71,10 +71,10 @@ pub class QR<T: Copyable + Movable> {
         QR<T>(move(q), move(r))
     }
 
-    pub func q() !Matrix<T> { orthogonal.clone() }
-    pub func r() !Matrix<T> { triangular.clone() }
+    pub method q() !Matrix<T> { orthogonal.clone() }
+    pub method r() !Matrix<T> { triangular.clone() }
 
-    pub func solveLeastSquares(rhs: in Vector<T>) !Vector<T> {
+    pub method solveLeastSquares(rhs: in Vector<T>) !Vector<T> {
         var rows = orthogonal.rows();
         var cols = triangular.cols();
         if rhs.len() != rows { return LinalgError.ShapeMismatch; }

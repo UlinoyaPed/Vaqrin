@@ -50,17 +50,17 @@ pub func statusText(code: u16) ?str {
 
 pub class StatusCode {
     var code: u16;
-    func init(value: u16) : code(value) {}
+    init(value: u16) : code(value) {}
     pub static func new(value: u16) !Self {
         if value < 100 || value > 599 { return HttpError.InvalidStatus; }
         StatusCode(value)
     }
-    pub func value() u16 { code }
-    pub func isSuccess() bool { code >= 200 && code < 300 }
-    pub func isRedirection() bool { code >= 300 && code < 400 }
-    pub func isClientError() bool { code >= 400 && code < 500 }
-    pub func isServerError() bool { code >= 500 }
-    pub func reasonPhrase() ?str { statusText(code) }
+    pub method value() u16 { code }
+    pub method isSuccess() bool { code >= 200 && code < 300 }
+    pub method isRedirection() bool { code >= 300 && code < 400 }
+    pub method isClientError() bool { code >= 400 && code < 500 }
+    pub method isServerError() bool { code >= 500 }
+    pub method reasonPhrase() ?str { statusText(code) }
 }
 
 func lower(value: u8) u8 {
@@ -104,9 +104,9 @@ func validateValue(value: str) !void {
 pub class HeaderMap {
     #copy: disabled
     var entries: coll.Vec<(string,string)>;
-    pub func init() : entries(coll.Vec<(string,string)>()) {}
-    pub func len() usize { entries.len() }
-    pub func# append(name: str, value: str) !void {
+    pub init() : entries(coll.Vec<(string,string)>()) {}
+    pub method len() usize { entries.len() }
+    pub method# append(name: str, value: str) !void {
         validateName(name)!;
         validateValue(value)!;
         var ownedName = text.fromBytes(name.asBytes())!;
@@ -118,7 +118,7 @@ pub class HeaderMap {
         var ownedValue = text.fromBytes(raw[first..end])!;
         entries.push((move(ownedName), move(ownedValue)))!
     }
-    pub func# set(name: str, value: str) !void {
+    pub method# set(name: str, value: str) !void {
         var pending = HeaderMap();
         pending.append(name, value)!;
         entries.reserveAdditional(1)!;
@@ -126,7 +126,7 @@ pub class HeaderMap {
         var field = pending.entries.pop().unwrap();
         entries.push(move(field))!
     }
-    pub func get(name: str) ?str {
+    pub method get(name: str) ?str {
         for field in entries.iterRef() {
             if sameName(field.0, name) {
                 var value: str = field.1;
@@ -135,16 +135,16 @@ pub class HeaderMap {
         }
         null
     }
-    pub func getAll(name: str) !coll.Vec<string> {
+    pub method getAll(name: str) !coll.Vec<string> {
         var out = coll.Vec<string>();
         for field in entries.iterRef() {
             if sameName(field.0, name) { out.push(field.1)!; }
         }
         move(out)
     }
-    pub func items() []const (string,string) { entries.asConstSlice() }
-    pub func contains(name: str) bool { get(name) != null }
-    pub func# remove(name: str) bool {
+    pub method items() []const (string,string) { entries.asConstSlice() }
+    pub method contains(name: str) bool { get(name) != null }
+    pub method# remove(name: str) bool {
         var found = false;
         var i: usize = 0;
         while i < entries.len() {
@@ -155,7 +155,7 @@ pub class HeaderMap {
         }
         found
     }
-    pub func# clear() void { entries.clear(); }
+    pub method# clear() void { entries.clear(); }
 }
 
 pub class Body {
@@ -163,35 +163,35 @@ pub class Body {
     #implements: io.Reader
     var data: coll.Vec<u8>;
     var position: usize;
-    pub func init() : data(coll.Vec<u8>()), position(0) {}
+    pub init() : data(coll.Vec<u8>()), position(0) {}
     pub static func fromBytes(value: []const u8) !Self { Body.fromOwned(coll.Vec<u8>.fromSlice(value)!) }
     pub static func fromOwned(value: move coll.Vec<u8>) Self {
         var body = Body();
         body.data = move(value);
         move(body)
     }
-    pub func bytes() []const u8 { data.asConstSlice()[position..data.len()] }
-    pub func len() usize { data.len() - position }
-    pub func isComplete() bool { position == data.len() }
-    pub func# read(destination: []u8) !usize {
+    pub method bytes() []const u8 { data.asConstSlice()[position..data.len()] }
+    pub method len() usize { data.len() - position }
+    pub method isComplete() bool { position == data.len() }
+    pub method# read(destination: []u8) !usize {
         var count = if destination.len() < len() { destination.len() } else { len() };
         for i in usize(0)..count { destination[i] = data[position + i]; }
         position += count;
         count
     }
-    pub func# writeTo(writer: *io.Writer) !u64 {
+    pub method# writeTo(writer: *io.Writer) !u64 {
         var progress = io.writeAllProgress(writer, bytes())!;
         position += progress.processed;
         progress.check()!;
         u64(progress.processed)
     }
-    pub func# discard(limit: usize) !u64 {
+    pub method# discard(limit: usize) !u64 {
         var count = len();
         if count > limit { return HttpError.BodyLimit; }
         position += count;
         u64(count)
     }
-    pub func# close() !void { position = data.len(); }
+    pub method# close() !void { position = data.len(); }
 }
 
 pub class HttpLimits {
@@ -200,7 +200,7 @@ pub class HttpLimits {
     pub var maxHeaders: usize;
     pub var maxBodyBytes: usize;
     pub var timeout: time.Duration;
-    pub func init() : maxLineBytes(8192), maxHeaderBytes(65536), maxHeaders(128),
+    pub init() : maxLineBytes(8192), maxHeaderBytes(65536), maxHeaders(128),
         maxBodyBytes(16 * 1024 * 1024), timeout(time.Duration.fromSeconds(15)) {}
 }
 
@@ -217,19 +217,19 @@ pub class Request {
     var targetValue: string;
     var fields: HeaderMap;
     var payload: Body;
-    pub func init(method: Method, target: string)
+    pub init(method: Method, target: string)
         : verb(method), targetValue(move(target)), fields(HeaderMap()), payload(Body()) {}
     pub static func new(method: Method, target: str) !Self {
         requestTarget(target)!;
         Request(method, text.fromBytes(target.asBytes())!)
     }
-    pub func method() Method { verb }
-    pub func target() str { targetValue }
-    pub func# headers() *HeaderMap { raw fields }
-    pub func header(name: str) ?str { fields.get(name) }
-    pub func bodyBytes() []const u8 { payload.bytes() }
-    pub func# body() *Body { raw payload }
-    pub func# setBody(body: move Body) void { payload = move(body); }
+    pub method method() Method { verb }
+    pub method target() str { targetValue }
+    pub method# headers() *HeaderMap { raw fields }
+    pub method header(name: str) ?str { fields.get(name) }
+    pub method bodyBytes() []const u8 { payload.bytes() }
+    pub method# body() *Body { raw payload }
+    pub method# setBody(body: move Body) void { payload = move(body); }
 }
 
 pub class Response {
@@ -237,15 +237,15 @@ pub class Response {
     var code: StatusCode;
     var fields: HeaderMap;
     var payload: Body;
-    pub func init(status: StatusCode) : code(status), fields(HeaderMap()), payload(Body()) {}
+    pub init(status: StatusCode) : code(status), fields(HeaderMap()), payload(Body()) {}
     pub static func new(status: u16) !Self { Response(StatusCode.new(status)!) }
-    pub func status() StatusCode { code }
-    pub func# headers() *HeaderMap { raw fields }
-    pub func header(name: str) ?str { fields.get(name) }
-    pub func bodyBytes() []const u8 { payload.bytes() }
-    pub func# body() *Body { raw payload }
-    pub func# setBody(body: move Body) void { payload = move(body); }
-    pub func# close() !void { payload.close() }
+    pub method status() StatusCode { code }
+    pub method# headers() *HeaderMap { raw fields }
+    pub method header(name: str) ?str { fields.get(name) }
+    pub method bodyBytes() []const u8 { payload.bytes() }
+    pub method# body() *Body { raw payload }
+    pub method# setBody(body: move Body) void { payload = move(body); }
+    pub method# close() !void { payload.close() }
 }
 
 pub func parseUrl(value: str) !Url { uri.parse(value) }

@@ -9,7 +9,7 @@ pub class FrameHeader {
     pub var flags: u8;
     pub var stream: i32;
 
-    pub func init(length: u32, kind, flags: u8, stream: i32)
+    pub init(length: u32, kind, flags: u8, stream: i32)
         : length(length), kind(kind), flags(flags), stream(stream) {}
     pub static func parse(wire: []const u8) !Self {
         if wire.len() < 9 { return Http2Error.Protocol; }
@@ -27,8 +27,8 @@ pub class Header {
 
 pub class HeaderReader {
     var reader: binary.Reader;
-    pub func init(value: []const u8) : reader(binary.Reader(value, binary.Endian.Big)) {}
-    pub func# next() core.ResultOptional<Header> {
+    pub init(value: []const u8) : reader(binary.Reader(value, binary.Endian.Big)) {}
+    pub method# next() core.ResultOptional<Header> {
         if reader.remaining() == 0 { return null; }
         var label = reader.readU32()!;
         var size = reader.readU32()!;
@@ -42,9 +42,9 @@ pub class HeaderBlock {
     #copy: disabled
     var data: coll.Vec<u8>;
     var cost: usize;
-    pub func init() : data(coll.Vec<u8>()), cost(0) {}
-    pub func# add(name: str, value: str) !void { addBytes(name, value.asBytes(), false) }
-    pub func# addBytes(name: str, value: []const u8, sensitive: bool) !void {
+    pub init() : data(coll.Vec<u8>()), cost(0) {}
+    pub method# add(name: str, value: str) !void { addBytes(name, value.asBytes(), false) }
+    pub method# addBytes(name: str, value: []const u8, sensitive: bool) !void {
         var key = name.asBytes();
         var limit: usize = 262144 - cost;
         if key.len() == 0 || limit < 32 || key.len() > limit - 32 || value.len() > limit - 32 - key.len() {
@@ -66,5 +66,5 @@ pub class HeaderBlock {
         for byte in value { data.push(byte)!; }
         cost += key.len() + value.len() + 32;
     }
-    pub func encoded() []const u8 from self { data.borrowSlice() }
+    pub method encoded() []const u8 from self { data.borrowSlice() }
 }

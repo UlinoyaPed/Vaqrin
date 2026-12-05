@@ -100,12 +100,12 @@ pub class ByteSplitIter {
     var tail: []const u8;
     var separator: []const u8;
     var finished: bool;
-    pub func init(data: []const u8, separator: []const u8) !void
+    pub init(data: []const u8, separator: []const u8) !void
         : tail(data), separator(separator), finished(false) {
         if separator.len() == 0 { return BytesError.EmptyDelimiter; }
     }
 
-    pub func# next() ?[]const u8 {
+    pub method# next() ?[]const u8 {
         if finished { return null; }
         var part = tail;
         switch findSubslice(part, separator) {
@@ -133,7 +133,7 @@ pub func splitOnce(data: []const u8, delimiter: []const u8) ?([]const u8, []cons
 pub class BytePattern {
     var needle: coll.Vec<u8>;
     var prefixes: coll.Vec<usize>;
-    func init(pattern: move coll.Vec<u8>, table: move coll.Vec<usize>) : needle(move(pattern)), prefixes(move(table)) {}
+    init(pattern: move coll.Vec<u8>, table: move coll.Vec<usize>) : needle(move(pattern)), prefixes(move(table)) {}
     pub static func compile(pattern: []const u8) !Self {
         var needle = coll.Vec<u8>.fromSlice(pattern)!;
         var prefixes = coll.Vec<usize>.withCapacity(pattern.len())!;
@@ -147,7 +147,7 @@ pub class BytePattern {
         BytePattern(move(needle), move(prefixes))
     }
 
-    pub func find(haystack: []const u8) ?usize {
+    pub method find(haystack: []const u8) ?usize {
         if needle.isEmpty() { return 0; }
         var matched: usize = 0;
         for index in usize(0)..haystack.len() {

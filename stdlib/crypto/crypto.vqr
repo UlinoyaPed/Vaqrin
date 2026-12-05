@@ -20,15 +20,15 @@ class Digest {
     var handle: usize;
     var wide: i32;
     var active: bool;
-    pub func init(wide: i32) !void : handle(0), wide(wide), active(false) { reset()!; }
-    pub func# reset() !void {
+    pub init(wide: i32) !void : handle(0), wide(wide), active(false) { reset()!; }
+    pub method# reset() !void {
         var replacement = unsafe { __vqr_crypto_digest_new(wide) };
         if replacement == 0 { return CryptoError.BackendFailure; }
         unsafe { __vqr_crypto_digest_free(handle); }
         handle = replacement;
         active = true;
     }
-    pub func# update(data: []const u8) !void {
+    pub method# update(data: []const u8) !void {
         if !active { return CryptoError.InvalidState; }
         if data.len() == 0 { return; }
         if unsafe { __vqr_crypto_digest_update(handle, raw data[0], data.len()) } != 1 {
@@ -36,12 +36,12 @@ class Digest {
             return CryptoError.BackendFailure;
         }
     }
-    pub func# finish(out: *u8) !void {
+    pub method# finish(out: *u8) !void {
         if !active { return CryptoError.InvalidState; }
         active = false;
         if unsafe { __vqr_crypto_digest_finish(handle, out) } != 1 { return CryptoError.BackendFailure; }
     }
-    func deinit() void { unsafe { __vqr_crypto_digest_free(handle); } }
+    deinit() { unsafe { __vqr_crypto_digest_free(handle); } }
 }
 
 pub class HmacSha256 {
@@ -49,9 +49,9 @@ pub class HmacSha256 {
     var key: SecretBytes;
     var handle: usize;
     var active: bool;
-    pub func init(key: []const u8) !void
+    pub init(key: []const u8) !void
         : key(SecretBytes.new(key)!), handle(0), active(false) { reset()!; }
-    pub func# reset() !void {
+    pub method# reset() !void {
         var replacement = {
             var bytes = key.asSlice();
             var sentinel: u8 = 0;
@@ -63,7 +63,7 @@ pub class HmacSha256 {
         handle = replacement;
         active = true;
     }
-    pub func# update(data: []const u8) !void {
+    pub method# update(data: []const u8) !void {
         if !active { return CryptoError.InvalidState; }
         if data.len() == 0 { return; }
         if unsafe { __vqr_crypto_hmac_update(handle, raw data[0], data.len()) } != 1 {
@@ -71,7 +71,7 @@ pub class HmacSha256 {
             return CryptoError.BackendFailure;
         }
     }
-    pub func# finish() ![32]u8 {
+    pub method# finish() ![32]u8 {
         if !active { return CryptoError.InvalidState; }
         active = false;
         var output = mem.zeroedBytes<32>();
@@ -80,7 +80,7 @@ pub class HmacSha256 {
         }
         output
     }
-    func deinit() void { unsafe { __vqr_crypto_digest_free(handle); } }
+    deinit() { unsafe { __vqr_crypto_digest_free(handle); } }
 }
 
 pub func hmacSha256(key: []const u8, data: []const u8) ![32]u8 {
@@ -113,10 +113,10 @@ pub func verifyTag(expected: in []const u8, actual: in []const u8) bool { consta
 pub class SecretBytes {
     #copy: disabled
     var bytes: coll.Vec<u8>;
-    func init(value: move coll.Vec<u8>) : bytes(move(value)) {}
+    init(value: move coll.Vec<u8>) : bytes(move(value)) {}
     pub static func new(value: []const u8) !Self { SecretBytes(coll.Vec<u8>.fromSlice(value)!) }
-    pub func asSlice() []const u8 from self { bytes.borrowSlice() }
-    pub func# clear() void {
+    pub method asSlice() []const u8 from self { bytes.borrowSlice() }
+    pub method# clear() void {
         if bytes.len() == 0 { return; }
         var data = bytes.asSlice();
         unsafe { __vqr_crypto_cleanse(raw data[0], data.len()); }
@@ -125,20 +125,20 @@ pub class SecretBytes {
     pub static func intoBytes(secret: move Self) coll.Vec<u8> {
         core.Exchange<coll.Vec<u8>>.replace(mut secret.bytes, coll.Vec<u8>())
     }
-    func deinit() void { clear(); }
+    deinit() { clear(); }
 }
 
 pub class Sha256 {
     #copy: disabled
     var digest: Digest;
-    pub func init() !void : digest(Digest(0)!) {}
-    pub func# update(data: []const u8) !void { digest.update(data) }
-    pub func# finish() ![32]u8 {
+    pub init() !void : digest(Digest(0)!) {}
+    pub method# update(data: []const u8) !void { digest.update(data) }
+    pub method# finish() ![32]u8 {
         var output = mem.zeroedBytes<32>();
         digest.finish(raw output[0])!;
         output
     }
-    pub func# reset() !void { digest.reset() }
+    pub method# reset() !void { digest.reset() }
 }
 pub func sha256(data: []const u8) ![32]u8 {
     var digest = Sha256()!;
@@ -149,14 +149,14 @@ pub func sha256(data: []const u8) ![32]u8 {
 pub class Sha512 {
     #copy: disabled
     var digest: Digest;
-    pub func init() !void : digest(Digest(1)!) {}
-    pub func# update(data: []const u8) !void { digest.update(data) }
-    pub func# finish() ![64]u8 {
+    pub init() !void : digest(Digest(1)!) {}
+    pub method# update(data: []const u8) !void { digest.update(data) }
+    pub method# finish() ![64]u8 {
         var output = mem.zeroedBytes<64>();
         digest.finish(raw output[0])!;
         output
     }
-    pub func# reset() !void { digest.reset() }
+    pub method# reset() !void { digest.reset() }
 }
 pub func sha512(data: []const u8) ![64]u8 {
     var digest = Sha512()!;
@@ -188,23 +188,23 @@ pub func hkdfSha256(key: []const u8, salt: []const u8, info: []const u8, output:
 pub class AesGcm {
     #copy: disabled
     var key: SecretBytes;
-    func init(key: move SecretBytes) : key(move(key)) {}
+    init(key: move SecretBytes) : key(move(key)) {}
     pub static func new(key: []const u8) !Self {
         if key.len() != 16 && key.len() != 24 && key.len() != 32 { return CryptoError.InvalidParameters; }
         AesGcm(SecretBytes.new(key)!)
     }
 
     // A 12-byte nonce must never be reused with the same key.
-    pub func seal(nonce: []const u8, plaintext: []const u8, aad: []const u8) !coll.Vec<u8> {
+    pub method seal(nonce: []const u8, plaintext: []const u8, aad: []const u8) !coll.Vec<u8> {
         if plaintext.len() > 2147483631 { return CryptoError.InvalidParameters; }
         transform(1, nonce, plaintext, aad, plaintext.len() + 16)
     }
-    pub func open(nonce: []const u8, ciphertext: []const u8, aad: []const u8) !coll.Vec<u8> {
+    pub method open(nonce: []const u8, ciphertext: []const u8, aad: []const u8) !coll.Vec<u8> {
         if ciphertext.len() < 16 || ciphertext.len() > 2147483647 { return CryptoError.InvalidParameters; }
         transform(0, nonce, ciphertext, aad, ciphertext.len() - 16)
     }
 
-    func transform(mode: i32, nonce: []const u8, input: []const u8, aad: []const u8,
+    method transform(mode: i32, nonce: []const u8, input: []const u8, aad: []const u8,
                          count: usize) !coll.Vec<u8> {
         if nonce.len() != 12 || aad.len() > 2147483647 { return CryptoError.InvalidParameters; }
         var out = coll.Vec<u8>.withCapacity(count)!;

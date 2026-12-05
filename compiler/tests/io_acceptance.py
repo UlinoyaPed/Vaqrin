@@ -36,8 +36,8 @@ class IoAcceptance(CompilerCase):
             error Stop { Now }
             class Owner {
                 pub var id: i32;
-                pub func view() str { "use" }
-                func deinit() void { io.println(id) catch {}; }
+                pub method view() str { "use" }
+                deinit() { io.println(id) catch {}; }
             }
             func combine(a: str, b: str) !void { io.println(a)!; }
             func abort() !str { Stop.Now }
@@ -50,7 +50,7 @@ class IoAcceptance(CompilerCase):
         ''')
         self.assertEqual(result.stdout, b"use\n2\n1\n3\ncaught\n")
         source = self.source("escape.vqr", '''
-            class Owner { pub func view() str { "view" } }
+            class Owner { pub method view() str { "view" } }
             func f() str { Owner().view() }
         ''')
         self.assertIn(b"borrow from a temporary", self.process(VAQC, "check", source, good=False).stderr)
@@ -258,15 +258,15 @@ class IoAcceptance(CompilerCase):
                 #implements: io.Writer
                 var steps: usize;
                 var sink: io.MemoryWriter;
-                pub func init() : steps(0), sink(io.MemoryWriter()) {}
-                pub func# write(src: []const u8) !usize {
+                pub init() : steps(0), sink(io.MemoryWriter()) {}
+                pub method# write(src: []const u8) !usize {
                     steps++;
                     if steps == 2 { return io.IoError.WouldBlock; }
                     var chunk = if src.len() > 2 { usize(2) } else { src.len() };
                     sink.write(src[0..chunk])
                 }
-                pub func# flush() !void {}
-                pub func bytes() []const u8 { sink.asSlice() }
+                pub method# flush() !void {}
+                pub method bytes() []const u8 { sink.asSlice() }
             }
             func main() !void {
                 var native = InterruptWriter();

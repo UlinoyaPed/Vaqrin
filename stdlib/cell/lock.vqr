@@ -5,23 +5,23 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
     #copy: disabled
     var state: atomic.Atomic<u8>;
     var slot: mem.MaybeUninit<T>;
-    func init() : state(atomic.Atomic<u8>(0)), slot(mem.MaybeUninit<T>.uninit()) {}
+    init() : state(atomic.Atomic<u8>(0)), slot(mem.MaybeUninit<T>.uninit()) {}
     pub static func new() Self { OnceLock<T>() }
 
-    pub func get() ?*const T {
+    pub method get() ?*const T {
         if state.load(atomic.Order.Acquire) != 2 { return null; }
         some(slot.asConstPtr())
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func# set(value: T) ?T {
+        pub method# set(value: T) ?T {
             var locked = state.compareExchange(0, 1, atomic.Order.AcqRel, atomic.Order.Acquire);
             if !locked.exchanged { return some(move(value)); }
             publish(move(value));
             null
         }
     } else {
-        pub func# set(value: move T) ?T {
+        pub method# set(value: move T) ?T {
             var locked = state.compareExchange(0, 1, atomic.Order.AcqRel, atomic.Order.Acquire);
             if !locked.exchanged { return some(move(value)); }
             publish(move(value));
@@ -29,14 +29,14 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func# getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
+    pub method# getOrInit<F: func#() T + Movable + Copyable>(factory: F) *const T {
         switch beginInit() {
             some(ptr) => ptr,
             null => publish(factory#()),
         }
     }
 
-    pub func# getOrInitOwned<F: move func() T>(factory: move F) *const T {
+    pub method# getOrInitOwned<F: move func() T>(factory: move F) *const T {
         switch beginInit() {
             some(ptr) => ptr,
             null => publish((move factory)()),
@@ -44,7 +44,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
     }
 
     // A null result grants the current caller the initialization attempt.
-    func# beginInit() ?*const T {
+    method# beginInit() ?*const T {
         for {
             switch get() {
                 some(ptr) => return some(ptr),
@@ -55,7 +55,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func# getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
+    pub method# getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
         switch beginInit() {
             some(ptr) => ptr,
             null => {
@@ -68,7 +68,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func# getOrTryInitOwned<F: move func() !T>(factory: move F) !*const T {
+    pub method# getOrTryInitOwned<F: move func() !T>(factory: move F) !*const T {
         switch beginInit() {
             some(ptr) => ptr,
             null => {
@@ -81,20 +81,20 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         }
     }
 
-    pub func deinit() void {
+    pub deinit() {
         if state.load(atomic.Order.Acquire) == 2 {
             unsafe { slot.assumeInitDrop(); }
         }
     }
 
     comptime if meta.isCopyable<T>() {
-        func# publish(value: T) *const T {
+        method# publish(value: T) *const T {
             unsafe { slot.write(move(value)); }
             state.store(2, atomic.Order.Release);
             slot.asConstPtr()
         }
     } else {
-        func# publish(value: move T) *const T {
+        method# publish(value: move T) *const T {
             unsafe { slot.write(move(value)); }
             state.store(2, atomic.Order.Release);
             slot.asConstPtr()

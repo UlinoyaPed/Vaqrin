@@ -5,55 +5,55 @@ pub enum Order { Relaxed, Acquire, Release, AcqRel, SeqCst }
 pub class CompareExchange<T: Copyable> {
     pub var old: T;
     pub var exchanged: bool;
-    pub func init(old: T, exchanged: bool) : old(old), exchanged(exchanged) {}
+    pub init(old: T, exchanged: bool) : old(old), exchanged(exchanged) {}
 }
 
 // The intrinsics also require an atomic type and width supported by the target.
 pub class Atomic<T: Copyable> {
     #copy: disabled
     var cell: T;
-    pub func init(value: T) : cell(value) {
+    pub init(value: T) : cell(value) {
         __vqr_atomic_store(raw cell, value, Order.Relaxed);
     }
     pub static func new(value: T) Self { Atomic<T>(value) }
 
-    pub func load(order: Order) T { __vqr_atomic_load(raw cell, order) }
-    pub func load() T { load(Order.SeqCst) }
-    pub func# store(value: T, order: Order) void { __vqr_atomic_store(raw cell, value, order) }
-    pub func# store(value: T) void { store(value, Order.SeqCst); }
-    pub func# swap(value: T, order: Order) T { __vqr_atomic_swap(raw cell, value, order) }
-    pub func# swap(value: T) T { swap(value, Order.SeqCst) }
+    pub method load(order: Order) T { __vqr_atomic_load(raw cell, order) }
+    pub method load() T { load(Order.SeqCst) }
+    pub method# store(value: T, order: Order) void { __vqr_atomic_store(raw cell, value, order) }
+    pub method# store(value: T) void { store(value, Order.SeqCst); }
+    pub method# swap(value: T, order: Order) T { __vqr_atomic_swap(raw cell, value, order) }
+    pub method# swap(value: T) T { swap(value, Order.SeqCst) }
 
-    pub func# compareExchange(expected: T, desired: T, success: Order, failure: Order) CompareExchange<T> {
+    pub method# compareExchange(expected: T, desired: T, success: Order, failure: Order) CompareExchange<T> {
         old, exchanged := __vqr_atomic_compare(raw cell, expected, desired, success, failure);
         CompareExchange<T>(old, exchanged)
     }
-    pub func# compareExchange(expected: T, desired: T) CompareExchange<T> {
+    pub method# compareExchange(expected: T, desired: T) CompareExchange<T> {
         compareExchange(expected, desired, Order.SeqCst, Order.SeqCst)
     }
 
-    pub func# compareExchangeWeak(expected: T, desired: T, success: Order, failure: Order) CompareExchange<T> {
+    pub method# compareExchangeWeak(expected: T, desired: T, success: Order, failure: Order) CompareExchange<T> {
         old, exchanged := __vqr_atomic_compare_weak(raw cell, expected, desired, success, failure);
         CompareExchange<T>(old, exchanged)
     }
-    pub func# compareExchangeWeak(expected: T, desired: T) CompareExchange<T> {
+    pub method# compareExchangeWeak(expected: T, desired: T) CompareExchange<T> {
         compareExchangeWeak(expected, desired, Order.SeqCst, Order.SeqCst)
     }
 
-    pub func# fetchAdd(value: T, order: Order) T { __vqr_atomic_add(raw cell, value, order) }
-    pub func# fetchAdd(value: T) T { fetchAdd(value, Order.SeqCst) }
-    pub func# fetchSub(value: T, order: Order) T { __vqr_atomic_sub(raw cell, value, order) }
-    pub func# fetchSub(value: T) T { fetchSub(value, Order.SeqCst) }
-    pub func# fetchAnd(value: T, order: Order) T { __vqr_atomic_and(raw cell, value, order) }
-    pub func# fetchAnd(value: T) T { fetchAnd(value, Order.SeqCst) }
-    pub func# fetchOr(value: T, order: Order) T { __vqr_atomic_or(raw cell, value, order) }
-    pub func# fetchOr(value: T) T { fetchOr(value, Order.SeqCst) }
-    pub func# fetchXor(value: T, order: Order) T { __vqr_atomic_xor(raw cell, value, order) }
-    pub func# fetchXor(value: T) T { fetchXor(value, Order.SeqCst) }
-    pub func# fetchMax(value: T, order: Order) T { __vqr_atomic_max(raw cell, value, order) }
-    pub func# fetchMax(value: T) T { fetchMax(value, Order.SeqCst) }
-    pub func# fetchMin(value: T, order: Order) T { __vqr_atomic_min(raw cell, value, order) }
-    pub func# fetchMin(value: T) T { fetchMin(value, Order.SeqCst) }
+    pub method# fetchAdd(value: T, order: Order) T { __vqr_atomic_add(raw cell, value, order) }
+    pub method# fetchAdd(value: T) T { fetchAdd(value, Order.SeqCst) }
+    pub method# fetchSub(value: T, order: Order) T { __vqr_atomic_sub(raw cell, value, order) }
+    pub method# fetchSub(value: T) T { fetchSub(value, Order.SeqCst) }
+    pub method# fetchAnd(value: T, order: Order) T { __vqr_atomic_and(raw cell, value, order) }
+    pub method# fetchAnd(value: T) T { fetchAnd(value, Order.SeqCst) }
+    pub method# fetchOr(value: T, order: Order) T { __vqr_atomic_or(raw cell, value, order) }
+    pub method# fetchOr(value: T) T { fetchOr(value, Order.SeqCst) }
+    pub method# fetchXor(value: T, order: Order) T { __vqr_atomic_xor(raw cell, value, order) }
+    pub method# fetchXor(value: T) T { fetchXor(value, Order.SeqCst) }
+    pub method# fetchMax(value: T, order: Order) T { __vqr_atomic_max(raw cell, value, order) }
+    pub method# fetchMax(value: T) T { fetchMax(value, Order.SeqCst) }
+    pub method# fetchMin(value: T, order: Order) T { __vqr_atomic_min(raw cell, value, order) }
+    pub method# fetchMin(value: T) T { fetchMin(value, Order.SeqCst) }
 
     pub static func intoInner(value: move Self) T { value.cell }
 }
@@ -61,13 +61,13 @@ pub class Atomic<T: Copyable> {
 pub class AtomicFlag {
     #copy: disabled
     var cell: Atomic<bool>;
-    pub func init(value: bool) : cell(Atomic<bool>(value)) {}
-    pub func test(order: Order) bool { cell.load(order) }
-    pub func test() bool { test(Order.SeqCst) }
-    pub func# testAndSet(order: Order) bool { cell.swap(true, order) }
-    pub func# testAndSet() bool { testAndSet(Order.SeqCst) }
-    pub func# clear(order: Order) void { cell.store(false, order); }
-    pub func# clear() void { clear(Order.SeqCst); }
+    pub init(value: bool) : cell(Atomic<bool>(value)) {}
+    pub method test(order: Order) bool { cell.load(order) }
+    pub method test() bool { test(Order.SeqCst) }
+    pub method# testAndSet(order: Order) bool { cell.swap(true, order) }
+    pub method# testAndSet() bool { testAndSet(Order.SeqCst) }
+    pub method# clear(order: Order) void { cell.store(false, order); }
+    pub method# clear() void { clear(Order.SeqCst); }
 }
 
 pub func fence(order: Order) void { __vqr_atomic_fence(order) }

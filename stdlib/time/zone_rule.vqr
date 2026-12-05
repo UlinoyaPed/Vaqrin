@@ -13,10 +13,10 @@ class ZoneRule {
     var week: u8;
     var seconds: i64;
     var clock: RuleClock;
-    pub func init(kind: RuleKind, day: i64, month, week: u8, seconds: i64, clock: RuleClock)
+    pub init(kind: RuleKind, day: i64, month, week: u8, seconds: i64, clock: RuleClock)
         : kind(kind), day(day), month(month), week(week), seconds(seconds), clock(clock) {}
 
-    pub func timestamp(year: i32, standard, previous: i32) i64 {
+    pub method timestamp(year: i32, standard, previous: i32) i64 {
         var start = beforeYear(i64(year)) - epochOrdinal;
         var ordinal = start;
         switch kind {
@@ -48,10 +48,10 @@ class RecurringZone {
     pub var daylight: i32;
     var start: ?ZoneRule;
     var end: ?ZoneRule;
-    pub func init(standard, daylight: i32, start, end: ?ZoneRule)
+    pub init(standard, daylight: i32, start, end: ?ZoneRule)
         : standard(standard), daylight(daylight), start(start), end(end) {}
 
-    pub func offsetAt(seconds: i64) i32 {
+    pub method offsetAt(seconds: i64) i32 {
         if start == null { return standard; }
         var ordinal = floorDiv(seconds, secondsPerDay);
         var date = Date.fromOrdinal(ordinal) catch {
@@ -82,20 +82,20 @@ class RecurringZone {
 class RuleParser {
     var source: []const u8;
     var index: usize;
-    pub func init(source: []const u8) : source(source), index(0) {}
+    pub init(source: []const u8) : source(source), index(0) {}
 
-    pub func finished() bool { index == source.len() }
-    func peek() u8 {
+    pub method finished() bool { index == source.len() }
+    method peek() u8 {
         if finished() { return 0; }
         source[index]
     }
-    pub func# take(byte: u8) bool {
+    pub method# take(byte: u8) bool {
         if peek() != byte { return false; }
         index++;
         true
     }
 
-    pub func# name() !void {
+    pub method# name() !void {
         var quoted = take(60);
         var start = index;
         for {
@@ -106,7 +106,7 @@ class RuleParser {
         if index - start < 3 || (quoted && !take(62)) { return TimeError.InvalidZone; }
     }
 
-    func# number(limit: i64) !i64 {
+    method# number(limit: i64) !i64 {
         if !asciiDigit(peek()) { return TimeError.InvalidZone; }
         var value = 0i64;
         while asciiDigit(peek()) {
@@ -117,7 +117,7 @@ class RuleParser {
         value
     }
 
-    pub func# clockTime(maxHours: i64) !i64 {
+    pub method# clockTime(maxHours: i64) !i64 {
         var negative = take(45);
         if !negative { take(43); }
         var hours = number(maxHours)!;
@@ -130,7 +130,7 @@ class RuleParser {
         result
     }
 
-    pub func# rule() !ZoneRule {
+    pub method# rule() !ZoneRule {
         var kind = RuleKind.Ordinal;
         var month = u8(1);
         var week = u8(1);

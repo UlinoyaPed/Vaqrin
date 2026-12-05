@@ -7,9 +7,9 @@ pub class Parsed<T: Movable> {
     pub var value: T;
     pub var consumed: usize;
     comptime if meta.isCopyable<T>() {
-        pub func init(value: T, consumed: usize) : value(move(value)), consumed(consumed) {}
+        pub init(value: T, consumed: usize) : value(move(value)), consumed(consumed) {}
     } else {
-        pub func init(value: move T, consumed: usize) : value(move(value)), consumed(consumed) {}
+        pub init(value: move T, consumed: usize) : value(move(value)), consumed(consumed) {}
     }
 }
 

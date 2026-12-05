@@ -13,7 +13,7 @@ pub class DecodeLimits {
     pub var maxDepth: usize;
     pub var maxElements: usize;
     pub var maxBytes: usize;
-    pub func init()
+    pub init()
         : maxDepth(128), maxElements(1_000_000), maxBytes(16 * 1024 * 1024) {}
 
     pub static func withLimits(depth: usize, elements: usize, bytes: usize) Self {
@@ -30,89 +30,89 @@ pub class DecodeBudget {
     var depth: usize;
     var elements: usize;
     var bytes: usize;
-    pub func init(limits: DecodeLimits)
+    pub init(limits: DecodeLimits)
         : limits(move(limits)), depth(0), elements(0), bytes(0) {}
 
-    pub func# enter() !void {
+    pub method# enter() !void {
         if depth >= limits.maxDepth { return SerdeError.DepthLimit; }
         depth++;
     }
 
-    pub func# leave() void {
+    pub method# leave() void {
         if depth != 0 { depth--; }
     }
 
-    pub func# consumeElement() !void {
+    pub method# consumeElement() !void {
         if elements >= limits.maxElements { return SerdeError.ElementLimit; }
         elements++;
     }
 
-    pub func# consumeBytes(count: usize) !void {
+    pub method# consumeBytes(count: usize) !void {
         if count > limits.maxBytes || bytes > limits.maxBytes - count {
             return SerdeError.ByteLimit;
         }
         bytes += count;
     }
 
-    pub func currentDepth() usize { depth }
-    pub func elementCount() usize { elements }
-    pub func byteCount() usize { bytes }
+    pub method currentDepth() usize { depth }
+    pub method elementCount() usize { elements }
+    pub method byteCount() usize { bytes }
 }
 
 pub interface Serializer {
-    func# writeNull() !void;
-    func# writeBool(value: bool) !void;
-    func# writeI64(value: i64) !void;
-    func# writeU64(value: u64) !void;
-    func# writeF64(value: f64) !void;
-    func# writeNumber(value: str) !void;
-    func# writeString(value: str) !void;
-    func# beginSeq(length: ?usize) !void;
-    func# endSeq() !void;
-    func# beginMap(length: ?usize) !void;
-    func# writeKey(value: str) !void;
-    func# endMap() !void;
+    method# writeNull() !void;
+    method# writeBool(value: bool) !void;
+    method# writeI64(value: i64) !void;
+    method# writeU64(value: u64) !void;
+    method# writeF64(value: f64) !void;
+    method# writeNumber(value: str) !void;
+    method# writeString(value: str) !void;
+    method# beginSeq(length: ?usize) !void;
+    method# endSeq() !void;
+    method# beginMap(length: ?usize) !void;
+    method# writeKey(value: str) !void;
+    method# endMap() !void;
 }
 
 pub interface Deserializer {
-    func# kind() !DataKind;
-    func# readNull() !void;
-    func# readBool() !bool;
-    func# readI64() !i64;
-    func# readU64() !u64;
-    func# readF64() !f64;
-    func# readNumber() !string;
-    func# readString() !string;
-    func# beginSeq() core.ResultOptional<usize>;
-    func# nextElement() !bool;
-    func# endSeq() !void;
-    func# beginMap() core.ResultOptional<usize>;
-    func# nextKey() core.ResultOptional<string>;
-    func# endMap() !void;
+    method# kind() !DataKind;
+    method# readNull() !void;
+    method# readBool() !bool;
+    method# readI64() !i64;
+    method# readU64() !u64;
+    method# readF64() !f64;
+    method# readNumber() !string;
+    method# readString() !string;
+    method# beginSeq() core.ResultOptional<usize>;
+    method# nextElement() !bool;
+    method# endSeq() !void;
+    method# beginMap() core.ResultOptional<usize>;
+    method# nextKey() core.ResultOptional<string>;
+    method# endMap() !void;
 }
 
 pub interface Encode<T> {
-    func# encode(value: *const T, serializer: *Serializer) !void;
+    method# encode(value: *const T, serializer: *Serializer) !void;
 }
 
 pub interface Decode<T> {
-    func# decode(deserializer: *Deserializer) !T;
+    method# decode(deserializer: *Deserializer) !T;
 }
 
 pub interface Codec<T> {
-    func# encode(value: *const T, serializer: *Serializer) !void;
-    func# decode(deserializer: *Deserializer) !T;
+    method# encode(value: *const T, serializer: *Serializer) !void;
+    method# decode(deserializer: *Deserializer) !T;
 }
 
 pub interface ByteSerializer {
-    func# serializer() *Serializer;
-    func# takeBytes() !coll.Vec<u8>;
+    method# serializer() *Serializer;
+    method# takeBytes() !coll.Vec<u8>;
 }
 
 pub interface ByteDeserializer {
-    func# load(bytes: []const u8) !void;
-    func# deserializer() *Deserializer;
-    func# finish() !void;
+    method# load(bytes: []const u8) !void;
+    method# deserializer() *Deserializer;
+    method# finish() !void;
 }
 
 pub func encode<T>(

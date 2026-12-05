@@ -33,7 +33,7 @@ pub class IntLimits<T> {
     pub var min: T;
     pub var max: T;
 
-    func init()
+    init()
         : bits(meta.bitWidth<T>()),
           signed(__vqr_parse_signed<T>()),
           min(minValue<T>()),
@@ -55,7 +55,7 @@ pub class FloatInfo<T> {
     pub var hasInfinity: bool;
     pub var hasNaN: bool;
 
-    pub func init()
+    pub init()
         : bits(meta.bitWidth<T>()),
           precision(if meta.bitWidth<T>() == 32 { 24 } else { 53 }),
           exponentBits(if meta.bitWidth<T>() == 32 { 8 } else { 11 }),

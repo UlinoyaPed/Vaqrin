@@ -8,7 +8,7 @@ class JsonWriteFrame {
     pub var array: JsonArray;
     pub var object: JsonObject;
     pub var pendingKey: ?string;
-    pub func init(isObject: bool)
+    pub init(isObject: bool)
         : objectMode(isObject), array(JsonArray()), object(JsonObject()), pendingKey(null) {}
 }
 
@@ -16,58 +16,58 @@ pub class JsonDomSerializer {
     #implements: serde.Serializer
     var frames: coll.Vec<JsonWriteFrame>;
     var root: ?Value;
-    pub func init() : frames(coll.Vec<JsonWriteFrame>()), root(null) {}
-    pub func# writeNull() !void { appendValue(Value.Null) }
-    pub func# writeBool(value: bool) !void { appendValue(Value.Bool(value)) }
-    pub func# writeI64(value: i64) !void {
+    pub init() : frames(coll.Vec<JsonWriteFrame>()), root(null) {}
+    pub method# writeNull() !void { appendValue(Value.Null) }
+    pub method# writeBool(value: bool) !void { appendValue(Value.Bool(value)) }
+    pub method# writeI64(value: i64) !void {
         var negative = value < 0;
         var bits = convert.bitCast<u64>(value);
         var magnitude = if negative { 0u64 -% bits } else { bits };
         var raw = integerText(magnitude, negative)!;
         appendValue(Value.Number(JsonNumber.parse(raw)!))
     }
-    pub func# writeU64(value: u64) !void {
+    pub method# writeU64(value: u64) !void {
         var raw = integerText(value, false)!;
         appendValue(Value.Number(JsonNumber.parse(raw)!))
     }
-    pub func# writeF64(value: f64) !void {
+    pub method# writeF64(value: f64) !void {
         if !math.isFinite(value) { return JsonSerdeError.UnsupportedNumber; }
         var raw = fmt.formatShortestScientific(value)!;
         writeNumber(raw)
     }
-    pub func# writeNumber(value: str) !void {
+    pub method# writeNumber(value: str) !void {
         var number = JsonNumber.parse(value)!;
         appendValue(Value.Number(move(number)))
     }
-    pub func# writeString(value: str) !void {
+    pub method# writeString(value: str) !void {
         var owned = text.fromBytes(value.asBytes())!;
         appendValue(Value.String(move(owned)))
     }
-    pub func# beginSeq(length: ?usize) !void { frames.push(JsonWriteFrame(false))!; }
-    pub func# endSeq() !void {
+    pub method# beginSeq(length: ?usize) !void { frames.push(JsonWriteFrame(false))!; }
+    pub method# endSeq() !void {
         if frames.isEmpty() { return JsonSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if frame.objectMode { return JsonSerdeError.InvalidState; }
         appendValue(Value.Array(core.Exchange<JsonArray>.replace(mut frame.array, JsonArray())))
     }
-    pub func# beginMap(length: ?usize) !void { frames.push(JsonWriteFrame(true))!; }
-    pub func# writeKey(value: str) !void {
+    pub method# beginMap(length: ?usize) !void { frames.push(JsonWriteFrame(true))!; }
+    pub method# writeKey(value: str) !void {
         if frames.isEmpty() { return JsonSerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if !frame.objectMode || frame.pendingKey != null { return JsonSerdeError.InvalidState; }
         frame.pendingKey = some(text.fromBytes(value.asBytes())!);
     }
-    pub func# endMap() !void {
+    pub method# endMap() !void {
         if frames.isEmpty() { return JsonSerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if !frame.objectMode || frame.pendingKey != null { return JsonSerdeError.InvalidState; }
         appendValue(Value.Object(core.Exchange<JsonObject>.replace(mut frame.object, JsonObject())))
     }
-    pub func# takeValue() !Value {
+    pub method# takeValue() !Value {
         if !frames.isEmpty() { return JsonSerdeError.InvalidState; }
         core.Exchange<?Value>.replace(mut root, null) ?? { return JsonSerdeError.MissingRoot; }
     }
-    func# appendValue(value: move Value) !void {
+    method# appendValue(value: move Value) !void {
         if frames.isEmpty() {
             if root != null { return JsonSerdeError.InvalidState; }
             root = some(move(value));
@@ -88,7 +88,7 @@ class JsonReadFrame {
     pub var mapMode: bool;
     pub var parent: *const Value;
     pub var index: usize;
-    pub func init(isMap: bool, parent: *const Value)
+    pub init(isMap: bool, parent: *const Value)
         : mapMode(isMap), parent(parent), index(0) {}
 }
 
@@ -97,11 +97,11 @@ pub class JsonDomDeserializer {
     var root: Value;
     var current: ?*const Value;
     var frames: coll.Vec<JsonReadFrame>;
-    pub func init(value: move Value)
+    pub init(value: move Value)
         : root(move(value)), current(null), frames(coll.Vec<JsonReadFrame>()) {
         current = some(raw root);
     }
-    pub func# kind() !serde.DataKind {
+    pub method# kind() !serde.DataKind {
         var value = current ?? { return serde.SerdeError.InvalidState; };
         switch *value {
             Value.Null => serde.DataKind.Null,
@@ -112,49 +112,49 @@ pub class JsonDomDeserializer {
             Value.Object(_) => serde.DataKind.Map,
         }
     }
-    pub func# readNull() !void {
+    pub method# readNull() !void {
         if kind()! != serde.DataKind.Null { return serde.SerdeError.TypeMismatch; }
     }
-    pub func# readBool() !bool {
+    pub method# readBool() !bool {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue { Value.Bool(value) => value, _ => serde.SerdeError.TypeMismatch }
     }
-    pub func# readI64() !i64 {
+    pub method# readI64() !i64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Number(ref value) => value.asI64(),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readU64() !u64 {
+    pub method# readU64() !u64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Number(ref value) => value.asU64(),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readF64() !f64 {
+    pub method# readF64() !f64 {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Number(ref value) => value.asF64(),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readNumber() !string {
+    pub method# readNumber() !string {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.Number(ref value) => text.fromBytes(value.text().asBytes()),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# readString() !string {
+    pub method# readString() !string {
         var currentValue = opt.okOr(current, serde.SerdeError.InvalidState)!;
         switch *currentValue {
             Value.String(value) => text.fromBytes(value.asBytes()),
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# beginSeq() core.ResultOptional<usize> {
+    pub method# beginSeq() core.ResultOptional<usize> {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Array(ref array) => {
@@ -164,7 +164,7 @@ pub class JsonDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# nextElement() !bool {
+    pub method# nextElement() !bool {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if frame.mapMode { return serde.SerdeError.InvalidState; }
@@ -174,7 +174,7 @@ pub class JsonDomDeserializer {
         frame.index++;
         true
     }
-    pub func# endSeq() !void {
+    pub method# endSeq() !void {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if frame.mapMode { return serde.SerdeError.InvalidState; }
@@ -182,7 +182,7 @@ pub class JsonDomDeserializer {
         if frame.index != array.len() { return serde.SerdeError.InvalidLength; }
         current = some(frame.parent);
     }
-    pub func# beginMap() core.ResultOptional<usize> {
+    pub method# beginMap() core.ResultOptional<usize> {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Object(ref object) => {
@@ -192,7 +192,7 @@ pub class JsonDomDeserializer {
             _ => serde.SerdeError.TypeMismatch,
         }
     }
-    pub func# nextKey() core.ResultOptional<string> {
+    pub method# nextKey() core.ResultOptional<string> {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
         var frame = frames.getMutPtr(frames.len() - 1).unwrap();
         if !frame.mapMode { return serde.SerdeError.InvalidState; }
@@ -203,7 +203,7 @@ pub class JsonDomDeserializer {
         frame.index++;
         some(text.fromBytes(key.asBytes())!)
     }
-    pub func# endMap() !void {
+    pub method# endMap() !void {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
         var frame = frames.pop().unwrap();
         if !frame.mapMode { return serde.SerdeError.InvalidState; }
@@ -211,7 +211,7 @@ pub class JsonDomDeserializer {
         if frame.index != object.len() { return serde.SerdeError.InvalidLength; }
         current = some(frame.parent);
     }
-    pub func# finish() !void {
+    pub method# finish() !void {
         if !frames.isEmpty() || current == null { return serde.SerdeError.InvalidState; }
     }
 }

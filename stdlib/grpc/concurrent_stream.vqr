@@ -2,7 +2,7 @@ package grpc
 import (channel, coll, core, http2, opt, task, time)
 
 pub interface ConcurrentStreamingHandler {
-    func handle(stream: *ConcurrentServerStream) !Status;
+    method handle(stream: *ConcurrentServerStream) !Status;
 }
 
 enum StreamOperation { Receive, Headers(http2.HeaderBlock), Data(coll.Vec<u8>), Finish(http2.HeaderBlock) }
@@ -13,7 +13,7 @@ class StreamCommand {
     #copy: disabled
     pub var operation: StreamOperation;
 
-    pub func init(operation: move StreamOperation)
+    pub init(operation: move StreamOperation)
         : operation(move(operation)) {}
 }
 
@@ -21,7 +21,7 @@ class StreamReply {
     #copy: disabled
     pub var result: StreamResult;
 
-    pub func init(result: move StreamResult)
+    pub init(result: move StreamResult)
         : result(move(result)) {}
 }
 
@@ -40,7 +40,7 @@ pub class ConcurrentServerStream {
     pub var initial: Metadata;
     pub var trailing: Metadata;
 
-    pub func init(requests: channel.Sender<StreamCommand>, replies: move channel.Receiver<StreamReply>,
+    pub init(requests: channel.Sender<StreamCommand>, replies: move channel.Receiver<StreamReply>,
               descriptor: i32, head: move HeaderInfo, options: ServeOptions)
         : requests(move(requests)), replies(move(replies)), descriptor(descriptor),
           limit(options.maxMessageBytes),
@@ -51,13 +51,13 @@ pub class ConcurrentServerStream {
           metadata(core.Exchange<Metadata>.replace(mut head.metadata, Metadata())), deadline(head.deadline),
           initial(Metadata()), trailing(Metadata()) {}
 
-    pub func maxMessageBytes() usize { limit }
-    pub func checkDeadline() !void {
+    pub method maxMessageBytes() usize { limit }
+    pub method checkDeadline() !void {
         if finished { return RpcError.CallClosed; }
         if deadline != null && deadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
         if task.isCancelled() { return RpcError.Cancelled; }
     }
-    pub func# sendHeaders() !void {
+    pub method# sendHeaders() !void {
         checkDeadline()!;
         if acknowledged { return; }
         var headers = http2.HeaderBlock();
@@ -69,13 +69,13 @@ pub class ConcurrentServerStream {
         send(StreamOperation.Headers(move(headers)))!;
         acknowledged = true;
     }
-    pub func# sendMessage(message: []const u8) !void {
+    pub method# sendMessage(message: []const u8) !void {
         checkDeadline()!;
         var data = frameMessage(message, limit, compression)!;
         sendHeaders()!;
         send(StreamOperation.Data(move(data)))
     }
-    pub func# recvMessage() core.ResultOptional<coll.Vec<u8>> {
+    pub method# recvMessage() core.ResultOptional<coll.Vec<u8>> {
         switch transact(StreamOperation.Receive)! {
             StreamResult.Message(bytes) => some(move(bytes)),
             StreamResult.End => null,
@@ -83,7 +83,7 @@ pub class ConcurrentServerStream {
         }
     }
 
-    pub func# finish(result: *const Status) !void {
+    pub method# finish(result: *const Status) !void {
         if finished { return; }
         var trailers = http2.HeaderBlock();
         trailing.writeTo(raw trailers)!;
@@ -93,13 +93,13 @@ pub class ConcurrentServerStream {
         finished = true;
     }
 
-    func# send(operation: move StreamOperation) !void {
+    method# send(operation: move StreamOperation) !void {
         switch transact(move(operation))! {
             StreamResult.Sent => {},
             _ => { return RpcError.Protocol; },
         }
     }
-    func# transact(operation: move StreamOperation) !StreamResult {
+    method# transact(operation: move StreamOperation) !StreamResult {
         checkDeadline()!;
         requests.send(StreamCommand(move(operation))) catch (reason) {
             if reason == channel.ChannelError.OutOfMemory { return RpcError.ResourceExhausted; }
@@ -122,10 +122,10 @@ class ConcurrentStreamInput {
     pub var handler: *const ConcurrentStreamingHandler;
     pub var stream: ConcurrentServerStream;
 
-    pub func init(handler: *const ConcurrentStreamingHandler, stream: move ConcurrentServerStream)
+    pub init(handler: *const ConcurrentStreamingHandler, stream: move ConcurrentServerStream)
         : handler(handler), stream(move(stream)) {}
 
-    pub func# run() !void {
+    pub method# run() !void {
         var result = handler.handle(raw stream) catch (reason) { status(streamStatus(reason), "") };
         stream.finish(raw result)
     }
@@ -147,21 +147,21 @@ class PendingStream {
     var headersSent: bool;
     pub var replyable: bool;
 
-    pub func init(id: i32, deadline: ?time.Deadline, job: move task.Task<void>,
+    pub init(id: i32, deadline: ?time.Deadline, job: move task.Task<void>,
                   requests: move channel.Receiver<StreamCommand>, replies: channel.Sender<StreamReply>,
                   decoder: move MessageReader)
         : id(id), deadline(deadline), job(move(job)), requests(move(requests)), replies(move(replies)),
           decoder(move(decoder)), credited(0), reading(false), outbound(null), sentBytes(0),
           ended(false), headersSent(false), replyable(true) {}
 
-    pub func# cancel() void {
+    pub method# cancel() void {
         replyable = false;
         job.cancel();
         replies.close();
         opt.take<coll.Vec<u8>>(mut outbound);
     }
 
-    pub func# abort(session: *http2.Connection, code: StatusCode) !void {
+    pub method# abort(session: *http2.Connection, code: StatusCode) !void {
         var interruptedMessage = outbound != null && sentBytes != 0;
         cancel();
         if interruptedMessage { return session.reset(id, 8); } // CANCEL
@@ -175,15 +175,15 @@ class PendingStream {
         }
     }
 
-    pub func# data(session: *http2.Connection, bytes: []const u8) !void {
+    pub method# data(session: *http2.Connection, bytes: []const u8) !void {
         session.consumeConnection(bytes.len())!;
         if !replyable { return; }
         decoder.feed(bytes) catch (reason) { return abort(session, streamStatus(reason)); };
     }
 
-    pub func# end() void { ended = true; }
+    pub method# end() void { ended = true; }
 
-    pub func# poll(session: *http2.Connection) !void {
+    pub method# poll(session: *http2.Connection) !void {
         if !replyable { return; }
         if deadline != null && deadline.unwrap().expired()! {
             return abort(session, StatusCode.DeadlineExceeded);
@@ -217,7 +217,7 @@ class PendingStream {
         }
     }
 
-    pub func# advanceWrite(session: *http2.Connection) !bool {
+    pub method# advanceWrite(session: *http2.Connection) !bool {
         if !replyable || outbound == null { return false; }
         if sentBytes != 0 && session.hasPendingData(id)! { return false; }
         var length = opt.asRef<coll.Vec<u8>>(outbound).unwrap().len();
@@ -243,7 +243,7 @@ class PendingStream {
         true
     }
 
-    func# receive(session: *http2.Connection) !void {
+    method# receive(session: *http2.Connection) !void {
         var before = decoder.unreadBytes();
         var message = decoder.next() catch (reason) {
             reading = false;
@@ -276,7 +276,7 @@ class PendingStream {
         }
     }
 
-    func# reply(result: move StreamResult) !void {
+    method# reply(result: move StreamResult) !void {
         // Only the worker can request a reply, and it waits for each before sending another command.
         switch replies.trySend(StreamReply(move(result))) {
             channel.TrySendResult.Sent => {},

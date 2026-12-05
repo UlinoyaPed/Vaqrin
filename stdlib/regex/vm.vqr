@@ -6,7 +6,7 @@ pub class Thread {
     pub var startByte: usize;
     pub var history: i32;
 
-    pub func init(state: i32, startByte: usize, history: i32)
+    pub init(state: i32, startByte: usize, history: i32)
         : state(state), startByte(startByte), history(history) {}
 }
 
@@ -15,7 +15,7 @@ pub class CaptureHistory {
     pub var slot: usize;
     pub var offset: usize;
 
-    pub func init(previous: i32, slot, offset: usize)
+    pub init(previous: i32, slot, offset: usize)
         : previous(previous), slot(slot), offset(offset) {}
 }
 

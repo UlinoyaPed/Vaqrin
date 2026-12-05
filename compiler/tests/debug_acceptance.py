@@ -34,7 +34,7 @@ class DebugAcceptance(CompilerCase):
         source = self.source("counter.vqr", """import (bufio, io)
 class Counter {
     pub var value: i32;
-    pub func init(start: i32) : value(start) {}
+    pub init(start: i32) : value(start) {}
 }
 func main() !void {
     var owner = new Counter(35)!;

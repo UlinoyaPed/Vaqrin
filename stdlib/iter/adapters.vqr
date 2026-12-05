@@ -5,11 +5,11 @@ pub class EnumerateIter<I: Movable, T: Movable> {
     var source: I;
     var index: usize;
     comptime if meta.isCopyable<I>() {
-        pub func init(source: I) : source(move(source)), index(0) {}
+        pub init(source: I) : source(move(source)), index(0) {}
     } else {
-        pub func init(source: move I) : source(move(source)), index(0) {}
+        pub init(source: move I) : source(move(source)), index(0) {}
     }
-    pub func# next() ?(usize, T) {
+    pub method# next() ?(usize, T) {
         switch source.next() {
             null => null,
             some(value) => {
@@ -25,27 +25,27 @@ pub class TakeIter<I: Movable, T> {
     var source: I;
     var limit: usize;
     comptime if meta.isCopyable<I>() {
-        pub func init(source: I, count: usize) : source(move(source)), limit(count) {}
+        pub init(source: I, count: usize) : source(move(source)), limit(count) {}
     } else {
-        pub func init(source: move I, count: usize) : source(move(source)), limit(count) {}
+        pub init(source: move I, count: usize) : source(move(source)), limit(count) {}
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         if limit == 0 { return null; }
         limit--;
         source.next()
     }
-    pub func remainingLimit() usize { limit }
+    pub method remainingLimit() usize { limit }
 }
 
 pub class SkipIter<I: Movable, T: Movable> {
     var source: I;
     var skipCount: usize;
     comptime if meta.isCopyable<I>() {
-        pub func init(source: I, count: usize) : source(move(source)), skipCount(count) {}
+        pub init(source: I, count: usize) : source(move(source)), skipCount(count) {}
     } else {
-        pub func init(source: move I, count: usize) : source(move(source)), skipCount(count) {}
+        pub init(source: move I, count: usize) : source(move(source)), skipCount(count) {}
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         while skipCount > 0 {
             skipCount--;
             switch source.next() {
@@ -61,11 +61,11 @@ pub class FuseIter<I: Movable, T: Movable> {
     var source: I;
     var ended: bool;
     comptime if meta.isCopyable<I>() {
-        pub func init(source: I) : source(move(source)), ended(false) {}
+        pub init(source: I) : source(move(source)), ended(false) {}
     } else {
-        pub func init(source: move I) : source(move(source)), ended(false) {}
+        pub init(source: move I) : source(move(source)), ended(false) {}
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         if ended { return null; }
         switch source.next() {
             null => { ended = true; null },
@@ -104,18 +104,18 @@ pub class ChainIter<IA: Movable, IB: Movable, T: Movable> {
     var useFirst: bool;
     comptime if meta.isCopyable<IA>() {
         comptime if meta.isCopyable<IB>() {
-            pub func init(a: IA, b: IB) : first(move(a)), second(move(b)), useFirst(true) {}
+            pub init(a: IA, b: IB) : first(move(a)), second(move(b)), useFirst(true) {}
         } else {
-            pub func init(a: IA, b: move IB) : first(move(a)), second(move(b)), useFirst(true) {}
+            pub init(a: IA, b: move IB) : first(move(a)), second(move(b)), useFirst(true) {}
         }
     } else {
         comptime if meta.isCopyable<IB>() {
-            pub func init(a: move IA, b: IB) : first(move(a)), second(move(b)), useFirst(true) {}
+            pub init(a: move IA, b: IB) : first(move(a)), second(move(b)), useFirst(true) {}
         } else {
-            pub func init(a: move IA, b: move IB) : first(move(a)), second(move(b)), useFirst(true) {}
+            pub init(a: move IA, b: move IB) : first(move(a)), second(move(b)), useFirst(true) {}
         }
     }
-    pub func# next() ?T {
+    pub method# next() ?T {
         if useFirst {
             switch first.next() {
                 null => { useFirst = false; },
@@ -132,18 +132,18 @@ pub class ZipIter<IA: Movable, IB: Movable, A: Movable, B: Movable> {
     var ended: bool;
     comptime if meta.isCopyable<IA>() {
         comptime if meta.isCopyable<IB>() {
-            pub func init(a: IA, b: IB) : first(move(a)), second(move(b)), ended(false) {}
+            pub init(a: IA, b: IB) : first(move(a)), second(move(b)), ended(false) {}
         } else {
-            pub func init(a: IA, b: move IB) : first(move(a)), second(move(b)), ended(false) {}
+            pub init(a: IA, b: move IB) : first(move(a)), second(move(b)), ended(false) {}
         }
     } else {
         comptime if meta.isCopyable<IB>() {
-            pub func init(a: move IA, b: IB) : first(move(a)), second(move(b)), ended(false) {}
+            pub init(a: move IA, b: IB) : first(move(a)), second(move(b)), ended(false) {}
         } else {
-            pub func init(a: move IA, b: move IB) : first(move(a)), second(move(b)), ended(false) {}
+            pub init(a: move IA, b: move IB) : first(move(a)), second(move(b)), ended(false) {}
         }
     }
-    pub func# next() ?(A, B) {
+    pub method# next() ?(A, B) {
         if ended { return null; }
         switch first.next() {
             null => { ended = true; null },
@@ -158,11 +158,11 @@ pub class ZipIter<IA: Movable, IB: Movable, A: Movable, B: Movable> {
 pub class RevIter<I: Movable, T> {
     var source: I;
     comptime if meta.isCopyable<I>() {
-        pub func init(source: I) : source(move(source)) {}
+        pub init(source: I) : source(move(source)) {}
     } else {
-        pub func init(source: move I) : source(move(source)) {}
+        pub init(source: move I) : source(move(source)) {}
     }
-    pub func# next() ?T { source.nextBack() }
+    pub method# next() ?T { source.nextBack() }
 }
 
 pub func chain<IA: Movable + Copyable, IB: Movable + Copyable, T: Movable>(a: IA, b: IB) ChainIter<IA, IB, T> {

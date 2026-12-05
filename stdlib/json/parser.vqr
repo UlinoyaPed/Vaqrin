@@ -8,13 +8,13 @@ pub class Parser {
     var depth: usize;
     var elements: usize;
     var options: ParseOptions;
-    pub func init(value: str, options: ParseOptions)
+    pub init(value: str, options: ParseOptions)
         : source(value), data(value.asBytes()), position(0), depth(0),
           elements(0), options(move(options)) {}
 
-    pub func offset() usize { position }
+    pub method offset() usize { position }
 
-    pub func# parse() !Value {
+    pub method# parse() !Value {
         if data.len() > options.maxBytes { return JsonError.SizeLimit; }
         skipWhitespace();
         var value = parseValue()!;
@@ -23,7 +23,7 @@ pub class Parser {
         move(value)
     }
 
-    func# skipWhitespace() void {
+    method# skipWhitespace() void {
         while position < data.len() {
             var byte = data[position];
             if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
@@ -34,12 +34,12 @@ pub class Parser {
         }
     }
 
-    func# countElement() !void {
+    method# countElement() !void {
         if elements >= options.maxElements { return JsonError.ElementLimit; }
         elements++;
     }
 
-    func# parseValue() !Value {
+    method# parseValue() !Value {
         skipWhitespace();
         if position >= data.len() { return JsonError.UnexpectedEnd; }
         var byte = data[position];
@@ -56,11 +56,11 @@ pub class Parser {
         JsonError.InvalidSyntax
     }
 
-    func# parseNull() !void { consumeLiteral("null") }
-    func# parseTrue() !void { consumeLiteral("true") }
-    func# parseFalse() !void { consumeLiteral("false") }
+    method# parseNull() !void { consumeLiteral("null") }
+    method# parseTrue() !void { consumeLiteral("true") }
+    method# parseFalse() !void { consumeLiteral("false") }
 
-    func# consumeLiteral(value: str) !void {
+    method# consumeLiteral(value: str) !void {
         var bytes = value.asBytes();
         if bytes.len() > data.len() - position { return JsonError.UnexpectedEnd; }
         for index in usize(0)..bytes.len() {
@@ -69,7 +69,7 @@ pub class Parser {
         position += bytes.len();
     }
 
-    func# parseNumber() !JsonNumber {
+    method# parseNumber() !JsonNumber {
         var start = position;
         if data[position] == 45 { position++; }
         if position >= data.len() { return JsonError.UnexpectedEnd; }
@@ -107,7 +107,7 @@ pub class Parser {
         JsonNumber.parse(raw)
     }
 
-    func# parseString() !string {
+    method# parseString() !string {
         if position >= data.len() || data[position] != 34 { return JsonError.InvalidSyntax; }
         position++;
         var output = coll.Vec<u8>();
@@ -141,7 +141,7 @@ pub class Parser {
         }
     }
 
-    func# readHex4() !u32 {
+    method# readHex4() !u32 {
         if position > data.len() || data.len() - position < 4 { return JsonError.UnexpectedEnd; }
         var value: u32 = 0;
         for i in usize(0)..usize(4) {
@@ -155,7 +155,7 @@ pub class Parser {
         value
     }
 
-    func# appendUnicodeEscape(output: mut coll.Vec<u8>) !void {
+    method# appendUnicodeEscape(output: mut coll.Vec<u8>) !void {
         var first = readHex4()!;
         var scalar = first;
         if 0xd800 <= first && first <= 0xdbff {
@@ -173,7 +173,7 @@ pub class Parser {
         appendScalar(mut output, scalar)
     }
 
-    func# parseArray() !Value {
+    method# parseArray() !Value {
         if depth >= options.maxDepth { return JsonError.DepthLimit; }
         depth++;
         position++;
@@ -201,7 +201,7 @@ pub class Parser {
         }
     }
 
-    func# parseObject() !Value {
+    method# parseObject() !Value {
         if depth >= options.maxDepth { return JsonError.DepthLimit; }
         depth++;
         position++;

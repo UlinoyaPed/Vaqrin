@@ -6,7 +6,7 @@ pub type CSize = usize;
 
 pub class CStr {
     var data: []const u8;
-    func init(data: []const u8) : data(data) {}
+    init(data: []const u8) : data(data) {}
     pub unsafe static func fromPtr(ptr: *const c_char, maxLen: usize) !Self {
         if maxLen == 0 { return FfiError.MissingTerminator; }
         var bytes = unsafe { ptrCast<*const u8>(ptr) };
@@ -16,22 +16,22 @@ pub class CStr {
         }
         FfiError.MissingTerminator
     }
-    pub func asPtr() *const c_char {
+    pub method asPtr() *const c_char {
         unsafe { ptrCast<*const c_char>(raw data[0]) }
     }
-    pub func toBytes() []const u8 { data[0..(data.len() - 1)] }
-    pub unsafe func toStr() !str {
+    pub method toBytes() []const u8 { data[0..(data.len() - 1)] }
+    pub unsafe method toStr() !str {
         var bytes: []const u8 = data[0..(data.len() - 1)];
         text.validateUtf8(bytes)!;
         unsafe { __vqr_text_borrow_utf8(bytes) }
     }
-    pub func toString() !string { text.fromBytes(toBytes()) }
+    pub method toString() !string { text.fromBytes(toBytes()) }
 }
 
 pub class CString {
     #copy: disabled
     var bytes: coll.Vec<u8>;
-    func init(bytes: move coll.Vec<u8>) : bytes(move(bytes)) {}
+    init(bytes: move coll.Vec<u8>) : bytes(move(bytes)) {}
     pub static func fromStr(value: str) !Self {
         if value.byteLen() == ~usize(0) { return coll.CapacityError.Overflow; }
         var bytes = coll.Vec<u8>.withCapacity(value.byteLen() + 1)!;
@@ -42,10 +42,10 @@ pub class CString {
         bytes.push(0)!;
         CString(move(bytes))
     }
-    pub func asPtr() *const c_char {
+    pub method asPtr() *const c_char {
         unsafe { ptrCast<*const c_char>(bytes.getPtr(0).unwrap()) }
     }
-    pub func asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
+    pub method asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
 }
 
 pub func cString(value: str) !CString { CString.fromStr(value) }
@@ -67,9 +67,9 @@ pub comptime func cFieldOffset<T, comptime Index: usize>() usize { __vqr_c_field
 
 pub class OpaquePtr {
     var address: usize;
-    func init(address: usize) : address(address) {}
+    init(address: usize) : address(address) {}
     pub static func fromAddress(address: usize) Self { OpaquePtr(address) }
-    pub func toAddress() usize { address }
+    pub method toAddress() usize { address }
 }
 
 pub func toOpaque<T>(pointer: *T) OpaquePtr {
@@ -133,24 +133,24 @@ class Loader {
 pub class DynamicLibrary {
     #copy: disabled
     var handle: usize;
-    func init(handle: usize) : handle(handle) {}
+    init(handle: usize) : handle(handle) {}
     pub unsafe static func open(name: str) !Self {
         var handle = Loader.open(name)!;
         if handle == 0 { return LibraryError.OpenFailed; }
         DynamicLibrary(handle)
     }
-    pub func symbol(name: str) core.ResultOptional<OpaquePtr> {
+    pub method symbol(name: str) core.ResultOptional<OpaquePtr> {
         if handle == 0 { return LibraryError.Closed; }
         var label = cString(name)!;
         var address = Loader.find(handle, label.asPtr())!;
         if address == 0 { null } else { some(OpaquePtr.fromAddress(address)) }
     }
-    pub func# close() !void {
+    pub method# close() !void {
         if handle == 0 { return; }
         Loader.close(handle)!;
         handle = 0;
     }
-    func deinit() void { close() catch {}; }
+    deinit() { close() catch {}; }
 }
 
 extern "C" func __errno_location() *c_int;

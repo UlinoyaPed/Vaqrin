@@ -7,7 +7,7 @@ class Node<T: Copyable + Movable> {
     pub var value: T;
     pub var left: ?mem.Shared<Node<T>>;
     pub var right: ?mem.Shared<Node<T>>;
-    pub func init(value: T, left: ?mem.Shared<Node<T>>, right: ?mem.Shared<Node<T>>)
+    pub init(value: T, left: ?mem.Shared<Node<T>>, right: ?mem.Shared<Node<T>>)
         : value(move(value)), left(move(left)), right(move(right)) {}
 }
 
@@ -34,10 +34,10 @@ func put<T: Copyable + Movable>(root: ?mem.Shared<Node<T>>, index: usize, value:
 pub class PersistentVec<T: Copyable + Movable> {
     var root: ?mem.Shared<Node<T>>;
     var length: usize;
-    func init(root: ?mem.Shared<Node<T>>, length: usize) : root(move(root)), length(length) {}
+    init(root: ?mem.Shared<Node<T>>, length: usize) : root(move(root)), length(length) {}
     pub static func empty() Self { PersistentVec<T>(null, 0) }
-    pub func len() usize { length }
-    pub func get(index: usize) ?*const T {
+    pub method len() usize { length }
+    pub method get(index: usize) ?*const T {
         if index >= length { return null; }
         var node = opt.asPtr<mem.Shared<Node<T>>>(raw root).unwrap().asPtr();
         var offset = index;
@@ -49,27 +49,27 @@ pub class PersistentVec<T: Copyable + Movable> {
         }
         some(raw node.value)
     }
-    pub func set(index: usize, value: T) !Self {
+    pub method set(index: usize, value: T) !Self {
         if index >= length { return PersistentError.IndexOutOfBounds; }
         PersistentVec<T>(put<T>(root, index, some(value))!, length)
     }
-    pub func push(value: T) !Self {
+    pub method push(value: T) !Self {
         if length == ~usize(0) { return PersistentError.CapacityOverflow; }
         PersistentVec<T>(put<T>(root, length, some(value))!, length + 1)
     }
-    pub func pop() core.ResultOptional<Self> {
+    pub method pop() core.ResultOptional<Self> {
         if length == 0 { return null; }
         some(PersistentVec<T>(put<T>(root, length - 1, null)!, length - 1))
     }
-    pub func iterRef() VecIter<T> { VecIter<T>(PersistentVec<T>(root, length)) }
-    pub func transient() TransientVec<T> { TransientVec<T>(PersistentVec<T>(root, length)) }
+    pub method iterRef() VecIter<T> { VecIter<T>(PersistentVec<T>(root, length)) }
+    pub method transient() TransientVec<T> { TransientVec<T>(PersistentVec<T>(root, length)) }
 }
 
 pub class VecIter<T: Copyable + Movable> {
     var source: PersistentVec<T>;
     var index: usize;
-    pub func init(source: PersistentVec<T>) : source(move(source)), index(0) {}
-    pub func# next() ?*const T {
+    pub init(source: PersistentVec<T>) : source(move(source)), index(0) {}
+    pub method# next() ?*const T {
         if index == source.len() { return null; }
         var value = source.get(index);
         index++;
@@ -79,10 +79,10 @@ pub class VecIter<T: Copyable + Movable> {
 
 pub class TransientVec<T: Copyable + Movable> {
     var source: PersistentVec<T>;
-    pub func init(source: PersistentVec<T>) : source(move(source)) {}
-    pub func# push(value: T) !void { source = source.push(value)!; }
-    pub func# set(index: usize, value: T) !void { source = source.set(index, value)!; }
-    pub func finish() PersistentVec<T> { source }
+    pub init(source: PersistentVec<T>) : source(move(source)) {}
+    pub method# push(value: T) !void { source = source.push(value)!; }
+    pub method# set(index: usize, value: T) !void { source = source.set(index, value)!; }
+    pub method finish() PersistentVec<T> { source }
 }
 
 pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
@@ -91,7 +91,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
     var hasher: ?func(*const K, u32) usize;
     var seed: u32;
     var indexRoot: ?mem.Shared<HashNode>;
-    func init(entries: PersistentVec<(K, V)>, equal: func(*const K, *const K) bool,
+    init(entries: PersistentVec<(K, V)>, equal: func(*const K, *const K) bool,
               hasher: ?func(*const K, u32) usize, seed: u32, indexRoot: ?mem.Shared<HashNode>)
         : entries(move(entries)), equal(equal), hasher(hasher), seed(seed), indexRoot(move(indexRoot)) {}
 
@@ -105,9 +105,9 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
         PersistentMap<K, V>(PersistentVec<(K, V)>.empty(), equal, some(hash), seed, null)
     }
 
-    pub func len() usize { entries.len() }
+    pub method len() usize { entries.len() }
 
-    func indexOf(key: *const K, hash: usize) ?usize {
+    method indexOf(key: *const K, hash: usize) ?usize {
         if hasher != null {
             var bucket = hashBucket(raw indexRoot, hash) ?? { return null; };
             var indices = bucket.iterRef();
@@ -123,18 +123,18 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
         null
     }
 
-    func hashOf(key: *const K) usize {
+    method hashOf(key: *const K) usize {
         var hash = hasher ?? { return 0; };
         hash(key, seed)
     }
 
-    pub func get(key: *const K) ?*const V {
+    pub method get(key: *const K) ?*const V {
         var index = indexOf(key, hashOf(key)) ?? { return null; };
         some(raw entries.get(index).unwrap().1)
     }
-    pub func containsKey(key: *const K) bool { indexOf(key, hashOf(key)) != null }
+    pub method containsKey(key: *const K) bool { indexOf(key, hashOf(key)) != null }
 
-    pub func insert(key: K, value: V) !Self {
+    pub method insert(key: K, value: V) !Self {
         var hash = hashOf(raw key);
         var index = indexOf(raw key, hash);
         if index != null {
@@ -145,7 +145,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
         PersistentMap<K, V>(entries.push((key, value))!, equal, hasher, seed, root)
     }
 
-    pub func remove(key: *const K) !Self {
+    pub method remove(key: *const K) !Self {
         var hash = hashOf(key);
         var index = indexOf(key, hash) ?? { return snapshot(); };
         var last = entries.len() - 1;
@@ -160,26 +160,26 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
         PersistentMap<K, V>(shortened, equal, hasher, seed, root)
     }
 
-    func snapshot() Self { PersistentMap<K, V>(entries, equal, hasher, seed, indexRoot) }
-    pub func items() VecIter<(K, V)> { entries.iterRef() }
-    pub func transient() TransientMap<K, V> { TransientMap<K, V>(snapshot()) }
+    method snapshot() Self { PersistentMap<K, V>(entries, equal, hasher, seed, indexRoot) }
+    pub method items() VecIter<(K, V)> { entries.iterRef() }
+    pub method transient() TransientMap<K, V> { TransientMap<K, V>(snapshot()) }
 }
 
 pub class TransientMap<K: Copyable + Movable, V: Copyable + Movable> {
     var source: PersistentMap<K, V>;
-    pub func init(source: PersistentMap<K, V>) : source(move(source)) {}
-    pub func# insert(key: K, value: V) !void { source = source.insert(key, value)!; }
-    pub func# remove(key: *const K) !bool {
+    pub init(source: PersistentMap<K, V>) : source(move(source)) {}
+    pub method# insert(key: K, value: V) !void { source = source.insert(key, value)!; }
+    pub method# remove(key: *const K) !bool {
         if !source.containsKey(key) { return false; }
         source = source.remove(key)!;
         true
     }
-    pub func finish() PersistentMap<K, V> { source }
+    pub method finish() PersistentMap<K, V> { source }
 }
 
 pub class PersistentSet<T: Copyable + Movable> {
     var source: PersistentMap<T, bool>;
-    func init(source: PersistentMap<T, bool>) : source(move(source)) {}
+    init(source: PersistentMap<T, bool>) : source(move(source)) {}
     pub static func withEquality(equal: func(*const T, *const T) bool) Self {
         PersistentSet<T>(PersistentMap<T, bool>.withEquality(equal))
     }
@@ -187,17 +187,17 @@ pub class PersistentSet<T: Copyable + Movable> {
                               seed: u32) Self {
         PersistentSet<T>(PersistentMap<T, bool>.withHash(hash, equal, seed))
     }
-    pub func len() usize { source.len() }
-    pub func contains(value: *const T) bool { source.containsKey(value) }
-    pub func insert(value: T) !Self { PersistentSet<T>(source.insert(value, true)!) }
-    pub func remove(value: *const T) !Self { PersistentSet<T>(source.remove(value)!) }
-    pub func iterRef() SetIter<T> { SetIter<T>(source.items()) }
+    pub method len() usize { source.len() }
+    pub method contains(value: *const T) bool { source.containsKey(value) }
+    pub method insert(value: T) !Self { PersistentSet<T>(source.insert(value, true)!) }
+    pub method remove(value: *const T) !Self { PersistentSet<T>(source.remove(value)!) }
+    pub method iterRef() SetIter<T> { SetIter<T>(source.items()) }
 }
 
 pub class SetIter<T: Copyable + Movable> {
     var entries: VecIter<(T, bool)>;
-    pub func init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
-    pub func# next() ?*const T {
+    pub init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
+    pub method# next() ?*const T {
         var entry = entries.next() ?? { return null; };
         some(raw entry.0)
     }

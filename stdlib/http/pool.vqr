@@ -6,7 +6,7 @@ class IdleConnection {
     pub var authority: string;
     pub var connection: AsyncConnection;
     pub var expires: time.Deadline;
-    pub func init(secure: bool, authority: string, connection: move AsyncConnection, expires: time.Deadline)
+    pub init(secure: bool, authority: string, connection: move AsyncConnection, expires: time.Deadline)
         : secure(secure), authority(move(authority)), connection(move(connection)), expires(expires) {}
 }
 
@@ -19,7 +19,7 @@ pub class AsyncPool {
     var capacity: usize;
     var idleTimeout: time.Duration;
     var closed: bool;
-    func init(client: move AsyncClient, entries: move coll.Vec<IdleConnection>, capacity: usize,
+    init(client: move AsyncClient, entries: move coll.Vec<IdleConnection>, capacity: usize,
               idleTimeout: time.Duration)
         : client(move(client)), entries(move(entries)), capacity(capacity), idleTimeout(idleTimeout),
           closed(false) {}
@@ -29,12 +29,12 @@ pub class AsyncPool {
         AsyncPool(move(client), move(entries), capacity, idleTimeout)
     }
 
-    pub func# close() void {
+    pub method# close() void {
         closed = true;
         entries.clear();
     }
 
-    pub func# request(address: str, method: Method, body: move Body) !Response {
+    pub method# request(address: str, method: Method, body: move Body) !Response {
         var target = parseUrl(address)!;
         var path = pathTarget(raw target)!;
         var request = Request.new(method, path)!;
@@ -42,9 +42,9 @@ pub class AsyncPool {
         send(address, raw request)
     }
 
-    pub func# get(address: str) !Response { request(address, Method.GET, Body()) }
+    pub method# get(address: str) !Response { request(address, Method.GET, Body()) }
 
-    pub func# send(address: str, request: *Request) !Response {
+    pub method# send(address: str, request: *Request) !Response {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
         secure, authority, connection := acquire(address, deadline)!;
         var response = connection.sendUntil(request, deadline)!;
@@ -52,7 +52,7 @@ pub class AsyncPool {
         move(response)
     }
 
-    pub func# sendStreaming(address: str, request: *Request, source: ?*io.Reader,
+    pub method# sendStreaming(address: str, request: *Request, source: ?*io.Reader,
                        consumer: *ResponseConsumer) !void {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
         secure, authority, connection := acquire(address, deadline)!;
@@ -60,7 +60,7 @@ pub class AsyncPool {
         recycle(secure, move(authority), move(connection));
     }
 
-    func# acquire(address: str, deadline: ?time.Deadline) !(bool, string, AsyncConnection) {
+    method# acquire(address: str, deadline: ?time.Deadline) !(bool, string, AsyncConnection) {
         if closed { return io.IoError.Closed; }
         var target = parseUrl(address)!;
         var secure = sameName(target.scheme(), "https");
@@ -86,7 +86,7 @@ pub class AsyncPool {
         (secure, move(authority), move(connection))
     }
 
-    func# recycle(secure: bool, authority: string, connection: move AsyncConnection) void {
+    method# recycle(secure: bool, authority: string, connection: move AsyncConnection) void {
         if capacity == 0 || idleTimeout.isZero() || !connection.isOpen() { return; }
         var expiry = time.Deadline.after(idleTimeout) catch { return; };
         if entries.len() == capacity { var evicted = entries.remove(0); }

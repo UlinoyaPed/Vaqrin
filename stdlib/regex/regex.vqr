@@ -15,7 +15,7 @@ pub class State {
     pub var out: i32;
     pub var alternate: i32;
 
-    pub func init(op: Op, value: u32, out, alternate: i32)
+    pub init(op: Op, value: u32, out, alternate: i32)
         : op(op), value(value), out(out), alternate(alternate) {}
 }
 
@@ -23,7 +23,7 @@ pub class CharRange {
     pub var first: u32;
     pub var last: u32;
 
-    pub func init(first, last: u32) : first(first), last(last) {}
+    pub init(first, last: u32) : first(first), last(last) {}
 }
 
 pub class CharacterClass {
@@ -32,7 +32,7 @@ pub class CharacterClass {
     pub var builtinMask: u8;
     pub var negated: bool;
 
-    pub func init(firstRange, rangeCount: usize, builtinMask: u8, negated: bool)
+    pub init(firstRange, rangeCount: usize, builtinMask: u8, negated: bool)
         : firstRange(firstRange), rangeCount(rangeCount), builtinMask(builtinMask), negated(negated) {}
 }
 
@@ -41,10 +41,10 @@ pub class Match {
     pub var endByte: usize;
     pub var source: str;
 
-    pub func start() usize { startByte }
-    pub func end() usize { endByte }
-    pub func lenBytes() usize { endByte - startByte }
-    pub func asStr() str {
+    pub method start() usize { startByte }
+    pub method end() usize { endByte }
+    pub method lenBytes() usize { endByte - startByte }
+    pub method asStr() str {
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[startByte..endByte]) }
     }
 }
@@ -52,18 +52,18 @@ pub class Match {
 pub class Captures {
     var groups: coll.Vec<?(usize, usize)>;
     var source: str;
-    pub func init(source: str, groups: move coll.Vec<?(usize, usize)>)
+    pub init(source: str, groups: move coll.Vec<?(usize, usize)>)
         : groups(move(groups)), source(source) {}
 
-    pub func len() usize { groups.len() }
-    pub func get(index: usize) ?Match {
+    pub method len() usize { groups.len() }
+    pub method get(index: usize) ?Match {
         if index >= groups.len() { return null; }
         switch groups[index] {
             some(span) => some(Match{startByte: span.0, endByte: span.1, source: source}),
             null => null
         }
     }
-    pub func full() Match { get(0).unwrap() }
+    pub method full() Match { get(0).unwrap() }
 }
 
 pub class Regex {
@@ -78,7 +78,7 @@ pub class Regex {
     var captureNames: coll.Vec<CaptureName>;
     var startState: i32;
 
-    pub func init(states: move coll.Vec<State>, classes: move coll.Vec<CharacterClass>,
+    pub init(states: move coll.Vec<State>, classes: move coll.Vec<CharacterClass>,
               ranges: move coll.Vec<CharRange>, pattern: string, flags: u8,
               maxInputBytes: usize, maxSteps: usize, captureCount: usize, startState: i32)
         : states(move(states)), classes(move(classes)), ranges(move(ranges)),
@@ -90,8 +90,8 @@ pub class Regex {
         RegexBuilder(pattern).compile()
     }
 
-    pub func pattern() str { patternText }
-    pub func init(states: move coll.Vec<State>, classes: move coll.Vec<CharacterClass>,
+    pub method pattern() str { patternText }
+    pub init(states: move coll.Vec<State>, classes: move coll.Vec<CharacterClass>,
               ranges: move coll.Vec<CharRange>, pattern: string, flags: u8,
               maxInputBytes: usize, maxSteps: usize, captureCount: usize, startState: i32,
               names: move coll.Vec<CaptureName>)
@@ -100,38 +100,38 @@ pub class Regex {
         captureNames = move(names);
     }
 
-    pub func captureIndex(name: str) ?usize {
+    pub method captureIndex(name: str) ?usize {
         for entry in captureNames.iterRef() {
             if text.equal(entry.name, name) { return some(entry.index); }
         }
         null
     }
 
-    pub func captureNamed(groups: *const Captures, name: str) ?Match {
+    pub method captureNamed(groups: *const Captures, name: str) ?Match {
         var index = captureIndex(name) ?? { return null; };
         groups.get(index)
     }
 
-    pub func captureCount() usize { captureGroups }
-    pub func stateCount() usize { states.len() }
-    pub func stateAt(index: usize) State { states[index] }
-    pub func classCount() usize { classes.len() }
-    pub func classAt(index: usize) CharacterClass { classes[index] }
-    pub func rangeAt(index: usize) CharRange { ranges[index] }
-    pub func flagsValue() u8 { flags }
-    pub func inputLimit() usize { maxInputBytes }
-    pub func workLimit() usize { maxSteps }
-    pub func captureGroupCount() usize { captureGroups }
-    pub func entryState() i32 { startState }
+    pub method captureCount() usize { captureGroups }
+    pub method stateCount() usize { states.len() }
+    pub method stateAt(index: usize) State { states[index] }
+    pub method classCount() usize { classes.len() }
+    pub method classAt(index: usize) CharacterClass { classes[index] }
+    pub method rangeAt(index: usize) CharRange { ranges[index] }
+    pub method flagsValue() u8 { flags }
+    pub method inputLimit() usize { maxInputBytes }
+    pub method workLimit() usize { maxSteps }
+    pub method captureGroupCount() usize { captureGroups }
+    pub method entryState() i32 { startState }
 
-    pub func isMatch(value: str) !bool {
+    pub method isMatch(value: str) !bool {
         var found = find(value)!;
         found != null
     }
 
-    pub func find(value: str) core.ResultOptional<Match> { findAt(value, 0) }
+    pub method find(value: str) core.ResultOptional<Match> { findAt(value, 0) }
 
-    pub func findAt(value: str, byteOffset: usize) core.ResultOptional<Match> {
+    pub method findAt(value: str, byteOffset: usize) core.ResultOptional<Match> {
         if value.byteLen() > maxInputBytes { return RegexError.InputTooLarge; }
         if byteOffset > value.byteLen() { return RegexError.InvalidOffset; }
         if byteOffset < value.byteLen() && (value.asBytes()[byteOffset] & 0xc0) == 0x80 {
@@ -144,9 +144,9 @@ pub class Regex {
         }
     }
 
-    pub func captures(value: str) core.ResultOptional<Captures> { capturesAt(value, 0) }
+    pub method captures(value: str) core.ResultOptional<Captures> { capturesAt(value, 0) }
 
-    pub func capturesAt(value: str, byteOffset: usize) core.ResultOptional<Captures> {
+    pub method capturesAt(value: str, byteOffset: usize) core.ResultOptional<Captures> {
         if value.byteLen() > maxInputBytes { return RegexError.InputTooLarge; }
         if byteOffset > value.byteLen() { return RegexError.InvalidOffset; }
         if byteOffset < value.byteLen() && (value.asBytes()[byteOffset] & 0xc0) == 0x80 {
@@ -159,18 +159,18 @@ pub class Regex {
         }
     }
 
-    pub func findAll(value: str) FindIter { FindIter(self, value) }
-    pub func capturesAll(value: str) CaptureIter { CaptureIter(self, value) }
-    pub func split(value: str) SplitIter { SplitIter(self, value) }
+    pub method findAll(value: str) FindIter { FindIter(self, value) }
+    pub method capturesAll(value: str) CaptureIter { CaptureIter(self, value) }
+    pub method split(value: str) SplitIter { SplitIter(self, value) }
 
-    pub func replace(value: str, replacement: str) !string {
+    pub method replace(value: str, replacement: str) !string {
         replaceMatches(value, replacement, false)
     }
-    pub func replaceAll(value: str, replacement: str) !string {
+    pub method replaceAll(value: str, replacement: str) !string {
         replaceMatches(value, replacement, true)
     }
 
-    func replaceMatches(value: str, replacement: str, all: bool) !string {
+    method replaceMatches(value: str, replacement: str, all: bool) !string {
         if value.byteLen() > maxInputBytes { return RegexError.InputTooLarge; }
         var output = coll.Vec<u8>();
         var cursor: usize = 0;
@@ -220,19 +220,19 @@ pub class RegexBuilder {
     var stateLimit: usize;
     var inputLimit: usize;
     var stepLimit: usize;
-    pub func init(pattern: str) : source(pattern), ignoreCaseValue(false),
+    pub init(pattern: str) : source(pattern), ignoreCaseValue(false),
         multiLineValue(false), dotAllValue(false), unicodeValue(true),
         stateLimit(4096), inputLimit(16 * 1024 * 1024), stepLimit(64 * 1024 * 1024) {}
 
-    pub func# ignoreCase(value: bool) Self { ignoreCaseValue = value; *self }
-    pub func# multiLine(value: bool) Self { multiLineValue = value; *self }
-    pub func# dotAll(value: bool) Self { dotAllValue = value; *self }
-    pub func# unicode(value: bool) Self { unicodeValue = value; *self }
-    pub func# maxStates(value: usize) Self { stateLimit = value; *self }
-    pub func# maxInputBytes(value: usize) Self { inputLimit = value; *self }
-    pub func# maxSteps(value: usize) Self { stepLimit = value; *self }
+    pub method# ignoreCase(value: bool) Self { ignoreCaseValue = value; *self }
+    pub method# multiLine(value: bool) Self { multiLineValue = value; *self }
+    pub method# dotAll(value: bool) Self { dotAllValue = value; *self }
+    pub method# unicode(value: bool) Self { unicodeValue = value; *self }
+    pub method# maxStates(value: usize) Self { stateLimit = value; *self }
+    pub method# maxInputBytes(value: usize) Self { inputLimit = value; *self }
+    pub method# maxSteps(value: usize) Self { stepLimit = value; *self }
 
-    pub func# compile() !Regex {
+    pub method# compile() !Regex {
         var flags: u8 = 0;
         if ignoreCaseValue { flags |= 1; }
         if multiLineValue { flags |= 2; }
@@ -247,10 +247,10 @@ pub class FindIter {
     var source: str;
     var offset: usize;
     var done: bool;
-    pub func init(regex: *const Regex, source: str)
+    pub init(regex: *const Regex, source: str)
         : regex(regex), source(source), offset(0), done(false) {}
 
-    pub func# next() core.ResultOptional<Match> {
+    pub method# next() core.ResultOptional<Match> {
         if done { return null; }
         var found = regex.findAt(source, offset)!;
         switch move(found) {
@@ -275,10 +275,10 @@ pub class CaptureIter {
     var source: str;
     var offset: usize;
     var done: bool;
-    pub func init(regex: *const Regex, source: str)
+    pub init(regex: *const Regex, source: str)
         : regex(regex), source(source), offset(0), done(false) {}
 
-    pub func# next() core.ResultOptional<Captures> {
+    pub method# next() core.ResultOptional<Captures> {
         if done { return null; }
         var found = regex.capturesAt(source, offset)!;
         switch move(found) {
@@ -306,10 +306,10 @@ pub class SplitIter {
     var search: usize;
     var done: bool;
     var trailingEmpty: bool;
-    pub func init(regex: *const Regex, source: str)
+    pub init(regex: *const Regex, source: str)
         : regex(regex), source(source), cursor(0), search(0), done(false), trailingEmpty(false) {}
 
-    pub func# next() core.ResultOptional<str> {
+    pub method# next() core.ResultOptional<str> {
         if done { return null; }
         if trailingEmpty {
             trailingEmpty = false;

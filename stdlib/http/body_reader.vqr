@@ -18,7 +18,7 @@ pub class BodyReader {
     var line: coll.Vec<u8>;
     var seenCr: bool;
     var failure: ?ErrorId;
-    pub func init(reader: *io.Reader, framing: Framing, limits: HttpLimits, budget: ReadBudget,
+    pub init(reader: *io.Reader, framing: Framing, limits: HttpLimits, budget: ReadBudget,
               noBody: bool, untilClose: bool) !void
         : source(reader), phase(BodyPhase.End), remaining(framing.length ?? 0),
           allowance(limits.maxBodyBytes), metadataAllowance(budget.remaining),
@@ -33,9 +33,9 @@ pub class BodyReader {
         }
     }
 
-    pub func isComplete() bool { phase == BodyPhase.End && failure == null }
+    pub method isComplete() bool { phase == BodyPhase.End && failure == null }
 
-    pub func# read(dst: []u8) !usize {
+    pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         if failure != null { return failure.unwrap(); }
         advance(dst) catch (reason) {
@@ -44,7 +44,7 @@ pub class BodyReader {
         }
     }
 
-    func# advance(dst: []u8) !usize {
+    method# advance(dst: []u8) !usize {
         for {
             switch phase {
                 BodyPhase.End => return 0,
@@ -104,7 +104,7 @@ pub class BodyReader {
         }
     }
 
-    func# readMetadataLine() !void {
+    method# readMetadataLine() !void {
         for {
             if metadataAllowance == 0 { return HttpError.HeaderLimit; }
             var byte = readByte(source)!;

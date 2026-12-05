@@ -67,23 +67,23 @@ func exchange(reader: *io.Reader, writer: *io.Writer, request: *Request, limits:
 
 pub class Client {
     pub var limits: HttpLimits;
-    pub func init() : limits(HttpLimits()) {}
-    pub func# setTimeout(value: time.Duration) void { limits.timeout = value; }
-    pub func send(address: str, request: *Request) !Response {
+    pub init() : limits(HttpLimits()) {}
+    pub method# setTimeout(value: time.Duration) void { limits.timeout = value; }
+    pub method send(address: str, request: *Request) !Response {
         var target = parseUrl(address)!;
         sendTo(raw target, request)
     }
-    pub func request(address: str, method: Method, body: move Body) !Response {
+    pub method request(address: str, method: Method, body: move Body) !Response {
         var target = parseUrl(address)!;
         var path = pathTarget(raw target)!;
         var message = Request.new(method, path)!;
         message.setBody(move(body));
         sendTo(raw target, raw message)
     }
-    pub func get(address: str) !Response { request(address, Method.GET, Body()) }
-    pub func head(address: str) !Response { request(address, Method.HEAD, Body()) }
-    pub func post(address: str, body: move Body) !Response { request(address, Method.POST, move(body)) }
-    func sendTo(target: *const Url, request: *Request) !Response {
+    pub method get(address: str) !Response { request(address, Method.GET, Body()) }
+    pub method head(address: str) !Response { request(address, Method.HEAD, Body()) }
+    pub method post(address: str, body: move Body) !Response { request(address, Method.POST, move(body)) }
+    method sendTo(target: *const Url, request: *Request) !Response {
         var secure = sameName(target.scheme(), "https");
         if !secure && !sameName(target.scheme(), "http") { return HttpError.UnsupportedScheme; }
         var host = httpHost(target)!;
@@ -108,18 +108,18 @@ pub class Client {
 }
 
 pub interface Handler {
-    func# handle(request: move Request) !Response;
+    method# handle(request: move Request) !Response;
 }
 
 pub class Server {
     #copy: disabled
     var listener: net.TcpListener;
     pub var limits: HttpLimits;
-    func init(value: move net.TcpListener) : listener(move(value)), limits(HttpLimits()) {}
+    init(value: move net.TcpListener) : listener(move(value)), limits(HttpLimits()) {}
     pub static func bind(address: net.SocketAddr) !Self { Server(net.listenTcp(address)!) }
-    pub func localAddr() !net.SocketAddr { listener.localAddr() }
-    pub func# close() !void { listener.close() }
-    pub func# serveOne(handler: *Handler) !void {
+    pub method localAddr() !net.SocketAddr { listener.localAddr() }
+    pub method# close() !void { listener.close() }
+    pub method# serveOne(handler: *Handler) !void {
         var accepted = listener.accept()!;
         accepted.0.setReadTimeout(some(limits.timeout))!;
         accepted.0.setWriteTimeout(some(limits.timeout))!;

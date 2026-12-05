@@ -10,7 +10,7 @@ pub class Settings {
     pub var headerTableSize: u32;
     pub var maxHeaderBytes: u32;
     pub var maxQueuedBytes: u32;
-    pub func init() : maxStreams(64), initialStreamWindow(65535), headerTableSize(4096),
+    pub init() : maxStreams(64), initialStreamWindow(65535), headerTableSize(4096),
         maxHeaderBytes(32768), maxQueuedBytes(16 * 1024 * 1024) {}
 }
 
@@ -20,10 +20,10 @@ pub class Event {
     pub var stream: i32;
     pub var code: u32;
     var payloadBytes: coll.Vec<u8>;
-    pub func init(kind: EventKind, stream: i32, code: u32, payload: move coll.Vec<u8>)
+    pub init(kind: EventKind, stream: i32, code: u32, payload: move coll.Vec<u8>)
         : kind(kind), stream(stream), code(code), payloadBytes(move(payload)) {}
-    pub func payload() []const u8 { payloadBytes.asConstSlice() }
-    pub func headers() !HeaderReader {
+    pub method payload() []const u8 { payloadBytes.asConstSlice() }
+    pub method headers() !HeaderReader {
         if kind != EventKind.Headers { return Http2Error.WrongEvent; }
         HeaderReader(payload())
     }
@@ -71,9 +71,9 @@ func eventKind(id: u32) !EventKind {
 class NativeEvent {
     #copy: disabled
     var handle: usize;
-    func deinit() void { unsafe { __vqr_http2_drop_event(handle); } }
-    pub func init(handle: usize) : handle(handle) {}
-    pub func copyTo(dst: []u8) void {
+    deinit() { unsafe { __vqr_http2_drop_event(handle); } }
+    pub init(handle: usize) : handle(handle) {}
+    pub method copyTo(dst: []u8) void {
         if dst.len() != 0 { unsafe { __vqr_http2_copy_event(handle, raw dst[0]); } }
     }
 }
@@ -82,8 +82,8 @@ pub class Connection {
     #copy: disabled
     var handle: usize;
     var broken: bool;
-    func init(handle: usize) : handle(handle), broken(false) {}
-    func deinit() void { close(); }
+    init(handle: usize) : handle(handle), broken(false) {}
+    deinit() { close(); }
     pub static func open(role: Role, settings: Settings) !Self {
         var server = if role == Role.Server { 1 } else { 0 };
         var reason: i32 = 0;
@@ -92,13 +92,13 @@ pub class Connection {
         checkStatus(reason)!;
         Connection(handle)
     }
-    pub func# close() void {
+    pub method# close() void {
         if handle != 0 {
             unsafe { __vqr_http2_close(handle); }
             handle = 0;
         }
     }
-    pub func# ingest(data: []const u8) !void {
+    pub method# ingest(data: []const u8) !void {
         checkOpen()!;
         if data.len() != 0 {
             var reason = unsafe { __vqr_http2_ingest(handle, raw data[0], data.len()) };
@@ -106,7 +106,7 @@ pub class Connection {
             checkStatus(reason)!;
         }
     }
-    pub func# receive(reader: *io.Reader) !bool {
+    pub method# receive(reader: *io.Reader) !bool {
         checkOpen()!;
         var buffer = __vqr_uninitialized<[4096]u8>();
         var data = unsafe { (*__vqr_raw_address(raw buffer))[:] };
@@ -116,7 +116,7 @@ pub class Connection {
         ingest(data[0..count])!;
         true
     }
-    pub func# flush(writer: *io.Writer) !void {
+    pub method# flush(writer: *io.Writer) !void {
         checkOpen()!;
         for {
             var address: usize = 0;
@@ -135,7 +135,7 @@ pub class Connection {
             return reason;
         }
     }
-    pub func# next() core.ResultOptional<Event> {
+    pub method# next() core.ResultOptional<Event> {
         if handle == 0 { return Http2Error.ConnectionClosed; }
         var info = [3]u32{0, 0, 0};
         var size: usize = 0;
@@ -150,29 +150,29 @@ pub class Connection {
         source.copyTo(payload.asSlice());
         some(Event(eventKind(info[0])!, i32(info[1])!, info[2], move(payload)))
     }
-    pub func# consume(stream: i32, count: usize) !void {
+    pub method# consume(stream: i32, count: usize) !void {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_consume(handle, stream, count) })
     }
     // Credit the connection while an application queues a DATA event. Release
     // stream credit separately when the stream's consumer processes it.
-    pub func# consumeConnection(count: usize) !void {
+    pub method# consumeConnection(count: usize) !void {
         checkOpen()!;
         checkStatus(unsafe { __vqr_http2_consume_connection(handle, count) })
     }
-    pub func# consumeStream(stream: i32, count: usize) !void {
+    pub method# consumeStream(stream: i32, count: usize) !void {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_consume_stream(handle, stream, count) })
     }
-    pub func# request(headers: in HeaderBlock, end: bool) !i32 { sendHeaders(-1, headers, end) }
-    pub func# respond(stream: i32, headers: in HeaderBlock, end: bool) !void {
+    pub method# request(headers: in HeaderBlock, end: bool) !i32 { sendHeaders(-1, headers, end) }
+    pub method# respond(stream: i32, headers: in HeaderBlock, end: bool) !void {
         if stream <= 0 { return Http2Error.InvalidArgument; }
         sendHeaders(stream, headers, end)!;
     }
     // The native queue copies bytes synchronously before this call returns.
-    pub func# sendData(stream: i32, data: in []const u8, end: bool) !void {
+    pub method# sendData(stream: i32, data: in []const u8, end: bool) !void {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         var flag = if end { 1 } else { 0 };
@@ -181,41 +181,41 @@ pub class Connection {
         checkStatus(unsafe { __vqr_http2_send(handle, stream, input, data.len(), flag) })
     }
     // True while the transport needs more output or peer window credit for queued DATA.
-    pub func hasPendingData(stream: i32) !bool {
+    pub method hasPendingData(stream: i32) !bool {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         var pending = unsafe { __vqr_http2_has_pending_data(handle, stream) };
         checkStatus(pending)!;
         pending != 0
     }
-    pub func# sendTrailers(stream: i32, headers: in HeaderBlock) !void {
+    pub method# sendTrailers(stream: i32, headers: in HeaderBlock) !void {
         checkOpen()!;
         var data = headers.encoded();
         if stream <= 0 || data.len() == 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_trailers(handle, stream, raw data[0], data.len()) })
     }
-    pub func# reset(stream: i32, code: u32) !void {
+    pub method# reset(stream: i32, code: u32) !void {
         checkOpen()!;
         if stream <= 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_reset(handle, stream, code) })
     }
-    pub func# goAway(code: u32) !void {
+    pub method# goAway(code: u32) !void {
         checkOpen()!;
         checkStatus(unsafe { __vqr_http2_goaway(handle, code) })
     }
-    pub func# goAway(lastProcessed: i32, code: u32) !void {
+    pub method# goAway(lastProcessed: i32, code: u32) !void {
         checkOpen()!;
         if lastProcessed < 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_goaway_at(handle, lastProcessed, code) })
     }
-    pub func# ping(token: [8]u8) !void {
+    pub method# ping(token: [8]u8) !void {
         checkOpen()!;
         checkStatus(unsafe { __vqr_http2_ping(handle, raw token[0]) })
     }
-    func checkOpen() !void {
+    method checkOpen() !void {
         if handle == 0 || broken { return Http2Error.ConnectionClosed; }
     }
-    func# sendHeaders(stream: i32, headers: in HeaderBlock, end: bool) !i32 {
+    method# sendHeaders(stream: i32, headers: in HeaderBlock, end: bool) !i32 {
         checkOpen()!;
         var data = headers.encoded();
         if data.len() == 0 { return Http2Error.InvalidArgument; }

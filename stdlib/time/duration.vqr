@@ -12,7 +12,7 @@ const smallestDuration: i128 = i128(smallestSecond) * nanosPerSecond - nanosPerS
 pub class Duration {
     var whole: i64;
     var fraction: i32;
-    func init(seconds: i64, nanos: i32) : whole(seconds), fraction(nanos) {}
+    init(seconds: i64, nanos: i32) : whole(seconds), fraction(nanos) {}
     pub static func zero() Self { Duration(0, 0) }
     pub static func fromNanos(value: i64) Self { Duration.split(value, 1000000000, 1) }
     pub static func fromMicros(value: i64) Self { Duration.split(value, 1000000, 1000) }
@@ -27,24 +27,24 @@ pub class Duration {
         Duration.checked(i128(seconds) * nanosPerSecond + i128(nanos))
     }
 
-    pub func seconds() i64 { whole }
-    pub func nanosPart() i32 { fraction }
-    pub func isNegative() bool { whole < 0 || fraction < 0 }
-    pub func isZero() bool { whole == 0 && fraction == 0 }
+    pub method seconds() i64 { whole }
+    pub method nanosPart() i32 { fraction }
+    pub method isNegative() bool { whole < 0 || fraction < 0 }
+    pub method isZero() bool { whole == 0 && fraction == 0 }
 
-    pub func toMillis() !i64 {
+    pub method toMillis() !i64 {
         i64(total() / 1000000) catch { return TimeError.Overflow; }
     }
-    pub func toNanos() !i64 { i64(total()) catch { return TimeError.Overflow; } }
+    pub method toNanos() !i64 { i64(total()) catch { return TimeError.Overflow; } }
 
-    pub func abs() !Self {
+    pub method abs() !Self {
         if isNegative() { return Duration.checked(-total()); }
         Duration(whole, fraction)
     }
-    pub func add(other: Self) !Self { Duration.checked(total() + other.total()) }
-    pub func sub(other: Self) !Self { Duration.checked(total() - other.total()) }
+    pub method add(other: Self) !Self { Duration.checked(total() + other.total()) }
+    pub method sub(other: Self) !Self { Duration.checked(total() - other.total()) }
 
-    pub func mul(scale: i64) !Self {
+    pub method mul(scale: i64) !Self {
         if scale == 0 { return Duration.zero(); }
         var value = total();
         var factor = i128(scale);
@@ -55,16 +55,16 @@ pub class Duration {
         Duration.checked(value * factor)
     }
 
-    pub func div(scale: i64) !Self {
+    pub method div(scale: i64) !Self {
         if scale == 0 { return TimeError.DivisionByZero; }
         Duration.checked(total() / i128(scale))
     }
 
-    pub func compare(other: Self) cmp.Ordering {
+    pub method compare(other: Self) cmp.Ordering {
         if whole != other.whole { return cmp.compare<i64>(whole, other.whole); }
         cmp.compare<i32>(fraction, other.fraction)
     }
-    func total() i128 { i128(whole) * nanosPerSecond + i128(fraction) }
+    method total() i128 { i128(whole) * nanosPerSecond + i128(fraction) }
 
     static func checked(nanos: i128) !Self {
         var seconds = i64(nanos / nanosPerSecond) catch { return TimeError.Overflow; };

@@ -234,7 +234,7 @@ std::string format(const Source &source, Indentation indent) {
     const auto &token = tokens[i];
     if (i && token.text == "#" && tokens[i - 1].text == "ref")
       layout.referenceMarkers.insert(token.span.begin);
-    if (i && token.text == "#" && tokens[i - 1].text == "func")
+    if (i && token.text == "#" && (tokens[i - 1].text == "func" || tokens[i - 1].text == "method"))
       layout.receiverMarkers.insert(token.span.begin);
     if (token.kind == TokenKind::Punctuation && (token.text == "=" || token.text == ":="))
       layout.operators.insert(token.span.begin);

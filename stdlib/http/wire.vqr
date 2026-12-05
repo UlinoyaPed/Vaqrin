@@ -4,8 +4,8 @@ import (core, coll, fmt, io, mem, parse, text)
 class ReadBudget {
     pub var remaining: usize;
 
-    pub func init(remaining: usize) : remaining(remaining) {}
-    pub func# consume() !void {
+    pub init(remaining: usize) : remaining(remaining) {}
+    pub method# consume() !void {
         if remaining == 0 { return HttpError.HeaderLimit; }
         remaining--;
     }
@@ -83,7 +83,7 @@ class Framing {
     pub var chunked: bool;
     pub var host: bool;
 
-    pub func init(length: ?usize, chunked, host: bool)
+    pub init(length: ?usize, chunked, host: bool)
         : length(length), chunked(chunked), host(host) {}
 }
 

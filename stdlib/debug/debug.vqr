@@ -92,7 +92,7 @@ func addressText(address: usize) !string {
 
 pub class Backtrace {
     var captured: coll.Vec<StackFrame>;
-    func init(frames: move coll.Vec<StackFrame>) : captured(move(frames)) {}
+    init(frames: move coll.Vec<StackFrame>) : captured(move(frames)) {}
 
     pub static func capture() !Self {
         var addresses = [64]usize{
@@ -108,11 +108,11 @@ pub class Backtrace {
         Backtrace(move(frames))
     }
 
-    pub func frames() []const StackFrame { captured.asConstSlice() }
+    pub method frames() []const StackFrame { captured.asConstSlice() }
 
     // Hosted symbolic descriptions are independent of the captured stack.
     // A frame without a valid description still has a hexadecimal address.
-    pub func symbolize() !coll.Vec<string> {
+    pub method symbolize() !coll.Vec<string> {
         var result = coll.Vec<string>.withCapacity(captured.len())!;
         if captured.len() == 0 { return move(result); }
         var addresses = coll.Vec<usize>.withCapacity(captured.len())!;
@@ -122,7 +122,7 @@ pub class Backtrace {
         move(result)
     }
 
-    pub func format(writer: *io.Writer) !void {
+    pub method format(writer: *io.Writer) !void {
         var descriptions = symbolize()!;
         for description in descriptions.iter() {
             io.writeAll(writer, description.asBytes())!;

@@ -5,7 +5,7 @@ pub error LaneError { OutOfRange }
 
 pub class Simd<T: Copyable + Movable, comptime N: usize> {
     var lanes: [N]T;
-    func init(data: [N]T) : lanes(move(data)) {}
+    init(data: [N]T) : lanes(move(data)) {}
     pub static func splat(value: T) Self {
         var array = mem.MaybeUninit<[N]T>.uninit();
         unsafe {
@@ -16,40 +16,40 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
     }
 
     pub static func fromArray(data: [N]T) Self { Simd<T, N>(move(data)) }
-    pub func toArray() [N]T { lanes }
-    pub func extract(index: usize) T { lanes[index] }
+    pub method toArray() [N]T { lanes }
+    pub method extract(index: usize) T { lanes[index] }
 
-    pub func replace(index: usize, value: T) Self {
+    pub method replace(index: usize, value: T) Self {
         var data = lanes;
         data[index] = move(value);
         Simd<T, N>(move(data))
     }
 
-    pub func add(other: Self) Self {
+    pub method add(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N { data[i] += other.lanes[i]; }
         Simd<T, N>(move(data))
     }
 
-    pub func sub(other: Self) Self {
+    pub method sub(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N { data[i] -= other.lanes[i]; }
         Simd<T, N>(move(data))
     }
 
-    pub func mul(other: Self) Self {
+    pub method mul(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N { data[i] *= other.lanes[i]; }
         Simd<T, N>(move(data))
     }
 
-    pub func div(other: Self) Self {
+    pub method div(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N { data[i] /= other.lanes[i]; }
         Simd<T, N>(move(data))
     }
 
-    pub func min(other: Self) Self {
+    pub method min(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N {
             if other.lanes[i] < data[i] { data[i] = other.lanes[i]; }
@@ -57,7 +57,7 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
         Simd<T, N>(move(data))
     }
 
-    pub func reduceMin() T {
+    pub method reduceMin() T {
         if N == 0 { panic("empty SIMD reduction"); }
         var out = lanes[0];
         for i in usize(1)..N {
@@ -66,7 +66,7 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
         move(out)
     }
 
-    pub func max(other: Self) Self {
+    pub method max(other: Self) Self {
         var data = lanes;
         for i in usize(0)..N {
             if other.lanes[i] > data[i] { data[i] = other.lanes[i]; }
@@ -74,7 +74,7 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
         Simd<T, N>(move(data))
     }
 
-    pub func reduceMax() T {
+    pub method reduceMax() T {
         if N == 0 { panic("empty SIMD reduction"); }
         var out = lanes[0];
         for i in usize(1)..N {
@@ -83,19 +83,19 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
         move(out)
     }
 
-    pub func compareEq(other: Self) Mask<N> {
+    pub method compareEq(other: Self) Mask<N> {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, lanes[i] == other.lanes[i]); }
         out
     }
 
-    pub func compareLt(other: Self) Mask<N> {
+    pub method compareLt(other: Self) Mask<N> {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, lanes[i] < other.lanes[i]); }
         out
     }
 
-    pub func reduceAdd() T {
+    pub method reduceAdd() T {
         var total = T(0);
         for i in usize(0)..N { total += lanes[i]; }
         total
@@ -104,32 +104,32 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
 
 pub class Mask<comptime N: usize> {
     var predicates: [N]bool;
-    func init(values: [N]bool) : predicates(move(values)) {}
+    init(values: [N]bool) : predicates(move(values)) {}
     pub static func splat(value: bool) Self { Mask<N>(Simd<bool, N>.splat(value).toArray()) }
 
-    pub func# set(index: usize, value: bool) void {
+    pub method# set(index: usize, value: bool) void {
         predicates[index] = value;
     }
 
-    pub func test(index: usize) bool { predicates[index] }
+    pub method test(index: usize) bool { predicates[index] }
 
-    pub func any() bool {
+    pub method any() bool {
         for i in usize(0)..N {
             if test(i) { return true; }
         }
         false
     }
 
-    pub func all() bool {
+    pub method all() bool {
         for i in usize(0)..N {
             if !test(i) { return false; }
         }
         true
     }
 
-    pub func none() bool { !any() }
+    pub method none() bool { !any() }
 
-    pub func countTrue() usize {
+    pub method countTrue() usize {
         var count: usize = 0;
         for i in usize(0)..N {
             if test(i) { count++; }
@@ -137,25 +137,25 @@ pub class Mask<comptime N: usize> {
         count
     }
 
-    pub func not() Self {
+    pub method not() Self {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, !test(i)); }
         out
     }
 
-    pub func and(other: Self) Self {
+    pub method and(other: Self) Self {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, test(i) && other.test(i)); }
         out
     }
 
-    pub func or(other: Self) Self {
+    pub method or(other: Self) Self {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, test(i) || other.test(i)); }
         out
     }
 
-    pub func xor(other: Self) Self {
+    pub method xor(other: Self) Self {
         var out = Mask<N>.splat(false);
         for i in usize(0)..N { out.set(i, test(i) != other.test(i)); }
         out

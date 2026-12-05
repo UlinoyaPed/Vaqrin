@@ -237,6 +237,10 @@
         },
         {
           "type": "STRING",
+          "value": "method"
+        },
+        {
+          "type": "STRING",
           "value": "generator"
         },
         {

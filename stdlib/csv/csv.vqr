@@ -16,7 +16,7 @@ pub class CsvOptions {
     pub var maxRecordBytes: usize;
     pub var maxInputBytes: usize;
     pub var maxRecords: usize;
-    pub func init()
+    pub init()
         : delimiter(44), quote(34), lineEnding(LineEnding.CRLF), hasHeader(false),
           maxFieldBytes(1024 * 1024), maxRecordBytes(8 * 1024 * 1024),
           maxInputBytes(64 * 1024 * 1024), maxRecords(1_000_000) {}
@@ -39,13 +39,13 @@ pub class CsvReader {
     var recordNumber: usize;
     var byteOffset: usize;
     var headerValues: ?coll.Vec<string>;
-    pub func init(reader: *io.Reader, options: CsvOptions) !void
+    pub init(reader: *io.Reader, options: CsvOptions) !void
         : reader(reader), options(options), pendingByte(null), eof(false),
           recordNumber(0), byteOffset(0), headerValues(null) {
         validateOptions(raw options)!;
     }
 
-    pub func# readRecord() core.ResultOptional<coll.Vec<string>> {
+    pub method# readRecord() core.ResultOptional<coll.Vec<string>> {
         for {
             var row = readRawRecord()!;
             switch move(row) {
@@ -61,7 +61,7 @@ pub class CsvReader {
         }
     }
 
-    pub func# readFields(dst: *coll.Vec<string>) !bool {
+    pub method# readFields(dst: *coll.Vec<string>) !bool {
         dst.clear();
         var row = readRecord()!;
         switch move(row) {
@@ -73,13 +73,13 @@ pub class CsvReader {
         }
     }
 
-    pub func headers() ?*const coll.Vec<string> {
+    pub method headers() ?*const coll.Vec<string> {
         switch headerValues { null => null, some(ref value) => some(value.toRaw()) }
     }
-    pub func position() (usize, usize) { (recordNumber, byteOffset) }
-    pub func# close() void {}
+    pub method position() (usize, usize) { (recordNumber, byteOffset) }
+    pub method# close() void {}
 
-    func# nextByte() core.ResultOptional<u8> {
+    method# nextByte() core.ResultOptional<u8> {
         switch pendingByte {
             some(value) => { pendingByte = null; return some(value); },
             null => {},
@@ -98,19 +98,19 @@ pub class CsvReader {
         some(buffer[0])
     }
 
-    func# finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
+    method# finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
         var value = text.fromBytes(field.asConstSlice()) catch { return CsvError.InvalidUtf8; };
         fields.push(move(value))!;
         field.clear();
     }
 
-    func# countRecordByte(recordBytes: mut usize) !void {
+    method# countRecordByte(recordBytes: mut usize) !void {
         if recordBytes == ~usize(0) { return CsvError.InputLimit; }
         recordBytes += 1;
         if recordBytes > options.maxRecordBytes { return CsvError.RecordLimit; }
     }
 
-    func# readRawRecord() core.ResultOptional<coll.Vec<string>> {
+    method# readRawRecord() core.ResultOptional<coll.Vec<string>> {
         var fields = coll.Vec<string>();
         var field = coll.Vec<u8>();
         var inQuotes = false;
@@ -205,10 +205,10 @@ pub class CsvWriter {
     var writer: *io.Writer;
     var options: CsvOptions;
     var recordNumber: usize;
-    pub func init(writer: *io.Writer, options: CsvOptions) !void
+    pub init(writer: *io.Writer, options: CsvOptions) !void
         : writer(writer), options(options), recordNumber(0) { validateOptions(raw options)!; }
 
-    pub func# writeRecord(fields: []const str) !void {
+    pub method# writeRecord(fields: []const str) !void {
         var encoded = coll.Vec<u8>();
         for index in usize(0)..fields.len() {
             if index != 0 { encoded.push(options.delimiter)!; }
@@ -223,10 +223,10 @@ pub class CsvWriter {
         io.writeAll(writer, encoded.asConstSlice())!;
         recordNumber++;
     }
-    pub func# writeAll(rows: []const []const str) !void {
+    pub method# writeAll(rows: []const []const str) !void {
         for row in rows { writeRecord(row)!; }
     }
-    pub func# flush() !void { writer.flush() }
+    pub method# flush() !void { writer.flush() }
 }
 
 pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {

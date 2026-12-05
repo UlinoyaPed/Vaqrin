@@ -178,7 +178,7 @@ class ProtocolAcceptance(CompilerCase):
                 class Count {
                     #implements: http.ResponseConsumer
                     pub var total: usize;
-                    pub func# consume(head: *const http.Response, body: *io.Reader) !void {
+                    pub method# consume(head: *const http.Response, body: *io.Reader) !void {
                         if head.status().value() != 200 { panic("bad head"); }
                         var buf = [3]u8{0,0,0};
                         for {
@@ -192,7 +192,7 @@ class ProtocolAcceptance(CompilerCase):
                 class Payload {
                     #implements: io.Reader
                     pub var remaining: usize;
-                    pub func# read(dst: []u8) !usize {
+                    pub method# read(dst: []u8) !usize {
                         var count = if remaining < dst.len() { remaining } else { dst.len() };
                         for i in usize(0)..count { dst[i] = 121; }
                         remaining -= count;
@@ -295,7 +295,7 @@ class ProtocolAcceptance(CompilerCase):
             import (http, io, net)
             class Upload {
                 #implements: http.RequestConsumer
-                pub func# consume(head: *const http.Request, body: *io.Reader) !http.Response {
+                pub method# consume(head: *const http.Request, body: *io.Reader) !http.Response {
                     if head.target() != "/upload" { panic("unexpected target"); }
                     var storage = [2]u8{0, 0};
                     var count = usize(0);
@@ -343,7 +343,7 @@ class ProtocolAcceptance(CompilerCase):
 
             class Echo {
                 #implements: http.Handler
-                pub func# handle(request: move http.Request) !http.Response {
+                pub method# handle(request: move http.Request) !http.Response {
                     var reply = http.Response.new(201)!;
                     reply.setBody(http.Body.fromBytes(request.bodyBytes())!);
                     move(reply)

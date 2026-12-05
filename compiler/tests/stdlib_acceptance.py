@@ -317,8 +317,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 #copy: disabled
                 var count: i32;
                 var fail: bool;
-                pub func init(fail: bool) : count(1), fail(fail) {}
-                pub func# next() core.ResultOptional<i32> {
+                pub init(fail: bool) : count(1), fail(fail) {}
+                pub method# next() core.ResultOptional<i32> {
                     if count == 1 { count = 0; return some(7); }
                     if fail { fail = false; return SourceError.Broken; }
                     null
@@ -326,8 +326,8 @@ class StandardLibraryAcceptance(CompilerCase):
             }
             class CopySource {
                 var available: bool;
-                pub func init() : available(true) {}
-                pub func# next() core.ResultOptional<i32> {
+                pub init() : available(true) {}
+                pub method# next() core.ResultOptional<i32> {
                     if !available { return null; }
                     available = false;
                     some(88)
@@ -812,11 +812,11 @@ class StandardLibraryAcceptance(CompilerCase):
             class Handler {
                 #copy: disabled
                 #implements: log.Handler
-                pub func init() {}
-                pub func enabled(level: log.Level) bool { true }
-                pub func# handle(record: *const log.Record) !void { io.println(42) }
-                pub func# flush() !void {}
-                pub func deinit() void { io.println(99) catch {}; }
+                pub init() {}
+                pub method enabled(level: log.Level) bool { true }
+                pub method# handle(record: *const log.Record) !void { io.println(42) }
+                pub method# flush() !void {}
+                pub deinit() { io.println(99) catch {}; }
             }
             func main() !void {
                 var inner = Handler();
@@ -834,10 +834,10 @@ class StandardLibraryAcceptance(CompilerCase):
             class Counting {
                 #implements: log.Handler
                 var sender: channel.Sender<i32>;
-                pub func init(value: channel.Sender<i32>) : sender(move(value)) {}
-                pub func enabled(level: log.Level) bool { true }
-                pub func# handle(record: *const log.Record) !void { sender.send(42) }
-                pub func# flush() !void {}
+                pub init(value: channel.Sender<i32>) : sender(move(value)) {}
+                pub method enabled(level: log.Level) bool { true }
+                pub method# handle(record: *const log.Record) !void { sender.send(42) }
+                pub method# flush() !void {}
             }
 
             func main() !void {
@@ -937,8 +937,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 #copy: disabled
                 var dropped: *i32;
                 pub var id: i32;
-                pub func init(dropped: *i32, id: i32) : dropped(dropped), id(id) {}
-                func deinit() void { unsafe { (*dropped)++; } }
+                pub init(dropped: *i32, id: i32) : dropped(dropped), id(id) {}
+                deinit() { unsafe { (*dropped)++; } }
             }
         """
         self.hosted(types + """
@@ -947,13 +947,13 @@ class StandardLibraryAcceptance(CompilerCase):
                 var copies: *i32;
                 var dropped: *i32;
                 pub var id: i32;
-                pub func init(copies: *i32, dropped: *i32, id: i32)
+                pub init(copies: *i32, dropped: *i32, id: i32)
                     : copies(copies), dropped(dropped), id(id) {}
-                pub func copy() Self {
+                pub copy() Self {
                     unsafe { (*copies)++; }
                     Counted(copies, dropped, id)
                 }
-                func deinit() void { unsafe { (*dropped)++; } }
+                deinit() { unsafe { (*dropped)++; } }
             }
             func main() !void {
                 var allocator = mem.GlobalAllocator();
@@ -1431,9 +1431,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 #implements: random.Rng
                 pub var word: u64;
                 pub var calls: usize;
-                pub func init(value: u64) : word(value), calls(0) {}
-                pub func# nextU64() u64 { calls++; word }
-                pub func# fill(dst: []u8) void { panic("unexpected byte sampling"); }
+                pub init(value: u64) : word(value), calls(0) {}
+                pub method# nextU64() u64 { calls++; word }
+                pub method# fill(dst: []u8) void { panic("unexpected byte sampling"); }
             }
             func main() !void {
                 var half = FixedRng(0x8000000000000000u64);
@@ -2262,7 +2262,7 @@ class StandardLibraryAcceptance(CompilerCase):
 
             class Echo {
                 #implements: http.Handler
-                pub func# handle(request: move http.Request) !http.Response {
+                pub method# handle(request: move http.Request) !http.Response {
                     var response = http.Response.new(201)!;
                     response.setBody(http.Body.fromBytes(request.bodyBytes())!);
                     move(response)

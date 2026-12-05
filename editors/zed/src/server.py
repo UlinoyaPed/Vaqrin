@@ -268,10 +268,17 @@ class SourceIndex:
         return self.text[start:finish].strip()
 
     def parse_declarations(self):
-        heads = re.compile(rf"\b(func|generator|class|interface|enum|error|type)(?:[ \t]*#)?\s+(?:C\s+)?({IDENT})")
+        heads = re.compile(
+            rf"\b(?:(?P<kind>func|method|generator|class|interface|enum|error|type)"
+            rf"(?:[ \t]*#)?\s+(?:C\s+)?(?P<name>{IDENT})|(?P<special>init|deinit|copy|clone)(?=\s*[<(]))"
+        )
         for match in heads.finditer(self.code):
-            kind, name = match.groups()
-            start = match.start(2)
+            kind, name, special = match.groups()
+            start = match.start("special" if special else "name")
+            if special or kind == "method":
+                kind = "func"
+            if special:
+                name = special
             # A named declaration begins with its keyword, optionally preceded by modifiers.
             line = self.code.rfind("\n", 0, match.start()) + 1
             prefix = self.code[line:match.start()]
@@ -280,6 +287,8 @@ class SourceIndex:
                 continue
             owner = self.owner(start)
             scope = self.scope(start)
+            if special and not any(symbol.name == owner and symbol.scope == scope for symbol in self.classes):
+                continue
             if kind in CALLABLES and scope and not owner:
                 continue
             body = re.search(r"[{;\r\n]", self.code[match.end():])
@@ -663,7 +672,7 @@ class Server:
 
         detail = substitute(symbol.detail)
         if arguments and len(arguments) == len(symbol.type_parameters):
-            generic = re.search(rf"\b(?:func[ \t]*#?|generator)\s+{re.escape(symbol.name)}\s*<", symbol.detail)
+            generic = re.search(rf"\b(?:(?:func|method)[ \t]*#?|generator)\s+{re.escape(symbol.name)}\s*<", symbol.detail)
             if generic:
                 end = matching_delimiter(symbol.detail, generic.end() - 1, "<", ">")
                 detail = symbol.detail[:generic.end()] + ", ".join(arguments) + substitute(symbol.detail[end:])

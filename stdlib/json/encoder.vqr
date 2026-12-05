@@ -74,28 +74,28 @@ class ObjectKey {
 pub class Encoder {
     var writer: *io.Writer;
     var options: EncodeOptions;
-    pub func init(writer: *io.Writer, options: EncodeOptions)
+    pub init(writer: *io.Writer, options: EncodeOptions)
         : writer(writer), options(move(options)) {}
-    pub func# encodeValue(value: in Value) !void { writeValue(value, 0) }
-    pub func# flush() !void { writer.flush() }
-    func# writeIndent(depth: usize) !void {
+    pub method# encodeValue(value: in Value) !void { writeValue(value, 0) }
+    pub method# flush() !void { writer.flush() }
+    method# writeIndent(depth: usize) !void {
         if depth != 0 && options.indent > ~usize(0) / depth { return JsonError.SizeLimit; }
         io.writeString(writer, "\n")!;
         var count = depth * options.indent;
         for i in usize(0)..count { io.writeAll(writer, " ".asBytes())!; }
     }
 
-    func# writeItemPrefix(index: usize, depth: usize) !void {
+    method# writeItemPrefix(index: usize, depth: usize) !void {
         if index != 0 { io.writeString(writer, ",")!; }
         if options.indent != 0 { writeIndent(depth)!; }
     }
 
-    func# writeQuoted(value: str) !void {
+    method# writeQuoted(value: str) !void {
         var encoded = escapeQuoted(value, options.escapeNonAscii)!;
         io.writeString(writer, encoded)
     }
 
-    func# writeObject(items: in JsonObject, depth: usize) !void {
+    method# writeObject(items: in JsonObject, depth: usize) !void {
         var keys = coll.Vec<ObjectKey>();
         var count = items.len();
         if options.sortKeys && count > 1 {
@@ -120,7 +120,7 @@ pub class Encoder {
         io.writeString(writer, "}")
     }
 
-    func# writeValue(value: in Value, depth: usize) !void {
+    method# writeValue(value: in Value, depth: usize) !void {
         switch value {
             Value.Null => io.writeString(writer, "null"),
             Value.Bool(item) => io.writeString(writer, if item { "true" } else { "false" }),

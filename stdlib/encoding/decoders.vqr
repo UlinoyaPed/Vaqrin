@@ -6,9 +6,9 @@ pub class Utf8Decoder {
     var minimum: u32;
     var required: usize;
     var consumed: usize;
-    pub func init() : code(0), minimum(0), required(0), consumed(0) {}
+    pub init() : code(0), minimum(0), required(0), consumed(0) {}
 
-    pub func# push(bytes: []const u8) !void {
+    pub method# push(bytes: []const u8) !void {
         for byte in bytes {
             if consumed == ~usize(0) { return EncodingError.Overflow; }
             var value = u32(byte);
@@ -31,13 +31,13 @@ pub class Utf8Decoder {
         }
     }
 
-    pub func finish() !void {
+    pub method finish() !void {
         if required != 0 { return text.Utf8Error.InvalidUtf8; }
     }
 
-    pub func offset() usize { consumed }
+    pub method offset() usize { consumed }
 
-    pub func# reset() void { required = 0; consumed = 0; }
+    pub method# reset() void { required = 0; consumed = 0; }
 }
 
 pub class Utf16Decoder {
@@ -46,11 +46,11 @@ pub class Utf16Decoder {
     var high: ?u32;
     var output: coll.Vec<u8>;
     var finished: bool;
-    pub func init(endian: meta.Endian)
+    pub init(endian: meta.Endian)
         : little(endian == meta.Endian.Little), first(null), high(null),
           output(coll.Vec<u8>()), finished(false) {}
 
-    pub func# feed(bytes: []const u8) !void {
+    pub method# feed(bytes: []const u8) !void {
         if finished { return EncodingError.InvalidLength; }
         for byte in bytes {
             switch first {
@@ -65,7 +65,7 @@ pub class Utf16Decoder {
         }
     }
 
-    pub func# finish() !string {
+    pub method# finish() !string {
         if core.isSome<u8>(first) { return EncodingError.InvalidLength; }
         if core.isSome<u32>(high) { return EncodingError.InvalidUtf16; }
         var text = text.fromBytes(output.asConstSlice())!;
@@ -73,7 +73,7 @@ pub class Utf16Decoder {
         move(text)
     }
 
-    func# accept(unit: u32) !void {
+    method# accept(unit: u32) !void {
         switch high {
             null => {
                 if 0xd800 <= unit && unit <= 0xdbff { high = some(unit); }

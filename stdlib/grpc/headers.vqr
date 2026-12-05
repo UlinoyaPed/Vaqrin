@@ -68,7 +68,7 @@ class HeaderInfo {
     pub var remoteStatus: ?StatusCode;
     pub var message: string;
     pub var details: coll.Vec<u8>;
-    pub func init() : metadata(Metadata()), method(""), path(""), grpc(false), trailersExpected(false),
+    pub init() : metadata(Metadata()), method(""), path(""), grpc(false), trailersExpected(false),
         encoding(null), acceptsCompressed(false), deadline(null), http(0), remoteStatus(null), message(""), details(coll.Vec<u8>()) {}
 }
 

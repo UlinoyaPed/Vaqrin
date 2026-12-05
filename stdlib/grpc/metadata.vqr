@@ -5,7 +5,7 @@ pub class MetadataField {
     pub var name: string;
     pub var value: coll.Vec<u8>;
 
-    pub func init(name: string, value: move coll.Vec<u8>)
+    pub init(name: string, value: move coll.Vec<u8>)
         : name(move(name)), value(move(value)) {}
 }
 
@@ -28,31 +28,31 @@ func base64Options() encoding.Base64Options {
 pub class Metadata {
     #copy: disabled
     var entries: coll.Vec<MetadataField>;
-    pub func init() : entries(coll.Vec<MetadataField>()) {}
-    pub func# addText(name: str, value: str) !void {
+    pub init() : entries(coll.Vec<MetadataField>()) {}
+    pub method# addText(name: str, value: str) !void {
         if !metadataKey(name) || binaryKey(name) { return RpcError.InvalidMetadata; }
         for byte in value.asBytes() {
             if byte < 32 || byte > 126 { return RpcError.InvalidMetadata; }
         }
         add(name, value.asBytes())
     }
-    pub func# addBinary(name: str, value: []const u8) !void {
+    pub method# addBinary(name: str, value: []const u8) !void {
         if !metadataKey(name) || !binaryKey(name) { return RpcError.InvalidMetadata; }
         add(name, value)
     }
-    pub func cloneOwned() !Self {
+    pub method cloneOwned() !Self {
         var owned = Metadata();
         for field in entries.iterRef() { owned.add(field.name, field.value.asConstSlice())!; }
         move(owned)
     }
-    pub func items() []const MetadataField { entries.asConstSlice() }
-    pub func get(name: str) ?[]const u8 {
+    pub method items() []const MetadataField { entries.asConstSlice() }
+    pub method get(name: str) ?[]const u8 {
         for item in entries.iterRef() {
             if item.name == name { return some(item.value.asConstSlice()); }
         }
         null
     }
-    pub func writeTo(headers: *http2.HeaderBlock) !void {
+    pub method writeTo(headers: *http2.HeaderBlock) !void {
         for field in entries.iterRef() {
             if binaryKey(field.name) {
                 var encoded = encoding.base64Encode(field.value.asConstSlice(), base64Options())!;
@@ -62,7 +62,7 @@ pub class Metadata {
             }
         }
     }
-    pub func# readField(header: *const http2.Header) !void {
+    pub method# readField(header: *const http2.Header) !void {
         var name: str = header.name;
         if !metadataKey(name) { return; }
         var value = header.value;
@@ -80,12 +80,12 @@ pub class Metadata {
             addText(name, decoded)!;
         }
     }
-    func# add(name: str, value: []const u8) !void {
+    method# add(name: str, value: []const u8) !void {
         var key = text.fromBytes(name.asBytes())!;
         var data = coll.Vec<u8>.fromSlice(value)!;
         entries.push(MetadataField(move(key), move(data)))
     }
-    func# addEncoded(name: str, value: []const u8) !void {
+    method# addEncoded(name: str, value: []const u8) !void {
         var first: usize = 0;
         var last = value.len();
         while first < last && (value[first] == 32 || value[first] == 9) { first++; }

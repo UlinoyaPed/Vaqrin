@@ -10,14 +10,14 @@ class ListNode<T: Movable> {
     pub var ownerIndex: usize;
 
     comptime if meta.isCopyable<T>() {
-        pub func init(item: T)
+        pub init(item: T)
             : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
               previous(null), following(null), ownerIndex(0) {
             unsafe { slot.write(move(item)); }
             initialized = true;
         }
     } else {
-        pub func init(item: move T)
+        pub init(item: move T)
             : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
               previous(null), following(null), ownerIndex(0) {
             unsafe { slot.write(move(item)); }
@@ -25,14 +25,14 @@ class ListNode<T: Movable> {
         }
     }
 
-    pub func valueRef() *const T { slot.asConstPtr() }
-    pub func# valueMut() *T { slot.asPtr() }
+    pub method valueRef() *const T { slot.asConstPtr() }
+    pub method# valueMut() *T { slot.asPtr() }
 
-    pub func# take() T {
+    pub method# take() T {
         initialized = false;
         unsafe { slot.assumeInit() }
     }
-    pub func deinit() void {
+    pub deinit() {
         if initialized { unsafe { slot.assumeInitDrop(); } }
     }
 }
@@ -41,10 +41,10 @@ pub class ListIterRef<T: Movable> {
     var front: ?*ListNode<T>;
     var back: ?*ListNode<T>;
     var remainingCount: usize;
-    pub func init(front: ?*ListNode<T>, back: ?*ListNode<T>, count: usize)
+    pub init(front: ?*ListNode<T>, back: ?*ListNode<T>, count: usize)
         : front(front), back(back), remainingCount(count) {}
 
-    pub func# next() ?*const T {
+    pub method# next() ?*const T {
         if remainingCount == 0 { return null; }
         var node = front.unwrap();
         front = node.following;
@@ -52,7 +52,7 @@ pub class ListIterRef<T: Movable> {
         some(node.valueRef())
     }
 
-    pub func# nextBack() ?*const T {
+    pub method# nextBack() ?*const T {
         if remainingCount == 0 { return null; }
         var node = back.unwrap();
         back = node.previous;
@@ -60,17 +60,17 @@ pub class ListIterRef<T: Movable> {
         some(node.valueRef())
     }
 
-    pub func remaining() usize { remainingCount }
+    pub method remaining() usize { remainingCount }
 }
 
 pub class ListIterMut<T: Movable> {
     var front: ?*ListNode<T>;
     var back: ?*ListNode<T>;
     var remainingCount: usize;
-    pub func init(front: ?*ListNode<T>, back: ?*ListNode<T>, count: usize)
+    pub init(front: ?*ListNode<T>, back: ?*ListNode<T>, count: usize)
         : front(front), back(back), remainingCount(count) {}
 
-    pub func# next() ?*T {
+    pub method# next() ?*T {
         if remainingCount == 0 { return null; }
         var node = front.unwrap();
         front = node.following;
@@ -78,7 +78,7 @@ pub class ListIterMut<T: Movable> {
         some(node.valueMut())
     }
 
-    pub func# nextBack() ?*T {
+    pub method# nextBack() ?*T {
         if remainingCount == 0 { return null; }
         var node = back.unwrap();
         back = node.previous;
@@ -86,15 +86,15 @@ pub class ListIterMut<T: Movable> {
         some(node.valueMut())
     }
 
-    pub func remaining() usize { remainingCount }
+    pub method remaining() usize { remainingCount }
 }
 
 pub class IntoListIter<T: Movable> {
     var source: LinkedList<T>;
-    pub func init(value: move LinkedList<T>) : source(move(value)) {}
-    pub func# next() ?T { source.popFront() }
-    pub func# nextBack() ?T { source.popBack() }
-    pub func remaining() usize { source.len() }
+    pub init(value: move LinkedList<T>) : source(move(value)) {}
+    pub method# next() ?T { source.popFront() }
+    pub method# nextBack() ?T { source.popBack() }
+    pub method remaining() usize { source.len() }
 }
 
 pub class LinkedList<T: Movable> {
@@ -105,7 +105,7 @@ pub class LinkedList<T: Movable> {
     // Owns each node's Box so custom allocator release context remains attached to it.
     var nodes: Vec<^ListNode<T>>;
     var allocator: ?mem.AllocatorRef;
-    pub func init()
+    pub init()
         : firstNode(null), lastNode(null), length(0),
           nodes(Vec<^ListNode<T>>()), allocator(null) {}
 
@@ -116,32 +116,32 @@ pub class LinkedList<T: Movable> {
         move(result)
     }
 
-    pub func len() usize { length }
-    pub func isEmpty() bool { length == 0 }
+    pub method len() usize { length }
+    pub method isEmpty() bool { length == 0 }
 
     comptime if mem.hasDefaultAllocator() {
         comptime if meta.isCopyable<T>() {
-            func# defaultNode(value: T) !^ListNode<T> { new ListNode<T>(move(value)) }
+            method# defaultNode(value: T) !^ListNode<T> { new ListNode<T>(move(value)) }
         } else {
-            func# defaultNode(value: move T) !^ListNode<T> { new ListNode<T>(move(value)) }
+            method# defaultNode(value: move T) !^ListNode<T> { new ListNode<T>(move(value)) }
         }
     } else {
         comptime if meta.isCopyable<T>() {
-            func# defaultNode(value: T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
+            method# defaultNode(value: T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
         } else {
-            func# defaultNode(value: move T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
+            method# defaultNode(value: move T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
         }
     }
 
     comptime if meta.isCopyable<T>() {
-        func# newNode(value: T) !^ListNode<T> {
+        method# newNode(value: T) !^ListNode<T> {
             switch allocator {
                 null => defaultNode(move(value))!,
                 some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
             }
         }
     } else {
-        func# newNode(value: move T) !^ListNode<T> {
+        method# newNode(value: move T) !^ListNode<T> {
             switch allocator {
                 null => defaultNode(move(value))!,
                 some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
@@ -149,7 +149,7 @@ pub class LinkedList<T: Movable> {
         }
     }
 
-    func# nodeAt(index: usize) ?*ListNode<T> {
+    method# nodeAt(index: usize) ?*ListNode<T> {
         if index >= length { return null; }
         if index < length / 2 {
             var current = firstNode.unwrap();
@@ -162,7 +162,7 @@ pub class LinkedList<T: Movable> {
         }
     }
 
-    func# removeNode(node: *ListNode<T>) T {
+    method# removeNode(node: *ListNode<T>) T {
         switch node.previous {
             some(previous) => { previous.following = node.following; },
             null => { firstNode = node.following; },
@@ -187,7 +187,7 @@ pub class LinkedList<T: Movable> {
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func# pushFront(value: T) !void {
+        pub method# pushFront(value: T) !void {
             var owner = newNode(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
@@ -202,7 +202,7 @@ pub class LinkedList<T: Movable> {
             length++;
         }
     } else {
-        pub func# pushFront(value: move T) !void {
+        pub method# pushFront(value: move T) !void {
             var owner = newNode(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
@@ -219,7 +219,7 @@ pub class LinkedList<T: Movable> {
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func# pushBack(value: T) !void {
+        pub method# pushBack(value: T) !void {
             var owner = newNode(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
@@ -234,7 +234,7 @@ pub class LinkedList<T: Movable> {
             length++;
         }
     } else {
-        pub func# pushBack(value: move T) !void {
+        pub method# pushBack(value: move T) !void {
             var owner = newNode(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
@@ -251,7 +251,7 @@ pub class LinkedList<T: Movable> {
     }
 
     comptime if meta.isCopyable<T>() {
-        pub func# insert(index: usize, value: T) !void {
+        pub method# insert(index: usize, value: T) !void {
             if index > length { return CapacityError.IndexOutOfBounds; }
             if index == 0 { pushFront(move(value))!; return; }
             if index == length { pushBack(move(value))!; return; }
@@ -270,7 +270,7 @@ pub class LinkedList<T: Movable> {
             length++;
         }
     } else {
-        pub func# insert(index: usize, value: move T) !void {
+        pub method# insert(index: usize, value: move T) !void {
             if index > length { return CapacityError.IndexOutOfBounds; }
             if index == 0 { pushFront(move(value))!; return; }
             if index == length { pushBack(move(value))!; return; }
@@ -290,66 +290,66 @@ pub class LinkedList<T: Movable> {
         }
     }
 
-    pub func# popFront() ?T {
+    pub method# popFront() ?T {
         if length == 0 { return null; }
         some(removeNode(firstNode.unwrap()))
     }
 
-    pub func# popBack() ?T {
+    pub method# popBack() ?T {
         if length == 0 { return null; }
         some(removeNode(lastNode.unwrap()))
     }
 
-    pub func# remove(index: usize) ?T {
+    pub method# remove(index: usize) ?T {
         switch nodeAt(index) {
             null => null,
             some(node) => some(removeNode(node)),
         }
     }
 
-    pub func# get(index: usize) ?*const T {
+    pub method# get(index: usize) ?*const T {
         switch nodeAt(index) {
             null => null,
             some(node) => some(node.valueRef()),
         }
     }
 
-    pub func# getMut(index: usize) ?*T {
+    pub method# getMut(index: usize) ?*T {
         switch nodeAt(index) {
             null => null,
             some(node) => some(node.valueMut()),
         }
     }
 
-    pub func front() ?*const T {
+    pub method front() ?*const T {
         switch firstNode {
             null => null,
             some(node) => some(node.valueRef()),
         }
     }
 
-    pub func# frontMut() ?*T {
+    pub method# frontMut() ?*T {
         switch firstNode {
             null => null,
             some(node) => some(node.valueMut()),
         }
     }
 
-    pub func back() ?*const T {
+    pub method back() ?*const T {
         switch lastNode {
             null => null,
             some(node) => some(node.valueRef()),
         }
     }
 
-    pub func# backMut() ?*T {
+    pub method# backMut() ?*T {
         switch lastNode {
             null => null,
             some(node) => some(node.valueMut()),
         }
     }
 
-    pub func# append(other: mut Self) !void {
+    pub method# append(other: mut Self) !void {
         if other.length == 0 { return; }
         if other.length > ~usize(0) - length { return CapacityError.Overflow; }
 
@@ -373,7 +373,7 @@ pub class LinkedList<T: Movable> {
         other.length = 0;
     }
 
-    pub func# splitOff(index: usize) !Self {
+    pub method# splitOff(index: usize) !Self {
         if index > length { return CapacityError.IndexOutOfBounds; }
         var count = length - index;
         var result = switch allocator {
@@ -419,7 +419,7 @@ pub class LinkedList<T: Movable> {
         move(result)
     }
 
-    pub func# reverse() void {
+    pub method# reverse() void {
         var current = firstNode;
         while current != null {
             var node = current.unwrap();
@@ -433,11 +433,11 @@ pub class LinkedList<T: Movable> {
         lastNode = oldFirst;
     }
 
-    pub func iterRef() ListIterRef<T> {
+    pub method iterRef() ListIterRef<T> {
         ListIterRef<T>(firstNode, lastNode, length)
     }
 
-    pub func# iterMut() ListIterMut<T> {
+    pub method# iterMut() ListIterMut<T> {
         ListIterMut<T>(firstNode, lastNode, length)
     }
 
@@ -445,11 +445,11 @@ pub class LinkedList<T: Movable> {
         IntoListIter<T>(move(value))
     }
 
-    pub func# clear() void {
+    pub method# clear() void {
         while length > 0 {
             var value = popFront().unwrap();
         }
     }
 
-    pub func deinit() void { clear(); }
+    pub deinit() { clear(); }
 }

@@ -13,8 +13,8 @@ pub class BigUint {
     #copy: disabled
     var limbs: coll.Vec<u32>;
 
-    func init() : limbs(coll.Vec<u32>()) {}
-    func init(data: move coll.Vec<u32>) : limbs(move(data)) { normalize(); }
+    init() : limbs(coll.Vec<u32>()) {}
+    init(data: move coll.Vec<u32>) : limbs(move(data)) { normalize(); }
 
     pub static func zero() Self { BigUint() }
 
@@ -36,7 +36,7 @@ pub class BigUint {
         BigUint.fromU128(convert.checkedCast<u128, T>(value)!.unwrap())
     }
 
-    pub func toU64() !u64 {
+    pub method toU64() !u64 {
         if bitLength() > 64 { return NumError.Overflow; }
         var value: u64 = 0;
         if limbs.len() > 0 { value = u64(limbs.asConstSlice()[0]); }
@@ -44,7 +44,7 @@ pub class BigUint {
         value
     }
 
-    pub func toU128() !u128 {
+    pub method toU128() !u128 {
         if bitLength() > 128 { return NumError.Overflow; }
         var value: u128 = 0;
         for index in usize(0)..limbs.len() {
@@ -86,16 +86,16 @@ pub class BigUint {
         move(result)
     }
 
-    pub func isZero() bool { limbs.isEmpty() }
-    pub func limbCount() usize { limbs.len() }
+    pub method isZero() bool { limbs.isEmpty() }
+    pub method limbCount() usize { limbs.len() }
 
-    pub func bitLength() usize {
+    pub method bitLength() usize {
         if limbs.isEmpty() { return 0; }
         var last = limbs.asConstSlice()[limbs.len() - 1];
         limbs.len() * 32 - 32 + (usize(32) - __vqr_parse_bits<usize>(u128(bits.leadingZeros(last))))
     }
 
-    pub func compare(other: in Self) cmp.Ordering {
+    pub method compare(other: in Self) cmp.Ordering {
         if limbs.len() < other.limbs.len() { return cmp.Ordering.Less; }
         if limbs.len() > other.limbs.len() { return cmp.Ordering.Greater; }
         var index = limbs.len();
@@ -109,13 +109,13 @@ pub class BigUint {
         cmp.Ordering.Equal
     }
 
-    pub func clone() !Self {
+    pub clone() !Self {
         var out = coll.Vec<u32>.withCapacity(limbs.len())!;
         for limb in limbs.asConstSlice() { out.push(limb)!; }
         BigUint(move(out))
     }
 
-    pub func add(other: in Self) !Self {
+    pub method add(other: in Self) !Self {
         var count = if limbs.len() > other.limbs.len() { limbs.len() } else { other.limbs.len() };
         if count == ~usize(0) { return coll.CapacityError.Overflow; }
         var out = coll.Vec<u32>.withCapacity(count + 1)!;
@@ -131,7 +131,7 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub func sub(other: in Self) !Self {
+    pub method sub(other: in Self) !Self {
         if compare(other) == cmp.Ordering.Less { return NumError.Underflow; }
         var out = coll.Vec<u32>.withCapacity(limbs.len())!;
         var borrow: u64 = 0;
@@ -150,7 +150,7 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub func mul(other: in Self) !Self {
+    pub method mul(other: in Self) !Self {
         if isZero() || other.isZero() { return BigUint(); }
         if limbs.len() > ~usize(0) - other.limbs.len() { return coll.CapacityError.Overflow; }
         var count = limbs.len() + other.limbs.len();
@@ -178,7 +178,7 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub func divMod(other: in Self) !(Self, Self) {
+    pub method divMod(other: in Self) !(Self, Self) {
         if other.isZero() { return NumError.DivisionByZero; }
         var quotient = BigUint();
         var remainder = BigUint();
@@ -195,17 +195,17 @@ pub class BigUint {
         (move(quotient), move(remainder))
     }
 
-    pub func div(other: in Self) !Self {
+    pub method div(other: in Self) !Self {
         quotient, remainder := divMod(other)!;
         move(quotient)
     }
 
-    pub func rem(other: in Self) !Self {
+    pub method rem(other: in Self) !Self {
         quotient, remainder := divMod(other)!;
         move(remainder)
     }
 
-    pub func# shl(count: usize) !Self {
+    pub method# shl(count: usize) !Self {
         if isZero() { return BigUint(); }
         var words = count / 32;
         var shift = count % 32;
@@ -222,7 +222,7 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub func# shr(count: usize) !Self {
+    pub method# shr(count: usize) !Self {
         var words = count / 32;
         var shift = count % 32;
         if words >= limbs.len() { return BigUint(); }
@@ -242,7 +242,7 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub func# toBytes(endian: meta.Endian) !coll.Vec<u8> {
+    pub method# toBytes(endian: meta.Endian) !coll.Vec<u8> {
         if limbs.len() > ~usize(0) / 4 { return coll.CapacityError.Overflow; }
         var count = if limbs.isEmpty() { usize(1) } else { limbs.len() * 4 };
         var out = coll.Vec<u8>.withCapacity(count)!;
@@ -264,7 +264,7 @@ pub class BigUint {
         move(out)
     }
 
-    pub func# toText(radix: u8) !string {
+    pub method# toText(radix: u8) !string {
         if radix < 2 || radix > 36 { return NumError.InvalidRadix; }
         if isZero() { return "0"; }
         var work = clone()!;
@@ -278,26 +278,26 @@ pub class BigUint {
         text.fromBytes(output.asConstSlice())
     }
 
-    func getBit(index: usize) bool {
+    method getBit(index: usize) bool {
         var word = index / 32;
         if word >= limbs.len() { return false; }
         (limbs.asConstSlice()[word] & (u32(1) << (index % 32))) != 0
     }
 
-    func# setBit(index: usize) !void {
+    method# setBit(index: usize) !void {
         var word = index / 32;
         while limbs.len() <= word { limbs.push(0)!; }
         var data = limbs.asSlice();
         data[word] = data[word] | (u32(1) << (index % 32));
     }
 
-    func# normalize() void {
+    method# normalize() void {
         while limbs.len() > 0 && limbs.asConstSlice()[limbs.len() - 1] == 0 {
             limbs.truncate(limbs.len() - 1);
         }
     }
 
-    func# mulSmall(factor: u32) !void {
+    method# mulSmall(factor: u32) !void {
         if factor == 0 || isZero() {
             limbs.clear();
             return;
@@ -312,7 +312,7 @@ pub class BigUint {
         if carry != 0 { limbs.push(u32(carry)!)!; }
     }
 
-    func# addSmall(value: u32) !void {
+    method# addSmall(value: u32) !void {
         if value == 0 { return; }
         if limbs.isEmpty() {
             limbs.push(value)!;
@@ -330,7 +330,7 @@ pub class BigUint {
         if carry != 0 { limbs.push(u32(carry)!)!; }
     }
 
-    func# divSmallInPlace(divisor: u32) !u32 {
+    method# divSmallInPlace(divisor: u32) !u32 {
         if divisor == 0 { return NumError.DivisionByZero; }
         var remainder: u64 = 0;
         var data = limbs.asSlice();
@@ -345,7 +345,7 @@ pub class BigUint {
         u32(remainder)!
     }
 
-    func# subInPlace(other: in Self) !void {
+    method# subInPlace(other: in Self) !void {
         if compare(other) == cmp.Ordering.Less { return NumError.Underflow; }
         var borrow: u64 = 0;
         var data = limbs.asSlice();
@@ -370,8 +370,8 @@ pub class BigInt {
     var sign: i8;
     var magnitude: BigUint;
 
-    func init() : sign(0), magnitude(BigUint.zero()) {}
-    func init(sign: i8, magnitude: move BigUint)
+    init() : sign(0), magnitude(BigUint.zero()) {}
+    init(sign: i8, magnitude: move BigUint)
         : sign(if magnitude.isZero() { i8(0) } else if sign < 0 { i8(-1) } else { i8(1) }),
           magnitude(move(magnitude)) {}
 
@@ -390,12 +390,12 @@ pub class BigInt {
         BigInt(if magnitudeValue == 0 { i8(0) } else if negative { i8(-1) } else { i8(1) }, move(mag))
     }
 
-    pub func toU64() !u64 {
+    pub method toU64() !u64 {
         if sign < 0 { return NumError.NegativeValue; }
         magnitude.toU64()
     }
 
-    pub func toI64() !i64 {
+    pub method toI64() !i64 {
         var raw = magnitude.toU64()!;
         if sign >= 0 {
             if raw > 0x7fffffffffffffffu64 { return NumError.Overflow; }
@@ -451,9 +451,9 @@ pub class BigInt {
         BigInt(if mag.isZero() { i8(0) } else if negative { i8(-1) } else { i8(1) }, move(mag))
     }
 
-    pub func isZero() bool { sign == 0 }
-    pub func isNegative() bool { sign < 0 }
-    pub func compare(other: in Self) cmp.Ordering {
+    pub method isZero() bool { sign == 0 }
+    pub method isNegative() bool { sign < 0 }
+    pub method compare(other: in Self) cmp.Ordering {
         if sign < other.sign { return cmp.Ordering.Less; }
         if sign > other.sign { return cmp.Ordering.Greater; }
         if sign == 0 { return cmp.Ordering.Equal; }
@@ -465,11 +465,11 @@ pub class BigInt {
         order
     }
 
-    pub func clone() !Self {
+    pub clone() !Self {
         BigInt(sign, magnitude.clone()!)
     }
 
-    pub func add(other: in Self) !Self {
+    pub method add(other: in Self) !Self {
         if sign == 0 { return other.clone(); }
         if other.sign == 0 { return clone(); }
         if sign == other.sign {
@@ -485,17 +485,17 @@ pub class BigInt {
         }
     }
 
-    pub func sub(other: in Self) !Self {
+    pub method sub(other: in Self) !Self {
         var negative = other.negated()!;
         add(negative)
     }
 
-    pub func mul(other: in Self) !Self {
+    pub method mul(other: in Self) !Self {
         if sign == 0 || other.sign == 0 { return BigInt(); }
         BigInt(if sign == other.sign { i8(1) } else { i8(-1) }, magnitude.mul(other.magnitude)!)
     }
 
-    pub func divMod(other: in Self) !(Self, Self) {
+    pub method divMod(other: in Self) !(Self, Self) {
         if other.sign == 0 { return NumError.DivisionByZero; }
         quotient, remainder := magnitude.divMod(other.magnitude)!;
         var quotientSign = if quotient.isZero() { i8(0) } else { sign * other.sign };
@@ -503,21 +503,21 @@ pub class BigInt {
         (BigInt(quotientSign, move(quotient)), BigInt(remainderSign, move(remainder)))
     }
 
-    pub func div(other: in Self) !Self {
+    pub method div(other: in Self) !Self {
         quotient, remainder := divMod(other)!;
         move(quotient)
     }
 
-    pub func rem(other: in Self) !Self {
+    pub method rem(other: in Self) !Self {
         quotient, remainder := divMod(other)!;
         move(remainder)
     }
 
-    pub func# shl(count: usize) !Self {
+    pub method# shl(count: usize) !Self {
         BigInt(sign, magnitude.shl(count)!)
     }
 
-    pub func# shr(count: usize) !Self {
+    pub method# shr(count: usize) !Self {
         var shifted = magnitude.shr(count)!;
         if sign < 0 {
             var restored = shifted.shl(count)!;
@@ -529,7 +529,7 @@ pub class BigInt {
         BigInt(sign, move(shifted))
     }
 
-    pub func abs() !Self {
+    pub method abs() !Self {
         BigInt(if sign == 0 { i8(0) } else { i8(1) }, magnitude.clone()!)
     }
 
@@ -544,7 +544,7 @@ pub class BigInt {
         move(left)
     }
 
-    pub func toInteger<T>() !T {
+    pub method toInteger<T>() !T {
         if sign < 0 && !__vqr_parse_signed<T>() { return NumError.NegativeValue; }
         var raw = magnitude.toU128()!;
         var limit = __vqr_parse_limit<T>(sign < 0);
@@ -556,15 +556,15 @@ pub class BigInt {
         }
     }
 
-    pub func# negate() !Self { negated() }
+    pub method# negate() !Self { negated() }
 
-    pub func# negateInPlace() void { sign = -sign; }
+    pub method# negateInPlace() void { sign = -sign; }
 
-    pub func negated() !Self {
+    pub method negated() !Self {
         BigInt(-sign, magnitude.clone()!)
     }
 
-    pub func# toText(radix: u8) !string {
+    pub method# toText(radix: u8) !string {
         var digits = magnitude.toText(radix)!;
         if sign >= 0 { return digits; }
         var out = coll.Vec<u8>.withCapacity(digits.byteLen() + 1)!;
@@ -573,9 +573,9 @@ pub class BigInt {
         text.fromBytes(out.asConstSlice())
     }
 
-    pub func# toBytes(endian: meta.Endian) !coll.Vec<u8> { toTwosComplementBytes(endian) }
+    pub method# toBytes(endian: meta.Endian) !coll.Vec<u8> { toTwosComplementBytes(endian) }
 
-    pub func# toTwosComplementBytes(endian: meta.Endian) !coll.Vec<u8> {
+    pub method# toTwosComplementBytes(endian: meta.Endian) !coll.Vec<u8> {
         var out = magnitude.toBytes(meta.Endian.Little)!;
         if sign >= 0 {
             if (out.asConstSlice()[out.len() - 1] & 0x80) != 0 { out.push(0)!; }

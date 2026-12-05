@@ -11,7 +11,7 @@ pub class IsolationOptions {
     pub var outputLimit: usize;
     pub var maximumWorkers: usize;
 
-    pub func init() : timeout(time.Duration.fromSeconds(30)), outputLimit(1048576), maximumWorkers(1) {}
+    pub init() : timeout(time.Duration.fromSeconds(30)), outputLimit(1048576), maximumWorkers(1) {}
 }
 
 pub class IsolatedResult {
@@ -21,20 +21,20 @@ pub class IsolatedResult {
     pub var elapsed: time.Duration;
     var capture: ?process.Output;
 
-    pub func init(name: string, status: IsolatedStatus, elapsed: time.Duration,
+    pub init(name: string, status: IsolatedStatus, elapsed: time.Duration,
                   capture: move ?process.Output)
         : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
 
-    pub func termination() ?process.ExitStatus {
+    pub method termination() ?process.ExitStatus {
         var output = opt.asRef<process.Output>(capture) ?? { return null; };
         some(output.status())
     }
     // Even without captured output, derive the empty view from self.
-    pub func stdout() []const u8 from self {
+    pub method stdout() []const u8 from self {
         var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
         output.stdout()
     }
-    pub func stderr() []const u8 from self {
+    pub method stderr() []const u8 from self {
         var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
         output.stderr()
     }

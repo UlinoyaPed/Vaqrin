@@ -6,7 +6,7 @@ pub error ThreadError { StartFailed, Closed, JoinFailed, SelfJoin, MissingResult
 pub class ThreadId {
     pub var value: usize;
 
-    pub func init(value: usize)
+    pub init(value: usize)
         : value(value) {}
 }
 
@@ -15,7 +15,7 @@ class State<T: Movable + Sendable> {
     pub var finished: atomic.Atomic<u8>;
     pub var stop: atomic.Atomic<u8>;
     pub var result: core.OptionalResult<T>;
-    pub func init() : references(atomic.Atomic<u8>(2)), finished(atomic.Atomic<u8>(0)),
+    pub init() : references(atomic.Atomic<u8>(2)), finished(atomic.Atomic<u8>(0)),
                   stop(atomic.Atomic<u8>(0)), result(null) {}
 }
 
@@ -28,9 +28,9 @@ func release<T: Movable + Sendable>(state: *State<T>) void {
 class Work<T: Movable + Sendable, F: Movable + Sendable> {
     var state: *State<T>;
     var callback: ?F;
-    pub func init(state: *State<T>, pending: mut ?F) : state(state), callback(opt.take<F>(mut pending)) {}
+    pub init(state: *State<T>, pending: mut ?F) : state(state), callback(opt.take<F>(mut pending)) {}
 
-    pub func# run() void {
+    pub method# run() void {
         var shared = state;
         {
             var owned = unsafe { Box<Work<T, F>>.fromRaw(self) };
@@ -51,7 +51,7 @@ pub class Thread<T: Movable + Sendable> {
     var handle: usize;
     var identity: usize;
     var state: ?*State<T>;
-    func init(handle: usize, id: usize, state: *State<T>) : handle(handle), identity(id), state(some(state)) {}
+    init(handle: usize, id: usize, state: *State<T>) : handle(handle), identity(id), state(some(state)) {}
     pub static func spawn<F: Copyable + Movable + Sendable>(callback: F) !Self {
         var pending: ?F = some(move(callback));
         Self.start<F>(mut pending)
@@ -79,23 +79,23 @@ pub class Thread<T: Movable + Sendable> {
         Thread<T>(native, id, rawState)
     }
 
-    pub func id() ThreadId { ThreadId(identity) }
+    pub method id() ThreadId { ThreadId(identity) }
 
-    pub func isFinished() bool {
+    pub method isFinished() bool {
         switch state {
             some(ptr) => unsafe { (*ptr).finished.load(atomic.Order.Acquire) != 0 },
             null => true,
         }
     }
 
-    pub func requestStop() void {
+    pub method requestStop() void {
         switch state {
             some(ptr) => unsafe { (*ptr).stop.store(1, atomic.Order.Release); },
             null => {},
         }
     }
 
-    pub func# join() !T {
+    pub method# join() !T {
         var current = state ?? { return ThreadError.Closed; };
         if identity == __vqr_thread_id() && !isFinished() { return ThreadError.SelfJoin; }
         if __vqr_thread_join(handle) != 0 { return ThreadError.JoinFailed; }
@@ -106,7 +106,7 @@ pub class Thread<T: Movable + Sendable> {
         move(result) ?? ThreadError.MissingResult
     }
 
-    pub func# detach() void {
+    pub method# detach() void {
         switch state {
             some(ptr) => {
                 if __vqr_thread_detach(handle) != 0 { panic("native thread detach failed"); }
@@ -117,7 +117,7 @@ pub class Thread<T: Movable + Sendable> {
         }
     }
 
-    pub func deinit() void { detach(); }
+    pub deinit() { detach(); }
 }
 
 pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Thread<T> {

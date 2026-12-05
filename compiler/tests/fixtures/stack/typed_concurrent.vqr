@@ -3,22 +3,22 @@ import (grpc, io, mem, net, pb_demo_ddeep as types, pb_interop as interop, task)
 
 class Handler {
     #implements: types.ConcurrentService_Echo
-    pub func rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest)
+    pub method rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest)
         !grpc.TypedResponse<interop.Msg_Child> {
         var result = interop.Msg_Child();
         result.f_left = (request.f_count ?? 0) * 2;
         grpc.typedResponseOwned<interop.Msg_Child>(move(result))
     }
 
-    pub func rpc_Broadcast(stream: *types.ConcurrentStream_Echo_Broadcast) !grpc.Status {
+    pub method rpc_Broadcast(stream: *types.ConcurrentStream_Echo_Broadcast) !grpc.Status {
         grpc.status(grpc.StatusCode.Unimplemented, "")
     }
 
-    pub func rpc_Sum(stream: *types.ConcurrentStream_Echo_Sum) !grpc.Status {
+    pub method rpc_Sum(stream: *types.ConcurrentStream_Echo_Sum) !grpc.Status {
         grpc.status(grpc.StatusCode.Unimplemented, "")
     }
 
-    pub func rpc_Mirror(stream: *types.ConcurrentStream_Echo_Mirror) !grpc.Status {
+    pub method rpc_Mirror(stream: *types.ConcurrentStream_Echo_Mirror) !grpc.Status {
         for {
             var request = stream.recv() catch (reason) {
                 if task.isCancelled() { io.println("typed call cancelled")!; }

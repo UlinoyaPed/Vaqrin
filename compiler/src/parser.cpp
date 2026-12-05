@@ -387,26 +387,37 @@ Decl Parser::declaration(bool member, bool iface) {
   d.generator = !isOperator && eat("generator");
   if (d.generator && (member || d.comptime || d.external || d.exported || isConst))
     fail(d.span, "generators must be native runtime functions declared at package scope", "E110");
-  if (isOperator || d.generator || eat("func")) {
+  const bool instanceMethod = member && !d.associated && eatWord("method");
+  const bool specialMember = member && !iface && !d.associated &&
+      (atWord("init") || atWord("deinit") || atWord("copy") || atWord("clone"));
+  if (isOperator || d.generator || instanceMethod || specialMember || eat("func")) {
     d.kind = DeclKind::Function;
-    const bool markedReceiver = !isOperator && !d.generator && eat("#");
+    const bool markedReceiver = !isOperator && !d.generator && !specialMember && eat("#");
     auto n = (isOperator || at("select") || (d.associated && at("new"))) ? take() : name();
     d.name = isOperator ? "operator" + n.text : n.text;
     const bool lifecycle = d.name == "init" || d.name == "deinit";
     if (isConst)
       fail(d.span, "'const func' was removed; instance methods are read-only by default", "E110");
-    if (markedReceiver && (!member || d.associated || lifecycle))
-      fail(n.span, "'func#' requires a writable instance method", "E110");
+    if (member && !d.associated && !isOperator && !instanceMethod && !specialMember)
+      fail(n.span, "instance declarations use 'method' or an independent special member such as 'init'", "E110");
+    if (markedReceiver && !instanceMethod)
+      fail(n.span, "'#' requires a writable instance method declaration", "E110");
+    if (instanceMethod && (lifecycle || d.name == "copy" || d.name == "clone"))
+      fail(n.span, "special members are declared without 'method'", "E110");
+    if (specialMember && (d.external || d.exported || d.comptime || (d.unsafe && d.name != "clone")))
+      fail(n.span, "invalid modifier on special member", "E110");
     d.readOnly = member && !d.associated && !lifecycle && !markedReceiver;
     if (!isOperator) d.nameSpan = n.span;
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
-    genericParameters(d);
+    if (!specialMember || d.name == "init") genericParameters(d);
     parameters(d);
+    if (specialMember && d.name != "init" && !d.params.empty())
+      fail(d.params.front().span, "special member takes no parameters", "E110");
     if (d.generator)
       for (const auto &param : d.params)
         if (parameterMode(param.type) == ParameterMode::In || parameterMode(param.type) == ParameterMode::Mut)
           fail(param.span, "a generator cannot retain an in or mut parameter", "E230");
-    if (!(member && n.text == "init" && (at(":") || at("{"))))
+    if (!(specialMember && (d.name == "deinit" || (d.name == "init" && (at(":") || at("{"))))))
       d.type = type();
     else
       d.type = make(NodeKind::TypeName, n.span, "void");

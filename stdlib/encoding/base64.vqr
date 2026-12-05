@@ -9,7 +9,7 @@ pub class Base64Options {
     pub var lineWidth: usize;
     pub var ignoreWhitespace: bool;
 
-    pub func init(alphabet: Base64Alphabet, padding: bool, lineWidth: usize, ignoreWhitespace: bool)
+    pub init(alphabet: Base64Alphabet, padding: bool, lineWidth: usize, ignoreWhitespace: bool)
         : alphabet(alphabet), padding(padding), lineWidth(lineWidth), ignoreWhitespace(ignoreWhitespace) {}
 }
 

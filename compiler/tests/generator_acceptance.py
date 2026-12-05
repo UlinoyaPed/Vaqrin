@@ -19,9 +19,9 @@ PRINTER = """
 RESOURCE = PRINTER + """
     class Resource {
         pub var id: i64;
-        pub func init(id: i64) : id(id) { out(id + 100); }
-        pub func deinit() void { out(id); }
-        pub func show() void { out(id + 200); }
+        pub init(id: i64) : id(id) { out(id + 100); }
+        pub deinit() { out(id); }
+        pub method show() void { out(id + 200); }
     }
 """
 
@@ -536,8 +536,8 @@ class Generators(CompilerCase):
             class Backwards {
                 var resource: Resource;
                 var count: i64;
-                pub func init() : resource(Resource(7)), count(2) {}
-                pub func# nextBack() ?i64 {
+                pub init() : resource(Resource(7)), count(2) {}
+                pub method# nextBack() ?i64 {
                     if count == 0 { return null; }
                     var current = count;
                     count--;
@@ -593,7 +593,7 @@ class Generators(CompilerCase):
             "lambda": ("generator g() i64 { var l = () void => { yield 1; }; }", "only allowed"),
             "value_block": ("generator g() i64 { var x = { yield 1; 2 }; }", "inside an expression"),
             "arity": ("generator g() (i64,i64) { yield (1,2,3); }", "tuple arity"),
-            "double_field_move": ("class R { pub func init() {} pub func deinit() void {} } "
+            "double_field_move": ("class R { pub init() {} pub deinit() {} } "
                                   "generator g() (R,R) { var r=R(); yield (move(r), move(r)); }", "not initialized"),
             "partial_move": ("generator g() (i64,i64) { var x=(1i64,2i64); yield (move(x.0), 2); }",
                              "complete local"),
@@ -607,8 +607,8 @@ class Generators(CompilerCase):
             "nested_borrow": ("generator g(v: (?ref i64,i64)) i64 {}", "cannot retain"),
             "borrow_item": ("generator g() (?ref i64,i64) {}", "cannot contain"),
             "borrow_live": ("generator g() i64 { var x=1i64; ref r=x; yield r; }", "borrow across yield"),
-            "move_deferred_binding": ("class R { pub func init() {} pub func deinit() void {} "
-                                      "pub func get() i64 { 1 } } "
+            "move_deferred_binding": ("class R { pub init() {} pub deinit() {} "
+                                      "pub method get() i64 { 1 } } "
                                       "generator g() i64 { var r=R(); defer { r.get(); } yield 1; var b=move(r); }",
                                       "conflicts with active borrow"),
             "yield_from": ("generator g() i64 { yield from other(); }", "yield from"),

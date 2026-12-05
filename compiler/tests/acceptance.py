@@ -1481,7 +1481,8 @@ class Acceptance(CompilerCase):
                 var item = some(4);
                 if let some(ref# value) = item { value++; }
                 if let some(ref value) = item { io.println(value)!; }
-                if let some(ref value) = some(6) {
+                var six = some(6);
+                if let some(ref value) = six {
                     var saved = ref value;
                     io.println(saved)!;
                 }

@@ -6,6 +6,8 @@
 #include <optional>
 #include <utility>
 
+#include <llvm/Support/SaveAndRestore.h>
+
 namespace vqr {
 namespace {
 
@@ -101,7 +103,7 @@ private:
   std::vector<Token> tokens;
   std::size_t pos = 0;
   unsigned split = 0, depth = 0;
-  bool armExpression = false;
+  bool armExpression = false, patternOperand = false;
 
   struct Nest {
     Parser &p;
@@ -863,6 +865,11 @@ Ast Parser::loop() {
 Ast Parser::pattern() {
   Nest nesting(*this);
   auto t = current();
+  auto valuePattern = [&] {
+    llvm::SaveAndRestore context(patternOperand, true);
+    return make(NodeKind::PatternValue, t.span, "", {expression(rangePrecedence, true)});
+  };
+  if (eat("=")) return valuePattern();
   if (eat("_")) return make(NodeKind::PatternAny, t.span);
   if (at("&"))
     fail(t.span, "legacy indirect pattern; bind the payload, then explicitly dereference a Box or pointer", "E110");
@@ -893,7 +900,7 @@ Ast Parser::pattern() {
     if (eat("(")) list(")", [&] { p->children.push_back(pattern()); });
     return p;
   }
-  return make(NodeKind::PatternValue, t.span, "", {expression(rangePrecedence, true)});
+  return valuePattern();
 }
 
 Ast Parser::match() {
@@ -1034,7 +1041,8 @@ Ast Parser::primary(bool excludeFields) {
                                          : NodeKind::Character;
     return make(k, t.span, t.text);
   }
-  if (auto closure = lambda(excludeFields)) return closure;
+  if (!patternOperand || !excludeFields)
+    if (auto closure = lambda(excludeFields)) return closure;
   if (t.kind == TokenKind::Name && current(1).text == ":" &&
       (current(2).text == "for" || current(2).text == "while")) {
     auto label = take();

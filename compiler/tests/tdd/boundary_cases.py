@@ -125,6 +125,15 @@ class Store<T> {
 
 # Precedence, syntax compatibility and integer/array bounds.
 run('boundary.explicit-value-pattern','control','CONTROL',main('out(f(3));out(f(4));','comptime const LIMIT=3; func f(x:i32) i32 {switch x {=LIMIT=>7, n=>n}}'),'7\n4\n')
+run('boundary.value-pattern-ranges','control','CONTROL',main(
+    'out(f(2)); out(f(3)); out(f(4)); out(f(7)); out(f(8)); out(f(9));',
+    '''comptime const LIMIT=3;
+func f(n:i32) i32 { switch n { 0..LIMIT => 10, =(LIMIT+1) => 11, 5..=7 => 12, =(LIMIT+6) => 14, _ => 13 } }'''),
+    '10\n13\n11\n12\n13\n14\n')
+reject('boundary.ref-pattern-switch-temporary','control','CONTROL S07',
+       'func f() i32 { switch some(3) { some(ref x) => x, null => 0 } } // BAD',
+       'func f() i32 { var n=some(3); switch n { some(ref x) => x, null => 0 } }',
+       'place|position|temporary|ref|borrow')
 run('boundary.ordinary-const-runtime','control','CONTROL',main('const n=f(4);out(n);','func f(n:i32) i32 {n+1}'),'5\n')
 reject('boundary.comptime-depends-on-runtime','control','CONTROL','func f(x:i32) i32 {comptime const n=x; n} // BAD','func f(x:i32) i32 {const n=x; n}','comptime|constant|compile.time')
 for name,source,control,reason in [

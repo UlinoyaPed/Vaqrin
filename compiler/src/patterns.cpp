@@ -12,14 +12,7 @@ bool wildcard(const Ast &p) {
          p->kind == NodeKind::PatternRef || p->kind == NodeKind::PatternMutRef;
 }
 
-std::string patternKey(const Ast &p) {
-  if (wildcard(p)) return {};
-  if (p->kind == NodeKind::PatternCase) {
-    auto dot = p->text.rfind('.');
-    return dot == p->text.npos ? p->text : p->text.substr(dot + 1);
-  }
-  if (p->kind == NodeKind::PatternTuple) return "tuple";
-  auto v = p->children[0];
+static std::string valuePatternKey(const Ast &v) {
   if (auto number = mathInteger(v)) {
     SmallString<32> str;
     number->toString(str, 10, true);
@@ -33,7 +26,25 @@ std::string patternKey(const Ast &p) {
       return "int:" + str.str().str();
     }
   }
+  if (v->kind == NodeKind::Binary && (v->text == ".." || v->text == "..=")) {
+    auto lower = valuePatternKey(v->children[0]);
+    auto upper = valuePatternKey(v->children[1]);
+    return lower.empty() || upper.empty() ? "" : "(" + lower + v->text + upper + ")";
+  }
+  if (v->kind != NodeKind::Name && v->kind != NodeKind::Number && v->kind != NodeKind::Text &&
+      v->kind != NodeKind::Character && v->kind != NodeKind::Boolean)
+    return {};
   return std::to_string(static_cast<int>(v->kind)) + ":" + v->text;
+}
+
+std::string patternKey(const Ast &p) {
+  if (wildcard(p)) return {};
+  if (p->kind == NodeKind::PatternCase) {
+    auto dot = p->text.rfind('.');
+    return dot == p->text.npos ? p->text : p->text.substr(dot + 1);
+  }
+  if (p->kind == NodeKind::PatternTuple) return "tuple";
+  return valuePatternKey(p->children[0]);
 }
 
 void Body::dropRemainder(Type *t, Value *address, const Ast &pattern) {
@@ -137,6 +148,8 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
     if (std::ranges::any_of(bindings, [&](auto &b) { return b.first->text == pat->text; }))
       fail(pat->span, "duplicate pattern binding");
     if (borrowsSlot) {
+      if (!subject.address || !subject.borrowed)
+        fail(pat->span, "ref patterns require an existing storage position", "E230");
       rejectViewEscape(subject, pat->span);
       if (p.hasReference(subject.type))
         fail(pat->span, "bind the reference payload by value; move an owning subject for mutable references", "E230");
@@ -159,9 +172,19 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
   }
   auto *t = subject.type;
   if (pat->kind == NodeKind::PatternValue) {
-    auto left = ValueAt{t, read(subject, pat->span, false)};
-    auto [type, constant] = p.evaluate(pat->children[0], file, t, generics, visibleConstants());
-    assertCondition(operate("==", left, {type, constant}, pat->span).value, failure);
+    auto value = ValueAt{t, read(subject, pat->span, false)};
+    const auto &syntax = pat->children.front();
+    auto condition = [&](std::string_view op, const Ast &bound) {
+      auto [type, constant] = p.evaluate(bound, file, t, generics, visibleConstants());
+      return operate(op, value, {type, constant}, bound->span).value;
+    };
+    if (syntax->kind == NodeKind::Binary && (syntax->text == ".." || syntax->text == "..=")) {
+      auto *lower = condition(">=", syntax->children[0]);
+      auto *upper = condition(syntax->text == "..=" ? "<=" : "<", syntax->children[1]);
+      assertCondition(ir.CreateAnd(lower, upper), failure);
+    } else {
+      assertCondition(condition("==", syntax), failure);
+    }
     return;
   }
   auto tag = patternKey(pat);

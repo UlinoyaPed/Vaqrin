@@ -237,6 +237,7 @@ struct Local {
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
   bool lambdaCapture = false;
+  bool deferredLoan = false;
   ParameterMode callableContract = ParameterMode::Value;
 };
 struct Loop {
@@ -302,6 +303,15 @@ private:
   Types generics;
   bool evaluating = false;
   Type *owner;
+  int consumedSelf = -1;
+  struct ReceiverField {
+    int local;
+    AllocaInst *alive;
+  };
+  std::vector<ReceiverField> consumedFields;
+  ValueAt consumedField(const Field &field, Span span);
+  const ReceiverField *receiverField(int local) const;
+  void requireCompleteReceiver(Span span);
   Type *closure = nullptr;
   Type *generatorItem = nullptr;
   Span generatorSpan{};
@@ -544,6 +554,7 @@ public:
   std::pair<Type *, Constant *> genericValue(const Ast &arg, const File &file, Type *expected,
                                              const Types &types, const Constants &values);
   void fill(Type *t, const Types &substitutions);
+  void validateConsumingOverloads(Type *type);
   void validatePromotions(Type *type);
   std::vector<const Decl *> resolvedMembers(Type *t, std::string_view name = {},
                                             std::optional<bool> associated = {});

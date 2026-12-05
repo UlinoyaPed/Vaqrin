@@ -123,7 +123,7 @@ template <bool Reading> class Archive {
     fields(value.span, value.nameSpan, value.name, value.type, value.body, value.params, value.generics,
            value.attributes, value.members, value.otherwise, value.initializers, value.visible, value.external,
            value.exported, value.readOnly, value.comptime, value.unsafe, value.associated, value.embed,
-           value.borrowSource, value.generator);
+           value.borrowSource, value.generator, value.consumingReceiver);
     --depth;
   }
 
@@ -256,7 +256,7 @@ SyntaxCache::SyntaxCache(const std::filesystem::path &executable) {
     directory.clear();
     return;
   }
-  compilerKey = "v16\n" + *identity;
+  compilerKey = "v17\n" + *identity;
 }
 
 std::filesystem::path SyntaxCache::entry(const Source &source) const {

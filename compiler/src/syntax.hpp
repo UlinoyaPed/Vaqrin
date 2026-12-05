@@ -143,6 +143,7 @@ struct Decl {
   bool associated = false;
   bool embed = false;
   bool generator = false;
+  bool consumingReceiver = false;
   std::string borrowSource;
 };
 

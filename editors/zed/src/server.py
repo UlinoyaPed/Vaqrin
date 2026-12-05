@@ -282,7 +282,7 @@ class SourceIndex:
             # A named declaration begins with its keyword, optionally preceded by modifiers.
             line = self.code.rfind("\n", 0, match.start()) + 1
             prefix = self.code[line:match.start()]
-            modifiers = re.search(r"(?:^|[;:{}])\s*((?:(?:pub|const|static|extern|export|unsafe|comptime)\s+)*)$", prefix)
+            modifiers = re.search(r"(?:^|[;:{}])\s*((?:(?:pub|const|static|extern|export|unsafe|comptime|move)\s+)*)$", prefix)
             if not modifiers:
                 continue
             owner = self.owner(start)

@@ -196,8 +196,11 @@ Type *Body::hint(const Ast &n) {
         Definition method{};
         for (auto def : p.methods(receiver, callee->text, false)) {
           auto *candidate = def.decl;
+          const bool consumes = source->kind == NodeKind::Move;
           if (candidate->params.size() + 1 != n->children.size() || !canHint(*candidate) ||
-              (!candidate->readOnly && !writable) || candidate->readOnly == (n->text == "#") ||
+              (candidate->consumingReceiver != consumes) ||
+              (consumes && (n->text == "#" || !def.receiverPath.empty())) ||
+              (!consumes && ((!candidate->readOnly && !writable) || candidate->readOnly == (n->text == "#"))) ||
               ((!candidate->visible || !def.publicPath) && owner != receiver))
             continue;
           if (!method.decl || (!candidate->readOnly && method.decl->readOnly))
@@ -221,7 +224,7 @@ Type *Body::hint(const Ast &n) {
           for (auto def : methods) {
             auto &method = *def.decl;
             if (method.params.size() + 1 != n->children.size() || !canHint(method) ||
-                method.readOnly == (n->text == "#"))
+                method.consumingReceiver || method.readOnly == (n->text == "#"))
               continue;
             auto *actual = def.declaringType ? def.declaringType : owner;
             auto *type = returnType(def, actual);
@@ -267,11 +270,21 @@ Type *Body::branchHint(const Ast &n) {
   return t;
 }
 
+ValueAt Body::consumedField(const Field &field, Span span) {
+  auto &part = locals[consumedFields[field.index].local];
+  auto id = consumedFields[field.index].local;
+  if (!initialized[consumedSelf] || !initialized[id])
+    fail(span, "receiver field '" + field.decl->name + "' is not initialized on every incoming path", "E230");
+  indexField(span, owner, *field.decl);
+  return {part.type, nullptr, part.slot, part.writable, id, true};
+}
+
 ValueAt Body::name(const Ast &n, bool useScopedCallable) {
   int i = findLocal(n->text);
   if (i >= 0) {
     if (n->text == "self" && constructing && constructed.size() < owner->fields.size())
       fail(n->span, "self cannot escape before every field is initialized", "E230");
+    if (i == consumedSelf) requireCompleteReceiver(n->span);
     const auto &l = locals[i];
     if (scopedCallableInput(l.reference) && (!useScopedCallable || deferredCleanup))
       fail(n->span, "a scoped callable parameter may only be invoked or reborrowed for an immediate call", "E230");
@@ -285,11 +298,15 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       if (f.decl->name != n->text) continue;
       int self = findLocal("self");
       if (self < 0) break;
+      if (self == consumedSelf && !consumedFields.empty()) return consumedField(f, n->span);
       if (constructing && !constructed.contains(f.index))
         fail(n->span, "field is not initialized yet", "E230");
       indexField(n->span, owner, *f.decl);
       Value *receiver = nullptr;
-      if (deferredCleanup)
+      if (locals[self].type == owner) {
+        requireInit({owner, nullptr, locals[self].slot, true, self}, n->span);
+        receiver = locals[self].slot;
+      } else if (deferredCleanup)
         receiver = ir.CreateLoad(p.storage(locals[self].type), locals[self].slot);
       else
         receiver = fn->getArg(0);
@@ -409,6 +426,11 @@ ValueAt Body::member(const Ast &n) {
       }
       fail(n->span, "unresolved imported symbol '" + basePath + "." + n->text + "'");
     }
+  }
+  if (!consumedFields.empty() && base->kind == NodeKind::Name && base->text == "self" &&
+      findLocal("self") == consumedSelf) {
+    auto field = std::ranges::find_if(owner->fields, [&](const Field &f) { return f.decl->name == n->text; });
+    if (field != owner->fields.end()) return consumedField(*field, n->span);
   }
   ValueAt v;
   if (constructing && base->kind == NodeKind::Name && base->text == "self") {
@@ -1207,6 +1229,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
                               !n->children.empty() && n->children.front();
   bool receiverMismatch = false;
   bool missingReceiverMarker = false;
+  bool consumingMismatch = false;
+  auto receiverSyntax = sourceReceiver ? n->children.front() : Ast{};
+  if (receiverSyntax && receiverSyntax->kind == NodeKind::Generic)
+    receiverSyntax = receiverSyntax->children.front();
+  const bool explicitConsumption = receiverSyntax && receiverSyntax->kind == NodeKind::Member &&
+                                   receiverSyntax->children.front()->kind == NodeKind::Move;
   if (markedReceiver && (!receiver || !receiver->writable)) {
     if (typeOnly) return {};
     rejectWritableMarker(n);
@@ -1240,13 +1268,18 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const auto &d = *def.decl;
     if (d.kind != DeclKind::Function || d.params.size() + 1 != n->children.size()) continue;
     if (classType && (!d.visible || !def.publicPath) && owner != classType) continue;
+    if (sourceReceiver && (d.consumingReceiver != explicitConsumption ||
+                           (d.consumingReceiver && !def.receiverPath.empty()))) {
+      consumingMismatch = true;
+      continue;
+    }
     if (receiver && !d.readOnly && !receiver->writable) continue;
-    if (markedReceiver && d.readOnly) {
+    if (markedReceiver && (d.readOnly || d.consumingReceiver)) {
       receiverMismatch = true;
       continue;
     }
     if (args.size() > d.generics.size()) continue;
-    if (sourceReceiver && !markedReceiver && !d.readOnly && d.name != "init") {
+    if (sourceReceiver && !markedReceiver && !d.readOnly && !d.consumingReceiver && d.name != "init") {
       missingReceiverMarker = true;
       continue;
     }
@@ -1572,6 +1605,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (!best) {
     if (receiverMismatch) rejectWritableMarker(n);
     if (missingReceiverMarker) requireWritableMarker(n);
+    if (consumingMismatch)
+      fail(n->span, "consuming calls require a move method on an explicitly moved owning receiver", "E230");
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
@@ -1697,7 +1732,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   std::vector<int> deferredLoans;
   int receiverReservation = -1;
   enter();
-  if (receiver && !defer && p.options.auditBorrows) {
+  if (receiver && !defer && !d.consumingReceiver && p.options.auditBorrows) {
     // In the optional audit, reserve the evaluated receiver while arguments
     // are evaluated. Reads are allowed until the receiver access begins.
     auto loan = *receiver;
@@ -1710,7 +1745,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       locals[receiverReservation].receiverReservation = true;
     }
   }
-  if (defer && receiver) {
+  if (defer && receiver && !d.consumingReceiver) {
     // Give the loan the defer scope only after registration succeeds. The
     // audit also checks for interfering accesses while evaluating arguments.
     auto loan = borrow(*receiver, p.reference(receiver->type, d.readOnly), n->span, false);
@@ -1764,6 +1799,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
   for (auto i : transfers)
     setAlive(i, false);
+  if (d.consumingReceiver) {
+    // The temporary from evaluating (move object) owns its contents while
+    // arguments run. At the actual call boundary the callee takes ownership.
+    setAlive(receiver->local, false);
+  }
   if (entry) p.lower(*entry, evaluating);
   if (d.comptime && !evaluating) {
     std::vector<Constant *> constants;
@@ -2244,6 +2284,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         self->text = "self";
         self->span = n->span;
         auto v = name(self);
+        if (v.type == owner)
+          return invoke(n, ms, types, v, owner, false, defer);
         // The hidden ABI pointer is not an unproven source-language pointer.
         // A checked method called on this receiver borrows the enclosing self.
         auto origin = v.origin;

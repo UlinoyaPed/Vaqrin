@@ -387,6 +387,10 @@ Decl Parser::declaration(bool member, bool iface) {
   d.generator = !isOperator && eat("generator");
   if (d.generator && (member || d.comptime || d.external || d.exported || isConst))
     fail(d.span, "generators must be native runtime functions declared at package scope", "E110");
+  if (member && !d.associated && at("move") && current(1).text == "method") {
+    take();
+    d.consumingReceiver = true;
+  }
   const bool instanceMethod = member && !d.associated && eatWord("method");
   const bool specialMember = member && !iface && !d.associated &&
       (atWord("init") || atWord("deinit") || atWord("copy") || atWord("clone"));
@@ -406,7 +410,9 @@ Decl Parser::declaration(bool member, bool iface) {
       fail(n.span, "special members are declared without 'method'", "E110");
     if (specialMember && (d.external || d.exported || d.comptime || (d.unsafe && d.name != "clone")))
       fail(n.span, "invalid modifier on special member", "E110");
-    d.readOnly = member && !d.associated && !lifecycle && !markedReceiver;
+    if (d.consumingReceiver && (markedReceiver || d.external || d.exported || d.comptime))
+      fail(n.span, "a consuming method requires an unmarked native runtime receiver", "E110");
+    d.readOnly = member && !d.associated && !lifecycle && !markedReceiver && !d.consumingReceiver;
     if (!isOperator) d.nameSpan = n.span;
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     if (!specialMember || d.name == "init") genericParameters(d);

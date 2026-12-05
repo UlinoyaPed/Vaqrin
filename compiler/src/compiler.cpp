@@ -195,6 +195,8 @@ int Program::borrowParameter(Definition def, const std::vector<Type *> &params, 
     return -1;
   }
   if (receiver && source == "self") {
+    if (def.decl->consumingReceiver)
+      fail(def.decl->span, "cannot return a borrow from a consumed receiver", "E230");
     if (def.decl->readOnly && mutableReferenceResult(result))
       fail(def.decl->span, "mutable reference result requires a mutable source", "E230");
     return 0;
@@ -606,6 +608,7 @@ void Program::ensureSized(Type *t, Span span) {
   t->filled = true;
   if (!t->def.decl->generics.empty()) layoutConstraints.push_back(t);
   if (t->kind == Kind::Class) {
+    validateConsumingOverloads(t);
     validatePromotions(t);
     validateInterfaces(t);
   }
@@ -803,6 +806,7 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
       if (!keepHidden && method.decl->generics.empty() && !hasComptimeParameters(*method.decl)) {
         auto hidden = std::ranges::any_of(out, [&](const auto &local) {
           if (!local.receiverPath.empty() || local.decl->readOnly != method.decl->readOnly ||
+              local.decl->consumingReceiver != method.decl->consumingReceiver ||
               !local.decl->generics.empty() || hasComptimeParameters(*local.decl) ||
               local.decl->params.size() != method.decl->params.size())
             return false;
@@ -820,6 +824,36 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
   return out;
 }
 
+void Program::validateConsumingOverloads(Type *type) {
+  auto hasConsumingMethod = [&](auto &&visit, const Decl &decl) -> bool {
+    auto childConsumes = [&](const Decl &child) { return visit(visit, child); };
+    return decl.consumingReceiver || std::ranges::any_of(decl.members, childConsumes) ||
+           std::ranges::any_of(decl.otherwise, childConsumes);
+  };
+  if (std::ranges::none_of(type->members, [&](const auto *decl) {
+        return hasConsumingMethod(hasConsumingMethod, *decl);
+      })) return;
+  const auto members = resolvedMembers(type);
+  const auto substitutions = classTypes(type);
+  auto signature = [&](const Decl &member) {
+    auto types = parameters({type->def.file, &member}, substitutions, nullptr, type->comptimeArguments);
+    for (auto *&parameter : types)
+      if (parameter->parameterMode != ParameterMode::Value) parameter = parameter->parts.front();
+    return types;
+  };
+  for (const auto *member : members) {
+    if (!member->consumingReceiver || !member->generics.empty() || hasComptimeParameters(*member)) continue;
+    for (const auto *other : members) {
+      if (other->kind != DeclKind::Function || other->consumingReceiver || other->associated ||
+          other->name != member->name || other->params.size() != member->params.size() ||
+          !other->generics.empty() || hasComptimeParameters(*other))
+        continue;
+      if (signature(*member) == signature(*other))
+        fail(member->span, "an overload cannot differ only by consuming receiver permission", "E230");
+    }
+  }
+}
+
 void Program::validatePromotions(Type *type) {
   if (std::ranges::none_of(type->fields, [](const auto &field) { return field.decl->embed; })) return;
   auto substitutions = classTypes(type);
@@ -830,7 +864,8 @@ void Program::validatePromotions(Type *type) {
     auto params = parameters({type->def.file, own}, substitutions, nullptr, type->comptimeArguments);
     for (const auto &method : methods(type, own->name, false, true)) {
       const auto &member = *method.decl;
-      if (!method.declaringType || member.readOnly != own->readOnly || !member.generics.empty() ||
+      if (!method.declaringType || member.readOnly != own->readOnly ||
+          member.consumingReceiver != own->consumingReceiver || !member.generics.empty() ||
           hasComptimeParameters(member) || member.params.size() != own->params.size())
         continue;
       auto *nested = method.declaringType;
@@ -868,7 +903,8 @@ void Program::validateInterfaces(Type *type) {
         for (auto found : methods(type, requirement.name, false)) {
           const auto &method = *found.decl;
           if (!method.visible || !found.publicPath || method.unsafe != requirement.unsafe ||
-              method.readOnly != requirement.readOnly || method.params.size() != requirement.params.size() ||
+              method.readOnly != requirement.readOnly || method.consumingReceiver != requirement.consumingReceiver ||
+              method.params.size() != requirement.params.size() ||
               method.comptime != requirement.comptime)
             continue;
           if (!std::ranges::equal(method.params, requirement.params, {},
@@ -1323,6 +1359,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   if (owner) values.insert(owner->comptimeArguments.begin(), owner->comptimeArguments.end());
   auto params = parameters(d, substitutions, owner, values);
   const unsigned receiverOffset = owner && !decl.associated;
+  if (decl.consumingReceiver && owner->kind == Kind::Class && (!movable(owner) || copyable(owner)))
+    fail(decl.span, "a consuming method requires a Movable, non-Copyable receiver", "E230");
   for (unsigned i = 0; i < decl.params.size(); ++i)
     verifyValueParameter(params[receiverOffset + i], parameterMode(decl.params[i].type), decl.params[i].span);
   std::string id = owner ? owner->name + "." + decl.name : key(d);

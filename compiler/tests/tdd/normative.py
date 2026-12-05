@@ -198,6 +198,39 @@ class Holder {
     pub move method take() Resource { move self.first }
 }
 '''
+CONSUMING_COUNTER = """
+class ConsumingCounter {
+    #copy: disabled
+    var value: i32;
+    pub init(n: i32) : value(n) {}
+    deinit() { out(value); }
+    pub move method finish() i32 { value += 3; self.value }
+    pub move method discard(extra: i32) void { value += extra; }
+}
+"""
+run('M01.consume-whole-receiver','ownership','M01',main(
+    'var c=ConsumingCounter(7); out((move c).finish());',CONSUMING_COUNTER),'10\n10\n')
+run('M01.consume-deferred-receiver','ownership','M01',main(
+    'var c=ConsumingCounter(7); defer (move c).discard(3); out(9);',CONSUMING_COUNTER),'9\n10\n')
+run('M01.consume-argument-early-exit','ownership','M01',main(
+    'stop();',
+    CONSUMING_COUNTER+'func stop() void { var c=ConsumingCounter(7); (move c).discard({ return; }); }'),'7\n')
+for suffix,bad,pattern in [
+    ('without-move', 'out(c.finish());', 'consum|move'),
+    ('use-after-move', 'out((move c).finish()); out(c.finish());', 'initializ|moved'),
+    ('hash', 'out((move c).finish#());', 'writable|permission|#'),
+]:
+    reject('M01.consume-'+suffix,'ownership','M01',CONSUMING_COUNTER+
+           'func f() void { var c=ConsumingCounter(7); '+bad+' } // BAD',
+           'func f() void { var c=ConsumingCounter(7); out((move c).finish()); }',pattern,trace=True)
+reject('M01.consume-no-receiver-address-escape','ownership','M01',
+       'class C { #copy: disabled; var value:i32; init():value(0) {}\n'
+       '    move method handOut() *i32 { raw value } // BAD\n}',
+       '    move method handOut(outside:*i32) *i32 { outside }',
+       'return|escape|consumed|address')
+reject('M01.consume-requires-movable','ownership','M01',
+       'class C { #copy: disabled; #move: disabled; move method finish() void {} } // BAD',
+       'class C { #copy: disabled; move method finish() void {} }','movable|consum')
 run('M01.consume-direct-field','ownership','M01',main('var h=Holder(Resource(1),Resource(2)); var v=(move h).take(); out(v.id+100);',TRACED+HOLDER),'2\n101\n1\n')
 reject('M02.no-partial-with-deinit','ownership','M02',RESOURCE+HOLDER.replace('pub move method take() Resource { move self.first }','deinit() {}\n    pub move method take() Resource { move self.first } // BAD'),'    pub move method take() Resource { Resource(0) }','deinit|partial|field|move|destruct')
 for name,bad,good in [('self','var p=raw self;','var n=second.id;'),('read','var n=first.id;','var n=second.id;'),('write','first=Resource(3);','second=Resource(3);'),('move','var a=move first;','var a=move second;')]:

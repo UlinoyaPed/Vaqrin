@@ -74,7 +74,19 @@ int Body::bind(std::string name, Type *t, bool writable, Value *initial, Span sp
   return i;
 }
 
+const Body::ReceiverField *Body::receiverField(int local) const {
+  auto field = std::ranges::find(consumedFields, local, &ReceiverField::local);
+  return field != consumedFields.end() ? &*field : nullptr;
+}
+
+void Body::requireCompleteReceiver(Span span) {
+  if (std::ranges::any_of(consumedFields, [&](const auto &field) { return !initialized[field.local]; }))
+    fail(span, "cannot use a partially moved receiver as a whole", "E230");
+}
+
 void Body::requireInit(ValueAt v, Span span) {
+  if (consumedSelf >= 0 && v.local == consumedSelf)
+    requireCompleteReceiver(span);
   if (v.local >= 0 && !initialized[v.local])
     fail(span, "local '" + locals[v.local].name + "' is not initialized on every incoming path", "E230");
 }
@@ -222,8 +234,10 @@ bool Body::hasReceiverReservation(const ValueAt &v) const {
 bool Body::requireLiveRoot(int root, bool raw, Span span) {
   const auto scope = locals[root].scope;
   const bool inScope = scope < scopes.size() && std::ranges::find(scopes[scope], root) != scopes[scope].end();
-  if (!initialized[root] || !inScope) {
-    if (raw) return false;
+  if (root == consumedSelf) requireCompleteReceiver(span);
+  const bool field = receiverField(root) != nullptr;
+  if (!initialized[root] || !inScope || (field && !initialized[consumedSelf])) {
+    if (raw && !field && root != consumedSelf) return false;
     if (!inScope) fail(span, "reference would outlive its owner", "E230");
     fail(span, "borrowed owner is no longer initialized", "E230");
   }
@@ -866,7 +880,20 @@ void Body::emitCleanup(int i) {
     // subject address only after the cleanup flag has been cleared.
     if (local.patternSubject)
       ir.CreateStore(local.patternSubject, ir.CreateStructGEP(local.type->ir, local.slot, 0));
-    drop(local.type, local.slot);
+    if (i == consumedSelf && !consumedFields.empty()) {
+      for (auto field = consumedFields.rbegin(); field != consumedFields.rend(); ++field) {
+        if (!field->alive) continue;
+        auto *dispose = block("drop.receiver.field"), *next = block("drop.receiver.next");
+        ir.CreateCondBr(ir.CreateLoad(ir.getInt1Ty(), field->alive), dispose, next);
+        ir.SetInsertPoint(dispose);
+        const auto &member = locals[field->local];
+        drop(member.type, member.slot);
+        ir.CreateBr(next);
+        ir.SetInsertPoint(next);
+      }
+    } else {
+      drop(local.type, local.slot);
+    }
     return;
   }
 
@@ -947,7 +974,7 @@ void Body::holdDeferCapture(int id, bool write, Span span, std::size_t scope) {
   ValueAt loan{p.reference(source.type, !write), source.slot, nullptr, false, -1, false,
                false, value.origin};
   validateDeferredBorrow(loan, span, scope);
-  pinBorrow(loan, span, scope);
+  locals[pinBorrow(loan, span, scope)].deferredLoan = true;
 }
 
 void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &registration) {
@@ -1088,6 +1115,7 @@ void Body::retainDeferredLocal(int i, std::size_t scope) {
   std::erase(scopes[locals[i].scope], i);
   locals[i].scope = scope;
   locals[i].relocatedDeferLoan = generatorItem != nullptr;
+  locals[i].deferredLoan = true;
   scopes[scope].push_back(i);
   registerDrop(i, true);
 }
@@ -1407,6 +1435,10 @@ void Body::emitReturn(ValueAt value, Span span) {
   if (result == p.neverTy) fail(span, "never function cannot return normally");
   value = coerce(value, result, span);
   rejectTemporaryBorrow(value, span);
+  if (consumedSelf >= 0 && carriesBorrow(result) &&
+      (value.origin.protects(consumedSelf) ||
+       std::ranges::any_of(consumedFields, [&](const auto &field) { return value.origin.protects(field.local); })))
+    fail(span, "cannot return the address of a consumed receiver or its fields", "E230");
   if (checkedViewReturn) {
     const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasViewPayload();
     if (!absent && (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives))
@@ -1640,8 +1672,29 @@ void Body::build(FunctionEntry &entry) {
     auto *arg = fn->getArg(runtime++);
     ++index;
     arg->setName("self");
-    auto id = bind("self", entry.parameters[0], false, arg, d.span);
-    locals[id].origin = {id, -1, true};
+    auto id = d.consumingReceiver
+                  ? bind("self", owner, true, ir.CreateLoad(owner->ir, arg), d.span)
+                  : bind("self", entry.parameters[0], false, arg, d.span);
+    if (d.consumingReceiver) {
+      consumedSelf = id;
+      if (p.methods(owner, "deinit", false).empty()) {
+        auto *address = locals[id].slot;
+        auto scope = locals[id].scope;
+        for (const auto &field : owner->fields) {
+          const auto local = static_cast<int>(locals.size());
+          auto *slot = ir.CreateStructGEP(owner->ir, address, field.index);
+          auto *alive = p.drops(field.type) ? rawSlot(ir.getInt1Ty(), "receiver.field.alive") : nullptr;
+          if (alive) ir.CreateStore(ir.getTrue(), alive);
+          locals.push_back({" <receiver field " + field.decl->name + ">", field.type, slot, nullptr, nullptr,
+                            false, scope, !field.decl->readOnly});
+          scopes[scope].push_back(local);
+          initialized.push_back(true);
+          consumedFields.push_back({local, alive});
+        }
+      }
+    } else {
+      locals[id].origin = {id, -1, true};
+    }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);
   }
@@ -1904,7 +1957,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     if (l.type == p.neverTy) return;
     rejectViewEscape(l, n->span);
     if (!l.writable) fail(n->span, "assignment requires a writable location");
-    bool whole = l.local >= 0 && !locals[l.local].refCapture && locals[l.local].slot == l.address;
+    bool whole = l.local >= 0 && !locals[l.local].refCapture && !receiverField(l.local) &&
+                 locals[l.local].slot == l.address;
     if (!whole || initialized[l.local]) checkAccess(l, true, n->span);
     if (p.hasReference(l.type)) fail(n->span, "assignment cannot replace reference storage", "E230");
     if (!whole) requireInit(l, n->span);
@@ -2370,6 +2424,32 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   case NodeKind::Move: {
     auto src = n->children[0];
     int i = src->kind == NodeKind::Name ? findLocal(src->text) : -1;
+    if (i < 0 && consumedSelf >= 0) {
+      bool implicit = src->kind == NodeKind::Name;
+      bool explicitSelf = src->kind == NodeKind::Member && src->children.front()->kind == NodeKind::Name &&
+                          src->children.front()->text == "self" && findLocal("self") == consumedSelf;
+      if (implicit || explicitSelf) {
+        auto field = std::ranges::find_if(owner->fields, [&](const Field &f) { return f.decl->name == src->text; });
+        if (field != owner->fields.end()) {
+          if (consumedFields.empty())
+            fail(n->span, "cannot move a receiver field from a class that declares deinit", "E230");
+          auto location = consumedField(*field, src->span);
+          if (!p.movable(location.type) || p.copyable(location.type))
+            fail(n->span, "move of a receiver field requires an owning, movable, non-Copyable field", "E230");
+          checkAccess(location, true, n->span);
+          for (const auto &scope : scopes)
+            for (int local : scope)
+              if (initialized[local] && locals[local].deferredLoan &&
+                  (locals[local].origin.protects(consumedSelf) || locals[local].origin.protects(location.local)))
+                fail(n->span, "cannot move a receiver field used by a deferred cleanup", "E230");
+          auto &state = consumedFields[field->index];
+          v = {location.type, read(location, n->span, false)};
+          initialized[state.local] = false;
+          if (state.alive) ir.CreateStore(ir.getFalse(), state.alive);
+          break;
+        }
+      }
+    }
     if (i < 0) fail(n->span, "move requires a complete local or parameter", "E230");
     auto l = name(src);
     requireInit(l, n->span);
@@ -2380,7 +2460,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       fail(n->span, "source cannot be moved", "E230");
     if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
     v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
-    if (p.drops(l.type)) invalidateOwnedAddresses(l);
+    if (p.drops(l.type) && i != consumedSelf) invalidateOwnedAddresses(l);
     setAlive(i, false);
     break;
   }

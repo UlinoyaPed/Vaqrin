@@ -9,7 +9,6 @@ core,function,,core.unwrapOr,"unwrapOr<T>(value: ?T, fallback: func() T)->T",源
 core,function,,core.swap,"swap<T>(a: *T,b: *T)->void",目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.replace,"replace<T>(dst: *T,value: T)->T",目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.identity,identity<T>(value: T)->T,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
-core,function,,core.drop,drop<T>(value: T)->void,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.unreachable,unreachable()->never,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.unreachableUnchecked,unreachableUnchecked()->never,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 opt,function,,opt.isSome,isSome<T>(value: *const ?T)->bool,目标设计；未证实实现,目标公开,可空值组合子；不把嵌套 ?T 自动展平

@@ -47,6 +47,8 @@ pub func inspect(x: mut i32) ref i32 from x {
        // ^ operator
     whole <<|= count;
        // ^ operator
+    drop alias;
+ // ^ keyword
 }
 class Legacy {
     private:

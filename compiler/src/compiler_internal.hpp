@@ -241,10 +241,22 @@ struct Local {
   bool fixedAlias = false;
   ParameterMode callableContract = ParameterMode::Value;
 };
+struct BindingState {
+  enum class Life { Uninitialized, Alive, Ended, MaybeEnded };
+  Life life = Life::Uninitialized;
+
+  BindingState() = default;
+  BindingState(bool alive) : life(alive ? Life::Alive : Life::Uninitialized) {}
+  explicit operator bool() const { return life == Life::Alive; }
+  bool ended() const { return life == Life::Ended; }
+  bool mayHaveEnded() const { return ended() || life == Life::MaybeEnded; }
+};
+using BindingStates = std::vector<BindingState>;
+
 struct Loop {
   BasicBlock *leave, *next;
   std::size_t depth;
-  std::vector<std::vector<bool>> continues, breaks;
+  std::vector<BindingStates> continues, breaks;
   std::string label;
 };
 
@@ -355,14 +367,14 @@ private:
   std::multiset<int> patternBorrows;
   std::vector<std::vector<int>> scopes;
   std::size_t temporaryScope = 0;
-  std::vector<bool> initialized;
+  BindingStates initialized;
   std::vector<Loop> loops;
   struct PropagationHandler {
     bool catchesErrors;
     std::size_t depth;
     BasicBlock *target;
     PHINode *error;
-    std::vector<std::vector<bool>> states;
+    std::vector<BindingStates> states;
   };
   std::vector<PropagationHandler *> propagationHandlers;
   bool constructing = false;
@@ -419,7 +431,7 @@ private:
   void mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span);
   void setAlive(int local, bool alive);
   void registerDrop(int local, bool alive);
-  void merge(const std::vector<std::vector<bool>> &edges, std::size_t size);
+  void merge(const std::vector<BindingStates> &edges, std::size_t size);
   void statement(const Ast &n);
   void statementContents(const Ast &n, std::size_t bindingScope);
   ValueAt sequence(const Ast &n, Type *expected, bool scoped);

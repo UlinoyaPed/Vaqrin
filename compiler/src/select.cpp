@@ -211,7 +211,7 @@ ValueAt Body::selection(const Ast &n, Type *expected) {
   ir.CreateUnreachable();
 
   auto initial = initialized;
-  std::vector<std::vector<bool>> states{initial};
+  std::vector<BindingStates> states{initial};
   std::vector<std::pair<Value *, BasicBlock *>> edges;
   Type *inner = expected && expected->kind == Kind::Result ? expected->parts[0] : nullptr;
   for (unsigned i = 0; i < count; ++i) {

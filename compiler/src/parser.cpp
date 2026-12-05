@@ -749,6 +749,18 @@ Ast Parser::block() {
   auto previous = std::exchange(armExpression, false);
   while (!eat("}")) {
     Ast n;
+    if (at("drop")) {
+      auto start = take();
+      if (current().kind != TokenKind::Name)
+        fail(current().span, "drop requires a named local binding", "E110");
+      auto target = name();
+      if (!eat(";"))
+        fail(current().span, "drop requires a complete binding followed by ';'", "E110");
+      auto action = make(NodeKind::Drop, start.span, target.text);
+      action->bindingSpans.push_back(target.span);
+      block->children.push_back(action);
+      continue;
+    }
     if (at("yield")) {
       auto start = take();
       if (atWord("from")) fail(current().span, "yield from is not supported", "E110");

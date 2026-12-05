@@ -256,7 +256,7 @@ SyntaxCache::SyntaxCache(const std::filesystem::path &executable) {
     directory.clear();
     return;
   }
-  compilerKey = "v18\n" + *identity;
+  compilerKey = "v19\n" + *identity;
 }
 
 std::filesystem::path SyntaxCache::entry(const Source &source) const {

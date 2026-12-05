@@ -40,6 +40,7 @@ enum class NodeKind {
   Binding,
   Assign,
   Discard,
+  Drop,
   For,
   ForIn,
   PatternName,

@@ -5510,7 +5510,7 @@ func main() !void {
                 failure = self.process(VAQC, "check", source, good=False)
                 self.assertIn(f"unknown value '{package}'".encode(), failure.stderr)
 
-    def test_core_drop_consumes_the_complete_owner(self):
+    def test_drop_consumes_the_complete_owner(self):
         self.hosted("""
             import (core)
             class Owned {
@@ -5520,11 +5520,11 @@ func main() !void {
             }
             func main() !void {
                 var owner = Owned();
-                core.drop(move(owner));
+                drop owner;
                 io.println(core.identity(23))!;
             }
         """, "17\n23\n")
-        for line in ("core.drop(owner);", "core.drop(23);"):
+        for line in ("drop owner; drop owner;", "drop 23;"):
             with self.subTest(line=line):
                 source = self.source("wrong_drop.vqr", """
                     import (core)
@@ -7608,7 +7608,7 @@ func main() !void {
             export "C" func init_count(state: *State) c_int { state.hits.load() }
             export "C" func free_state(state: *State) void {
                 var handle = unsafe { Box<State>.fromRaw(state) };
-                core.drop(move(handle));
+                drop handle;
             }
         ''')
         client = self.source("once.c", '''

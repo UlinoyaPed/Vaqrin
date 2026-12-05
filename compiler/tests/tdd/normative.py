@@ -438,6 +438,12 @@ run('parameters.left-to-right','parameters','C05',main('var n=0; out(f(step(mut 
 run('parameters.receiver-before-args','parameters','C09',main('var a=C(1); var b=C(2); var p=raw a; (*p).set#(redirect(mut p,raw b)); out(a.n); out(b.n);','class C { pub var n:i32; pub init(v:i32):n(v) {} pub method# set(v:i32) void {n=v;} }\nfunc redirect(p:mut *C,q:*C) i32 {p=q;9}'),'9\n2\n')
 reject('drop.parameter-ended','cleanup','D07','func f(x:mut i32) void { drop x; x=4; } // BAD','func f(x:mut i32) void { x=4; drop x; }','drop|ended|dead|lifetime|binding')
 run('drop.borrow-parameter-not-target','cleanup','D07',main('var n=1; f(mut n); out(n);','func f(x:mut i32) void { x=3; drop x; }'),'3\n')
+run('drop.borrowed-target-alias-survives','cleanup','D07',main(
+    'var n=1; update(mut n); out(n);',
+    'func update(x:mut i32) void { ref# a=x; var p=raw x; drop x; a+=1; *p+=2; }'),'4\n')
+reject('drop.loop-back-cannot-revive-outer-binding','cleanup','D07',
+       'func f(flag:bool) void { var x:i32; while flag { x=1; drop x; } } // BAD',
+       'func f(flag:bool) void { while flag { var x=1; drop x; } }','drop|ended|loop|binding')
 run('drop.all-paths-end','cleanup','D07',main('f(true); f(false);','func f(flag:bool) void { var x=Resource(1); if flag {drop x;} else {drop x;} var x=Resource(2); }\n'+TRACED),'1\n2\n1\n2\n')
 reject('signals.discard-error-result','signals','E03','func f() void { failure(); } // BAD\nfunc failure() !i32 {ok(1)}','func f() void { var x=failure()! catch 0; }','discard|unused|error|result|handle')
 reject('signals.no-compatible-return-channel','signals','E03','func f(x:?i32) i32 {x?} // BAD','func f(x:?i32) ?i32 {x?}','missing|optional|return|propagat|signal')

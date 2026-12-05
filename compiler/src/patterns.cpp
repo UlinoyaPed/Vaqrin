@@ -237,7 +237,7 @@ ValueAt Body::match(const Ast &n, Type *expected) {
         break;
       }
   PatternMatrix used;
-  std::vector<std::vector<bool>> states;
+  std::vector<BindingStates> states;
   std::vector<std::pair<Value *, BasicBlock *>> edges;
   bool temporaryBorrow = false;
   Borrow origin{};

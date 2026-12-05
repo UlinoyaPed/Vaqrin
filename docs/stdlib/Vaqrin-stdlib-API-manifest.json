@@ -108,16 +108,6 @@
       "package": "core",
       "kind": "function",
       "owner": "",
-      "symbol": "core.drop",
-      "contract": "drop<T>(value: T)->void",
-      "state": "目标设计；未证实实现",
-      "target": "目标公开",
-      "description": "最小预定义类型的辅助函数；不复制内建类型体系"
-    },
-    {
-      "package": "core",
-      "kind": "function",
-      "owner": "",
       "symbol": "core.unreachable",
       "contract": "unreachable()->never",
       "state": "目标设计；未证实实现",

@@ -42,7 +42,7 @@ AllocaInst *Body::cleanupOrder() {
 
 int Body::findLocal(std::string_view name) const {
   for (auto s = scopes.rbegin(); s != scopes.rend(); ++s)
-    for (auto i : *s)
+    for (auto i : llvm::reverse(*s))
       if (locals[i].name == name) return i;
   return -1;
 }
@@ -60,7 +60,7 @@ int Body::bind(std::string name, Type *t, bool writable, Value *initial, Span sp
   }
   if (name == "_") name = " <discarded parameter " + std::to_string(locals.size()) + ">";
   auto scope = targetScope.value_or(scopes.size() - 1);
-  if (std::ranges::any_of(scopes[scope], [&](int i) { return locals[i].name == name; }))
+  if (std::ranges::any_of(scopes[scope], [&](int i) { return locals[i].name == name && !initialized[i].ended(); }))
     fail(span, "duplicate local '" + name + "'");
   int i = static_cast<int>(locals.size());
   auto *address = reference ? initial : slot(t, name);
@@ -235,6 +235,10 @@ bool Body::requireLiveRoot(int root, bool raw, Span span) {
   const auto scope = locals[root].scope;
   const bool inScope = scope < scopes.size() && std::ranges::find(scopes[scope], root) != scopes[scope].end();
   if (root == consumedSelf) requireCompleteReceiver(span);
+  if (initialized[root].mayHaveEnded()) {
+    if (locals[root].borrowedParameter && inScope) return true;
+    fail(span, "the target lifetime has ended after drop", "E230");
+  }
   const bool field = receiverField(root) != nullptr;
   if (!initialized[root] || !inScope || (field && !initialized[consumedSelf])) {
     if (raw && !field && root != consumedSelf) return false;
@@ -710,11 +714,16 @@ void Body::registerDrop(int i, bool alive) {
   ir.CreateStore(alive ? ir.CreateAdd(highest, ir.getInt32(1)) : ir.getInt32(0), local.order);
 }
 
-void Body::merge(const std::vector<std::vector<bool>> &states, std::size_t size) {
+void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
   initialized.assign(locals.size(), false);
+  if (states.empty()) return;
   for (std::size_t i = 0; i < size; ++i) {
-    initialized[i] =
-        !states.empty() && std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i]; });
+    if (std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i].ended(); }))
+      initialized[i].life = BindingState::Life::Ended;
+    else if (std::ranges::any_of(states, [&](const auto &s) { return i < s.size() && s[i].mayHaveEnded(); }))
+      initialized[i].life = BindingState::Life::MaybeEnded;
+    else
+      initialized[i] = std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i]; });
   }
 }
 
@@ -984,7 +993,7 @@ void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &r
   std::vector<int> captures, constants;
   std::vector<llvm::Type *> parameters;
   for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
-    for (auto id : *scope) {
+    for (auto id : llvm::reverse(*scope)) {
       const auto &local = locals[id];
       if (local.name.starts_with(' ') || !seen.insert(local.name).second) continue;
       if (local.constant)
@@ -1793,7 +1802,7 @@ Constants Body::visibleConstants() const {
   Constants constants;
   std::set<std::string> seen;
   for (auto s = scopes.rbegin(); s != scopes.rend(); ++s)
-    for (int i : *s) {
+    for (int i : llvm::reverse(*s)) {
       const auto &local = locals[i];
       if (seen.insert(local.name).second && local.constant)
         constants.emplace(local.name, std::pair{local.type, local.constant});
@@ -1820,7 +1829,7 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
   auto *aBlock = block("if.then"), *bBlock = block("if.else"), *end = block("if.end");
   ir.CreateCondBr(read(c, n->span), aBlock, bBlock);
   const auto initial = initialized;
-  std::vector<std::vector<bool>> states;
+  std::vector<BindingStates> states;
   std::vector<std::pair<Value *, BasicBlock *>> edges;
   bool temporaryBorrow = false;
   Borrow origin{};
@@ -1883,6 +1892,28 @@ void Body::statement(const Ast &n) {
 }
 
 void Body::statementContents(const Ast &n, std::size_t bindingScope) {
+  if (n->kind == NodeKind::Drop) {
+    const int id = findLocal(n->text);
+    if (id < 0 || locals[id].constant || locals[id].lambdaCapture || locals[id].deferOuter >= 0)
+      fail(n->span, "drop requires a local binding or parameter owned by this scope", "E230");
+    const auto &local = locals[id];
+    indexSymbol(n->bindingSpans.front(), local.declaration);
+    if (initialized[id].mayHaveEnded())
+      fail(n->span, "cannot drop a binding whose lifetime has already ended", "E230");
+    if (!initialized[id])
+      fail(n->span, "drop requires a binding initialized on every incoming path", "E230");
+    if (!local.reference) {
+      checkRootAccess(id, {id}, true, n->span);
+      for (const auto &scope : scopes)
+        for (auto loan : scope)
+          if (initialized[loan] && locals[loan].deferredLoan && locals[loan].origin.protects(id))
+            fail(n->span, "cannot drop storage still needed by a deferred cleanup", "E230");
+      dropLocal(id);
+    }
+    initialized[id].life = BindingState::Life::Ended;
+    if (local.debug) debugValue(id, false);
+    return;
+  }
   if (n->kind == NodeKind::Yield) {
     if (!generatorItem)
       fail(n->span, "yield is only allowed in a generator body, outside deferred cleanup and nested functions", "E231");
@@ -2267,7 +2298,7 @@ ValueAt Body::loop(const Ast &n) {
         (local.writable || p.drops(locals[local.origin.root].type)))
       local.origin = {};
   auto initial = initialized;
-  std::vector<std::vector<bool>> exits;
+  std::vector<BindingStates> exits;
   Value *counter = nullptr;
   if (iterator.type) {
     nextItem = invoke(nextCall, p.methods(iterator.type, "next", false), {}, iterator, iterator.type);
@@ -2368,7 +2399,7 @@ ValueAt Body::loop(const Ast &n) {
   }
   leave();
   auto &current = loops.back();
-  std::vector<std::vector<bool>> backEdges;
+  std::vector<BindingStates> backEdges;
   if (live()) {
     current.continues.push_back(initialized); // Continue paths carry state to the update.
     ir.CreateBr(next);
@@ -2396,9 +2427,12 @@ ValueAt Body::loop(const Ast &n) {
     } else if (step)
       statement(step);
     if (live()) {
-      for (std::size_t i = 0; i < initial.size(); ++i)
+      for (std::size_t i = 0; i < initial.size(); ++i) {
+        if (!initial[i].mayHaveEnded() && initialized[i].mayHaveEnded())
+          fail(n->span, "loop back edge may reach a binding ended by drop: '" + locals[i].name + "'", "E230");
         if (initial[i] && !initialized[i])
           fail(n->span, "loop back edge may reach an uninitialized local '" + locals[i].name + "'", "E230");
+      }
       ir.CreateBr(header);
     }
   }

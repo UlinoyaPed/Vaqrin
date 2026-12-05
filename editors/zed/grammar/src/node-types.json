@@ -484,6 +484,10 @@
     "named": false
   },
   {
+    "type": "drop",
+    "named": false
+  },
+  {
     "type": "else",
     "named": false
   },

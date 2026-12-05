@@ -282,6 +282,8 @@ ValueAt Body::consumedField(const Field &field, Span span) {
 ValueAt Body::name(const Ast &n, bool useScopedCallable) {
   int i = findLocal(n->text);
   if (i >= 0) {
+    if (initialized[i].mayHaveEnded())
+      fail(n->span, "cannot use a binding whose lifetime has ended after drop", "E230");
     if (n->text == "self" && constructing && constructed.size() < owner->fields.size())
       fail(n->span, "self cannot escape before every field is initialized", "E230");
     if (i == consumedSelf) requireCompleteReceiver(n->span);
@@ -791,7 +793,7 @@ ValueAt Body::binary(const Ast &n, Type *expected) {
     auto *phi = ir.CreatePHI(p.boolTy->ir, 2);
     phi->addIncoming(ir.getInt1(op == "||"), from);
     if (right) phi->addIncoming(right, rightBlock);
-    merge(right ? std::vector{initial, initialized} : std::vector<std::vector<bool>>{initial},
+    merge(right ? std::vector{initial, initialized} : std::vector<BindingStates>{initial},
           initial.size());
     return {p.boolTy, phi};
   }
@@ -850,7 +852,7 @@ ValueAt Body::chain(const Ast &n) {
   left = {left.type, read(left, n->span, false)};
   auto *end = block("compare.end");
   std::vector<std::pair<Value *, BasicBlock *>> edges;
-  std::vector<std::vector<bool>> states;
+  std::vector<BindingStates> states;
   auto size = initialized.size();
   for (std::size_t i = 0; i < n->names.size(); ++i) {
     auto next = n->children[i + 1];
@@ -945,7 +947,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
     fail(n->span, "invalid left operand for '" + n->text + "'; expected a matching wrapper or propagation");
 
   auto *end = block("fallback.end");
-  std::vector<std::vector<bool>> states;
+  std::vector<BindingStates> states;
   std::vector<std::pair<Value *, BasicBlock *>> edges;
   Borrow origin{};
   bool borrowPayload = false;
@@ -2234,7 +2236,7 @@ ValueAt Body::allocate(const Ast &n) {
     if (live() && t != p.voidTy) ir.CreateStore(read(value, n->span), storage);
   }
   std::vector<std::pair<Value *, BasicBlock *>> edges{{failure.value, initialBlock}};
-  std::vector<std::vector<bool>> states{initial};
+  std::vector<BindingStates> states{initial};
   if (live()) {
     if (constructor.type->kind == Kind::Result) {
       auto *err = ir.CreateExtractValue(constructor.value, 0);

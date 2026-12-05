@@ -12,11 +12,13 @@
 
 | 范围 | 目标 |
 | --- | --- |
-| Vec 等序列 | `method get(index: usize) ?*const T`、`method# getMut(index: usize) ?*T`；合并等价 getPtr/getMutPtr，保留有不同边界行为的接口 |
-| HashMap、BTreeMap | `method get(key: in K) ?*const V`、`method# getMut(key: in K) ?*V`；getOrInsert 等成功返回 *V（保留错误包装、键值复制/移动与失效契约） |
+| Vec 等序列 | `method get(index: usize) ?*const T`、`method# get(index: usize) ?*T`（调用 get#）；合并等价 getPtr/getMut/getMutPtr，保留有不同边界行为的接口 |
+| HashMap、BTreeMap | `method get(key: in K) ?*const V`、`method# get(key: in K) ?*V`（调用 get#）；合并等价 getMut/getPtr/getMutPtr，getOrInsert 等成功返回 *V（保留错误包装、键值复制/移动与失效契约） |
 | Optional/Result | `asPtr<T>(value: in ?T) ?*const T`、`asMutPtr<T>(value: mut ?T) ?*T`，Result 同理；合并 asRef/asMutRef 与等价查询，getOrInsert 返回 *T，载荷清空/替换失效条件保留 |
 | 迭代器、生成器 | next# 返回值；地址元素为指针或含指针的元组。for p in iterMut#() 后显式 *p；ref 遍历仅实际元素位置，首版数组/切片 |
 | cell、I/O、线代、FFI、守卫 | 明确非拥有地址来源与失效条件，保留独立视图、锁和守卫 RAII；不得机械替换或移除真实排他业务前提 |
+
+同名只读/可写查询先按调用标记消歧，例如 `vec.get(i)` / `vec.get#(i)`、`map.get(k)` / `map.get#(k)`；仅合并语义、边界及错误契约一致的 API，其他名称保留。自由函数仍不能仅凭参数模式重载（Optional/Result 的 asPtr/asMutPtr 分开）。库失效契约区分直接槽位替换、外层对象/载荷终止、容器重定位、Box 所有权转移。Value/move 自带隐含泛型约束，等价显式 Trait 可保留；消费拆解、延期捕获、自赋值及实参失效按新版规范迁移。
 
 典型迁移：`ref# count = *freq.getOrInsert#(key, 0)!; count++;`。按签名逐调用点检查，禁止将 ref# r = p 误解为指针目标绑定。全库、示例、API 清单及工具待实现后迁移。
 

@@ -82,7 +82,11 @@ receiver-callable-constraint = [ "unsafe" ],
    receiver access; move func requires consuming receiver access. As type
    expressions these forms are permitted only in constraint position. Parameter
    modes, result, unsafe contract, receiver permissions and Move eligibility
-   are checked semantically. See specification-draft.md section 5.1. *)
+   are checked semantically. Value/move modes supply implicit Copyable or
+   Movable + non-Copyable constraints on the complete parameter type.
+   method/method# may overload the same ordinary signature; receiver-marker
+   filtering precedes overload selection. Consuming mode alone is not an overload key.
+   See specification-draft.md section 5.1. *)
 generic-arguments = "<", generic-argument, { ",", generic-argument }, [ "," ], ">" ;
 generic-argument  = data-type | literal-comptime-argument | "(", expression, ")" ;
 
@@ -269,9 +273,12 @@ capture           = identifier | "ref", [ "#" ], identifier
    remaining wrappers. Handler, if, switch and block joins produce values,
    not places. Dereferencing a selected pointer yields a place; ?/! on an
    existing wrapper place can project the active payload. Calls return values.
-   An ineffective handler is a semantic error.
+   A handler without a type-correct propagation point lexically routed to it
+   is a semantic error; runtime reachability is warning-only, independent of optimization.
    See specification section 7.
-   No whitespace-sensitive distinction for raw/ref/move/#. A # call suffix
+   No whitespace-sensitive distinction for raw/ref/move/# within the same token
+   sequence. Longest-token lexing distinguishes result! = 10 from result!=10;
+   formatter preserves tokenization (including result!! = 10). A # call suffix
    marks exactly that call, before optional generic arguments: f#<T>(x).
    It requires a writable receiver and a static method# receiver or func# callable contract, including
    a generic constraint even when the concrete callable is read-only.
@@ -280,6 +287,10 @@ capture           = identifier | "ref", [ "#" ], identifier
    is required for mut parameters. f(obj.update#()) and f(mut *obj.update#())
    pass a pointer result and borrow its target respectively (if it returns *T). Move is prefix; group
    it before subsequent calls or propagation: (move f)(x), (move value)!.
+   A consuming method without custom deinit may move direct owned fields;
+   general partial move is forbidden. Direct same-location copy/move is a no-op
+   after legality checks. Exact in borrows a slot; conversion produces a temporary;
+   mut cannot convert. See semantic-edge-cases.md.
    move(x) parses as move applied to a grouped operand; simple operands
    canonically omit parentheses. select headers describe candidate operations,
    not ordinary eager calls. All these contracts are checked semantically. *)

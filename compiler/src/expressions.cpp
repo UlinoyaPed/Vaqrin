@@ -311,6 +311,11 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
         receiver = ir.CreateLoad(p.storage(locals[self].type), locals[self].slot);
       else
         receiver = fn->getArg(0);
+      Borrow origin;
+      if (f.type->kind != Kind::Pointer || positionContext || bindingAlias) {
+        origin.root = self;
+        origin.fields.push_back(f.index);
+      }
       return {f.type,
               nullptr,
               ir.CreateStructGEP(owner->ir, receiver, f.index),
@@ -318,7 +323,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
               -1,
               true,
               false,
-              {f.type->kind == Kind::Pointer ? -1 : self, -1}};
+              std::move(origin)};
     }
   auto defs = p.resolve(file, n->text, n->span);
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) {
@@ -371,6 +376,14 @@ ValueAt Body::place(const Ast &n) {
   if (v.type == p.neverTy) return v;
   if (!v.address) fail(n->span, "expected an assignable storage location");
   if (v.type->kind == Kind::Interface) fail(n->span, "an interface cannot be assigned by value");
+  if (v.local >= 0 && !locals[v.local].reference && v.address == locals[v.local].slot) {
+    // The destination is the slot, even when it currently holds a pointer.
+    v.origin = {v.local};
+  } else if (v.origin.root < 0) {
+    v.origin.root = v.local;
+  }
+  requireSubposition(v.origin, n->span);
+  trackSubposition(v.origin);
   return v;
 }
 
@@ -1844,8 +1857,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         distinct = true;
       }
       if (distinct) {
-        invalidateSubpositions(swappedSlots[0]);
-        invalidateSubpositions(swappedSlots[1]);
+        invalidateSubpositions(swappedSlots[0], n->span);
+        invalidateSubpositions(swappedSlots[1], n->span);
         if (swappedSlots[0].type->kind == Kind::Pointer && left.fields.empty() && right.fields.empty())
           std::swap(locals[left.root].origin, locals[right.root].origin);
       }

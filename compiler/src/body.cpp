@@ -96,7 +96,9 @@ bool Borrow::protects(int owner) const {
 }
 
 static Borrow capturePath(const CapturedLoan &capture) {
-  return {capture.root, capture.via, false, {}, capture.fields};
+  Borrow origin{capture.root, capture.via, false, {}, capture.fields};
+  origin.subposition = capture.subposition;
+  return origin;
 }
 
 bool Borrow::overlaps(int owner, const Borrow &access) const {
@@ -129,7 +131,8 @@ static void appendCapturePaths(std::vector<CapturedLoan> &loans, const Borrow &s
   if (source.captures) {
     loans.insert(loans.end(), source.captures->begin(), source.captures->end());
   } else {
-    loans.push_back({source.root, source.via, source.alternatives ? std::vector<unsigned>{} : source.fields, exclusive});
+    loans.push_back({source.root, source.via, source.alternatives ? std::vector<unsigned>{} : source.fields, exclusive,
+                     source.alternatives ? -1 : source.subposition});
     if (source.alternatives)
       for (auto alternative : *source.alternatives)
         loans.push_back({alternative, source.via, {}, exclusive});
@@ -139,8 +142,8 @@ static void appendCapturePaths(std::vector<CapturedLoan> &loans, const Borrow &s
 Borrow Body::captureBorrow(std::vector<CapturedLoan> loans, int carrier) {
   if (loans.empty()) return {};
   std::ranges::sort(loans, [](const CapturedLoan &left, const CapturedLoan &right) {
-    return std::tie(left.root, left.via, left.fields, left.exclusive) <
-           std::tie(right.root, right.via, right.fields, right.exclusive);
+    return std::tie(left.root, left.via, left.fields, left.exclusive, left.subposition) <
+           std::tie(right.root, right.via, right.fields, right.exclusive, right.subposition);
   });
   auto equal = std::ranges::unique(loans);
   loans.erase(equal.begin(), equal.end());
@@ -208,8 +211,11 @@ void Body::checkAccess(ValueAt v, bool write, Span span) {
   if (!ownSlot && v.origin.captures) {
     // Moving/retaining a carrier never upgrades a shared captured referent
     // to a write. Its own local slot is checked separately on writes.
-    for (const auto &capture : *v.origin.captures)
-      checkRootAccess(capture.root, capturePath(capture), write && capture.exclusive, span, v.origin.via);
+    for (const auto &capture : *v.origin.captures) {
+      auto path = capturePath(capture);
+      requireSubposition(path, span);
+      checkRootAccess(capture.root, path, write && capture.exclusive, span, v.origin.via);
+    }
     return;
   }
   checkRootAccess(root, v.origin, write, span);
@@ -308,7 +314,7 @@ void Body::requireSubposition(const Borrow &origin, Span span) {
     fail(span, "the projected storage position was invalidated by replacement or move", "E230");
 }
 
-void Body::invalidateSubpositions(ValueAt destination) {
+void Body::invalidateSubpositions(ValueAt destination, Span span) {
   const bool ownSlot = destination.local >= 0 && !locals[destination.local].reference &&
                        destination.address == locals[destination.local].slot;
   const auto &origin = destination.origin;
@@ -318,9 +324,20 @@ void Body::invalidateSubpositions(ValueAt destination) {
   const auto path = ownSlot ? ArrayRef<unsigned>{} : ArrayRef<unsigned>{origin.fields};
   for (auto id : scopes[locals[owner].scope]) {
     const auto &local = locals[id];
-    if (local.storageOwner == owner && local.storagePath.size() > path.size() &&
-        std::equal(path.begin(), path.end(), local.storagePath.begin()))
-      initialized[id].life = BindingState::Life::Invalidated;
+    if (local.storageOwner != owner || local.storagePath.size() <= path.size() ||
+        !std::equal(path.begin(), path.end(), local.storagePath.begin()))
+      continue;
+    for (const auto &scope : scopes) {
+      if (std::ranges::any_of(scope, [&](auto holder) {
+            const auto &loan = locals[holder];
+            return loan.deferredLoan && initialized[holder] &&
+                   (loan.origin.subposition == id ||
+                    (loan.origin.captures && std::ranges::any_of(*loan.origin.captures,
+                        [&](const auto &capture) { return capture.subposition == id; })));
+          }))
+        fail(span, "this change invalidates a storage position retained by defer", "E230");
+    }
+    initialized[id].life = BindingState::Life::Invalidated;
   }
 }
 
@@ -2172,7 +2189,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       requireInit(l, n->span);
       checkAccess(l, true, n->span);
     }
-    invalidateSubpositions(l);
+    invalidateSubpositions(l, n->span);
     if (p.drops(l.type)) invalidateOwnedAddresses(l);
     if (whole)
       dropLocal(l.local);
@@ -2635,7 +2652,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
                 fail(n->span, "cannot move a receiver field used by a deferred cleanup", "E230");
           auto &state = consumedFields[field->index];
           v = {location.type, read(location, n->span, false)};
-          invalidateSubpositions(location);
+          invalidateSubpositions(location, n->span);
           initialized[state.local] = false;
           if (state.alive) ir.CreateStore(ir.getFalse(), state.alive);
           break;
@@ -2652,7 +2669,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       fail(n->span, "source cannot be moved", "E230");
     if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
     v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
-    invalidateSubpositions(l);
+    invalidateSubpositions(l, n->span);
     if (p.drops(l.type) && i != consumedSelf) invalidateOwnedAddresses(l);
     setAlive(i, false);
     break;

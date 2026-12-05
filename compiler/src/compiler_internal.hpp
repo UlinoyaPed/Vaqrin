@@ -143,6 +143,7 @@ struct CapturedLoan {
   int via;
   std::vector<unsigned> fields;
   bool exclusive;
+  int subposition = -1;
 
   bool operator==(const CapturedLoan &) const = default;
 };
@@ -423,7 +424,7 @@ private:
   void invalidateOwnedAddresses(ValueAt owner);
   void trackSubposition(Borrow &origin);
   void requireSubposition(const Borrow &origin, Span span);
-  void invalidateSubpositions(ValueAt destination);
+  void invalidateSubpositions(ValueAt destination, Span span);
   ValueAt dereference(ValueAt v, Span span, bool implicit = false);
   void checkUnwrap(Value *present, Span span);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);

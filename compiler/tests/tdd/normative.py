@@ -119,6 +119,18 @@ run('S07.result-payload-address-survives-payload-write','positions','S07 A06',ma
 reject('S07.result-payload-address-invalidated-by-wrapper-replacement','positions','S07',
        'func f() !i32 { var r:!i32=ok(1); var p=raw (r!); r=ok(8); *p } // BAD',
        'func f() !i32 { var r:!i32=ok(1); var p=raw (r!); r! = 8; *p }','invalid|position|payload|lifetime')
+reject('S07.projected-target-invalidated-during-rhs','positions','S07 A05',
+       'func f() !i32 { var r:!i32=ok(1); r! = { r=ok(2); 9 }; r! } // BAD',
+       'func f() !i32 { var r:!i32=ok(1); r! = { r! = 2; 9 }; r! }',
+       'invalid|position|payload|lifetime')
+reject('S07.capture-keeps-projected-identity','positions','S07 L05',
+       'func f() !i32 { var r:!i32=ok(1); ref n=r!; var read=[ref n]() i32=>n; r=ok(9); read() } // BAD',
+       'func f() !i32 { var r:!i32=ok(1); ref n=r!; var read=[ref n]() i32=>n; r! = 9; read() }',
+       'invalid|position|payload|lifetime')
+reject('S07.defer-rejects-invalidated-payload','cleanup','S07 D06',
+       'func f() !void { var r:!i32=ok(1); ref n=r!; defer { out(n); } r=ok(9); } // BAD',
+       'func f() !void { var r:!i32=ok(1); ref n=r!; defer { out(n); } r! = 9; }',
+       'invalid|position|payload|lifetime|defer',trace=True)
 run('S08.field-slot-stable','positions','S08',main('var x = Resource(1); var p = raw x.id; x.id = 4; out(*p);',RESOURCE),'4\n')
 reject('S08.outer-replacement-invalidates-field','positions','S08',main('''
 var x = Resource(1); var p = raw x.id;

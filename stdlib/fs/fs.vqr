@@ -89,7 +89,7 @@ pub class File {
     pub method# truncate(size: u64) !void { handle.truncate#(size) }
     pub method# metadata() !Metadata { Metadata(handle.metadata#()!) }
     pub method# setPermissions(value: Permissions) !void { handle.setMode(value.mode()) }
-    pub deinit() { handle.close#() catch {}; }
+    pub deinit() { handle.close#()! catch {}; }
 }
 
 pub class DirectoryEntry {
@@ -115,7 +115,7 @@ pub class Directory {
         }
     }
     pub method# close() !void { handle.close#() }
-    pub deinit() { handle.close#() catch {}; }
+    pub deinit() { handle.close#()! catch {}; }
 }
 
 pub func open(name: path.Path, options: OpenOptions) !File { options.open#(name) }
@@ -165,7 +165,7 @@ pub func appendFile(name: path.Path, data: []const u8) !void {
     io.writeAll(raw file, data)!
 }
 pub func tryExists(name: path.Path) !bool {
-    stat(name) catch (reason) {
+    stat(name)! catch (reason) {
         // ENOENT and ENOTDIR both mean the requested path cannot exist.
         if reason == io.systemError(2) || reason == io.systemError(20) { return false; }
         return reason;
@@ -173,8 +173,8 @@ pub func tryExists(name: path.Path) !bool {
     true
 }
 pub func tryExists(name: str) !bool { tryExists(path.fromString(name)!) }
-pub func exists(name: path.Path) bool { tryExists(name) catch { false } }
-pub func exists(name: str) bool { tryExists(name) catch { false } }
+pub func exists(name: path.Path) bool { tryExists(name)! catch { false } }
+pub func exists(name: str) bool { tryExists(name)! catch { false } }
 pub func stat(name: path.Path) !Metadata { Metadata(io.hostStat(name.asString().asBytes(), true)!) }
 pub func stat(name: str) !Metadata { stat(path.fromString(name)!) }
 pub func lstat(name: path.Path) !Metadata { Metadata(io.hostStat(name.asString().asBytes(), false)!) }

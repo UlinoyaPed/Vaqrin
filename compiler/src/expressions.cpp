@@ -117,9 +117,7 @@ Type *Body::hint(const Ast &n) {
     if (operation == "&&" || operation == "||" || operation == "==" || operation == "!=")
       return p.boolTy;
     auto *left = hint(n->children[0]);
-    if (operation == "catch" || operation == "??")
-      return left && left->kind == (operation == "catch" ? Kind::Result : Kind::Optional)
-                 ? left->parts[0] : left;
+    if (operation == "catch" || operation == "orelse") return left;
     if (operation == ".." || operation == "..=") return nullptr;
     if (operation.starts_with("<<") || operation == ">>")
       return left && left->kind == Kind::Int ? left : nullptr;
@@ -646,7 +644,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
         if (emptyChannel->kind != Kind::Optional) {
           if (result->kind == Kind::Result)
             fail(n->span,
-                 "postfix '?' requires '?U' or '!?U'; use 'value ?? { return LookupError.NotFound; }' to map "
+                 "postfix '?' requires '?U' or '!?U'; use 'value? orelse { return LookupError.NotFound; }' to map "
                  "absence to an error",
                  "E201");
           fail(n->span, "postfix '?' requires an Optional return channel ('?U' or '!?U')", "E201");
@@ -770,7 +768,7 @@ ValueAt Body::compareText(const Ast &n, ValueAt left) {
 
 ValueAt Body::binary(const Ast &n, Type *expected) {
   auto &op = n->text;
-  if (op == "catch" || op == "??") return fallback(n, expected);
+  if (op == "catch" || op == "orelse") return fallback(n, expected);
   if (op == ".." || op == "..=")
     fail(n->span, "range values are currently supported in for and slicing", "E290");
   if (op == "&&" || op == "||") {
@@ -913,6 +911,16 @@ static bool reachesHandler(BasicBlock *entry, BasicBlock *handler) {
   return false;
 }
 
+static bool routesSignal(const Ast &syntax, bool errors) {
+  if (!syntax || syntax->kind == NodeKind::Lambda) return false;
+  if (syntax->kind == NodeKind::Defer && syntax->children.front()->kind == NodeKind::Block) return false;
+  if (syntax->kind == NodeKind::Unary && syntax->text == (errors ? "post!" : "post?")) return true;
+  if (syntax->kind == NodeKind::Binary && syntax->text == (errors ? "catch" : "orelse"))
+    return routesSignal(syntax->children[1], errors);
+  return std::ranges::any_of(syntax->children, [&](const auto &node) { return routesSignal(node, errors); }) ||
+         routesSignal(syntax->tail, errors);
+}
+
 ValueAt Body::fallback(const Ast &n, Type *expected) {
   const bool caught = n->text == "catch";
   const auto &alternative = n->children[1];
@@ -920,7 +928,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
       alternative->children.empty() && !alternative->tail)
     fail(alternative->span, "deferred cleanup must explicitly handle errors; empty catch discards them", "E231");
 
-  const auto initialSize = initialized.size();
+  const auto initial = initialized;
   auto *other = block("fallback.other");
   PropagationHandler handler{caught, scopes.size(), other, nullptr, {}};
   if (caught) {
@@ -931,20 +939,10 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   propagationHandlers.push_back(&handler);
   auto normal = expression(n->children[0]);
   propagationHandlers.pop_back();
+  if (!routesSignal(n->children.front(), caught))
+    fail(n->span, "'" + n->text + "' requires a matching postfix propagation on the left", "E231");
 
-  const auto wrapper = caught ? Kind::Result : Kind::Optional;
-  const bool wrapped = live() && normal.type->kind == wrapper;
-  if (wrapped) {
-    auto *tag = ir.CreateExtractValue(read(normal, n->span, false), 0);
-    auto *present = block("fallback.present"), *missing = block("fallback.missing");
-    ir.CreateCondBr(caught ? ir.CreateICmpEQ(tag, ir.getInt32(0)) : tag, present, missing);
-    ir.SetInsertPoint(missing);
-    propagateTo(handler, tag);
-    ir.SetInsertPoint(present);
-    normal = payload(normal, 1, normal.type->parts[0]);
-  }
-  if (!wrapped && (handler.states.empty() || !reachesHandler(leftEntry, other)))
-    fail(n->span, "invalid left operand for '" + n->text + "'; expected a matching wrapper or propagation");
+  const bool runtimeFallback = !handler.states.empty() && reachesHandler(leftEntry, other);
 
   auto *end = block("fallback.end");
   std::vector<BindingStates> states;
@@ -972,7 +970,12 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   auto *type = live() ? normal.type : expected;
   complete(normal, false);
   ir.SetInsertPoint(other);
-  merge(handler.states, initialSize);
+  if (handler.states.empty()) {
+    initialized = initial;
+    initialized.resize(locals.size(), false);
+  } else {
+    merge(handler.states, initial.size());
+  }
   enter();
   if (!n->names.empty()) {
     auto id = bind(n->names[0], p.errorTy, false, handler.error, n->span);
@@ -981,7 +984,12 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   auto fallback = expression(alternative, type);
   if (live()) {
     if (!type) type = fallback.type;
-    complete(fallback, true);
+    if (runtimeFallback) {
+      complete(fallback, true);
+    } else {
+      leave();
+      ir.CreateUnreachable();
+    }
   } else {
     leave();
   }
@@ -990,7 +998,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
     ir.CreateUnreachable();
     return neverValue();
   }
-  merge(states, initialSize);
+  merge(states, initial.size());
   if (type == p.voidTy) return voidValue();
   auto *phi = ir.CreatePHI(p.storage(type), edges.size());
   for (auto [data, block] : edges) phi->addIncoming(data, block);

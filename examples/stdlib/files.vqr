@@ -8,7 +8,7 @@ func main() !void {
 
     var reader = bufio.BufferedReader(raw file, 64)!;
     for {
-        var line = reader.readLine#(80)! ?? { break; };
+        var line = reader.readLine#(80)!? orelse { break; };
         io.println(line)!;
     }
 }

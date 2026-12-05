@@ -101,7 +101,7 @@ pub class RegexParser {
 
     method# readScalar() !u32 {
         if atEnd() { return RegexError.UnexpectedEnd; }
-        var decoded = unicode.decodeUtf8(source.asBytes()[position..source.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+        var decoded = (unicode.decodeUtf8(source.asBytes()[position..source.asBytes().len()]))! catch { return RegexError.InvalidUtf8; };
         position += decoded.1;
         convert.fromChar(decoded.0)
     }

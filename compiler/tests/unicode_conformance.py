@@ -91,7 +91,7 @@ func grapheme(input: *bufio.Scanner) !bool {
     var offset: usize = 0;
     for i in usize(0)..count {
         var expected = nextValue(input)!;
-        var actual = clusters.next() ?? { return false; };
+        var actual = clusters.next()? orelse { return false; };
         if !text.equal(actual, expected) { return false; }
         if !unicode.isGraphemeBoundary(value, offset) { return false; }
         for skip in usize(1)..actual.byteLen() {
@@ -106,7 +106,7 @@ func main() !i32 {
     var source = io.stdin();
     var input = bufio.Scanner(raw source)!;
     for {
-        var kind = input.nextString()! ?? { return 0; };
+        var kind = input.nextString()!? orelse { return 0; };
         var line = input.readInt<usize>()!;
         var good = if kind == "n" { normalization(raw input)! } else { grapheme(raw input)! };
         if !good {

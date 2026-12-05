@@ -81,7 +81,7 @@ pub class Reactor {
         var reason: i32 = 0;
         var watched = unsafe { __vqr_io_reactor_add(epoll, descriptor, generation, mask, raw reason) };
         if watched < 0 { return io.systemError(reason); }
-        watches.push#(Watch(generation, watched)) catch (failure) {
+        watches.push#(Watch(generation, watched))! catch (failure) {
             unsafe {
                 __vqr_io_reactor_remove(epoll, watched);
                 __vqr_io_reactor_close(watched);
@@ -92,7 +92,7 @@ pub class Reactor {
     }
     pub method# update(watch: WatchId, interest: Interest) !void {
         if epoll < 0 { return io.IoError.Closed; }
-        var index = locate(watch) ?? { return ReactorError.UnknownWatch; };
+        var index = locate(watch)? orelse { return ReactorError.UnknownWatch; };
         var mask = encode(interest)!;
         var descriptor = watches[index].descriptor;
         var reason = unsafe { __vqr_io_reactor_update(epoll, descriptor, watch.value, mask) };
@@ -100,7 +100,7 @@ pub class Reactor {
     }
     pub method# remove(watch: WatchId) !void {
         if epoll < 0 { return io.IoError.Closed; }
-        var index = locate(watch) ?? { return ReactorError.UnknownWatch; };
+        var index = locate(watch)? orelse { return ReactorError.UnknownWatch; };
         var descriptor = watches[index].descriptor;
         var reason = unsafe { __vqr_io_reactor_remove(epoll, descriptor) };
         if reason != 0 { return io.systemError(reason); }

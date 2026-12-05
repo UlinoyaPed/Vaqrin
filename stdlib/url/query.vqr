@@ -132,8 +132,8 @@ func decodeQueryComponent(value: []const u8) !string {
         if byte > 127 { return UrlError.InvalidCharacter; }
     }
     var raw = text.fromBytes(value)!;
-    var decoded = encoding.percentDecode(raw) catch { return UrlError.InvalidPercentEncoding; };
-    text.fromBytes(decoded.asConstSlice()) catch { return UrlError.InvalidUtf8; }
+    var decoded = encoding.percentDecode(raw)! catch { return UrlError.InvalidPercentEncoding; };
+    text.fromBytes(decoded.asConstSlice())! catch { return UrlError.InvalidUtf8; }
 }
 
 
@@ -141,15 +141,15 @@ pub func queryEscape(value: str) !string {
     encoding.percentEncode(value.asBytes(), "".asBytes())
 }
 pub func queryUnescape(value: str) !string {
-    var decoded = encoding.percentDecode(value) catch { return UrlError.InvalidPercentEncoding; };
-    text.fromBytes(decoded.asConstSlice()) catch { return UrlError.InvalidUtf8; }
+    var decoded = encoding.percentDecode(value)! catch { return UrlError.InvalidPercentEncoding; };
+    text.fromBytes(decoded.asConstSlice())! catch { return UrlError.InvalidUtf8; }
 }
 pub func pathEscape(value: str) !string {
     encoding.percentEncode(value.asBytes(), "!$&'()*+,;=:@".asBytes())
 }
 pub func pathUnescape(value: str) !string {
-    var decoded = encoding.percentDecode(value) catch { return UrlError.InvalidPercentEncoding; };
-    text.fromBytes(decoded.asConstSlice()) catch { return UrlError.InvalidUtf8; }
+    var decoded = encoding.percentDecode(value)! catch { return UrlError.InvalidPercentEncoding; };
+    text.fromBytes(decoded.asConstSlice())! catch { return UrlError.InvalidUtf8; }
 }
 pub func parseQuery(value: str) !QueryParams { QueryParams.parse(value) }
 pub func encodeQuery(items: []const (str, str)) !string {

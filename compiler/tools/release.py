@@ -103,14 +103,14 @@ func synchronizationWorks() !bool {
 }
 
 export "C" func main() i32 {
-    if !(heapWorks() catch { return 3; }) { return 4; }
-    if !(clocksWork() catch { return 5; }) { return 6; }
+    if !(heapWorks()! catch { return 3; }) { return 4; }
+    if !(clocksWork()! catch { return 5; }) { return 6; }
     if !wideDivisionWorks(-((1i128 << 100) + 131), (1i128 << 36) + 3,
                           (1u128 << 127) + 3, (1u128 << 64) + 1) { return 7; }
-    if !(threadsWork() catch { return 8; }) { return 9; }
-    if !(synchronizationWorks() catch { return 10; }) { return 11; }
+    if !(threadsWork()! catch { return 8; }) { return 9; }
+    if !(synchronizationWorks()! catch { return 10; }) { return 11; }
 	var bytes = mem.zeroedBytes<16>();
-    random.fillSystem(bytes[:]) catch { return 1; };
+    random.fillSystem(bytes[:])! catch { return 1; };
     for byte in bytes[:] { if byte != 0 { return 0; } }
     2
 }

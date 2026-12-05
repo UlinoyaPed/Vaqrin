@@ -20,7 +20,7 @@ pub class IteratorMap<I: Movable, T: Movable, U: Movable, F: Copyable + Shareabl
     pub init(source: move I, operation: F) : source(move(source)), operation(move(operation)) {}
     pub method len() usize { source.len() }
     pub method itemAt(index: usize) core.ResultOptional<U> {
-        var value: T = source.itemAt(index)! ?? { return null; };
+        var value: T = source.itemAt(index)!? orelse { return null; };
         some(operation(move(value))!)
     }
 }
@@ -32,7 +32,7 @@ pub class IteratorFilter<I: Movable, T: Movable, F: Copyable + Shareable> {
     pub init(source: move I, predicate: F) : source(move(source)), predicate(move(predicate)) {}
     pub method len() usize { source.len() }
     pub method itemAt(index: usize) core.ResultOptional<T> {
-        var value: T = source.itemAt(index)! ?? { return null; };
+        var value: T = source.itemAt(index)!? orelse { return null; };
         if predicate(raw value)! { some(move(value)) } else { null }
     }
 }
@@ -53,13 +53,13 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
 
     pub method# map<U: Movable + Sendable, F: Copyable + Shareable>(operation: F)
                 !ParallelIterator<IteratorMap<I, T, U, F>, U> {
-        var previous = opt.take<I>(mut source) ?? { return ParallelError.IteratorMoved; };
+        var previous = opt.take<I>(mut source)? orelse { return ParallelError.IteratorMoved; };
         var next = IteratorMap<I, T, U, F>(move(previous), move(operation));
         unsafe { ParallelIterator<IteratorMap<I, T, U, F>, U>.fromUncheckedSource(move(next), options) }
     }
 
     pub method# filter<F: Copyable + Shareable>(predicate: F) !ParallelIterator<IteratorFilter<I, T, F>, T> {
-        var previous = opt.take<I>(mut source) ?? { return ParallelError.IteratorMoved; };
+        var previous = opt.take<I>(mut source)? orelse { return ParallelError.IteratorMoved; };
         var next = IteratorFilter<I, T, F>(move(previous), move(predicate));
         unsafe { ParallelIterator<IteratorFilter<I, T, F>, T>.fromUncheckedSource(move(next), options) }
     }
@@ -67,18 +67,18 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
     // Keep a checked loan alive until parallelFor joins its workers. The
     // worker address is derived explicitly and used for const reads only.
     pub method forEach<F: Copyable + Movable + Sendable>(operation: F) !void {
-        var input = opt.asRef<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var input = opt.asRef<I>(source)? orelse { return ParallelError.IteratorMoved; };
         var sourceAddress = __vqr_pointer_address(input.toRaw());
         var run = [sourceAddress, operation](index: usize) !void => {
             var stage = unsafe { ptrFromInt<*const I>(sourceAddress) };
-            var value: T = (unsafe { (*stage).itemAt(index) })! ?? { return; };
+            var value: T = ((unsafe { (*stage).itemAt(index) })!)? orelse { return; };
             operation(move(value))
         };
         parallelFor(0, input.len(), options, run)
     }
 
     pub method collectVec() !coll.Vec<T> {
-        var input = opt.asRef<I>(source) ?? { return ParallelError.IteratorMoved; };
+        var input = opt.asRef<I>(source)? orelse { return ParallelError.IteratorMoved; };
         validateOptions(options)!;
         var length = input.len();
         var output = coll.Vec<T>();
@@ -94,7 +94,7 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
         };
         parallelFor(0, length, options, run)!;
         for slot in coll.Vec<?T>.intoIter(move(slots)) {
-            var item = move(slot) ?? { continue; };
+            var item = (move slot)? orelse { continue; };
             output.push#(move(item))!;
         }
         move(output)
@@ -122,7 +122,7 @@ pub func fromIterator<T: Copyable + Movable + Shareable + Sendable, I>(source: m
                                      options: ParallelOptions) !ParallelIterator<IteratorInput<T>, T> {
     var values = coll.Vec<T>();
     for {
-        var item: T = source.next#() ?? { break; };
+        var item: T = source.next#()? orelse { break; };
         values.push#(move(item))!;
     }
     fromVec<T>(move(values), options)

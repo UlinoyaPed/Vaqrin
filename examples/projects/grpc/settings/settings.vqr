@@ -5,14 +5,14 @@ import (env, io, parse)
 pub error SettingsError { MissingCertificate, MissingPrivateKey }
 
 pub func certificate() !string {
-    env.get("VAQRIN_GRPC_CERT")! ?? {
+    env.get("VAQRIN_GRPC_CERT")!? orelse {
         io.eprintln("Set VAQRIN_GRPC_CERT to the example certificate path.")!;
         return SettingsError.MissingCertificate;
     }
 }
 
 pub func privateKey() !string {
-    env.get("VAQRIN_GRPC_KEY")! ?? {
+    env.get("VAQRIN_GRPC_KEY")!? orelse {
         io.eprintln("Set VAQRIN_GRPC_KEY to the example private key path.")!;
         return SettingsError.MissingPrivateKey;
     }

@@ -116,7 +116,7 @@ pub class Parser {
             var byte = data[position];
             position++;
             if byte == 34 {
-                return text.fromBytes(output.asConstSlice()) catch { return JsonError.InvalidUtf8; };
+                return (text.fromBytes(output.asConstSlice()))! catch { return JsonError.InvalidUtf8; };
             }
             if byte < 0x20 { return JsonError.ControlCharacter; }
             if byte != 92 {
@@ -283,12 +283,12 @@ pub func parseWithOptions(value: str, options: ParseOptions) !Value {
 pub func parse(value: str) !Value { parseWithOptions(value, ParseOptions()) }
 
 pub func parseBytes(value: []const u8) !Value {
-    var source = text.fromBytes(value) catch { return JsonError.InvalidUtf8; };
+    var source = text.fromBytes(value)! catch { return JsonError.InvalidUtf8; };
     parse(source)
 }
 
 pub func parseReader(reader: *io.Reader, options: ParseOptions) !Value {
-    var source = io.readToString(reader, options.maxBytes) catch (reason) {
+    var source = io.readToString(reader, options.maxBytes)! catch (reason) {
         if reason == io.IoError.LimitExceeded { return JsonError.SizeLimit; }
         if reason == text.Utf8Error.InvalidUtf8 { return JsonError.InvalidUtf8; }
         return reason;

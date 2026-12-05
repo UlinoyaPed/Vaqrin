@@ -134,7 +134,7 @@ pub class HostFile {
         var fd = unsafe { __vqr_io_temp_at(dir, raw name[0], 0, raw reason) };
         if fd < 0 { return systemError(reason); }
         var file = HostFile(fd, true, false);
-        var path = text.fromBytes(name[0..24]) catch (failure) {
+        var path = text.fromBytes(name[0..24])! catch (failure) {
             unsafe { __vqr_io_unlink_at(dir, raw name[0], 0); }
             return failure;
         };
@@ -266,7 +266,7 @@ pub class HostFile {
         }
     }
 
-    pub deinit() { close#() catch {}; }
+    pub deinit() { close#()! catch {}; }
 }
 
 pub class HostDirEntry {
@@ -342,7 +342,7 @@ pub class HostDirectory {
         var reason: i32 = 0;
         var result = unsafe { __vqr_io_temp_at(fd, raw name[0], 1, raw reason) };
         if result < 0 { return systemError(reason); }
-        text.fromBytes(name[0..24]) catch (failure) {
+        text.fromBytes(name[0..24])! catch (failure) {
             unsafe { __vqr_io_unlink_at(fd, raw name[0], 1); }
             return failure;
         }
@@ -374,7 +374,7 @@ pub class HostDirectory {
         }
     }
 
-    pub deinit() { close#() catch {}; }
+    pub deinit() { close#()! catch {}; }
 }
 pub func hostStat(path: []const u8, follow: bool) !HostMetadata {
     var name = cString(path)!;

@@ -6,12 +6,12 @@ class NativeCondition {
         pub static func wait(address: *const u32, version: u32, deadline: time.Deadline) bool {
             const maxMillis: i64 = 4294967294;
             for {
-                var left = deadline.remaining() catch { return false; };
+                var left = deadline.remaining()! catch { return false; };
                 if left.isZero() { return true; }
-                var millis = left.toMillis() catch maxMillis;
+                var millis = left.toMillis()! catch maxMillis;
                 if millis < maxMillis && left.nanosPart() % 1000000 != 0 { millis += 1; }
                 if millis > maxMillis { millis = maxMillis; }
-                var timeout = u32(millis) catch { return false; };
+                var timeout = u32(millis)! catch { return false; };
                 if !__vqr_sync_wait_for(address, version, timeout) { return false; }
             }
         }

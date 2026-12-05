@@ -368,7 +368,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
                 if stop - index < digits { return TomlError.InvalidString; }
                 var scalar: u32 = 0;
                 for i in usize(0)..digits {
-                    var digit = hexValue(data[index + i]) ?? { return TomlError.InvalidString; };
+                    var digit = hexValue(data[index + i])? orelse { return TomlError.InvalidString; };
                     scalar = (scalar << 4) | digit;
                 }
                 index += digits;
@@ -377,7 +377,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
             _ => return TomlError.InvalidString,
         }
     }
-    text.fromBytes(output.asConstSlice()) catch { return TomlError.InvalidString; }
+    text.fromBytes(output.asConstSlice())! catch { return TomlError.InvalidString; }
 }
 
 func parseLiteralString(value: str, allowMultiline: bool) !string {
@@ -389,7 +389,7 @@ func parseLiteralString(value: str, allowMultiline: bool) !string {
     var output = coll.Vec<u8>();
     var index = stringStart(data, multiline);
     while index < stop { appendStringByte(data, mut index, stop, multiline, 39, mut output)!; }
-    text.fromBytes(output.asConstSlice()) catch { return TomlError.InvalidString; }
+    text.fromBytes(output.asConstSlice())! catch { return TomlError.InvalidString; }
 }
 
 func splitTopLevel(value: str, delimiter: u8) !coll.Vec<string> {
@@ -468,12 +468,12 @@ func parseKeyPath(value: str) !coll.Vec<string> {
 pub func get(document: *const Document, path: str) ?*const Value { lookupPath(document, path) }
 
 func lookupPath(document: *const Document, path: str) ?*const Value {
-    var keys = parseKeyPath(path) catch { return null; };
+    var keys = parseKeyPath(path)! catch { return null; };
     if keys.len() == 0 { return null; }
     var current = document;
     for index in usize(0)..keys.len() {
         var key = *keys.getPtr(index).unwrap();
-        var value = current.get(key) ?? { return null; };
+        var value = current.get(key)? orelse { return null; };
         if index + 1 == keys.len() { return value; }
         switch *value {
             Value.Table(ref table) => { current = table.toRaw(); },
@@ -514,7 +514,7 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
 }
 
 func arrayTable(array: *coll.Vec<Value>) !*Document {
-    var tail = array.lastMut#() ?? { return TomlError.TypeConflict; };
+    var tail = array.lastMut#()? orelse { return TomlError.TypeConflict; };
     switch *tail {
         Value.Table(ref# table) => {
             if table.tableKind() != TableKind.ArrayElement { return TomlError.TypeConflict; }
@@ -673,9 +673,9 @@ func parseDateDigits(data: []const u8, start: usize, count: usize) ?u32 {
 
 func validDate(data: []const u8) bool {
     if data.len() != 10 || data[4] != 45 || data[7] != 45 { return false; }
-    var year = parseDateDigits(data, 0, 4) ?? { return false; };
-    var month = parseDateDigits(data, 5, 2) ?? { return false; };
-    var day = parseDateDigits(data, 8, 2) ?? { return false; };
+    var year = parseDateDigits(data, 0, 4)? orelse { return false; };
+    var month = parseDateDigits(data, 5, 2)? orelse { return false; };
+    var day = parseDateDigits(data, 8, 2)? orelse { return false; };
     if month < 1 || month > 12 { return false; }
     var days = if month == 2 {
         if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) { u32(29) } else { u32(28) }
@@ -685,9 +685,9 @@ func validDate(data: []const u8) bool {
 
 func validTime(data: []const u8) bool {
     if data.len() < 8 || data[2] != 58 || data[5] != 58 { return false; }
-    var hour = parseDateDigits(data, 0, 2) ?? { return false; };
-    var minute = parseDateDigits(data, 3, 2) ?? { return false; };
-    var second = parseDateDigits(data, 6, 2) ?? { return false; };
+    var hour = parseDateDigits(data, 0, 2)? orelse { return false; };
+    var minute = parseDateDigits(data, 3, 2)? orelse { return false; };
+    var second = parseDateDigits(data, 6, 2)? orelse { return false; };
     if hour > 23 || minute > 59 || second > 60 { return false; }
     if data.len() == 8 { return true; }
     if data[8] != 46 || data.len() == 9 { return false; }
@@ -730,8 +730,8 @@ func validateDateTime(value: str) !void {
                 if data.len() - index != 6 || data[index + 3] != 58 {
                     return TomlError.InvalidDateTime;
                 }
-                var hour = parseDateDigits(data, index + 1, 2) ?? { return TomlError.InvalidDateTime; };
-                var minute = parseDateDigits(data, index + 4, 2) ?? { return TomlError.InvalidDateTime; };
+                var hour = parseDateDigits(data, index + 1, 2)? orelse { return TomlError.InvalidDateTime; };
+                var minute = parseDateDigits(data, index + 4, 2)? orelse { return TomlError.InvalidDateTime; };
                 if hour > 23 || minute > 59 { return TomlError.InvalidDateTime; }
             }
         },
@@ -770,7 +770,7 @@ func parseInlineTable(value: str, depth: usize, options: in TomlOptions) !Value 
     if inside.byteLen() == 0 { return Value.Table(Document(TableKind.Inline)); }
     var parts = splitTopLevel(inside, 44)!;
     for part in parts {
-        var equal = findTopLevel(part, 61) ?? { return TomlError.InvalidSyntax; };
+        var equal = findTopLevel(part, 61)? orelse { return TomlError.InvalidSyntax; };
         var key = parseKeyPath(trim(unsafe { __vqr_text_borrow_utf8(part.asBytes()[0..equal]) }))!;
         var rhs = trim(unsafe { __vqr_text_borrow_utf8(part.asBytes()[equal + 1..part.byteLen()]) });
         var item = parseValue(rhs, depth + 1, options)!;
@@ -813,7 +813,7 @@ func parseValue(value: str, depth: usize, options: in TomlOptions) !Value {
     }
     var radix: u8 = 10;
     var clean = cleanInteger(source, mut radix)!;
-    var integer = numberParser.parseInt<i64>(clean, radix) catch { return TomlError.InvalidNumber; };
+    var integer = numberParser.parseInt<i64>(clean, radix)! catch { return TomlError.InvalidNumber; };
     Value.Integer(integer)
 }
 
@@ -850,7 +850,7 @@ func countEntries(document: in Document, depth: usize, maxDepth: usize) !usize {
 pub func parseWithOptions(value: str, options: TomlOptions) !Document {
     if value.byteLen() > options.maxBytes { return TomlError.SizeLimit; }
     var source = value.asBytes();
-    text.validateUtf8(source) catch { return TomlError.InvalidSyntax; };
+    text.validateUtf8(source)! catch { return TomlError.InvalidSyntax; };
     var document = Document();
     var section = raw document;
     var sectionDepth: usize = 0;
@@ -874,7 +874,7 @@ pub func parseWithOptions(value: str, options: TomlOptions) !Document {
             sectionDepth = path.len();
             continue;
         }
-        var equal = findTopLevel(line, 61) ?? { return TomlError.InvalidSyntax; };
+        var equal = findTopLevel(line, 61)? orelse { return TomlError.InvalidSyntax; };
         var keyText = trim(unsafe { __vqr_text_borrow_utf8(data[0..equal]) });
         var rhs = trim(unsafe { __vqr_text_borrow_utf8(data[equal + 1..data.len()]) });
         var keys = parseKeyPath(keyText)!;
@@ -889,7 +889,7 @@ pub func parseWithOptions(value: str, options: TomlOptions) !Document {
 pub func parse(value: str) !Document { parseWithOptions(value, TomlOptions()) }
 
 pub func parseReader(reader: *io.Reader, limit: usize) !Document {
-    var source = io.readToString(reader, limit) catch (reason) {
+    var source = io.readToString(reader, limit)! catch (reason) {
         if reason == io.IoError.LimitExceeded { return TomlError.SizeLimit; }
         return reason;
     };

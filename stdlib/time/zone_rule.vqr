@@ -21,11 +21,11 @@ class ZoneRule {
         var ordinal = start;
         switch kind {
             RuleKind.Calendar => {
-                var first = Date.new(year, month, 1) catch { panic("invalid zone rule month"); };
+                var first = Date.new(year, month, 1)! catch { panic("invalid zone rule month"); };
                 var firstDay = (first.toOrdinal() + 4) % 7;
                 if firstDay < 0 { firstDay += 7; }
                 var offset = (day - firstDay + 7) % 7 + 7i64 * (i64(week) - 1);
-                if offset >= i64(daysInMonth(year, month) catch { panic("invalid zone rule month"); }) { offset -= 7; }
+                if offset >= i64(daysInMonth(year, month)! catch { panic("invalid zone rule month"); }) { offset -= 7; }
                 ordinal = first.toOrdinal() + offset;
             },
             RuleKind.Julian => {
@@ -54,7 +54,7 @@ class RecurringZone {
     pub method offsetAt(seconds: i64) i32 {
         if start == null { return standard; }
         var ordinal = floorDiv(seconds, secondsPerDay);
-        var date = Date.fromOrdinal(ordinal) catch {
+        var date = Date.fromOrdinal(ordinal)! catch {
             if seconds < 0 { return standard; }
             return daylight;
         };
@@ -63,7 +63,7 @@ class RecurringZone {
         var offset = standard;
         for year in current - 1..=current + 1 {
             if year < firstYear || year >= pastLastYear { continue; }
-            var civilYear = i32(year) catch { continue; };
+            var civilYear = i32(year)! catch { continue; };
             var first = start.unwrap().timestamp(civilYear, standard, standard);
             var second = end.unwrap().timestamp(civilYear, standard, daylight);
             if first <= seconds && (latest == null || latest.unwrap() < first) {

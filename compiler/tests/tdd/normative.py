@@ -284,6 +284,9 @@ run('drop.const-and-pointer','cleanup','D07',main('const r=Resource(1); var n=5;
 run('drop.loop-and-return','cleanup','D07',main('f();','''func f() void { for i in 0..3 { var r=Resource(i+1); if i==1 { drop r; continue; } if i==2 { return; } } }\n'''+TRACED),'1\n2\n3\n')
 
 # Both channels are lexical routing, never implicit unwrap of normal results.
+add('E01.format-stacked-propagation','tooling','E01 E09 TOOLING','format',
+    unit(main('var x: Nested=some(some(7)); out(x ? ? orelse 2);','type Nested = ??i32;'),trace=True),
+    stdout='7\n',patterns=[r'x\?\? orelse 2'])
 run('E01.unreachable-lexical-signal','signals','E01',main('var a: ?bool=null; out(if (false && a? orelse true) {1}else{0}); out(if (true || a? orelse false) {1}else{0}); out(some(10)? orelse 0);'),'0\n1\n10\n')
 run('E02.short-circuit-order','signals','E02',main('out(if f(null) {1}else{0}); out(if f(some(true)) {1}else{0});','func f(a: ?bool) bool { a? && false orelse true }'),'1\n0\n')
 for n,bad,good in [('missing-unwrapping','x orelse 0','x? orelse 0'),('wrong-channel','x? catch 0','x? orelse 0')]:

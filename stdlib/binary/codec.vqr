@@ -92,7 +92,7 @@ pub func writeU16(data: []u8, value: u16, endian: Endian) !void {
 }
 pub func u16ToBytes(value: u16, endian: Endian) [2]u8 {
     var bytes = [2]u8{0, 0};
-    writeU16(bytes[:], value, endian) catch { panic("fixed-size buffer invariant"); };
+    writeU16(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
     bytes
 }
 
@@ -107,7 +107,7 @@ pub func writeU32(data: []u8, value: u32, endian: Endian) !void {
 }
 pub func u32ToBytes(value: u32, endian: Endian) [4]u8 {
     var bytes = [4]u8{0, 0, 0, 0};
-    writeU32(bytes[:], value, endian) catch { panic("fixed-size buffer invariant"); };
+    writeU32(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
     bytes
 }
 
@@ -122,7 +122,7 @@ pub func writeU64(data: []u8, value: u64, endian: Endian) !void {
 }
 pub func u64ToBytes(value: u64, endian: Endian) [8]u8 {
     var bytes = [8]u8{0, 0, 0, 0, 0, 0, 0, 0};
-    writeU64(bytes[:], value, endian) catch { panic("fixed-size buffer invariant"); };
+    writeU64(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
     bytes
 }
 

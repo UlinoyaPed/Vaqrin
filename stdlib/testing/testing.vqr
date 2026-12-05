@@ -15,9 +15,9 @@ pub class T {
     pub method isSkipped() bool { skipped }
     pub method# fail(message: str) void {
         failureCount++;
-        io.eprintln(message) catch {};
+        io.eprintln(message)! catch {};
     }
-    pub method# log(message: str) void { io.eprintln(message) catch {}; }
+    pub method# log(message: str) void { io.eprintln(message)! catch {}; }
     pub method# skip(reason: str) void {
         skipped = true;
         log#(reason);
@@ -29,7 +29,7 @@ pub class T {
     pub method# cleanup(callback: CleanupFunction) !void { cleanups.push#(callback) }
     pub method# run(name: str, test: TestFunction) !bool {
         var child = T(name)!;
-        test(raw child) catch { child.fail("test returned an error"); };
+        test(raw child)! catch { child.fail("test returned an error"); };
         child.runCleanups();
         if child.failed() {
             fail(name);
@@ -39,8 +39,8 @@ pub class T {
     }
     pub method# runCleanups() void {
         for {
-            var callback = cleanups.pop#() ?? { return; };
-            callback() catch { fail#("cleanup returned an error"); };
+            var callback = cleanups.pop#()? orelse { return; };
+            callback()! catch { fail#("cleanup returned an error"); };
         }
     }
     deinit() { runCleanups#(); }
@@ -96,7 +96,7 @@ pub class Runner {
     // Call from the suite's entry point after registering the same cases.
     // A child handles one case, then the entry point returns normally.
     pub method dispatchIsolated() !bool {
-        var request = readIsolationRequest()! ?? { return false; };
+        var request = readIsolationRequest()!? orelse { return false; };
         if request.index >= cases.len() { return TestError.InvalidIsolationRequest; }
         var report = executeCase(cases[request.index])!;
         writeIsolationReport(request, report.status)!;
@@ -123,7 +123,7 @@ func executeCase(item: TestCase) !TestResult {
     var check = T(item.name)!;
     var started = time.Instant.now()!;
     var execute = item.execute;
-    execute(raw check) catch { check.fail#("test returned an error"); };
+    execute(raw check)! catch { check.fail#("test returned an error"); };
     var elapsed = started.elapsed()!;
     check.runCleanups#();
     var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
@@ -147,7 +147,7 @@ pub class B {
         if started == null { started = some(time.Instant.now()!); }
     }
     pub method# stopTimer() !void {
-        var start = started ?? { return; };
+        var start = started? orelse { return; };
         duration = duration.add(start.elapsed()!)!;
         started = null;
     }
@@ -200,10 +200,10 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
     // value. After accepting a candidate, restart its enumeration at zero.
     pub method# findFailureShrunk<S>(iterations: usize, attempts: usize,
                                   shrink: mut S) core.ResultOptional<Counterexample<T>> {
-        var example = findFailure#(iterations)! ?? { return null; };
+        var example = findFailure#(iterations)!? orelse { return null; };
         var index = usize(0);
         for trial in usize(0)..attempts {
-            var candidate: T = shrink(raw example.value, index)! ?? { break; };
+            var candidate: T = shrink(raw example.value, index)!? orelse { break; };
             if predicate(raw candidate)! { index++; }
             else {
                 example.value = move(candidate);

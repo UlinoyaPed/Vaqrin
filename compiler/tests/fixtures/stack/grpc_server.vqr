@@ -60,7 +60,7 @@ func main() !void {
     server.register#("/interop.Echo/Wait", raw wait)!;
     var options = grpc.ServeOptions();
     options.timeout = time.Duration.fromSeconds(5);
-    server.acceptTls#(raw listener, raw tlsAcceptor, options) catch (reason) {
+    server.acceptTls#(raw listener, raw tlsAcceptor, options)! catch (reason) {
         if reason == tls.TlsError.UnexpectedEof || reason == grpc.RpcError.ConnectionClosed { return; }
         return reason;
     }

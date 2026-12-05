@@ -129,7 +129,7 @@ pub class Instant {
     init(offset: Duration) : offset(offset) {}
     pub static func now() !Self {
         var time = readClock(monotonicClock)!;
-        var nanos = i32(time.nanoseconds) catch { return TimeError.ClockUnavailable; };
+        var nanos = i32(time.nanoseconds)! catch { return TimeError.ClockUnavailable; };
         Instant(Duration.fromParts(time.seconds, nanos)!)
     }
 
@@ -189,7 +189,7 @@ pub class Timer {
     pub static func after(delay: Duration) !Self { Timer(Instant.now()!.checkedAdd(delay)!) }
 
     pub method# wait() !void {
-        var deadline = target ?? { return TimeError.TimerCancelled; };
+        var deadline = target? orelse { return TimeError.TimerCancelled; };
         sleepUntil(deadline)
     }
     pub method# cancel() void { target = null; }
@@ -207,7 +207,7 @@ pub class Ticker {
     }
 
     pub method# next() !Instant {
-        var tick = due ?? { return TimeError.TimerCancelled; };
+        var tick = due? orelse { return TimeError.TimerCancelled; };
         var following = tick.checkedAdd(period)!;
         sleepUntil(tick)!;
         due = some(following);

@@ -3,7 +3,7 @@ import (bufio, fmt, io, net, text, time, tls)
 
 func httpHost(target: *const Url) !str {
     if target.userInfo() != null { return HttpError.InvalidTarget; }
-    var host = target.host() ?? { return HttpError.MissingHost; };
+    var host = target.host()? orelse { return HttpError.MissingHost; };
     if host.byteLen() == 0 { return HttpError.MissingHost; }
     host
 }
@@ -46,7 +46,7 @@ func dial(host: str, port: u16, timeout: time.Duration) !net.TcpStream {
     var endpoints = net.resolveAddr(host, port)!;
     var last: ErrorId = net.NetError.NameResolution;
     for endpoint in endpoints.asConstSlice() {
-        var stream = net.TcpStream.connectTimeout(endpoint, timeout) catch (reason) {
+        var stream = net.TcpStream.connectTimeout(endpoint, timeout)! catch (reason) {
             last = reason;
             continue;
         };
@@ -91,15 +91,15 @@ pub class Client {
         request.headers#().set#("Host", authority)!;
         request.headers#().set#("Connection", "close")!;
         var defaultPort: u16 = if secure { 443 } else { 80 };
-        var stream = dial(host, target.port() ?? defaultPort, limits.timeout)!;
+        var stream = dial(host, target.port()? orelse defaultPort, limits.timeout)!;
         stream.setReadTimeout#(some(limits.timeout))!;
         stream.setWriteTimeout#(some(limits.timeout))!;
         if secure {
             var config = tls.TlsConfig();
-            var encrypted = tls.TlsStream.connect(move(stream), host, raw config) catch (reason) {
+            var encrypted = (tls.TlsStream.connect(move(stream), host, raw config))! catch (reason) {
                 return httpTlsError(reason);
             };
-            return exchange(raw encrypted, raw encrypted, request, limits) catch (reason) {
+            return exchange(raw encrypted, raw encrypted, request, limits)! catch (reason) {
                 return httpTlsError(reason);
             };
         }

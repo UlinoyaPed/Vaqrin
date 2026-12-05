@@ -76,7 +76,7 @@ pub class Buffer {
         var count = len() - cursor;
         if cursor == 0 { return; }
         var view = contents.asSlice#();
-        mem.moveBytes(view[cursor..view.len()], view[0..count]) catch { panic("byte buffer invariant"); };
+        mem.moveBytes(view[cursor..view.len()], view[0..count])! catch { panic("byte buffer invariant"); };
         contents.truncate#(count);
         cursor = 0;
     }
@@ -97,7 +97,7 @@ pub class ByteReader {
 
     pub method# read(dst: []u8) usize {
         var bytes = peek(dst.len());
-        mem.copyBytes(bytes, dst) catch { panic("byte reader invariant"); };
+        mem.copyBytes(bytes, dst)! catch { panic("byte reader invariant"); };
         position += bytes.len();
         bytes.len()
     }
@@ -127,7 +127,7 @@ pub class ByteWriter {
 
     pub method# write(src: []const u8) usize {
         var count = shorter(src.len(), remaining());
-        mem.copyBytes(src[0..count], target[position..position + count]) catch {
+        mem.copyBytes(src[0..count], target[position..position + count])! catch {
             panic("byte writer invariant");
         };
         position += count;

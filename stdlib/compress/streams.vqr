@@ -141,7 +141,7 @@ pub class Decompressor {
           first(0), last(0), available(options.maxOutputBytes), ratio(options.maxExpansion),
           memberInput(0), memberOutput(0), concatenateGzip(options.concatenateGzip),
           atBoundary(false), exhausted(false), closed(false) {
-        if (ratio ?? usize(1)) == 0 || (concatenateGzip && format != Format.Gzip) {
+        if (ratio? orelse usize(1)) == 0 || (concatenateGzip && format != Format.Gzip) {
             return CompressError.InvalidOptions;
         }
     }
@@ -176,7 +176,7 @@ pub class Decompressor {
             var count = if dst.len() < available { dst.len() } else { available };
             var output = if count == 0 { extra[:] } else { dst[0..count] };
             var compressed: []const u8 = input[first..last];
-            consumed, produced, ended := stream.step#(0i32, compressed, output) catch (reason) {
+            consumed, produced, ended := stream.step#(0i32, compressed, output)! catch (reason) {
                 close#()!;
                 return reason;
             };

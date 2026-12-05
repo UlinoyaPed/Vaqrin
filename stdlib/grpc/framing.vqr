@@ -18,7 +18,7 @@ func frameWire(message: []const u8, limit: usize, flag: u8) !coll.Vec<u8> {
 func frameMessage(message: []const u8, limit: usize, compression: Compression) !coll.Vec<u8> {
     if message.len() > limit || message.len() > 0x7fffffff { return RpcError.MessageTooLarge; }
     if compression == Compression.Identity || message.len() == 0 { return frame(message, limit); }
-    var compressed = gzip(message, message.len() - 1, true) catch (reason) {
+    var compressed = (gzip(message, message.len() - 1, true))! catch (reason) {
         if reason == RpcError.MessageTooLarge { return frame(message, limit); }
         return reason;
     };

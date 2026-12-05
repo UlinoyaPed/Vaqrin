@@ -66,7 +66,7 @@ pub class TomlDomSerializer {
     }
     pub method# takeValue() !Value {
         if !frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        core.Exchange<?Value>.replace(mut root, null) ?? { return TomlSerdeError.MissingRoot; }
+        (core.Exchange<?Value>.replace(mut root, null))? orelse { return TomlSerdeError.MissingRoot; }
     }
     method# appendValue(value: move Value) !void {
         if frames.isEmpty() {
@@ -76,7 +76,7 @@ pub class TomlDomSerializer {
         }
         var frame = frames.getMut#(frames.len() - 1).unwrap();
         if frame.mapMode {
-            var key = opt.take<string>(mut frame.pendingKey) ?? { return TomlSerdeError.InvalidState; };
+            var key = opt.take<string>(mut frame.pendingKey)? orelse { return TomlSerdeError.InvalidState; };
             frame.table.insertUnique#(move(key), move(value))!;
         } else {
             frame.array.push#(move(value))!;
@@ -102,7 +102,7 @@ pub class TomlDomDeserializer {
         current = some(raw root);
     }
     pub method# kind() !serde.DataKind {
-        var value = current ?? { return serde.SerdeError.InvalidState; };
+        var value = current? orelse { return serde.SerdeError.InvalidState; };
         switch *value {
             Value.String(_) => serde.DataKind.String,
             Value.Integer(_), Value.Float(_) => serde.DataKind.Number,
@@ -158,7 +158,7 @@ pub class TomlDomDeserializer {
         }
     }
     pub method# beginSeq() core.ResultOptional<usize> {
-        var parent = current ?? { return serde.SerdeError.InvalidState; };
+        var parent = current? orelse { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Array(ref array) => {
                 frames.push#(TomlReadFrame(false, parent))!;
@@ -186,7 +186,7 @@ pub class TomlDomDeserializer {
         current = some(frame.parent);
     }
     pub method# beginMap() core.ResultOptional<usize> {
-        var parent = current ?? { return serde.SerdeError.InvalidState; };
+        var parent = current? orelse { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Table(ref table) => {
                 frames.push#(TomlReadFrame(true, parent))!;

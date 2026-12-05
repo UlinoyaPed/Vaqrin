@@ -37,14 +37,14 @@ class IoAcceptance(CompilerCase):
             class Owner {
                 pub var id: i32;
                 pub method view() str { "use" }
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func combine(a: str, b: str) !void { io.println(a)!; }
             func abort() !str { Stop.Now }
             func stopped() !void { combine(Owner{id: 3}.view(), abort()!)!; }
             func main() !void {
                 combine(Owner{id: 1}.view(), Owner{id: 2}.view())!;
-                stopped() catch { io.println("caught")!; };
+                stopped()! catch { io.println("caught")!; };
                 if false && (Owner{id: 4}).view() == "use" { panic("short circuit"); }
             }
         ''')
@@ -213,7 +213,7 @@ class IoAcceptance(CompilerCase):
                 file.syncData#()!;
                 file.close#()!;
                 file.close#()!;
-                var failure = file.read#(result[:]) catch (reason) {
+                var failure = file.read#(result[:])! catch (reason) {
                     if reason != io.IoError.Closed { return reason; }
                     usize(0)
                 };
@@ -240,7 +240,7 @@ class IoAcceptance(CompilerCase):
                 directory.close#()!;
                 fs.remove("records/two")!;
                 fs.removeDir("records")!;
-                var missing = fs.stat("records/two") catch (reason) {
+                var missing = fs.stat("records/two")! catch (reason) {
                     io.println(io.systemErrorCode(reason).unwrap())!;
                     if reason == io.IoError.Closed { panic("errno tag collided"); }
                     return;
@@ -357,7 +357,7 @@ class IoAcceptance(CompilerCase):
                 { var manual = fs.create("manual")!; manual.close#()!; manual.close#()!; }
             }
             export "C" func run() c_int {
-                exercise() catch { return 1; };
+                exercise()! catch { return 1; };
                 0
             }
         ''')

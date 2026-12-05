@@ -25,7 +25,7 @@ pub func partialCmp<T>(a: in T, b: in T) ?Ordering {
 }
 
 pub func compare<T>(a: in T, b: in T) Ordering {
-    partialCmp(a, b) ?? panic("unordered comparison")
+    partialCmp(a, b)? orelse panic("unordered comparison")
 }
 
 pub func totalCmp<T>(a: in T, b: in T) Ordering {

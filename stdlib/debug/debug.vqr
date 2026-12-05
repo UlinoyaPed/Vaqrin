@@ -58,7 +58,7 @@ class TraceBackend {
                 var pointer = unsafe { *table.offset(index) };
                 var length = unsafe { strlen(pointer) };
                 var view = unsafe { ffi.cStr(pointer, length + 1)! };
-                var value = view.toString() catch (reason) {
+                var value = view.toString()! catch (reason) {
                     if reason != text.Utf8Error.InvalidUtf8 { return reason; }
                     addressText(addresses[index])!
                 };

@@ -59,10 +59,10 @@ class Incoming {
     pub var head: HeaderInfo;
     pub init(stream: i32, route: UnaryRoute, incoming: move HeaderInfo, limit: usize)
         : stream(stream), route(route), decoder(MessageReader(limit)), head(move(incoming)) {
-        if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression#(Compression.Gzip); }
+        if (head.encoding? orelse MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression#(Compression.Gzip); }
     }
     pub method# request() !UnaryRequest {
-        var body = decoder.next#()! ?? { return RpcError.Protocol; };
+        var body = decoder.next#()!? orelse { return RpcError.Protocol; };
         decoder.finish()!;
         var path = core.Exchange<string>.replace(mut head.path, "");
         var metadata = core.Exchange<Metadata>.replace(mut head.metadata, Metadata());
@@ -150,7 +150,7 @@ pub class Server {
         null
     }
     method# incoming(event: *const http2.Event, session: *http2.Connection) core.ResultOptional<HeaderInfo> {
-        var head = parseHeaders(event) catch {
+        var head = parseHeaders(event)! catch {
             sendError(session, event.stream, StatusCode.InvalidArgument)!;
             return null;
         };
@@ -158,7 +158,7 @@ pub class Server {
             sendError(session, event.stream, StatusCode.InvalidArgument)!;
             return null;
         }
-        if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Unsupported {
+        if (head.encoding? orelse MessageEncoding.Identity) == MessageEncoding.Unsupported {
             sendError(session, event.stream, StatusCode.Unimplemented)!;
             return null;
         }
@@ -201,7 +201,7 @@ pub class Server {
                 if (goingAway || drainDeadline != null) && active.len() == 0 && !calls.pending() { return; }
             }
             var next = if pendingTlsWrite { null } else { deferred.next#(session)! };
-            var event = move(next) ?? {
+            var event = (move next)? orelse {
                 if queuedWrite { continue; }
                 if concurrent {
                     if receiveDeadline == null { receiveDeadline = some(time.Deadline.after(options.timeout)!); }
@@ -210,7 +210,7 @@ pub class Server {
                        drainDeadline.unwrap().instant().compare(idle.instant()) == cmp.Ordering.Less {
                         idle = drainDeadline.unwrap();
                     }
-                    received, interest := wire.tryRead#(storage[:]) catch (reason) {
+                    received, interest := wire.tryRead#(storage[:])! catch (reason) {
                         if reason == tls.TlsError.UnexpectedEof && active.len() == 0 { return; }
                         return reason;
                     };
@@ -221,7 +221,7 @@ pub class Server {
                     }
                     if interest != null {
                         var wake = opt.asMutRef<CompletionWatch>(mut watched).unwrap();
-                        wake.wait#(calls.nextDeadline(idle)) catch (reason) {
+                        wake.wait#(calls.nextDeadline(idle))! catch (reason) {
                             if reason != io.IoError.DeadlineExceeded { return reason; }
                             if drainDeadline != null && drainDeadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
                             if idle.expired()! { return reason; }
@@ -235,7 +235,7 @@ pub class Server {
                     session.ingest#(storage[0..received])!;
                     receiveDeadline = null;
                 } else {
-                    var received = session.receive#(wire) catch (reason) {
+                    var received = session.receive#(wire)! catch (reason) {
                         if reason == tls.TlsError.UnexpectedEof && active.len() == 0 { return; }
                         return reason;
                     };
@@ -251,7 +251,7 @@ pub class Server {
                 var stream = runningStream.unwrap();
                 switch event.kind {
                     http2.EventKind.Data => {
-                        stream.data#(session, event.payload()) catch (reason) {
+                        stream.data#(session, event.payload())! catch (reason) {
                             if reason != http2.Http2Error.StreamClosed { return reason; }
                             stream.cancel#();
                         };
@@ -276,14 +276,14 @@ pub class Server {
                         active.swapRemove#(position.unwrap());
                     } else {
                         if drainDeadline != null {
-                            session.reset#(event.stream, 7) catch (reason) { // REFUSED_STREAM
+                            session.reset#(event.stream, 7)! catch (reason) { // REFUSED_STREAM
                                 if reason != http2.Http2Error.StreamClosed { return reason; }
                             };
                             continue;
                         }
                         if event.stream > lastProcessed { lastProcessed = event.stream; }
-                        var head = incoming#(raw event, session)! ?? { continue; };
-                        var handler = find(head.path) ?? {
+                        var head = incoming#(raw event, session)!? orelse { continue; };
+                        var handler = find(head.path)? orelse {
                             sendError(session, event.stream, StatusCode.Unimplemented)!;
                             continue;
                         };
@@ -304,7 +304,7 @@ pub class Server {
                                     sendError(session, event.stream, StatusCode.ResourceExhausted)!;
                                     continue;
                                 }
-                                calls.startStream#(event.stream, handler, move(head), options)
+                                calls.startStream#(event.stream, handler, move(head), options)!
                                     catch { sendError(session, event.stream, StatusCode.ResourceExhausted)!; };
                             },
                         };
@@ -314,7 +314,7 @@ pub class Server {
                     if position != null {
                         var index = position.unwrap();
                         var item = active.getMutPtr#(index).unwrap();
-                        item.decoder.feed#(event.payload()) catch (reason) {
+                        item.decoder.feed#(event.payload())! catch (reason) {
                             sendError(session, event.stream, if reason == RpcError.MessageTooLarge || reason == RpcError.ResourceExhausted {
                                 StatusCode.ResourceExhausted
                             } else { StatusCode.Internal })!;
@@ -353,7 +353,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
     if deadline != null && deadline.unwrap().expired()! {
         return sendError(session, item.stream, StatusCode.DeadlineExceeded);
     }
-    var request = item.request#() catch (reason) {
+    var request = item.request#()! catch (reason) {
         return sendError(session, item.stream,
             if reason == RpcError.MessageTooLarge || reason == RpcError.ResourceExhausted { StatusCode.ResourceExhausted }
             else if reason == RpcError.UnsupportedEncoding { StatusCode.Unimplemented }
@@ -364,7 +364,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
     } else { Compression.Identity };
     switch item.route {
         UnaryRoute.Synchronous(handler) => {
-            var result = handler.call#(move(request)) catch {
+            var result = (handler.call#(move(request)))! catch {
                 return sendError(session, item.stream, StatusCode.Internal);
             };
             if deadline != null && deadline.unwrap().expired()! {
@@ -377,7 +377,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
             if calls.count() >= usize(options.maxConcurrentStreams) {
                 return sendError(session, item.stream, StatusCode.ResourceExhausted);
             }
-            calls.start#(item.stream, handler, move(request), compression, options.maxMessageBytes)
+            calls.start#(item.stream, handler, move(request), compression, options.maxMessageBytes)!
                 catch { return sendError(session, item.stream, StatusCode.ResourceExhausted); }
         },
     }

@@ -331,7 +331,7 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
             return buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput);
         }
 
-        var decoded = unicode.decodeUtf8(input.asBytes()[position..input.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+        var decoded = (unicode.decodeUtf8(input.asBytes()[position..input.asBytes().len()]))! catch { return RegexError.InvalidUtf8; };
         var cp = convert.fromChar(decoded.0);
         if active.isEmpty() {
             position += decoded.1;

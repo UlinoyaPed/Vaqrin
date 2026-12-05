@@ -94,7 +94,7 @@ pub func saturatingSub<T: Copyable>(a: T, b: T) T {
 pub func saturatingMul<T: Copyable>(a: T, b: T) T {
     if a == T(0) || b == T(0) { return T(0); }
     var result: !T = checkedMul<T>(a, b);
-    var value = move(result) catch {
+    var value = (move result)! catch {
         if !__vqr_parse_signed<T>() { return maxValue<T>(); }
         if (a < T(0)) != (b < T(0)) { return minValue<T>(); }
         return maxValue<T>();
@@ -110,9 +110,9 @@ pub func abs<T: Copyable>(value: T) !T {
 
 func magnitudeU128<T: Copyable>(value: T) u128 {
     if __vqr_parse_signed<T>() && value < T(0) {
-        (convert.checkedCast<u128, T>(~value) catch { panic("invalid integer magnitude"); }).unwrap() + u128(1)
+        (convert.checkedCast<u128, T>(~value)! catch { panic("invalid integer magnitude"); }).unwrap() + u128(1)
     } else {
-        (convert.checkedCast<u128, T>(value) catch { panic("invalid integer magnitude"); }).unwrap()
+        (convert.checkedCast<u128, T>(value)! catch { panic("invalid integer magnitude"); }).unwrap()
     }
 }
 

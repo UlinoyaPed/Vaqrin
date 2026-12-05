@@ -94,7 +94,7 @@ func digits(value: str, radix: u8) !usize {
         var hex = radix == 16 && 97 <= lower(byte) && lower(byte) <= 102;
         if !digit && !hex { return HttpError.InvalidFraming; }
     }
-    parse.parseUint<usize>(value, radix) catch { return HttpError.InvalidFraming; }
+    parse.parseUint<usize>(value, radix)! catch { return HttpError.InvalidFraming; }
 }
 
 func inspect(fields: *const HeaderMap) !Framing {
@@ -303,7 +303,7 @@ pub func writeResponseFor(writer: *io.Writer, response: *Response, method: Metho
     io.writeString(writer, "HTTP/1.1 ")!;
     io.writeString(writer, number)!;
     io.writeString(writer, " ")!;
-    io.writeString(writer, status.reasonPhrase() ?? "")!;
+    io.writeString(writer, status.reasonPhrase()? orelse "")!;
     io.writeString(writer, "\r\n")!;
     writeFields(writer, fields, length)!;
     if emitBody { io.writeAll(writer, data)!; }

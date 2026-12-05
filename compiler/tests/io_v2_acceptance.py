@@ -171,7 +171,7 @@ class IoV2Acceptance(CompilerCase):
         source = self.source("broken_pipe.vqr", f"""
             import (io)
             func main() i32 {{
-                io.print("payload") catch (reason) {{
+                io.print("payload")! catch (reason) {{
                     return if reason == io.systemError({errno.EPIPE}) {{ 0 }} else {{ 2 }};
                 }};
                 1
@@ -614,7 +614,7 @@ class IoV2Acceptance(CompilerCase):
                         peers.push#(move(peer))!;
                     }
                     io.println("ready")!;
-                    task.sleep(time.Duration.fromSeconds(20)) catch (reason) {
+                    task.sleep(time.Duration.fromSeconds(20))! catch (reason) {
                         if reason != task.TaskError.Cancelled { return reason; }
                     };
                 };

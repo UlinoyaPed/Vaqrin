@@ -72,7 +72,7 @@ class Transport {
     pub method# tryRead(dst: []u8) !(usize, ?reactor.Interest) {
         switch stream {
             StreamSocket.AsyncClear(ref# raw) => {
-                var count = raw.tryRead#(dst) catch (reason) {
+                var count = raw.tryRead#(dst)! catch (reason) {
                     if io.isWouldBlock(reason) { return (usize(0), some(reactor.Interest.read())); }
                     return reason;
                 };
@@ -106,7 +106,7 @@ func connectTcp(host: str, port: u16, duration: time.Duration) !net.TcpStream {
     var addresses = net.resolveAddr(host, port)!;
     var unsuccessful: ErrorId = net.NetError.NameResolution;
     for address in addresses.asConstSlice() {
-        var socket = net.TcpStream.connectTimeout(address, duration) catch (reason) {
+        var socket = net.TcpStream.connectTimeout(address, duration)! catch (reason) {
             unsuccessful = reason;
             continue;
         };
@@ -119,13 +119,13 @@ func connectTcp(host: str, port: u16, duration: time.Duration) !net.TcpStream {
 
 pub func dial(endpoint: str, options: DialOptions) !ClientConn {
     var target = url.parse(endpoint)!;
-    var host = target.host() ?? { return RpcError.InvalidEndpoint; };
+    var host = target.host()? orelse { return RpcError.InvalidEndpoint; };
     var secure = target.scheme() == "https";
     if !secure && !(target.scheme() == "http" && options.allowH2c) { return RpcError.InvalidEndpoint; }
     if target.userInfo() != null || target.query() != null || target.fragment() != null ||
        (target.path() != "" && target.path() != "/") { return RpcError.InvalidEndpoint; }
     var portDefault: u16 = if secure { 443 } else { 80 };
-    var port = target.port() ?? portDefault;
+    var port = target.port()? orelse portDefault;
     var authority = text.StringBuilder();
     var ipv6 = bytes.find(host.asBytes(), 58) != null;
     if ipv6 { authority.append#("[")!; }

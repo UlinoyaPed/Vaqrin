@@ -10,7 +10,7 @@ class ConcurrentInput {
     pub method# run(limit: usize) !ConcurrentOutput {
         var input = core.Exchange<UnaryRequest>.replace(mut request,
             UnaryRequest("", Metadata(), null, coll.Vec<u8>()));
-        var result = handler.call(move(input)) catch {
+        var result = (handler.call(move(input)))! catch {
             var code = if task.isCancelled() { StatusCode.Cancelled } else { StatusCode.Internal };
             reply(status(code, ""))
         };
@@ -130,7 +130,7 @@ class ConcurrentCalls {
         var alarm = request.deadline;
         var decoder = MessageReader(options.maxMessageBytes);
         decoder.useReceiveWindow#();
-        if (request.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip {
+        if (request.encoding? orelse MessageEncoding.Identity) == MessageEncoding.Gzip {
             decoder.useCompression#(Compression.Gzip);
         }
         command, commands := channel.Channel<StreamCommand>.bounded(1)!;
@@ -178,21 +178,21 @@ class ConcurrentCalls {
             if call.replyable && call.deadline != null && call.deadline.unwrap().expired()! {
                 call.replyable = false;
                 call.job.cancel();
-                sendError(session, call.stream, StatusCode.DeadlineExceeded) catch (reason) {
+                sendError(session, call.stream, StatusCode.DeadlineExceeded)! catch (reason) {
                     if reason != http2.Http2Error.StreamClosed { return reason; }
                 };
             }
             if !call.job.isFinished() { index++; continue; }
             var completed = running.swapRemove#(index).unwrap();
-            var result = completed.job.join#() catch {
+            var result = completed.job.join#()! catch {
                 if !completed.replyable { continue; }
-                sendError(session, completed.stream, StatusCode.Internal) catch (reason) {
+                sendError(session, completed.stream, StatusCode.Internal)! catch (reason) {
                     if reason != http2.Http2Error.StreamClosed { return reason; }
                 };
                 continue;
             };
             if !completed.replyable { continue; }
-            sendUnaryResult(session, completed.stream, raw result.result, limit, completed.compression)
+            sendUnaryResult(session, completed.stream, raw result.result, limit, completed.compression)!
                 catch (reason) { if reason != http2.Http2Error.StreamClosed { return reason; } };
         }
     }
@@ -201,7 +201,7 @@ class ConcurrentCalls {
         var queued = false;
         for index in usize(0)..streaming.len() {
             var stream = streaming.atMut#(index);
-            var submitted = stream.advanceWrite#(session) catch (reason) {
+            var submitted = stream.advanceWrite#(session)! catch (reason) {
                 if reason != http2.Http2Error.StreamClosed { return reason; }
                 stream.cancel#();
                 false
@@ -215,19 +215,19 @@ class ConcurrentCalls {
         var index = usize(0);
         while index < streaming.len() {
             var stream = streaming.atMut#(index);
-            stream.poll#(session) catch (reason) {
+            stream.poll#(session)! catch (reason) {
                 if reason == http2.Http2Error.StreamClosed { stream.cancel#(); }
                 else if reason == http2.Http2Error.ResourceLimit || reason == http2.Http2Error.InvalidArgument {
-                    stream.abort#(session, StatusCode.ResourceExhausted) catch (failure) {
+                    stream.abort#(session, StatusCode.ResourceExhausted)! catch (failure) {
                         if failure != http2.Http2Error.StreamClosed { return failure; }
                     };
                 } else { return reason; }
             };
             if !stream.job.isFinished() { index++; continue; }
             var completed = streaming.swapRemove#(index).unwrap();
-            completed.job.join#() catch (reason) {
+            completed.job.join#()! catch (reason) {
                 if !completed.replyable { continue; }
-                completed.abort#(session, streamStatus(reason)) catch (failure) {
+                completed.abort#(session, streamStatus(reason))! catch (failure) {
                     if failure != http2.Http2Error.StreamClosed { return failure; }
                 };
             };

@@ -141,7 +141,7 @@ func parseDecimal<T>(data: []const u8) !T {
         if byte < 48 || byte > 57 { return NetError.InvalidAddress; }
     }
     var value = unsafe { __vqr_text_borrow_utf8(data) };
-    parse.parseUint<T>(value, 10) catch { return NetError.InvalidAddress; }
+    parse.parseUint<T>(value, 10)! catch { return NetError.InvalidAddress; }
 }
 
 pub func parseSocketAddr(value: str) !SocketAddr {
@@ -217,7 +217,7 @@ class Socket {
         descriptor = -1;
         checkStatus(unsafe { __vqr_net_close(previous) })
     }
-    pub deinit() { close#() catch {}; }
+    pub deinit() { close#()! catch {}; }
     pub method address(peer: i32) !SocketAddr {
         var wire = mem.zeroedBytes<24>();
         checkStatus(unsafe { __vqr_net_address(fd()!, peer, raw wire[0]) })!;
@@ -289,7 +289,7 @@ pub class TcpStream {
         TcpStream(Socket(copy))
     }
     method# setTimeout(input: ?time.Duration, writing: i32) !void {
-        var value = input ?? time.Duration.zero();
+        var value = input? orelse time.Duration.zero();
         if value.isNegative() || (value.isZero() && input != null) { return NetError.InvalidTimeout; }
         checkStatus(unsafe { __vqr_net_set_timeout(socket.fd()!, writing, value.seconds(), value.nanosPart()) })
     }

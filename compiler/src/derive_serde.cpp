@@ -106,7 +106,7 @@ void generate(Decl &record, const std::string &serde, Span origin) {
     code += "var " + field.name(i) + ": " + (field.optional ? "??" : "?") +
             "VaqrinSerdeFieldType" + std::to_string(i) + " = null;\n";
   }
-  code += "for { var vaqrinKey = vaqrinInput.nextKey#()! ?? { break; };\n";
+  code += "for { var vaqrinKey = vaqrinInput.nextKey#()!? orelse { break; };\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
     const auto cell = field.name(i);
@@ -121,7 +121,7 @@ void generate(Decl &record, const std::string &serde, Span origin) {
   code += "} vaqrinInput.endMap#()!;\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
-    code += "var vaqrinValue" + std::to_string(i) + " = move(" + field.name(i) + ") ?? { ";
+    code += "var vaqrinValue" + std::to_string(i) + " = (move " + field.name(i) + ")? orelse { ";
     code += field.optional ? "null" : "return " + serde + ".SerdeError.MissingField;";
     code += " };\n";
   }

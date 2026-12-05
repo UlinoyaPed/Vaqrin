@@ -96,14 +96,14 @@ pub class Thread<T: Movable + Sendable> {
     }
 
     pub method# join() !T {
-        var current = state ?? { return ThreadError.Closed; };
+        var current = state? orelse { return ThreadError.Closed; };
         if identity == __vqr_thread_id() && !isFinished() { return ThreadError.SelfJoin; }
         if __vqr_thread_join(handle) != 0 { return ThreadError.JoinFailed; }
         state = null;
         // Native join succeeded, so this handle is the sole remaining result reader.
         var result = unsafe { opt.takeRaw<!T>(raw (*current).result) };
         release<T>(current);
-        move(result) ?? ThreadError.MissingResult
+        (move result)? orelse ThreadError.MissingResult
     }
 
     pub method# detach() void {

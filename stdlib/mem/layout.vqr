@@ -34,7 +34,7 @@ pub class Layout {
 }
 
 pub func layout<T>() Layout {
-    Layout.fromSizeAlign(meta.sizeOf<T>(), meta.alignOf<T>()) catch { panic("invalid target layout") }
+    Layout.fromSizeAlign(meta.sizeOf<T>(), meta.alignOf<T>())! catch { panic("invalid target layout") }
 }
 
 pub func alignUp(value: usize, alignment: usize) !usize {

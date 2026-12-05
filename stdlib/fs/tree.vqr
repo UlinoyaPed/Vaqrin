@@ -2,7 +2,7 @@ package fs
 import (io, path)
 
 func parentOf(name: *const path.Path) !path.Path {
-    name.parent()! ?? { return path.fromString("."); }
+    name.parent()!? orelse { return path.fromString("."); }
 }
 
 func makeParents(name: path.Path, remaining: usize) !void {
@@ -16,7 +16,7 @@ func makeParents(name: path.Path, remaining: usize) !void {
         some(value) => { makeParents(move(value), remaining - 1)!; },
         null => {},
     };
-    mkdir(name) catch (reason) {
+    mkdir(name)! catch (reason) {
         if reason != io.systemError(17) { return reason; }
         if !stat(name)!.isDir() { return FsError.NotDirectory; }
     };
@@ -26,10 +26,10 @@ pub func mkdirAll(name: path.Path) !void { makeParents(name, 128) }
 pub func mkdirAll(name: str) !void { mkdirAll(path.fromString(name)!) }
 
 pub func removeAll(name: path.Path, maxDepth: u32) !void {
-    var leaf = name.filename() ?? { return FsError.InvalidPath; };
+    var leaf = name.filename()? orelse { return FsError.InvalidPath; };
     if leaf == "." || leaf == ".." { return FsError.InvalidPath; }
     var dir = parentOf(raw name)!;
-    var parent = io.HostDirectory.open(dir.asString().asBytes()) catch (reason) {
+    var parent = (io.HostDirectory.open(dir.asString().asBytes()))! catch (reason) {
         if reason == io.systemError(2) { return; }
         return reason;
     };
@@ -61,7 +61,7 @@ pub interface WalkVisitor { method# visit(entry: DirectoryEntry, depth: usize) !
 func walkChildren(directory: *io.HostDirectory, root: path.Path, visitor: *WalkVisitor,
                   maxDepth: usize, depth: usize, remaining: *usize) !void {
     for {
-        var entry = directory.next#()! ?? { return; };
+        var entry = directory.next#()!? orelse { return; };
         if depth > maxDepth || *remaining == 0 { return FsError.WalkLimit; };
         *remaining -= 1;
         var label = entry.name();

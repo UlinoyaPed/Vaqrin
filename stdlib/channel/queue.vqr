@@ -7,14 +7,14 @@ class Queue<T: Movable> {
     var used: usize;
     var limit: ?usize;
     pub init(capacity: ?usize) !void : slots(coll.Vec<?T>()), head(0), used(0), limit(capacity) {
-        var size = capacity ?? 0;
+        var size = capacity? orelse 0;
         slots.reserve#(size)!;
         for index in usize(0)..size { slots.push#(null)!; }
     }
 
     pub method len() usize { used }
     pub method capacity() ?usize { limit }
-    pub method isRendezvous() bool { (limit ?? 1) == 0 }
+    pub method isRendezvous() bool { (limit? orelse 1) == 0 }
     pub method isFull() bool {
         switch limit {
             some(maximum) => used == maximum,
@@ -29,10 +29,10 @@ class Queue<T: Movable> {
         for position in usize(0)..used {
             var offset = index(position);
             var item = opt.take<T>(mut slots.getMut#(offset).unwrap());
-            expanded.push#(move(item)) catch { panic("reserved channel buffer could not accept an item"); };
+            expanded.push#(move(item))! catch { panic("reserved channel buffer could not accept an item"); };
         }
         for position in used..size {
-            expanded.push#(null) catch { panic("reserved channel buffer could not accept an empty slot"); };
+            expanded.push#(null)! catch { panic("reserved channel buffer could not accept an empty slot"); };
         }
         slots = move(expanded);
         head = 0;

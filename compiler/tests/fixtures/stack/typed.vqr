@@ -41,30 +41,30 @@ class Handler {
     #implements: types.EchoService
     pub method# rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest) !grpc.TypedResponse<interop.Msg_Child> {
         var result = interop.Msg_Child();
-        result.f_left = (request.f_count ?? 0) * 2;
+        result.f_left = (request.f_count? orelse 0) * 2;
         grpc.typedResponseOwned<interop.Msg_Child>(move(result))
     }
     pub method# rpc_Broadcast(stream: *types.Stream_Echo_Broadcast) !grpc.Status {
-        var request = stream.recv#()! ?? { return TestError.Unexpected; };
+        var request = stream.recv#()!? orelse { return TestError.Unexpected; };
         var value = interop.Msg_Child();
-        value.f_left = request.f_count ?? 0;
+        value.f_left = request.f_count? orelse 0;
         stream.send#(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
     pub method# rpc_Sum(stream: *types.Stream_Echo_Sum) !grpc.Status {
         var value = interop.Msg_Child();
         for {
-            var request = stream.recv#()! ?? { break; };
-            value.f_left += request.f_count ?? 0;
+            var request = stream.recv#()!? orelse { break; };
+            value.f_left += request.f_count? orelse 0;
         }
         stream.send#(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
     pub method# rpc_Mirror(stream: *types.Stream_Echo_Mirror) !grpc.Status {
         for {
-            var request = stream.recv#()! ?? { break; };
+            var request = stream.recv#()!? orelse { break; };
             var value = interop.Msg_Child();
-            value.f_left = request.f_count ?? 0;
+            value.f_left = request.f_count? orelse 0;
             stream.send#(raw value)!;
         }
         grpc.status(grpc.StatusCode.Ok, "")
@@ -111,7 +111,7 @@ func client() !void {
     };
 
     var broadcast = stub.rpc_Broadcast#(raw message, raw options)!;
-    var part = broadcast.recv#()! ?? { return TestError.Unexpected; };
+    var part = broadcast.recv#()!? orelse { return TestError.Unexpected; };
     require(part.f_left == 16 && broadcast.recv#()! == null)!;
     var broadcastStatus = broadcast.complete#()!;
     require(broadcastStatus.status.isOk#())!;
@@ -120,18 +120,18 @@ func client() !void {
     sum.send#(raw message)!;
     sum.send#(raw message)!;
     sum.finishSend#()!;
-    var total = sum.recv#()! ?? { return TestError.Unexpected; };
+    var total = sum.recv#()!? orelse { return TestError.Unexpected; };
     require(total.f_left == 32 && sum.recv#()! == null)!;
     var sumStatus = sum.complete#()!;
     require(sumStatus.status.isOk#())!;
 
     var mirror = stub.rpc_Mirror#(raw options)!;
     mirror.send#(raw message)!;
-    var first = mirror.recv#()! ?? { return TestError.Unexpected; };
+    var first = mirror.recv#()!? orelse { return TestError.Unexpected; };
     require(first.f_left == 16)!;
     message.f_count = some(19);
     mirror.send#(raw message)!;
-    var second = mirror.recv#()! ?? { return TestError.Unexpected; };
+    var second = mirror.recv#()!? orelse { return TestError.Unexpected; };
     require(second.f_left == 19)!;
     mirror.finishSend#()!;
     require(mirror.recv#()! == null)!;

@@ -125,7 +125,7 @@ pub class Field {
     }
     pub method asString() !string {
         var data = asBytes()!;
-        text.validateUtf8(data) catch { return DecodeError.InvalidUtf8; };
+        text.validateUtf8(data)! catch { return DecodeError.InvalidUtf8; };
         text.fromBytes(data)
     }
     pub method asMessage() !Reader {

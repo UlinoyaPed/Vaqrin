@@ -16,12 +16,12 @@ pub func isErr<T>(value: in !T) bool { !isOk(value) }
 
 // Copy the optional payload when present; invoke fallback only on absence.
 pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: func() T) T {
-    move(value) ?? fallback()
+    (move value)? orelse fallback()
 }
 
 // Transfer the non-Copyable optional payload without evaluating fallback when present.
 pub func unwrapOrOwned<T: Movable>(value: move ?T, fallback: func() T) T {
-    move(value) ?? fallback()
+    (move value)? orelse fallback()
 }
 
 pub func swap<T: Movable>(a: *T, b: *T) void {

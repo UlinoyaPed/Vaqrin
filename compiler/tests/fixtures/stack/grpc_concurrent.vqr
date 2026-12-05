@@ -6,7 +6,7 @@ class Handler {
     pub method call(request: move grpc.UnaryRequest) !grpc.UnaryResponse {
         if request.path == "/interop.Concurrent/Wait" {
             io.println("waiting")!;
-            task.sleep(time.Duration.fromSeconds(2)) catch (reason) {
+            task.sleep(time.Duration.fromSeconds(2))! catch (reason) {
                 if task.isCancelled() { io.println("cancelled")!; }
                 return reason;
             };
@@ -22,11 +22,11 @@ class Echo {
     pub method handle(stream: *grpc.ConcurrentServerStream) !grpc.Status {
         stream.initial.addText#("x-stream", "ready")!;
         for {
-            var input = stream.recvMessage#() catch (reason) {
+            var input = stream.recvMessage#()! catch (reason) {
                 if task.isCancelled() { io.println("stream cancelled")!; }
                 return reason;
             };
-            var message = move(input) ?? { break; };
+            var message = (move input)? orelse { break; };
             if bytes.equal(message.asConstSlice(), "pressure".asBytes()) {
                 var pressure = coll.Vec<u8>.withCapacity(131072)!;
                 for index in usize(0)..131072 { pressure.push#(0)!; }

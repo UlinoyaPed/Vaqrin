@@ -165,7 +165,7 @@ pub class TlsStream {
     var suspendable: bool;
     var readDeadline: ?time.Deadline;
     var writeDeadline: ?time.Deadline;
-    deinit() { close#() catch {}; }
+    deinit() { close#()! catch {}; }
     pub init(socket: move net.TcpStream, native: move NativeSession)
         : stream(move(socket)), session(native.value), suspendable(false), readDeadline(null), writeDeadline(null) {}
     pub method# startAsync(deadline: ?time.Deadline) !void {
@@ -213,8 +213,8 @@ pub class TlsStream {
         if dst.len() == 0 { return 0; }
         for {
             if suspendable {
-                TlsReadiness.check(readDeadline) catch (reason) {
-                    close#() catch {};
+                TlsReadiness.check(readDeadline)! catch (reason) {
+                    close#()! catch {};
                     return reason;
                 };
             }
@@ -224,8 +224,8 @@ pub class TlsStream {
                 checkStatus(status)!;
                 return count;
             }
-            TlsReadiness.wait(stream.systemDescriptor()!, status, readDeadline) catch (reason) {
-                close#() catch {};
+            TlsReadiness.wait(stream.systemDescriptor()!, status, readDeadline)! catch (reason) {
+                close#()! catch {};
                 return reason;
             };
         }
@@ -235,8 +235,8 @@ pub class TlsStream {
         if src.len() == 0 { return 0; }
         for {
             if suspendable {
-                TlsReadiness.check(writeDeadline) catch (reason) {
-                    close#() catch {};
+                TlsReadiness.check(writeDeadline)! catch (reason) {
+                    close#()! catch {};
                     return reason;
                 };
             }
@@ -246,8 +246,8 @@ pub class TlsStream {
                 checkStatus(status)!;
                 return count;
             }
-            TlsReadiness.wait(stream.systemDescriptor()!, status, writeDeadline) catch (reason) {
-                close#() catch {};
+            TlsReadiness.wait(stream.systemDescriptor()!, status, writeDeadline)! catch (reason) {
+                close#()! catch {};
                 return reason;
             };
         }

@@ -42,7 +42,7 @@ pub class Call {
     pub method sendCompression() Compression { compression }
     pub method# complete() !UnaryResponse {
         if !remoteEnd { return RpcError.CallInProgress; }
-        var current = core.Exchange<?Status>.replace(mut status, null) ?? { return RpcError.CallClosed; };
+        var current = (core.Exchange<?Status>.replace(mut status, null))? orelse { return RpcError.CallClosed; };
         var headers = core.Exchange<Metadata>.replace(mut initial, Metadata());
         var trailers = core.Exchange<Metadata>.replace(mut trailing, Metadata());
         UnaryResponse(move(headers), move(trailers), move(current), null)
@@ -78,8 +78,8 @@ pub class ClientConn {
     pub method# close() !void {
         terminated = true;
         active.clear#();
-        connection.goAway#(0) catch {};
-        connection.flush#(raw wire) catch {};
+        connection.goAway#(0)! catch {};
+        connection.flush#(raw wire)! catch {};
         connection.close#();
         wire.close#()
     }
@@ -138,13 +138,13 @@ pub class ClientConn {
         if call.cancelled { return RpcError.Cancelled; }
         if call.remoteEnd { return null; }
         requireActive(call)!;
-        readMessage#(call) catch (reason) {
-            var expired = call.deadline != null && (call.deadline.unwrap().expired() catch { false });
+        readMessage#(call)! catch (reason) {
+            var expired = call.deadline != null && ((call.deadline.unwrap().expired())! catch { false });
             if reason == RpcError.ConnectionClosed || terminated {
                 removeCall#(call.stream);
                 drainCallEvents#(call.stream);
             } else {
-                cancel#(call) catch (problem) {
+                cancel#(call)! catch (problem) {
                     if problem != http2.Http2Error.StreamClosed { terminated = true; }
                 };
             }
@@ -154,11 +154,11 @@ pub class ClientConn {
     }
     pub method# unary(path: str, message: []const u8, options: *const CallOptions) !UnaryResponse {
         var call = start#(path, options)!;
-        sendMessage#(raw call, message) catch (reason) { cancel#(raw call) catch {}; return reason; };
-        finishSend#(raw call) catch (reason) { cancel#(raw call) catch {}; return reason; };
+        sendMessage#(raw call, message)! catch (reason) { cancel#(raw call)! catch {}; return reason; };
+        finishSend#(raw call)! catch (reason) { cancel#(raw call)! catch {}; return reason; };
         var body = recvMessage#(raw call)!;
         var extra = recvMessage#(raw call)!;
-        if extra != null { cancel#(raw call) catch {}; return RpcError.Protocol; }
+        if extra != null { cancel#(raw call)! catch {}; return RpcError.Protocol; }
         var response = call.complete#()!;
         if response.status.isOk#() && body == null { return RpcError.Protocol; }
         response.body = move(body);
@@ -167,7 +167,7 @@ pub class ClientConn {
     method requireActive(call: *const Call) !void {
         if call.cancelled { return RpcError.Cancelled; }
         if terminated { return RpcError.ConnectionClosed; }
-        var index = findCall(call.stream) ?? { return RpcError.CallClosed; };
+        var index = findCall(call.stream)? orelse { return RpcError.CallClosed; };
         if active.at(index).serial != call.id { return RpcError.CallClosed; }
     }
     method findCall(stream: i32) ?usize {
@@ -177,12 +177,12 @@ pub class ClientConn {
         null
     }
     method# removeCall(stream: i32) void {
-        var index = findCall(stream) ?? { return; };
+        var index = findCall(stream)? orelse { return; };
         active.swapRemove#(index);
     }
     method# drainCallEvents(stream: i32) void {
         for {
-            var discarded = deferred.forStream#(stream) ?? { return; };
+            var discarded = deferred.forStream#(stream)? orelse { return; };
         }
     }
     method# nextEvent(call: *const Call) !http2.Event {
@@ -196,7 +196,7 @@ pub class ClientConn {
             if terminated || (lastAccepted != null && call.stream > lastAccepted.unwrap()) {
                 return RpcError.ConnectionClosed;
             }
-            var event = connection.next#()! ?? {
+            var event = connection.next#()!? orelse {
                 connection.flush#(raw wire)!;
                 if !connection.receive#(raw wire)! {
                     terminated = true;
@@ -214,7 +214,7 @@ pub class ClientConn {
             if event.kind == http2.EventKind.Data { connection.consumeConnection#(event.payload().len())!; }
             if event.stream == call.stream { return move(event); }
             if findCall(event.stream) != null {
-                deferred.queueEvent#(move(event)) catch (reason) {
+                deferred.queueEvent#(move(event))! catch (reason) {
                     terminated = true;
                     return reason;
                 };
@@ -236,7 +236,7 @@ pub class ClientConn {
             call.status = some(status(httpStatus(call.http), ""));
         }
         // An early final response can arrive before the application half-closes.
-        if !call.sentEnd { connection.reset#(call.stream, 0) catch {}; }
+        if !call.sentEnd { connection.reset#(call.stream, 0)! catch {}; }
         call.remoteEnd = true;
         removeCall#(call.stream);
         drainCallEvents#(call.stream);
@@ -255,7 +255,7 @@ pub class ClientConn {
                         call.http = info.http;
                         call.grpc = info.http == 200 && info.grpc;
                         call.gotHeaders = true;
-                        var encoding = info.encoding ?? MessageEncoding.Identity;
+                        var encoding = info.encoding? orelse MessageEncoding.Identity;
                         if call.grpc && encoding == MessageEncoding.Unsupported { return RpcError.UnsupportedEncoding; }
                         if encoding == MessageEncoding.Gzip { call.decoder.useCompression#(Compression.Gzip); }
                     }

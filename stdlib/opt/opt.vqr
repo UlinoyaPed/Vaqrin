@@ -179,19 +179,19 @@ pub func xor<T: Copyable + Movable>(a: ?T, b: ?T) ?T {
     if isSome(a) { move(a) } else { move(b) }
 }
 
-pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: T) T { move(value) ?? move(fallback) }
+pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: T) T { (move value)? orelse move(fallback) }
 pub func unwrapOrElse<T: Copyable + Movable, F: func#() T + Copyable + Movable>(
         value: ?T, fallback: F) T {
-    move(value) ?? fallback#()
+    (move value)? orelse fallback#()
 }
-pub func expect<T: Copyable + Movable>(value: ?T, message: str) T { move(value) ?? panic(message) }
+pub func expect<T: Copyable + Movable>(value: ?T, message: str) T { (move value)? orelse panic(message) }
 
 pub func okOr<T: Copyable + Movable>(value: ?T, reason: ErrorId) !T {
-    ok(move(value) ?? { return reason; })
+    ok((move value)? orelse { return reason; })
 }
 
 pub func okOrElse<T: Copyable + Movable, F: func#() ErrorId + Copyable + Movable>(value: ?T, reason: F) !T {
-    ok(move(value) ?? {
+    ok((move value)? orelse {
         var failure: ErrorId = reason#();
         return failure;
     })
@@ -199,7 +199,7 @@ pub func okOrElse<T: Copyable + Movable, F: func#() ErrorId + Copyable + Movable
 
 // Borrow a scoped callback only for this conversion. Some does not call it.
 pub func okOrElseMut<T: Copyable + Movable, F: func#() ErrorId>(value: ?T, reason: mut F) !T {
-    ok(move(value) ?? {
+    ok((move value)? orelse {
         var failure: ErrorId = reason#();
         return failure;
     })

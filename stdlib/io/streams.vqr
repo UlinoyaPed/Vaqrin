@@ -63,7 +63,7 @@ func complete(processed: usize) IoProgress {
 pub func readExactProgress(reader: *Reader, dst: []u8) !IoProgress {
     var offset: usize = 0;
     while offset < dst.len() {
-        var count = read(reader, dst[offset..dst.len()]) catch (reason) { return stopped(offset, reason); };
+        var count = (read(reader, dst[offset..dst.len()]))! catch (reason) { return stopped(offset, reason); };
         if count == 0 { return IoProgress(offset, ReadStatus.Eof, null); }
         offset += count;
     }
@@ -95,7 +95,7 @@ pub func readAtLeast(reader: *Reader, dst: []u8, min: usize) !usize {
 pub func writeAllProgress(writer: *Writer, src: []const u8) !IoProgress {
     var offset: usize = 0;
     while offset < src.len() {
-        var count = write(writer, src[offset..src.len()]) catch (reason) { return stopped(offset, reason); };
+        var count = (write(writer, src[offset..src.len()]))! catch (reason) { return stopped(offset, reason); };
         offset += count;
     }
     complete(offset)
@@ -132,7 +132,7 @@ pub func readToString(reader: *Reader, limit: usize) !string {
 func usableBytes(left: u64, capacity: usize) usize {
     if left >= u64(capacity) { return capacity; }
     var count: !usize = usize(left);
-    count catch { panic("byte count cannot exceed buffer capacity") }
+    count! catch { panic("byte count cannot exceed buffer capacity") }
 }
 pub func copy(reader: *Reader, writer: *Writer, scratch: []u8) !u64 {
     copyN(reader, writer, ~u64(0), scratch)
@@ -188,7 +188,7 @@ pub func discard(reader: *Reader, n: u64, scratch: []u8) !u64 {
 
 pub func readAt(reader: *ReaderAt, offset: u64, dst: []u8) !usize {
     for {
-        var count = reader.readAt#(offset, dst) catch (reason) {
+        var count = reader.readAt#(offset, dst)! catch (reason) {
             if isInterrupted(reason) { continue; }
             return reason;
         };
@@ -200,7 +200,7 @@ pub func readAt(reader: *ReaderAt, offset: u64, dst: []u8) !usize {
 pub func writeAt(writer: *WriterAt, offset: u64, src: []const u8) !usize {
     if src.len() == 0 { return 0; }
     for {
-        var count = writer.writeAt#(offset, src) catch (reason) {
+        var count = writer.writeAt#(offset, src)! catch (reason) {
             if isInterrupted(reason) { continue; }
             return reason;
         };

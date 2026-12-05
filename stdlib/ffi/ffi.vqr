@@ -150,7 +150,7 @@ pub class DynamicLibrary {
         Loader.close(handle)!;
         handle = 0;
     }
-    deinit() { close() catch {}; }
+    deinit() { close()! catch {}; }
 }
 
 extern "C" func __errno_location() *c_int;

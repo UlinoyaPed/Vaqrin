@@ -10,7 +10,7 @@ func dialAsync(host: str, port: u16, deadline: ?time.Deadline) !net.AsyncTcpStre
     var endpoints = net.resolveAddrAsync(host, port, deadline)!;
     var last: ErrorId = net.NetError.NameResolution;
     for endpoint in endpoints.asConstSlice() {
-        var stream = net.AsyncTcpStream.connect(endpoint, deadline) catch (reason) {
+        var stream = net.AsyncTcpStream.connect(endpoint, deadline)! catch (reason) {
             if reason == io.IoError.Cancelled || reason == io.IoError.DeadlineExceeded { return reason; }
             last = reason;
             continue;
@@ -56,11 +56,11 @@ pub class AsyncConnection {
         if !usable { return io.IoError.Closed; }
         request.headers#().set#("Host", authority)!;
         var requestClose = connectionClose(request.headers#());
-        var response = exchangeOnStream#(request, deadline) catch (reason) {
-            close#() catch {};
+        var response = exchangeOnStream#(request, deadline)! catch (reason) {
+            close#()! catch {};
             return reason;
         };
-        if requestClose || !response.1 { close#() catch {}; }
+        if requestClose || !response.1 { close#()! catch {}; }
         reply, more := move(response);
         move(reply)
     }
@@ -78,11 +78,11 @@ pub class AsyncConnection {
         if !usable { return io.IoError.Closed; }
         request.headers#().set#("Host", authority)!;
         var requestClose = connectionClose(request.headers#());
-        var persisted = streamResponse#(request, source, consumer, deadline) catch (reason) {
-            close#() catch {};
+        var persisted = streamResponse#(request, source, consumer, deadline)! catch (reason) {
+            close#()! catch {};
             return reason;
         };
-        if requestClose || !persisted { close#() catch {}; }
+        if requestClose || !persisted { close#()! catch {}; }
     }
 
     method# streamResponse(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
@@ -98,7 +98,7 @@ pub class AsyncConnection {
         var secure = opt.asMutPtr<tls.TlsStream>(raw encrypted).unwrap();
         secure.setReadDeadline#(deadline);
         secure.setWriteDeadline#(deadline);
-        exchangeStreamed(secure, secure, request, source, limits, consumer) catch (reason) { return httpTlsError(reason); }
+        exchangeStreamed(secure, secure, request, source, limits, consumer)! catch (reason) { return httpTlsError(reason); }
     }
 
     method# exchangeOnStream(request: *Request, deadline: ?time.Deadline) !(Response, bool) {
@@ -113,7 +113,7 @@ pub class AsyncConnection {
         var secure = opt.asMutPtr<tls.TlsStream>(raw encrypted).unwrap();
         secure.setReadDeadline#(deadline);
         secure.setWriteDeadline#(deadline);
-        exchangePersistent(secure, secure, request, limits) catch (reason) { return httpTlsError(reason); }
+        exchangePersistent(secure, secure, request, limits)! catch (reason) { return httpTlsError(reason); }
     }
 }
 
@@ -162,9 +162,9 @@ pub class AsyncClient {
         var host = httpHost(raw target)!;
         var authority = hostHeader(raw target, host)!;
         var defaultPort: u16 = if secure { 443 } else { 80 };
-        var socket = dialAsync(host, target.port() ?? defaultPort, deadline)!;
+        var socket = dialAsync(host, target.port()? orelse defaultPort, deadline)!;
         if secure {
-            var encrypted = tlsOptions.connectAsync(move(socket), host, deadline) catch (reason) {
+            var encrypted = (tlsOptions.connectAsync(move(socket), host, deadline))! catch (reason) {
                 return httpTlsError(reason);
             };
             return AsyncConnection(null, some(move(encrypted)), move(authority), limits);
@@ -195,14 +195,14 @@ pub class AsyncClient {
         request.headers#().set#("Host", authority)!;
         request.headers#().set#("Connection", "close")!;
         var defaultPort: u16 = if secure { 443 } else { 80 };
-        var stream = dialAsync(host, target.port() ?? defaultPort, deadline)!;
+        var stream = dialAsync(host, target.port()? orelse defaultPort, deadline)!;
         stream.setReadDeadline#(deadline);
         stream.setWriteDeadline#(deadline);
         if secure {
-            var encrypted = tlsOptions.connectAsync(move(stream), host, deadline) catch (reason) {
+            var encrypted = (tlsOptions.connectAsync(move(stream), host, deadline))! catch (reason) {
                 return httpTlsError(reason);
             };
-            return exchange(raw encrypted, raw encrypted, request, limits) catch (reason) {
+            return exchange(raw encrypted, raw encrypted, request, limits)! catch (reason) {
                 return httpTlsError(reason);
             };
         }

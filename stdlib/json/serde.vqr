@@ -65,7 +65,7 @@ pub class JsonDomSerializer {
     }
     pub method# takeValue() !Value {
         if !frames.isEmpty() { return JsonSerdeError.InvalidState; }
-        core.Exchange<?Value>.replace(mut root, null) ?? { return JsonSerdeError.MissingRoot; }
+        (core.Exchange<?Value>.replace(mut root, null))? orelse { return JsonSerdeError.MissingRoot; }
     }
     method# appendValue(value: move Value) !void {
         if frames.isEmpty() {
@@ -75,7 +75,7 @@ pub class JsonDomSerializer {
         }
         var frame = frames.getMut#(frames.len() - 1).unwrap();
         if frame.objectMode {
-            var key = opt.take<string>(mut frame.pendingKey) ?? { return JsonSerdeError.InvalidState; };
+            var key = opt.take<string>(mut frame.pendingKey)? orelse { return JsonSerdeError.InvalidState; };
             if frame.object.containsKey(key) { return serde.SerdeError.DuplicateKey; }
             frame.object.insert#(move(key), move(value))!;
         } else {
@@ -102,7 +102,7 @@ pub class JsonDomDeserializer {
         current = some(raw root);
     }
     pub method# kind() !serde.DataKind {
-        var value = current ?? { return serde.SerdeError.InvalidState; };
+        var value = current? orelse { return serde.SerdeError.InvalidState; };
         switch *value {
             Value.Null => serde.DataKind.Null,
             Value.Bool(_) => serde.DataKind.Bool,
@@ -155,7 +155,7 @@ pub class JsonDomDeserializer {
         }
     }
     pub method# beginSeq() core.ResultOptional<usize> {
-        var parent = current ?? { return serde.SerdeError.InvalidState; };
+        var parent = current? orelse { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Array(ref array) => {
                 frames.push#(JsonReadFrame(false, parent))!;
@@ -183,7 +183,7 @@ pub class JsonDomDeserializer {
         current = some(frame.parent);
     }
     pub method# beginMap() core.ResultOptional<usize> {
-        var parent = current ?? { return serde.SerdeError.InvalidState; };
+        var parent = current? orelse { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Object(ref object) => {
                 frames.push#(JsonReadFrame(true, parent))!;

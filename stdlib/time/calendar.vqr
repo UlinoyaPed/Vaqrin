@@ -48,7 +48,7 @@ pub class Date {
     pub method dayOfYear() u16 {
         var total = u16(d);
         for month in u8(1)..m {
-            total += u16(daysInMonth(y, month) catch { panic("invalid date month"); });
+            total += u16(daysInMonth(y, month)! catch { panic("invalid date month"); });
         }
         total
     }
@@ -71,12 +71,12 @@ pub class Date {
             var middle = low + (high - low) / 2;
             if beforeYear(middle) <= day { low = middle; } else { high = middle; }
         }
-        var year = i32(low) catch { return TimeError.Overflow; };
+        var year = i32(low)! catch { return TimeError.Overflow; };
         day -= beforeYear(low);
         for month in u8(1)..=u8(12) {
             var count = i64(daysInMonth(year, month)!);
             if day < count {
-                return Date(year, month, u8(day + 1) catch { return TimeError.InvalidDate; });
+                return Date(year, month, u8(day + 1)! catch { return TimeError.InvalidDate; });
             }
             day -= count;
         }
@@ -93,8 +93,8 @@ pub class Date {
     pub method addMonths(amount: i32, policy: MonthPolicy) !Self {
         var index = 12i64 * i64(y) + i64(m) - 1 + i64(amount);
         var quotient = floorDiv(index, 12);
-        var year = i32(quotient) catch { return TimeError.Overflow; };
-        var month = u8(index - quotient * 12 + 1) catch { return TimeError.InvalidDate; };
+        var year = i32(quotient)! catch { return TimeError.Overflow; };
+        var month = u8(index - quotient * 12 + 1)! catch { return TimeError.InvalidDate; };
         var lastDay = daysInMonth(year, month)!;
         if d <= lastDay { return Date(year, month, d); }
         switch policy {
@@ -139,18 +139,18 @@ pub class UtcDateTime {
     pub method unixSeconds() i64 { timestamp }
     pub method nanosecond() u32 { fraction }
     pub method date() Date {
-        Date.fromOrdinal(floorDiv(timestamp, secondsPerDay)) catch { panic("invalid UTC date"); }
+        Date.fromOrdinal(floorDiv(timestamp, secondsPerDay))! catch { panic("invalid UTC date"); }
     }
     pub method time() TimeOfDay {
         var seconds = timestamp - floorDiv(timestamp, secondsPerDay) * secondsPerDay;
-        var hour = u8(seconds / 3600) catch { panic("invalid UTC hour"); };
-        var minute = u8((seconds / 60) % 60) catch { panic("invalid UTC minute"); };
-        var second = u8(seconds % 60) catch { panic("invalid UTC second"); };
-        TimeOfDay.new(hour, minute, second, fraction) catch { panic("invalid UTC time"); }
+        var hour = u8(seconds / 3600)! catch { panic("invalid UTC hour"); };
+        var minute = (u8((seconds / 60) % 60))! catch { panic("invalid UTC minute"); };
+        var second = u8(seconds % 60)! catch { panic("invalid UTC second"); };
+        TimeOfDay.new(hour, minute, second, fraction)! catch { panic("invalid UTC time"); }
     }
 
     pub method add(amount: Duration) !Self {
-        var nanos = i32(fraction) catch { return TimeError.InvalidTime; };
+        var nanos = i32(fraction)! catch { return TimeError.InvalidTime; };
         var value = Duration.fromParts(timestamp, nanos)!.add(amount)!;
         var whole = value.seconds();
         nanos = value.nanosPart();
@@ -179,6 +179,6 @@ pub class LocalDateTime {
 
 pub func now() !UtcDateTime {
     var raw = readClock(realtimeClock)!;
-    var nanos = u32(raw.nanoseconds) catch { return TimeError.ClockUnavailable; };
+    var nanos = u32(raw.nanoseconds)! catch { return TimeError.ClockUnavailable; };
     UtcDateTime.fromUnixSeconds(raw.seconds, nanos)
 }

@@ -11,7 +11,7 @@ pub class TempFile {
     var keep: bool;
     init(parent: move io.HostDirectory, base: path.Path, leaf: string, file: move File)
         : parent(move(parent)), base(move(base)), leaf(move(leaf)), file(move(file)), keep(false) {}
-    deinit() { close#() catch {}; }
+    deinit() { close#()! catch {}; }
     pub static func inDir(directory: path.Path) !Self {
         var parent = io.HostDirectory.open(directory.asString().asBytes())!;
         handle, leaf := io.HostFile.tempIn(raw parent)!;
@@ -35,7 +35,7 @@ pub class TempFile {
     pub method# close() !void {
         var outcome = file.close#();
         if !keep {
-            parent.removeChild(leaf, false) catch (reason) {
+            parent.removeChild(leaf, false)! catch (reason) {
                 if reason != io.systemError(2) { return reason; }
             };
             keep = true;
@@ -54,7 +54,7 @@ pub class TempDir {
     var cleaned: bool;
     init(parent: move io.HostDirectory, base: path.Path, leaf: string)
         : parent(move(parent)), base(move(base)), leaf(move(leaf)), cleaned(false) {}
-    deinit() { close#() catch {}; }
+    deinit() { close#()! catch {}; }
     pub static func inDir(directory: path.Path) !Self {
         var parent = io.HostDirectory.open(directory.asString().asBytes())!;
         var leaf = parent.makeTempDir()!;
@@ -73,7 +73,7 @@ pub class TempDir {
 pub func atomicWrite(target: path.Path, data: []const u8) !void {
     var wire = target.asString().asBytes();
     if wire.len() == 0 || wire[wire.len() - 1] == 47 { return FsError.InvalidPath; }
-    var name = target.filename() ?? { return FsError.InvalidPath; };
+    var name = target.filename()? orelse { return FsError.InvalidPath; };
     if name == "." || name == ".." || name.byteLen() > 255 { return FsError.InvalidPath; }
     var directory = parentOf(raw target)!;
     var file = TempFile.inDir(move(directory))!;

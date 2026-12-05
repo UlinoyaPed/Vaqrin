@@ -19,12 +19,12 @@ pub func pointerGet(value: *const Value, pointer: str) ?*const Value {
     var start: usize = 1;
     for index := usize(1); index <= bytes.len(); index++ {
         if index != bytes.len() && bytes[index] != 47 { continue; }
-        var token = decodePointerToken(bytes[start..index]) catch { return null; };
+        var token = decodePointerToken(bytes[start..index])! catch { return null; };
         switch *current {
-            Value.Object(ref object) => { current = object.get(token) ?? { return null; }; },
+            Value.Object(ref object) => { current = object.get(token)? orelse { return null; }; },
             Value.Array(ref array) => {
-                var item = parsePointerIndex(token) catch { return null; };
-                current = array.get(item) ?? { return null; };
+                var item = parsePointerIndex(token)! catch { return null; };
+                current = array.get(item)? orelse { return null; };
             },
             _ => return null,
         }
@@ -65,17 +65,17 @@ pub func pointerSet(value: *Value, pointer: str, newValue: move Value) !void {
                 Value.Array(ref# array) => {
                     var item = parsePointerIndex(token)!;
                     if item >= array.len() { return JsonError.IndexOutOfRange; }
-                    array.replace#(item, move(newValue)) ?? { return JsonError.IndexOutOfRange; };
+                    array.replace#(item, move(newValue))? orelse { return JsonError.IndexOutOfRange; };
                     return;
                 },
                 _ => return JsonError.TypeMismatch,
             }
         }
         current = switch *current {
-            Value.Object(ref# object) => object.getMut#(token) ?? { return JsonError.InvalidPointer; },
+            Value.Object(ref# object) => object.getMut#(token)? orelse { return JsonError.InvalidPointer; },
             Value.Array(ref# array) => {
                 var item = parsePointerIndex(token)!;
-                array.getMut#(item) ?? { return JsonError.IndexOutOfRange; }
+                array.getMut#(item)? orelse { return JsonError.IndexOutOfRange; }
             },
             _ => return JsonError.TypeMismatch,
         };

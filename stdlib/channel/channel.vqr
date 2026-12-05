@@ -10,7 +10,7 @@ enum Offer { Empty, Pending, Claimed, Committed }
 
 func hasExpired(deadline: ?time.Deadline) bool {
     switch deadline {
-        some(alarm) => alarm.expired() catch true,
+        some(alarm) => alarm.expired()! catch true,
         null => false,
     }
 }
@@ -64,7 +64,7 @@ class Mailbox<T: Movable + Sendable> {
             TryRecv.Closed => TryRecv<T>.Closed,
             TryRecv.Empty => {
                 var guard = ChoiceLock();
-                var sender = findChoice#(true, null) ?? { return TryRecv<T>.Empty; };
+                var sender = findChoice#(true, null)? orelse { return TryRecv<T>.Empty; };
                 var item = takeOffered<T>(sender);
                 sender.choice.index = sender.index;
                 TryRecv<T>.Value(move(item))
@@ -75,7 +75,7 @@ class Mailbox<T: Movable + Sendable> {
     pub method# deliverToChoice(value: mut ?T) bool {
         if choices == null { return false; }
         var guard = ChoiceLock();
-        var receiver = findChoice#(false, null) ?? { return false; };
+        var receiver = findChoice#(false, null)? orelse { return false; };
         receiver.value = opt.take<T>(mut value);
         receiver.choice.index = receiver.index;
         true
@@ -98,7 +98,7 @@ class State<T: Movable + Sendable> {
                                 sequence(0) {}
 
     pub method lock() sync.MutexGuard<Mailbox<T>> {
-        data.lock() catch { panic("failed to acquire a channel lock"); }
+        data.lock()! catch { panic("failed to acquire a channel lock"); }
     }
 
     pub method wait(guard: move sync.MutexGuard<Mailbox<T>>, deadline: ?time.Deadline) sync.MutexGuard<Mailbox<T>> {
@@ -233,7 +233,7 @@ pub class Sender<T: Movable + Sendable> {
             }
         } else {
             if data.queue.isFull() { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
-            data.queue.prepare#() catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+            data.queue.prepare#()! catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
             data.queue.push#(mut pending);
         }
         state.notifyAll();
@@ -241,7 +241,7 @@ pub class Sender<T: Movable + Sendable> {
     }
 
     method sendWithTimeout(pending: mut ?T, timeout: time.Duration) SendResult<T> {
-        var alarm = time.Deadline.after(timeout) catch { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); };
+        var alarm = time.Deadline.after(timeout)! catch { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); };
         sendBefore(mut pending, some(alarm))
     }
 
@@ -257,7 +257,7 @@ pub class Sender<T: Movable + Sendable> {
             if data.closed { return SendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
             if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             if !data.queue.isFull() {
-                data.queue.prepare#() catch { return SendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+                data.queue.prepare#()! catch { return SendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
                 data.queue.push#(mut pending);
                 state.notifyAll();
                 return SendResult<T>.Sent;

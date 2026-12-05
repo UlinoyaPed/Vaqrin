@@ -169,8 +169,8 @@ pub class BTreeIterRef<K: Movable, V: Movable> {
     method# take(reverse: bool) ?(*const K, *const V) {
         var entry: *const (K, V);
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => { entry = saved.take#(reverse) ?? { return null; }; },
-            null => { entry = cursors.next#(reverse) ?? { return null; }; },
+            some(saved) => { entry = saved.take#(reverse)? orelse { return null; }; },
+            null => { entry = cursors.next#(reverse)? orelse { return null; }; },
         }
         some((raw entry.0, raw entry.1))
     }
@@ -194,8 +194,8 @@ pub class BTreeIterMut<K: Movable, V: Movable> {
     method# take(reverse: bool) ?(*const K, *V) {
         var entry: *(K, V);
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => { entry = saved.take#(reverse) ?? { return null; }; },
-            null => { entry = cursors.next#(reverse) ?? { return null; }; },
+            some(saved) => { entry = saved.take#(reverse)? orelse { return null; }; },
+            null => { entry = cursors.next#(reverse)? orelse { return null; }; },
         }
         some((raw entry.0, raw entry.1))
     }
@@ -216,7 +216,7 @@ pub class BTreeRangeRef<K: Movable, V: Movable> {
 
     pub method# next() ?(*const K, *const V) {
         if done { return null; }
-        var entry = cursor.next#() ?? { done = true; return null; };
+        var entry = cursor.next#()? orelse { done = true; return null; };
         switch endKey {
             some(key) => {
                 var address: *const K = raw entry.0;
@@ -439,7 +439,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 if currentRoot.entryCount() == btreeMaximumEntries {
                     var newRoot = allocateBTreeNode<K, V>(false)!;
                     newRoot.insertChild#(0, currentRoot);
-                    splitChild#(newRoot, 0) catch (reason) {
+                    splitChild#(newRoot, 0)! catch (reason) {
                         newRoot.removeChild#(0);
                         destroyBTreeNode<K, V>(newRoot);
                         return reason;

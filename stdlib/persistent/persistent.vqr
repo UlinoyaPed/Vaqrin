@@ -109,10 +109,10 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
 
     method indexOf(key: *const K, hash: usize) ?usize {
         if hasher != null {
-            var bucket = hashBucket(raw indexRoot, hash) ?? { return null; };
+            var bucket = hashBucket(raw indexRoot, hash)? orelse { return null; };
             var indices = bucket.iterRef();
             for {
-                var position = indices.next#() ?? { return null; };
+                var position = indices.next#()? orelse { return null; };
                 var index = unsafe { *position };
                 if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
             }
@@ -124,12 +124,12 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
     }
 
     method hashOf(key: *const K) usize {
-        var hash = hasher ?? { return 0; };
+        var hash = hasher? orelse { return 0; };
         hash(key, seed)
     }
 
     pub method get(key: *const K) ?*const V {
-        var index = indexOf(key, hashOf(key)) ?? { return null; };
+        var index = (indexOf(key, hashOf(key)))? orelse { return null; };
         some(raw entries.get(index).unwrap().1)
     }
     pub method containsKey(key: *const K) bool { indexOf(key, hashOf(key)) != null }
@@ -147,7 +147,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
 
     pub method remove(key: *const K) !Self {
         var hash = hashOf(key);
-        var index = indexOf(key, hash) ?? { return snapshot(); };
+        var index = indexOf(key, hash)? orelse { return snapshot(); };
         var last = entries.len() - 1;
         var shortened = entries.pop()!.unwrap();
         var root = indexRoot;
@@ -198,7 +198,7 @@ pub class SetIter<T: Copyable + Movable> {
     var entries: VecIter<(T, bool)>;
     pub init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
     pub method# next() ?*const T {
-        var entry = entries.next#() ?? { return null; };
+        var entry = entries.next#()? orelse { return null; };
         some(raw entry.0)
     }
 }

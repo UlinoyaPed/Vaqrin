@@ -130,7 +130,7 @@ pub class Pcg64 {
             var value = nextU64();
             for j in usize(0)..8 {
                 if index >= dst.len() { break; }
-                dst[index] = u8(value & 0xffu64) catch { panic("masked byte conversion failed"); };
+                dst[index] = u8(value & 0xffu64)! catch { panic("masked byte conversion failed"); };
                 value >>= 8;
                 index++;
             }
@@ -208,7 +208,7 @@ pub class Xoshiro256 {
             var value = nextU64();
             for j in usize(0)..8 {
                 if index >= dst.len() { break; }
-                dst[index] = u8(value & 0xffu64) catch { panic("masked byte conversion failed"); };
+                dst[index] = u8(value & 0xffu64)! catch { panic("masked byte conversion failed"); };
                 value >>= 8;
                 index++;
             }

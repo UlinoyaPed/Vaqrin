@@ -309,7 +309,7 @@ pub class LU<T: Copyable + Movable> {
 pub func lu<T: Copyable + Movable>(matrix: in Matrix<T>) !LU<T> { LU<T>.factor(matrix) }
 
 pub func determinant<T: Copyable + Movable>(matrix: in Matrix<T>) !T {
-    var factor = lu<T>(matrix) catch (reason) {
+    var factor = lu<T>(matrix)! catch (reason) {
         if reason == LinalgError.Singular { return T(0); }
         return reason;
     };

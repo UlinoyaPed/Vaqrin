@@ -124,7 +124,7 @@ pub class ChildInput {
         var fd = nonblockingPipe(handle, 0)!;
         for {
             checkPipeDeadline(deadline)!;
-            var count = write#(source) catch (reason) {
+            var count = write#(source)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), deadline)!;
                 continue;
@@ -160,7 +160,7 @@ pub class ChildOutput {
         var fd = nonblockingPipe(handle, stream)!;
         for {
             checkPipeDeadline(deadline)!;
-            var count = read#(destination) catch (reason) {
+            var count = read#(destination)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;

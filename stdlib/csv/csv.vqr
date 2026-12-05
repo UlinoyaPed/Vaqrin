@@ -99,7 +99,7 @@ pub class CsvReader {
     }
 
     method# finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
-        var value = text.fromBytes(field.asConstSlice()) catch { return CsvError.InvalidUtf8; };
+        var value = (text.fromBytes(field.asConstSlice()))! catch { return CsvError.InvalidUtf8; };
         fields.push#(move(value))!;
         field.clear#();
     }
@@ -239,7 +239,7 @@ pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {
     localOptions.hasHeader = false;
     var memory = io.MemoryReader(value.asBytes());
     var reader = CsvReader(raw memory, localOptions)!;
-    var fields = reader.readRecord#()! ?? { return coll.Vec<string>(); };
+    var fields = reader.readRecord#()!? orelse { return coll.Vec<string>(); };
     if reader.readRecord#()! != null { return CsvError.RecordLimit; }
     move(fields)
 }

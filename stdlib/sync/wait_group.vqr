@@ -10,7 +10,7 @@ pub class WaitGroup {
     pub static func new() Self { WaitGroup() }
 
     pub method add(n: usize) !void {
-        var amount = u32(n) catch { return SyncError.CountOverflow; };
+        var amount = u32(n)! catch { return SyncError.CountOverflow; };
         var state = unsafe { constCast<*u32>(raw pending) };
         var old = __vqr_atomic_load(state, atomic.Order.Relaxed);
         for {

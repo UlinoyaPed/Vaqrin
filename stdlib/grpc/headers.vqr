@@ -76,7 +76,7 @@ func parseHeaders(event: *const http2.Event) !HeaderInfo {
     var info = HeaderInfo();
     var reader = event.headers()!;
     for {
-        var field = reader.next#()! ?? { break; };
+        var field = reader.next#()!? orelse { break; };
         var name: str = field.name;
         if name == ":status" {
             var value = text.fromBytes(field.value)!;
@@ -107,7 +107,7 @@ func parseHeaders(event: *const http2.Event) !HeaderInfo {
             info.remoteStatus = some(parseStatus(parse.parseUint<u32>(value, 10)!));
         } else if name == "grpc-message" {
             var value = text.fromBytes(field.value)!;
-            var decoded = encoding.percentDecode(value) catch {
+            var decoded = encoding.percentDecode(value)! catch {
                 info.message = move(value);
                 continue;
             };

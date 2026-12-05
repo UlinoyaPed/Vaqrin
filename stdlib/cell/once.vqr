@@ -72,7 +72,7 @@ pub class OnceCell<T: Movable> {
         switch prepareTryInit#()! {
             some(ptr) => ptr,
             null => {
-                var value = factory#() catch (reason) {
+                var value = factory#()! catch (reason) {
                     initializing = false;
                     return reason;
                 };
@@ -87,7 +87,7 @@ pub class OnceCell<T: Movable> {
         switch prepareTryInit#()! {
             some(ptr) => ptr,
             null => {
-                var value = factory#() catch (reason) {
+                var value = factory#()! catch (reason) {
                     initializing = false;
                     return reason;
                 };
@@ -116,7 +116,7 @@ pub class Lazy<T: Movable, F: func#() !T + Movable> {
                 if initializing { return CellError.RecursiveInitialization; }
                 initializing = true;
                 var result: !T = factory#();
-                var value = move(result) catch (reason) {
+                var value = (move result)! catch (reason) {
                     initializing = false;
                     return reason;
                 };

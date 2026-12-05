@@ -6,7 +6,7 @@ class Handler {
     pub method rpc_Double(request: move types.Msg_Input, context: *const grpc.UnaryRequest)
         !grpc.TypedResponse<interop.Msg_Child> {
         var result = interop.Msg_Child();
-        result.f_left = (request.f_count ?? 0) * 2;
+        result.f_left = (request.f_count? orelse 0) * 2;
         grpc.typedResponseOwned<interop.Msg_Child>(move(result))
     }
 
@@ -20,13 +20,13 @@ class Handler {
 
     pub method rpc_Mirror(stream: *types.ConcurrentStream_Echo_Mirror) !grpc.Status {
         for {
-            var request = stream.recv#() catch (reason) {
+            var request = stream.recv#()! catch (reason) {
                 if task.isCancelled() { io.println("typed call cancelled")!; }
                 return reason;
             };
-            var value = move(request) ?? { break; };
+            var value = (move request)? orelse { break; };
             var result = interop.Msg_Child();
-            result.f_left = value.f_count ?? 0;
+            result.f_left = value.f_count? orelse 0;
             stream.send#(raw result)!;
         }
         grpc.status(grpc.StatusCode.Ok, "")

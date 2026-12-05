@@ -77,7 +77,7 @@ struct Operator {
   std::string_view text;
   int precedence;
 };
-constexpr Operator operators[] = {{"catch", 1}, {"??", 2},  {"||", 3},   {"&&", 4},  {"|", 5},   {"^", 6},
+constexpr Operator operators[] = {{"catch", 1}, {"orelse", 2},  {"||", 3},   {"&&", 4},  {"|", 5},   {"^", 6},
                                   {"&", 7},     {"==", 8},  {"!=", 8},   {"<", 9},   {"<=", 9},  {">", 9},
                                   {">=", 9},    {"..", 10}, {"..=", 10}, {"<<", 11}, {">>", 11}, {"<<%", 11},
                                   {"+", 12},    {"-", 12},  {"+%", 12},  {"-%", 12},
@@ -332,12 +332,7 @@ void Parser::genericParameters(Decl &d) {
 
 // Propagate suspension permission only through statement control flow. A
 // block evaluated as an operand cannot suspend a partially evaluated expression.
-struct HandledPropagation {
-  bool missing = false;
-  bool error = false;
-};
-
-void checkYieldContext(const Ast &node, bool generator, bool statement, HandledPropagation handled = {}) {
+void checkYieldContext(const Ast &node, bool generator, bool statement) {
   if (!node) return;
   const auto kind = node->kind;
   if (kind == NodeKind::Yield && (!generator || !statement))
@@ -346,23 +341,15 @@ void checkYieldContext(const Ast &node, bool generator, bool statement, HandledP
          "E231");
   if (generator && kind == NodeKind::Return && !node->children.empty())
     fail(node->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
-  if (generator && kind == NodeKind::Unary &&
-      ((node->text == "post!" && !handled.error) || (node->text == "post?" && !handled.missing)))
-    fail(node->span, "a generator has no propagation channel; handle the result or optional explicitly", "E231");
   const bool ownBody = generator && kind != NodeKind::Lambda && kind != NodeKind::Defer;
   for (std::size_t i = 0; i < node->children.size(); ++i) {
     bool nestedStatement = statement &&
         (kind == NodeKind::Block || (kind == NodeKind::If && i > 0) ||
          (kind == NodeKind::Switch && i > 0) || kind == NodeKind::Unsafe ||
          ((kind == NodeKind::For || kind == NodeKind::ForIn) && i + 1 == node->children.size()));
-    auto childHandlers = handled;
-    if (i == 0 && kind == NodeKind::Binary) {
-      childHandlers.missing |= node->text == "??";
-      childHandlers.error |= node->text == "catch";
-    }
-    checkYieldContext(node->children[i], ownBody, nestedStatement, childHandlers);
+    checkYieldContext(node->children[i], ownBody, nestedStatement);
   }
-  checkYieldContext(node->tail, ownBody, statement && (kind == NodeKind::Block || kind == NodeKind::Arm), handled);
+  checkYieldContext(node->tail, ownBody, statement && (kind == NodeKind::Block || kind == NodeKind::Arm));
 }
 
 Decl Parser::declaration(bool member, bool iface) {
@@ -591,7 +578,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
   if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
     fail(start.span, "legacy reference type; use 'ref T' or 'ref# T'", "E110");
   if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || eat("const")) {
-    auto key = start.text == "??" ? "?" : start.text;
+    auto key = start.text;
     if (key == "*" && eat("const")) key = "*const";
     auto inner = type();
     return make(NodeKind::TypePrefix, start.span, key, {inner});
@@ -1221,9 +1208,10 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
 
 Ast Parser::expression(int minimum, bool excludeFields) {
   Nest nesting(*this);
+  const bool grouped = at("(");
   auto left = primary(excludeFields);
   if (left->kind != NodeKind::Return && left->kind != NodeKind::Break && left->kind != NodeKind::Continue &&
-      left->kind != NodeKind::For && left->kind != NodeKind::ForIn && left->kind != NodeKind::If)
+      left->kind != NodeKind::For && left->kind != NodeKind::ForIn && (left->kind != NodeKind::If || grouped))
     left = postfix(left, excludeFields);
   for (;;) {
     auto t = current();

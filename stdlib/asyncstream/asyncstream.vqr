@@ -21,7 +21,7 @@ pub func fromChannel<T: Movable + Sendable>(receiver: move channel.Receiver<T>) 
 
 pub func toChannel<T: Movable + Sendable, S>(source: mut S, sender: in channel.Sender<T>) !void {
     for {
-        var item = source.next#()! ?? { return; };
+        var item = source.next#()!? orelse { return; };
         sender.send(move(item))!;
     }
 }
@@ -29,14 +29,14 @@ pub func toChannel<T: Movable + Sendable, S>(source: mut S, sender: in channel.S
 pub func collect<T: Movable, S>(source: mut S) !coll.Vec<T> {
     var out = coll.Vec<T>();
     for {
-        var item = source.next#()! ?? { return move(out); };
+        var item = source.next#()!? orelse { return move(out); };
         out.push#(move(item))!;
     }
 }
 
 pub func forEach<T: Movable, S, F>(source: mut S, apply: mut F) !void {
     for {
-        var item: T = source.next()! ?? { return; };
+        var item: T = source.next()!? orelse { return; };
         apply(move(item))!;
     }
 }
@@ -51,7 +51,7 @@ pub class StreamMap<S: Movable, T: Movable, U: Movable, F: Copyable> {
         pub init(source: move S, transform: F) : source(move(source)), transform(transform) {}
     }
     pub method# next() core.ResultOptional<U> {
-        var item: T = source.next()! ?? { return null; };
+        var item: T = source.next()!? orelse { return null; };
         some(transform(move(item))!)
     }
 }
@@ -67,7 +67,7 @@ pub class StreamFilter<S: Movable, T: Movable, F: Copyable> {
     }
     pub method# next() core.ResultOptional<T> {
         for {
-            var item: T = source.next()! ?? { return null; };
+            var item: T = source.next()!? orelse { return null; };
             if predicate(raw item)! { return some(move(item)); }
         }
     }
@@ -84,7 +84,7 @@ pub class StreamTake<S: Movable, T: Movable> {
     }
     pub method# next() core.ResultOptional<T> {
         if remaining == 0 { return null; }
-        var item = source.next()! ?? { remaining = 0; return null; };
+        var item = source.next()!? orelse { remaining = 0; return null; };
         remaining--;
         some(move(item))
     }
@@ -118,11 +118,11 @@ pub class StreamMerge<T: Movable + Sendable> {
         for {
             if leftEnded && rightEnded { return null; }
             if leftEnded {
-                var value = right.recv#()! ?? { rightEnded = true; return null; };
+                var value = right.recv#()!? orelse { rightEnded = true; return null; };
                 return some(move(value));
             }
             if rightEnded {
-                var value = left.recv#()! ?? { leftEnded = true; return null; };
+                var value = left.recv#()!? orelse { leftEnded = true; return null; };
                 return some(move(value));
             }
             var selected = (select {
@@ -135,7 +135,7 @@ pub class StreamMerge<T: Movable + Sendable> {
                     move(value)
                 },
             })!;
-            var value = selected ?? { continue; };
+            var value = selected? orelse { continue; };
             return some(move(value));
         }
     }
@@ -211,13 +211,13 @@ pub class StreamBuffer<T: Movable + Sendable> {
 
     pub method# next() core.ResultOptional<T> {
         if ended { return null; }
-        var item = receiver.recv#()! ?? { finish#()!; return null; };
+        var item = receiver.recv#()!? orelse { finish#()!; return null; };
         some(move(item))
     }
 
     pub method# nextTimeout(timeout: time.Duration) core.ResultOptional<T> {
         if ended { return null; }
-        var item = receiver.recvTimeout#(timeout)! ?? { finish#()!; return null; };
+        var item = receiver.recvTimeout#(timeout)!? orelse { finish#()!; return null; };
         some(move(item))
     }
 
@@ -231,7 +231,7 @@ pub class StreamBuffer<T: Movable + Sendable> {
                 item := other.receiver.recv() => (true, move(item)),
             })!;
             takeOther, message := move(chosen);
-            var item = move(message) ?? {
+            var item = (move message)? orelse {
                 if takeOther { other.finish#()!; }
                 else { first.finish#()!; }
                 continue;
@@ -253,7 +253,7 @@ pub class StreamBuffer<T: Movable + Sendable> {
         group.close#()
     }
 
-    deinit() { close#() catch {}; }
+    deinit() { close#()! catch {}; }
 }
 
 pub func buffer<T: Movable + Sendable, S: Movable + Sendable>(source: move S, capacity: usize) !StreamBuffer<T> {
@@ -309,7 +309,7 @@ pub class MergedStreams<T: Movable + Sendable> {
         first!;
         second
     }
-    deinit() { close#() catch {}; }
+    deinit() { close#()! catch {}; }
 }
 
 pub func mergeStreams<T: Movable + Sendable, A: Movable + Sendable, B: Movable + Sendable>(

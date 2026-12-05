@@ -41,7 +41,7 @@ pub class AsyncTcpStream {
         if dst.len() == 0 { return 0; }
         for {
             checkWait(readDeadline)!;
-            var result = stream.read#(dst) catch (reason) {
+            var result = stream.read#(dst)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), readDeadline)!;
                 continue;
@@ -54,7 +54,7 @@ pub class AsyncTcpStream {
         if src.len() == 0 { return 0; }
         for {
             checkWait(writeDeadline)!;
-            var result = stream.write#(src) catch (reason) {
+            var result = stream.write#(src)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), writeDeadline)!;
                 continue;
@@ -82,7 +82,7 @@ pub class AsyncTcpListener {
         var fd = listener.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var accepted = listener.accept#() catch (reason) {
+            var accepted = listener.accept#()! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;
@@ -142,7 +142,7 @@ pub class AsyncUdpSocket {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var count = socket.sendTo#(src, address) catch (reason) {
+            var count = socket.sendTo#(src, address)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), deadline)!;
                 continue;
@@ -154,7 +154,7 @@ pub class AsyncUdpSocket {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var datagram = socket.recvFrom#(dst) catch (reason) {
+            var datagram = socket.recvFrom#(dst)! catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;

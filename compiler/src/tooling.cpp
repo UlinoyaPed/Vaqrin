@@ -90,6 +90,7 @@ struct Layout {
   std::set<std::size_t> referenceMarkers;
   std::set<std::size_t> receiverMarkers;
   std::set<std::size_t> movePrefixes;
+  std::set<std::size_t> propagationSuffixes;
   std::map<std::size_t, std::size_t> simpleMoveOperands;
 
   void visit(const Ast &node) {
@@ -104,6 +105,8 @@ struct Layout {
       calls.insert(node->span.begin);
     if (node->kind == NodeKind::Call && node->text == "#")
       receiverMarkers.insert(node->bindingSpans.front().begin);
+    if (node->kind == NodeKind::Unary && (node->text == "post!" || node->text == "post?"))
+      propagationSuffixes.insert(node->span.begin);
     if (node->kind == NodeKind::Move) {
       movePrefixes.insert(node->span.begin);
       const auto &operand = node->children.front();
@@ -138,7 +141,8 @@ bool horizontal(std::string_view gap) { return gap.find_first_not_of(" \t") == g
 
 std::string_view tokenGap(const Token &prior, const Token &next, std::string_view gap, const Layout &layout) {
   if (!horizontal(gap)) return gap;
-  if (layout.referenceMarkers.contains(next.span.begin)) return "";
+  if (layout.referenceMarkers.contains(next.span.begin) || layout.propagationSuffixes.contains(next.span.begin))
+    return "";
   if (layout.referenceMarkers.contains(prior.span.begin)) return " ";
   if (layout.receiverMarkers.contains(next.span.begin)) return "";
   if (layout.receiverMarkers.contains(prior.span.begin))

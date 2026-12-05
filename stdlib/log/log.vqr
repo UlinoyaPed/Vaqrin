@@ -182,7 +182,7 @@ func emitRecord(handler: *Handler, level: Level, message: str,
     var record = Record.fromOwned(level, message, move(attrs))!;
     switch clock {
         some(source) => {
-            var timestamp: ?time.Instant = some(source.monotonicNow() catch { return handler.handle#(raw record); });
+            var timestamp: ?time.Instant = some(source.monotonicNow()! catch { return handler.handle#(raw record); });
             record.setTimestamp#(timestamp);
         },
         null => {},

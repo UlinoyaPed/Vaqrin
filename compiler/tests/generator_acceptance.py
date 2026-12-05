@@ -12,7 +12,7 @@ from acceptance import CompilerCase, VAQC
 
 PRINTER = """
     func out(n: i64) void {
-        io.println(n) catch { panic("cannot print test trace"); };
+        io.println(n)! catch { panic("cannot print test trace"); };
     }
 """
 
@@ -114,7 +114,7 @@ class Generators(CompilerCase):
             generator partial() (Resource, Resource) {
                 var a = Resource(1);
                 defer { out(90); }
-                yield (move(a), second() catch { return; });
+                yield (move(a), second()! catch { return; });
                 out(500);
             }
             generator owned() (Resource, Resource) {
@@ -158,8 +158,8 @@ class Generators(CompilerCase):
                 out(g.next#().unwrap().unwrap());
                 if g.next#() == null { out(0); }
                 for a,b in pair() { if a == null && b == null { out(2); } }
-                for item in direct() { out(item catch 9); }
-                for item in aliased() { out(item catch 8); }
+                for item in direct() { out(item! catch 9); }
+                for item in aliased() { out(item! catch 8); }
             }
         """, "1\n3\n0\n2\n9\n4\n8\n5\n")
 
@@ -466,13 +466,13 @@ class Generators(CompilerCase):
                 var fused = iter.fuseOwned<i64>(move(joined));
                 for item in move(fused) { out(item); }
                 var mapped = iter.tryMapOwned<i64, i64>(source(), checked);
-                out((mapped.next#() catch { panic("unexpected error"); }).unwrap());
-                var failure = mapped.next#() catch { out(99); var empty: ?i64 = null; empty };
+                out((mapped.next#()! catch { panic("unexpected error"); }).unwrap());
+                var failure = mapped.next#()! catch { out(99); var empty: ?i64 = null; empty };
                 if failure == null { out(0); }
-                out((mapped.next#() catch { panic("unexpected error"); }).unwrap());
+                out((mapped.next#()! catch { panic("unexpected error"); }).unwrap());
                 var filtered = iter.tryFilterOwned<i64>(source(), accepted);
-                var result = filtered.next#() catch { out(77); var empty: ?i64 = null; empty };
-                out((filtered.next#() catch { panic("unexpected error"); }).unwrap());
+                var result = filtered.next#()! catch { out(77); var empty: ?i64 = null; empty };
+                out((filtered.next#()! catch { panic("unexpected error"); }).unwrap());
             }
         """, "3\n8\n10\n99\n0\n30\n77\n3\n", "io, iter")
 

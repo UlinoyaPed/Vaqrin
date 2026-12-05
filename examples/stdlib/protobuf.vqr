@@ -9,7 +9,7 @@ func main() !void {
 
     var reader = protobuf.Reader.open(bytes.asConstSlice(), protobuf.DecodeLimits())!;
     for {
-        var field = reader.next#()! ?? { break; };
+        var field = reader.next#()!? orelse { break; };
         switch field.number() {
             1 => { io.println(field.asString()!)!; },
             2 => { io.println(field.asUint32()!)!; },

@@ -278,7 +278,7 @@ class Generator:
         p = self.out
         p.start(f"pub method# merge(value: *{name}, reader: *protobuf.Reader) !void")
         p.start("for")
-        p.line("var field = reader.next#()! ?? { return; };")
+        p.line("var field = reader.next#()!? orelse { return; };")
         p.start("switch field.number()")
         for field in sorted(definition.field, key=lambda f: f.number):
             p.start(f"{field.number} =>")
@@ -383,7 +383,7 @@ class Generator:
                 p.line(f"var typed = {call}(connection, move(call));")
                 if not method.client_streaming:
                     for operation in ("typed.send#(input)", "typed.finishSend#()"):
-                        p.line(operation + " catch (reason) { typed.cancel#() catch {}; return reason; };")
+                        p.line(operation + "! catch (reason) { typed.cancel#()! catch {}; return reason; };")
                 p.line("move(typed)")
                 p.end()
             else:
@@ -480,7 +480,7 @@ class Generator:
             p.start(f"pub {declaration} call(request: move grpc.UnaryRequest) !grpc.UnaryResponse")
             p.line(f"var decoder = {encoder}();")
             p.line(f"var encoder = {decoder}();")
-            p.line(f"var typed = protobuf.decode<{input_type}>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits()) catch {{")
+            p.line(f"var typed = protobuf.decode<{input_type}>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits())! catch {{")
             p.line('    return grpc.reply(grpc.status(grpc.StatusCode.InvalidArgument, ""));')
             p.line("};")
             p.line(f"var result = {target}.rpc_{method.name}{marker}(move(typed), raw request)!;")
@@ -503,7 +503,7 @@ class Generator:
         p.line("connection.sendMessage#(raw call, message.asConstSlice())")
         p.end()
         p.start(f"pub method# recv() core.ResultOptional<{output_type}>")
-        p.line("var raw = connection.recvMessage#(raw call)! ?? { return null; };")
+        p.line("var raw = connection.recvMessage#(raw call)!? orelse { return null; };")
         p.line(f"var codec = {decoder}();")
         p.line(f"some(protobuf.decode<{output_type}>(raw.asConstSlice(), raw codec, protobuf.DecodeLimits())!)")
         p.end()
@@ -520,9 +520,9 @@ class Generator:
         p.line(f"pub var raw: *{raw};")
         p.line(f"pub init(raw: *{raw}) : raw(raw) {{}}")
         p.start(f"pub method# recv() core.ResultOptional<{input_type}>")
-        p.line("var bytes = raw.recvMessage#()! ?? { return null; };")
+        p.line("var bytes = raw.recvMessage#()!? orelse { return null; };")
         p.line(f"var codec = {encoder}();")
-        p.line(f"var value = protobuf.decode<{input_type}>(bytes.asConstSlice(), raw codec, protobuf.DecodeLimits()) catch {{")
+        p.line(f"var value = protobuf.decode<{input_type}>(bytes.asConstSlice(), raw codec, protobuf.DecodeLimits())! catch {{")
         p.line("    return grpc.RpcError.Protocol;")
         p.line("};")
         p.line("some(move(value))")

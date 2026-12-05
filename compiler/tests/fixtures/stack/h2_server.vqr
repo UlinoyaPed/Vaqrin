@@ -22,12 +22,12 @@ func main() !void {
         connection.flush#(raw socket)!;
         if !connection.receive#(raw socket)! { break; }
         for {
-            var event = connection.next#()! ?? { break; };
+            var event = connection.next#()!? orelse { break; };
             switch event.kind {
                 http2.EventKind.Headers => {
                     var reader = event.headers()!;
                     for {
-                        var field = reader.next#()! ?? { break; };
+                        var field = reader.next#()!? orelse { break; };
                         if field.name == "x-reset" { connection.reset#(event.stream, 8)!; }
                     }
                 },

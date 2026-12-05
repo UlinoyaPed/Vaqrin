@@ -198,7 +198,7 @@ pub class TaskGroup {
         cancelled = true;
     }
 
-    pub deinit() { close#() catch { panic("a task cannot close its own group"); }; }
+    pub deinit() { close#()! catch { panic("a task cannot close its own group"); }; }
     method# ensure() !*u8 {
         if closed { return TaskError.GroupClosed; }
         if cancelled { return TaskError.Cancelled; }
@@ -207,7 +207,7 @@ pub class TaskGroup {
             null => {},
         }
         runtime = __vqr_task_create(workers);
-        runtime ?? { return TaskError.StartFailed; }
+        runtime? orelse { return TaskError.StartFailed; }
     }
 }
 

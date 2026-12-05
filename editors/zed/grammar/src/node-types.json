@@ -419,10 +419,6 @@
     "named": false
   },
   {
-    "type": "??",
-    "named": false
-  },
-  {
     "type": "[",
     "named": false
   },
@@ -578,6 +574,10 @@
   },
   {
     "type": "operator",
+    "named": false
+  },
+  {
+    "type": "orelse",
     "named": false
   },
   {

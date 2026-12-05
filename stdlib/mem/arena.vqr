@@ -42,7 +42,7 @@ pub class Arena {
         var start = alignUp(header.size(), request.align())!;
         var allocation = header.extend(space)!;
         if serial == ~usize(0) || bytes > ~usize(0) - reserved { return LayoutError.Overflow; }
-        var raw = backing.alloc(allocation)! ?? { return AllocationError.OutOfMemory; };
+        var raw = backing.alloc(allocation)!? orelse { return AllocationError.OutOfMemory; };
         var link = unsafe { ptrCast<*ArenaBlock>(raw) };
         serial++;
         *link = ArenaBlock{next: first, allocation: allocation, start: start, cursor: start, serial: serial};
@@ -69,7 +69,7 @@ pub class Arena {
         }
         var scan = first;
         while scan != null && scan.unwrap().serial != mark.block { scan = scan.unwrap().next; }
-        var target = scan ?? { panic("arena mark is no longer live"); };
+        var target = scan? orelse { panic("arena mark is no longer live"); };
         if mark.cursor < target.start || mark.cursor > target.cursor { panic("invalid arena mark cursor"); }
         while first.unwrap() != target { releaseFirst#(); }
         occupied -= target.cursor - mark.cursor;

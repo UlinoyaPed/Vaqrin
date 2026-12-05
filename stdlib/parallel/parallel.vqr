@@ -55,7 +55,7 @@ func runRange<F: Copyable>(left: usize, right: usize, stop: *atomic.AtomicFlag, 
     for index in left..right {
         if unsafe { (*stop).test(atomic.Order.Relaxed) } { return; }
         task.checkCancelled()!;
-        operation(index) catch (reason) {
+        operation(index)! catch (reason) {
             unsafe { (*stop).testAndSet#(atomic.Order.Relaxed); }
             return reason;
         };
@@ -104,7 +104,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
     var failure: ?ErrorId = null;
     while workers.len() != 0 {
         var worker = workers.pop#().unwrap();
-        worker.join#() catch (reason) {
+        worker.join#()! catch (reason) {
             if failure == null { failure = some(reason); }
             group.cancel#();
         };

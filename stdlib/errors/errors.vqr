@@ -248,7 +248,7 @@ pub func rootError(report: *const Report) ?ErrorId { report.rootError() }
 pub func causes(report: *const Report) ReportCauseIter { report.causes() }
 pub func matches(report: *const Report, cause: ErrorId) bool { report.matches(cause) }
 pub func is(report: *const Report, cause: ErrorId) bool {
-    var root = report.rootError() ?? { return false; };
+    var root = report.rootError()? orelse { return false; };
     root == cause
 }
 pub func join(reports: []const Report) !Report {

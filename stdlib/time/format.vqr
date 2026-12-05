@@ -23,16 +23,16 @@ func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) 
         var directive = source[index];
         switch directive {
             37 => { output.append#("%")!; },
-            89 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).year()), 4)!; },
-            109 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).month()), 2)!; },
-            100 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).day()), 2)!; },
-            106 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).dayOfYear()), 3)!; },
-            72 => { appendNumber(raw output, i64((clock ?? { return TimeError.InvalidFormat; }).hour()), 2)!; },
-            77 => { appendNumber(raw output, i64((clock ?? { return TimeError.InvalidFormat; }).minute()), 2)!; },
-            83 => { appendNumber(raw output, i64((clock ?? { return TimeError.InvalidFormat; }).second()), 2)!; },
-            102 => { appendNumber(raw output, i64((clock ?? { return TimeError.InvalidFormat; }).nanosecond()), 9)!; },
+            89 => { appendNumber(raw output, i64((date? orelse { return TimeError.InvalidFormat; }).year()), 4)!; },
+            109 => { appendNumber(raw output, i64((date? orelse { return TimeError.InvalidFormat; }).month()), 2)!; },
+            100 => { appendNumber(raw output, i64((date? orelse { return TimeError.InvalidFormat; }).day()), 2)!; },
+            106 => { appendNumber(raw output, i64((date? orelse { return TimeError.InvalidFormat; }).dayOfYear()), 3)!; },
+            72 => { appendNumber(raw output, i64((clock? orelse { return TimeError.InvalidFormat; }).hour()), 2)!; },
+            77 => { appendNumber(raw output, i64((clock? orelse { return TimeError.InvalidFormat; }).minute()), 2)!; },
+            83 => { appendNumber(raw output, i64((clock? orelse { return TimeError.InvalidFormat; }).second()), 2)!; },
+            102 => { appendNumber(raw output, i64((clock? orelse { return TimeError.InvalidFormat; }).nanosecond()), 9)!; },
             122 => {
-                var zone = offset ?? { return TimeError.InvalidFormat; };
+                var zone = offset? orelse { return TimeError.InvalidFormat; };
                 output.append#(if zone < 0 { "-" } else { "+" })!;
                 if zone < 0 { zone = -zone; }
                 appendNumber(raw output, zone / 3600, 2)!;

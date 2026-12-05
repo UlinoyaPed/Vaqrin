@@ -177,7 +177,7 @@ pub class StreamingNormalizer {
         var compatibility = form == NormalForm.NFKC || form == NormalForm.NFKD;
         decomposeScalar(convert.fromChar(ch), compatibility, raw expanded, 0)!;
         for cp in expanded.asConstSlice() {
-            append(cp) catch (reason) {
+            append(cp)! catch (reason) {
                 failure = some(reason);
                 ready.clear();
                 return reason;
@@ -189,7 +189,7 @@ pub class StreamingNormalizer {
         if failure != null { return failure.unwrap(); }
         if finished { return; }
         if available() != 0 { return UnicodeError.OutputPending; }
-        flushSegment(null) catch (reason) {
+        flushSegment(null)! catch (reason) {
             failure = some(reason);
             ready.clear();
             return reason;

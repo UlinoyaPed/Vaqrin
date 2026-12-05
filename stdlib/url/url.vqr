@@ -150,7 +150,7 @@ func validateIpLiteral(value: []const u8) !void {
             if value[i] == 46 { dot = some(i); break; }
             if !isHex(value[i]) { return UrlError.InvalidHost; }
         }
-        var position = dot ?? { return UrlError.InvalidHost; };
+        var position = dot? orelse { return UrlError.InvalidHost; };
         if position == 1 || position + 1 == value.len() { return UrlError.InvalidHost; }
         for i := position + 1; i < value.len(); i++ {
             var byte = value[i];
@@ -506,7 +506,7 @@ pub class Url {
             for i := hostStart + 1; i < value.len(); i++ {
                 if value[i] == 93 { closing = some(i); break; }
             }
-            var close = closing ?? { return UrlError.InvalidHost; };
+            var close = closing? orelse { return UrlError.InvalidHost; };
             validateIpLiteral(value[hostStart + 1..close])!;
             hasHost = true;
             hostLiteral = true;
@@ -672,6 +672,6 @@ pub func parse(value: str) !Url { Url.parse(value) }
 pub func resolve(base: Url, reference: str) !Url { base.resolve(reference) }
 pub func normalize(value: Url) !Url { value.normalize() }
 pub func isAbsolute(value: str) bool {
-    var parsed = Url.parse(value) catch { return false; };
+    var parsed = Url.parse(value)! catch { return false; };
     parsed.isAbsolute()
 }

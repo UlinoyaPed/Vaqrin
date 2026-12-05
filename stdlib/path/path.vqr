@@ -63,7 +63,7 @@ pub class Path {
     }
 
     pub method extension() ?str {
-        var name = filename() ?? { return null; };
+        var name = filename()? orelse { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
         while index > 0 && bytes[index - 1] != 46u8 { index--; }
@@ -72,7 +72,7 @@ pub class Path {
     }
 
     pub method stem() ?str {
-        var name = filename() ?? { return null; };
+        var name = filename()? orelse { return null; };
         var bytes = name.asBytes();
         var index = bytes.len();
         while index > 0 && bytes[index - 1] != 46u8 { index--; }
@@ -113,8 +113,8 @@ pub class Path {
     }
 
     pub method withExtension(extension: str) !Path {
-        var original = filename() ?? { return PathError.Empty; };
-        var name = stem() ?? { return PathError.Empty; };
+        var original = filename()? orelse { return PathError.Empty; };
+        var name = stem()? orelse { return PathError.Empty; };
         for byte in extension.asBytes() {
             if byte == 0 || byte == 47 { return PathError.InvalidComponent; }
         }

@@ -15,7 +15,7 @@ class ContainerAcceptance(CompilerCase):
             class Item {
                 #copy: disabled
                 pub var id: i32;
-                pub deinit() { io.println(id) catch {}; }
+                pub deinit() { io.println(id)! catch {}; }
             }
             func less(a, b: *const i32) bool { unsafe { *a < *b } }
             func main() !void {
@@ -137,7 +137,7 @@ class ContainerAcceptance(CompilerCase):
                 target.push#(10);
                 var source = coll.FixedVec<i32, 1>();
                 source.push#(20);
-                target.append#(mut source) catch (reason) {
+                target.append#(mut source)! catch (reason) {
                     if reason != coll.CapacityError.Overflow { return reason; }
                     io.println(target.pop#().unwrap())!;
                 };
@@ -173,7 +173,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
         """
         result = self.run_container(definitions + """
@@ -216,16 +216,16 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub copy() Self {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted(id)
                 }
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             error Refusal { NoReplacement }
             func rejected() !Owned { Refusal.NoReplacement }
@@ -248,7 +248,7 @@ class ContainerAcceptance(CompilerCase):
                 if extracted.id != 3 || again.id != 4 || owner.id != 5 {
                     panic("wrong owning replacement");
                 }
-                tryReplace(mut owner) catch (reason) {
+                tryReplace(mut owner)! catch (reason) {
                     if reason != Refusal.NoReplacement || owner.id != 5 {
                         panic("failed replacement expression changed the old owner");
                     }
@@ -280,16 +280,16 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub copy() Counted {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted(id)
                 }
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
         """
         output = self.run_container(definitions + """
@@ -378,10 +378,10 @@ class ContainerAcceptance(CompilerCase):
                 pub init(n: i32) : number(n) {}
                 comptime if meta.isCopyable<T>() {
                     pub copy() Self {
-                        io.println(100 + number) catch {};
+                        io.println(100 + number)! catch {};
                         Value<T>(number)
                     }
-                    deinit() { io.println(number) catch {}; }
+                    deinit() { io.println(number)! catch {}; }
                 } else {
                     pub copy() Self { Value<T>(number) }
                 }
@@ -425,7 +425,7 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub var lifetime: i32;
                 pub init(key: i32, lifetime: i32) : id(key), lifetime(lifetime) {}
-                deinit() { io.println(lifetime) catch {}; }
+                deinit() { io.println(lifetime)! catch {}; }
             }
             func hashOwned(key: *const Owned, seed: u32) usize {
                 hash.hashI32(raw key.id, seed)
@@ -495,10 +495,10 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub copy() Counted {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted(id)
                 }
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func keyHash(key: *const Counted, seed: u32) usize {
                 hash.hashI32(raw key.id, seed)
@@ -524,11 +524,11 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub var label: i32;
                 pub init(id: i32, label: i32) : id(id), label(label) {}
-                deinit() { io.println(label) catch {}; }
+                deinit() { io.println(label)! catch {}; }
             }
             func keyHash(key: *const Owned, seed: u32) usize { hash.hashI32(raw key.id, seed) }
             func keyEquals(a, b: *const Owned) bool { a.id == b.id }
-            func create() Owned { io.println(90) catch {}; Owned(3, 32) }
+            func create() Owned { io.println(90)! catch {}; Owned(3, 32) }
             class RefusingAllocator {
                 #implements: mem.Allocator
                 pub init() {}
@@ -571,7 +571,7 @@ class ContainerAcceptance(CompilerCase):
                 if !set.insert#(move(member))! { panic("move-only set insert failed"); }
                 var allocator = RefusingAllocator();
                 var refused = coll.HashMap<Owned, Owned>.withAllocator(keyHash, keyEquals, unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
-                refused.getOrInsert#(Owned(5, 51), Owned(5, 52)) catch (reason) {
+                refused.getOrInsert#(Owned(5, 51), Owned(5, 52))! catch (reason) {
                     if reason != mem.AllocationError.OutOfMemory || !refused.isEmpty() {
                         panic("failed allocation changed the map");
                     }
@@ -604,7 +604,7 @@ class ContainerAcceptance(CompilerCase):
             class Owned {
                 #copy: disabled
                 pub var value: i32;
-                deinit() { io.println(value) catch {}; }
+                deinit() { io.println(value)! catch {}; }
             }
             func main() !void {
                 var vector = coll.Vec<Owned>();
@@ -628,7 +628,7 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub copy() Self {
-                    io.println(id) catch {};
+                    io.println(id)! catch {};
                     Counted(id)
                 }
             }
@@ -688,7 +688,7 @@ class ContainerAcceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub init(value: i32) : id(value) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 var numbers = coll.Vec<i32>();
@@ -911,7 +911,7 @@ class ContainerAcceptance(CompilerCase):
             class Tag {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 var source = coll.Vec<Tag>();
@@ -1005,10 +1005,10 @@ class ContainerAcceptance(CompilerCase):
                         },
                         _ => panic("back growth should fail"),
                     }
-                    deque.pushFront#(front) catch (reason) {
+                    deque.pushFront#(front)! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
-                    deque.pushBack#(back) catch (reason) {
+                    deque.pushBack#(back)! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     if copies != 6 || copyDrops != 4 || deque.len() != 2 ||
@@ -1056,11 +1056,11 @@ class ContainerAcceptance(CompilerCase):
                         },
                         _ => panic("back growth should fail"),
                     }
-                    deque.pushBack#(Owned(raw ownerDrops, 50)) catch (reason) {
+                    deque.pushBack#(Owned(raw ownerDrops, 50))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     var rejected = Owned(raw ownerDrops, 60);
-                    deque.pushFront#(move(rejected)) catch (reason) {
+                    deque.pushFront#(move(rejected))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     if ownerDrops != 4 || deque.len() != 2 ||
@@ -1253,7 +1253,7 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 var ring = coll.VecDeque<Probe>.withCapacity(4)!;
@@ -1384,11 +1384,11 @@ class ContainerAcceptance(CompilerCase):
                         },
                         _ => panic("queue growth unexpectedly succeeded"),
                     }
-                    stack.push#(Owner(raw owners, 17)) catch (reason) {
+                    stack.push#(Owner(raw owners, 17))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     var rejected = Owner(raw owners, 18);
-                    queue.enqueue#(move(rejected)) catch (reason) {
+                    queue.enqueue#(move(rejected))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     if owners != 4 { panic("nonpreserving failure did not drop its input exactly once"); }
@@ -1632,7 +1632,7 @@ class ContainerAcceptance(CompilerCase):
                         },
                         _ => panic("heap growth unexpectedly succeeded"),
                     }
-                    heap.push#(Owner(raw owners, 19)) catch (reason) {
+                    heap.push#(Owner(raw owners, 19))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
                     if owners != 2 || heap.peek().unwrap().id != 10 { panic("nonpreserving cleanup damaged heap"); }
@@ -1680,7 +1680,7 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func collision(value: *const i32, seed: u32) usize { 7 }
             class Key {
@@ -1738,7 +1738,7 @@ class ContainerAcceptance(CompilerCase):
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func less(a, b: *const i32) bool { *a < *b }
             func main() !void {
@@ -1815,7 +1815,7 @@ class ContainerAcceptance(CompilerCase):
                 pub var id: i32;
                 pub var label: i32;
                 pub init(id: i32, label: i32) : id(id), label(label) {}
-                deinit() { io.println(label) catch {}; }
+                deinit() { io.println(label)! catch {}; }
             }
             func lessInt(a, b: *const i32) bool { *a < *b }
             func lessOwned(a, b: *const Owned) bool { a.id < b.id }
@@ -1959,7 +1959,7 @@ class ContainerAcceptance(CompilerCase):
                     var old = map.insert#(1, Probe{id: 3})!;
                     allocator.fail = true;
                     var rejected = false;
-                    map.reserve#(500) catch (reason) {
+                    map.reserve#(500)! catch (reason) {
                         if reason != Injected.Exhausted { return reason; }
                         rejected = true;
                     };
@@ -1979,7 +1979,7 @@ class ContainerAcceptance(CompilerCase):
                     allocator.fail = true;
                     var insertionFailed = false;
                     for i in 0..1 {
-                        map.getOrInsert#(8, Probe{id: 18}) catch (reason) {
+                        map.getOrInsert#(8, Probe{id: 18})! catch (reason) {
                             if reason != Injected.Exhausted { return reason; }
                             insertionFailed = true;
                             break;
@@ -2030,7 +2030,7 @@ class ContainerAcceptance(CompilerCase):
                 for key in 0..7 { var old = tree.insert#(key, key * 3)!; }
                 unsafe { fail_second_allocation(); }
                 var rejected = false;
-                var outcome = tree.insert#(7, 21) catch (reason) {
+                var outcome = tree.insert#(7, 21)! catch (reason) {
                     if reason != mem.AllocationError.OutOfMemory { return reason; }
                     rejected = true;
                     null
@@ -2043,7 +2043,7 @@ class ContainerAcceptance(CompilerCase):
                 if after != null || tree.len() != 8 { return 3; }
                 0
             }
-            export "C" func exercise() c_int { try_insert() catch 4 }
+            export "C" func exercise() c_int { try_insert()! catch 4 }
             func try_owned() !i32 {
                 var tree = coll.BTreeMap<Owned, Owned>.withComparator(lessOwned);
                 for key in 0..7 { tree.insert#(Owned(key), Owned(key + 10))!; }
@@ -2051,7 +2051,7 @@ class ContainerAcceptance(CompilerCase):
                 var value = Owned(17);
                 unsafe { fail_second_allocation(); }
                 var rejected = false;
-                tree.insert#(move(key), move(value)) catch (reason) {
+                tree.insert#(move(key), move(value))! catch (reason) {
                     if reason != mem.AllocationError.OutOfMemory { return reason; }
                     rejected = true;
                     null
@@ -2060,7 +2060,7 @@ class ContainerAcceptance(CompilerCase):
                    unsafe { owned_drops(17) } != 1 || unsafe { owned_drops(0) } != 0 { return 5; }
                 0
             }
-            export "C" func exercise_owned() c_int { try_owned() catch 6 }
+            export "C" func exercise_owned() c_int { try_owned()! catch 6 }
         ''')
         client = self.source("oom.c", '''
             #include <stddef.h>

@@ -36,7 +36,7 @@ pub class Cursor {
     }
 
     pub method# consumeChar(ch: char) bool {
-        var nextChar = peek() ?? { return false; };
+        var nextChar = peek()? orelse { return false; };
         if nextChar != ch { return false; }
         advanceScalar();
         true

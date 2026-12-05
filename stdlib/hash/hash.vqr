@@ -81,8 +81,8 @@ pub func hashU8(value: *const u8, seed: u32) usize {
     hasher.finish()
 }
 
-func byte32(value: u32) u8 { u8(value) catch { panic("hash byte conversion invariant"); } }
-func byte64(value: u64) u8 { u8(value) catch { panic("hash byte conversion invariant"); } }
+func byte32(value: u32) u8 { u8(value)! catch { panic("hash byte conversion invariant"); } }
+func byte64(value: u64) u8 { u8(value)! catch { panic("hash byte conversion invariant"); } }
 
 pub func hashI16(value: *const i16, seed: u32) usize {
     var hasher = FnvHasher();

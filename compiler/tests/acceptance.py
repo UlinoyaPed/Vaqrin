@@ -58,7 +58,7 @@ class Acceptance(CompilerCase):
             class Boxes {
                 pub init() {}
                 pub method# next() ?^Item {
-                    some(new Item(11) catch { panic("allocation failed"); })
+                    some((new Item(11))! catch { panic("allocation failed"); })
                 }
             }
         """
@@ -132,11 +132,11 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var item = Item(7);
                 var value = some(item);
-                io.println(value?.number ?? 0)!;
-                io.println(value?.get() ?? 0)!;
+                io.println(value?.number orelse 0)!;
+                io.println(value?.get() orelse 0)!;
                 var pointer = some(raw item);
                 if let some(p) = pointer { unsafe { io.println((*p).get())!; } }
-                var advanced = unsafe { pointer?.offset(0) } ?? { return; };
+                var advanced = unsafe { pointer?.offset(0) } orelse { return; };
                 unsafe { io.println((*advanced).get())!; }
                 var boxed = some(new Item(8)!);
                 if let some(ref owner) = boxed {
@@ -156,7 +156,7 @@ class Acceptance(CompilerCase):
                         func main() !void {{
                             var item = Item(7);
                             var indirect = {base};
-                            unsafe {{ var value = indirect?.{member} ?? 0; }}
+                            unsafe {{ var value = indirect?.{member} orelse 0; }}
                         }}
                     """)
                     diagnostic = self.process(VAQC, "check", entry, good=False).stderr
@@ -280,7 +280,7 @@ class Acceptance(CompilerCase):
             func read(value: in i32) i32 { value }
             func edit(a: mut i32, b: mut i32) void { a++; b++; }
             func accept<T>(value: in T) i32 { 1 }
-            func show(value: in i32) void { io.println(value) catch {}; }
+            func show(value: in i32) void { io.println(value)! catch {}; }
             class Counter {
                 pub var value: i32;
                 pub init(seed: in i32) : value(seed) {}
@@ -366,7 +366,7 @@ class Acceptance(CompilerCase):
             class Ticket {
                 pub var id: i32;
                 pub init(value: i32) : id(value) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func finish(ticket: move Ticket) i32 { ticket.id }
             func main() !void {
@@ -398,14 +398,14 @@ class Acceptance(CompilerCase):
                     if resource.id == 50 { return Stop.Failure; }
                     resource.id
                 };
-                var code = tryOnce(move(failed)) catch { 51 };
+                var code = (tryOnce(move(failed)))! catch { 51 };
                 io.println(code)!;
                 var emptyResource = Ticket(60);
                 var empty = [move emptyResource]() ?i32 => {
                     if emptyResource.id == 60 { return null; }
                     emptyResource.id
                 };
-                io.println(findOnce(move(empty)) ?? 61)!;
+                io.println((findOnce(move(empty)))? orelse 61)!;
                 var held = Ticket(80);
                 var moveWithBorrow = [move held, ref# total]() i32 => {
                     total++;
@@ -432,26 +432,26 @@ class Acceptance(CompilerCase):
             import (core)
             error Fault { First, Second }
             func optional(value: ?i32, present: bool) i32 {
-                (if present { value?; some(1) } else { null }) ?? 0
+                ((if present { value?; some(1) } else { null }))? orelse 0
             }
             func errorValue(flag: bool) !i32 {
                 if flag { Fault.First } else { ok(4) }
             }
             func nestedError(outer: core.Result<core.Result<i32>>) !i32 {
-                outer catch (reason) { if reason == Fault.Second { 20 } else { 21 } }
+                outer! catch (reason) { if reason == Fault.Second { 20 } else { 21 } }
             }
             func absent() ?i32 { null }
-            func away(value: ?i32) i32 { (value? ?? absent()?) ?? 10 }
+            func away(value: ?i32) i32 { (value? orelse absent()?) orelse 10 }
             class User { pub var age: ?i32; }
-            func ageOf(user: ?User) i32 { user?.age ?? 0 }
-            func ageOfExplicit(user: ?User) i32 { user? .age? ?? 0 }
-            func separately(value: core.Result<core.Optional<i32>>) !i32 { value!? ?? 9 }
+            func ageOf(user: ?User) i32 { (user?.age)? orelse 0 }
+            func ageOfExplicit(user: ?User) i32 { user? .age? orelse 0 }
+            func separately(value: core.Result<core.Optional<i32>>) !i32 { value!? orelse 9 }
             func ordinaryReturn(value: ?i32) i32 {
-                { if value == null { return 70; } value? } ?? 71
+                { if value == null { return 70; } value? } orelse 71
             }
             func counted(calls: mut i32, value: ?i32) ?i32 { calls++; value }
-            generator produce(value: ?i32) i32 { yield value? ?? 40; }
-            func deferred(value: ?i32) void { defer { report(value? ?? 41); } }
+            generator produce(value: ?i32) i32 { yield value? orelse 40; }
+            func deferred(value: ?i32) void { defer { report(value? orelse 41); } }
             func cleanup(value: ?i32) i32 {
                 {
                     var first = Probe(30);
@@ -460,9 +460,9 @@ class Acceptance(CompilerCase):
                     value?;
                     report(33);
                     5
-                } ?? { report(34); 6 }
+                } orelse { report(34); 6 }
             }
-            func report(code: i32) void { io.println(code) catch {}; }
+            func report(code: i32) void { io.println(code)! catch {}; }
             class Probe {
                 var code: i32;
                 pub init(value: i32) : code(value) {}
@@ -473,13 +473,13 @@ class Acceptance(CompilerCase):
                 report(optional(null, true));
                 report(optional(some(2), false));
                 var x: core.Optional<core.Optional<i32>> = some(null);
-                report(if (x ?? some(7)) == null { 2 } else { 12 });
-                report(x? ?? 3);
+                report(if (x? orelse some(7)) == null { 2 } else { 12 });
+                report((x?)? orelse 3);
                 var v: core.Result<core.Result<i32>> = ok(Fault.First);
-                report(nestedError(v) catch (reason) { if reason == Fault.First { 5 } else { 15 } });
-                report(v! catch (reason) { if reason == Fault.First { 6 } else { 16 } });
+                report(nestedError(v)! catch (reason) { if reason == Fault.First { 5 } else { 15 } });
+                report((v!)! catch (reason) { if reason == Fault.First { 6 } else { 16 } });
                 v = Fault.Second;
-                report(nestedError(v) catch { 99 });
+                report(nestedError(v)! catch { 99 });
                 report(errorValue(true)! catch (reason) { if reason == Fault.First { 7 } else { 17 } });
                 report(errorValue(false)! catch { 99 });
                 report(away(null));
@@ -489,10 +489,10 @@ class Acceptance(CompilerCase):
                 report(ageOf(some(User{age: some(25)})));
                 report(ageOfExplicit(some(User{age: some(26)})));
                 report(separately(ok(null))!);
-                report(separately(Fault.First) catch (reason) { if reason == Fault.First { 11 } else { 12 } });
+                report(separately(Fault.First)! catch (reason) { if reason == Fault.First { 11 } else { 12 } });
                 report(ordinaryReturn(null));
                 var calls = 0;
-                report((counted(mut calls, null)? + counted(mut calls, some(1))?) ?? 50);
+                report((counted(mut calls, null)? + counted(mut calls, some(1))?) orelse 50);
                 report(calls);
                 var stream = produce(null);
                 report(stream.next#().unwrap());
@@ -509,30 +509,26 @@ class Acceptance(CompilerCase):
     def test_v020_lexical_handlers_keep_channel_boundaries_and_move_state(self):
         cases = {
             "wrong_kind": (
-                "func f(value: !i32) i32 { value! ?? 0 }",
+                "func f(value: !i32) i32 { value! orelse 0 }",
                 "error propagation requires a result and a fallible function",
             ),
             "ineffective": (
-                "func f(value: i32) i32 { value ?? 0 }",
-                "expected a matching wrapper or propagation",
-            ),
-            "unreachable_signal": (
-                "func f(value: ?i32) i32 { (if false { value? } else { 1 }) ?? 2 }",
-                "expected a matching wrapper or propagation",
+                "func f(value: i32) i32 { value orelse 0 }",
+                "requires a matching postfix propagation",
             ),
             "own_alternative": (
-                "func f(value: ?i32) i32 { value ?? value? }",
+                "func f(value: ?i32) i32 { value? orelse value? }",
                 "requires an Optional return channel",
             ),
             "lambda_boundary": (
-                "func f(value: ?i32) i32 { { var read = [value]() i32 => value?; read() } ?? 0 }",
+                "func f(value: ?i32) i32 { { var read = [value]() i32 => value?; read() } orelse 0 }",
                 "requires an Optional return channel",
             ),
             "states": (
                 """
                 func consume(value: move ^i32) void {}
                 func f(value: move ^i32, guard: ?i32) void {
-                    var ignored = { consume(move value); guard? } ?? *value;
+                    var ignored = { consume(move value); guard? } orelse *value;
                 }
                 """,
                 "not initialized",
@@ -541,7 +537,7 @@ class Acceptance(CompilerCase):
                 """
                 func f(gate: ?i32) i32 {
                     var value: i32;
-                    var ignored = { gate?; value = 9; 1 } ?? 0;
+                    var ignored = { gate?; value = 9; 1 } orelse 0;
                     value
                 }
                 """,
@@ -951,7 +947,7 @@ class Acceptance(CompilerCase):
 
     def test_v020_generic_call_infers_explicit_standalone_lambda(self):
         self.hosted("""
-            func traced(value: i32) i32 { io.println(value) catch {}; value }
+            func traced(value: i32) i32 { io.println(value)! catch {}; value }
             func run<F: Copyable>(left: i32, callback: F, right: i32) i32 {
                 callback(left + right)
             }
@@ -1621,7 +1617,7 @@ class Acceptance(CompilerCase):
                 deinit() { record(id + 100); }
             }
             error Stop { Failure }
-            func record(value: i32) void { io.println(value) catch {}; }
+            func record(value: i32) void { io.println(value)! catch {}; }
             func other(value: i32) void { record(value + 1000); }
             func pair(left: i32, right: i32) void { record(left); record(right); }
             func observe(value: i32) i32 { record(value); value }
@@ -1676,10 +1672,10 @@ class Acceptance(CompilerCase):
                     defer pair(observe(13), observe(14));
                     record(15);
                 }
-                pendingFailure() catch { record(31); };
-                laterFailure() catch { record(34); };
+                pendingFailure()! catch { record(31); };
+                laterFailure()! catch { record(34); };
                 if optionalFailure() == null { record(36); }
-                failedAfterMove() catch { record(39); };
+                failedAfterMove()! catch { record(39); };
                 outer: for n in 0..4 {
                     defer record(n + 40);
                     for m in 0..1 {
@@ -1746,7 +1742,7 @@ class Acceptance(CompilerCase):
                 pub method report() void { record(number); }
                 pub method later() void { defer { record(self.number); } }
             }
-            func record(n: i32) void { io.println(n) catch {}; }
+            func record(n: i32) void { io.println(n)! catch {}; }
         '''
         cases = (
             ("defer record((*pointer).number);", b"raw pointer access in defer requires unsafe"),
@@ -1808,18 +1804,18 @@ class Acceptance(CompilerCase):
                     record(61);
                 }
             }
-            func record(value: i32) void { io.println(value) catch {}; }
+            func record(value: i32) void { io.println(value)! catch {}; }
             func cleanup() !void { BlockError.Failed }
             func formerExit() !i32 {
                 defer {
-                    cleanup() catch (reason) {
+                    cleanup()! catch (reason) {
                         if reason == BlockError.Failed { record(100); }
                     };
                 }
                 return 101;
             }
             func preservedError() !void {
-                defer { cleanup() catch { record(102); }; }
+                defer { cleanup()! catch { record(102); }; }
                 cleanup()!;
             }
             func main() !void {
@@ -1854,7 +1850,7 @@ class Acceptance(CompilerCase):
                 var receiver = Receiver(62);
                 receiver.reportLater();
                 record(formerExit()!);
-                preservedError() catch (reason) {
+                preservedError()! catch (reason) {
                     if reason == BlockError.Failed { record(103); }
                 };
             }
@@ -1883,7 +1879,7 @@ class Acceptance(CompilerCase):
                 "defer { var unused = cleanup(); }",
                 "handle the error before binding",
             ),
-            "empty_catch": ("defer { cleanup() catch {}; }", "empty catch discards"),
+            "empty_catch": ("defer { cleanup()! catch {}; }", "empty catch discards"),
             "write_after_read_capture": ("var x = 1; defer { show(x); } x = 2;", "active borrow"),
             "read_after_write_capture": ("var x = 1; defer { x = 2; } show(x);", "active borrow"),
             "uninitialized": ("var x: i32; defer { show(x); } x = 1;", "not initialized"),
@@ -1910,7 +1906,7 @@ class Acceptance(CompilerCase):
                 pub init(id: i32) : id(id) {}
                 deinit() { record(id + 100); }
             }
-            func record(value: i32) void { io.println(value) catch {}; }
+            func record(value: i32) void { io.println(value)! catch {}; }
             func failed() !i32 { Stop.Failure }
             func abandon() !void {
                 var resource = new Probe(24)!;
@@ -1931,7 +1927,7 @@ class Acceptance(CompilerCase):
                     defer (move consuming)();
                     record(22);
                 }
-                abandon() catch { record(25); };
+                abandon()! catch { record(25); };
             }
         """
         for optimization in ("-O0", "-O2"):
@@ -1959,7 +1955,7 @@ class Acceptance(CompilerCase):
 
     def test_v020_defer_checked_reference_captures(self):
         program = """
-            func log(value: i32) void { io.println(value) catch {}; }
+            func log(value: i32) void { io.println(value)! catch {}; }
             class Record {
                 pub var left: i32;
                 pub var right: i32;
@@ -1998,7 +1994,7 @@ class Acceptance(CompilerCase):
                 self.hosted(program, "6\n7\n5\n4\n7\n8\n19\n21\n108\n", level)
 
     def test_v020_defer_checked_reference_capture_rejections(self):
-        prelude = "import (io); func log(value: i32) void { io.println(value) catch {}; }\n"
+        prelude = "import (io); func log(value: i32) void { io.println(value)! catch {}; }\n"
         cases = {
             "repeat_exclusive": ("var n = 1; var f = [ref# n]() void => { n++; }; "
                                  "defer f#(); defer f#();", "active borrow of 'f'"),
@@ -2024,7 +2020,7 @@ class Acceptance(CompilerCase):
                 #borrowed: scoped
                 pub var number: ref i32;
             }
-            func record(value: i32) void { io.println(value) catch {}; }
+            func record(value: i32) void { io.println(value)! catch {}; }
             func main() void {
                 var referent = 10;
                 {
@@ -2330,7 +2326,7 @@ class Acceptance(CompilerCase):
                 }
                 if reader.discard#(1)! != 1 { panic("incorrect discard"); }
                 if reader.peekBuffered(1).unwrap()[0] != 98 { panic("peek consumed input"); }
-                reader.peek#(5) catch (reason) {
+                reader.peek#(5)! catch (reason) {
                     if reason != bufio.BufferError.BufferFull { return reason; }
                     return;
                 };
@@ -2544,7 +2540,7 @@ class Acceptance(CompilerCase):
                 maybeWord(owner, take)?
             }
             func pick(owner: in string, take: bool) str from owner {
-                maybeWord(owner, take) ?? word(owner)
+                maybeWord(owner, take)? orelse word(owner)
             }
             func sink(view: ?str) void {}
         """
@@ -2589,7 +2585,7 @@ class Acceptance(CompilerCase):
                              "declared source"),
             "mixed": ('func bad(a: in string, b: str, take: bool) ?str from a { '
                       'if take { maybeWord(a, true) } else { some(b) } }', "untracked"),
-            "fallback": ('func bad(a: in string, b: str) str from a { maybeWord(a, false) ?? b }',
+            "fallback": ('func bad(a: in string, b: str) str from a { maybeWord(a, false)? orelse b }',
                          "untracked"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -2668,7 +2664,7 @@ class Acceptance(CompilerCase):
                     io.println(bytes[0])!;
                 }
                 var failure = forward(owner, true);
-                var fallback = failure catch (reason) {
+                var fallback = failure! catch (reason) {
                     if reason != Lookup.Missing { return reason; }
                     forward(alternative, false)!
                 };
@@ -2677,7 +2673,7 @@ class Acceptance(CompilerCase):
                 io.println(length(() ![]const u8 => ok("other".asBytes()))!)!;
                 var message: string = "shared";
                 io.println(label(message, false)!)!;
-                io.println(label(message, true) catch { label(message, false)! })!;
+                io.println(label(message, true)! catch { label(message, false)! })!;
             }
         """, "12\n50\n9\n5\nshared\nshared\n")
 
@@ -2695,7 +2691,7 @@ class Acceptance(CompilerCase):
                 result!;
             }""", "access conflicts with active borrow"),
             "untracked_fallback": ("""func bad(source: in [2]u8) void {
-                var bytes = view(source, false) catch { "literal".asBytes() };
+                var bytes = view(source, false)! catch { "literal".asBytes() };
             }""", "checked and untracked views cannot be merged"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -3136,7 +3132,7 @@ class Acceptance(CompilerCase):
             class Owned {
                 #copy: disabled
                 pub var value: i32;
-                deinit() { io.println(value) catch {}; }
+                deinit() { io.println(value)! catch {}; }
             }
             func main() !void {
                 var tuple = ((1, 2), 3);
@@ -3144,7 +3140,7 @@ class Acceptance(CompilerCase):
                 var pointer: *const ((i32, i32), i32) = raw tuple;
                 io.println(pointer.0.1)!;
                 var optional = some(tuple.0);
-                io.println(optional?.1 ?? 0)!;
+                io.println(optional?.1 orelse 0)!;
                 var moveOnly = some(Owned{value: 40});
                 io.println(null != moveOnly)!;
                 io.println(move(moveOnly) == null)!;
@@ -3244,7 +3240,7 @@ class Acceptance(CompilerCase):
                 io.println(nested!.unwrap().unwrap())!;
                 io.println(outside.unwrap()!)!;
                 io.println(errors!!)!;
-                io.println(bump()! ?? 0)!;
+                io.println(bump()!? orelse 0)!;
             }
         ''', "40\n41\n42\n43\n")
 
@@ -3300,7 +3296,7 @@ class Acceptance(CompilerCase):
             type Layer<T> = ?T;
             func peel<T: Copyable>(value: Layer<Layer<T>>) ?T { value? }
             func infer<T: Copyable>(value: wrappers.Same<T>) ?T {
-                value catch null
+                value! catch null
             }
             func inferArray<T: Copyable, comptime N: usize>(cells: wrappers.Cells<T, N>) T {
                 cells[N-1]
@@ -3312,13 +3308,13 @@ class Acceptance(CompilerCase):
                 var deep: Deep<i32> = ok(some(some(ok(9))));
                 var fromCallback = callback();
                 var fromLambda = lambda();
-                io.println(infer(fromCallback) ?? 1)!;
-                io.println(infer(fromLambda) ?? 2)!;
+                io.println(infer(fromCallback)? orelse 1)!;
+                io.println(infer(fromLambda)? orelse 2)!;
                 var cells = [_]i32{3, 4};
                 io.println(inferArray(cells))!;
                 io.println(deep!.unwrap().unwrap()!)!;
                 var both: Layer<Layer<i32>> = some(some(8));
-                io.println(peel(both) ?? 0)!;
+                io.println(peel(both)? orelse 0)!;
             }
         """, "42\n7\n4\n9\n8\n")
 
@@ -3351,7 +3347,7 @@ class Acceptance(CompilerCase):
                         io.println(shifted)!;
                         io.println(inferred)!;
                         io.println(convert.truncBits<i8, u16>(u16(511)))!;
-                        io.println(convert.narrow<u8, u16>(u16(256)) catch u8(7))!;
+                        io.println((convert.narrow<u8, u16>(u16(256)))! catch u8(7))!;
                     }
                     func main() !void { run(-2, 8)!; }
                 ''', "true\n12\n247\n2\n2\n16\n257\n-1\n7\n", level)
@@ -3400,7 +3396,7 @@ class Acceptance(CompilerCase):
                 io.println(u)!;
                 io.println(num.saturatingAdd(u8(250), u8(10)))!;
                 io.println(narrow(127)!)!;
-                io.println(narrow(128) catch i8(7))!;
+                io.println(narrow(128)! catch i8(7))!;
                 io.println(typedRem(-2147483648, -1))!;
                 io.println(typedRem(-7, 3))!;
                 io.println(0 < 2 < 3)!;
@@ -3436,7 +3432,7 @@ class Acceptance(CompilerCase):
             class Probe {
                 var number: i32;
                 pub init(n: i32) : number(n) {}
-                pub deinit() { io.println(number) catch {}; }
+                pub deinit() { io.println(number)! catch {}; }
             }
             error Stop { Failure }
             func fail() !Probe { Stop.Failure }
@@ -3448,7 +3444,7 @@ class Acceptance(CompilerCase):
                 a = fail()!;
             }
             func main() !void {
-                test() catch { io.println(99)!; };
+                test()! catch { io.println(99)!; };
                 x := Probe(30);
                 x = Probe(31);
             }
@@ -3461,7 +3457,7 @@ class Acceptance(CompilerCase):
                 pub init(n: i32) : number(n) {}
                 pub init() : self(10) {}
                 pub method get() i32 { number }
-                pub deinit() { io.println(number) catch {}; }
+                pub deinit() { io.println(number)! catch {}; }
             }
             enum Pair { None, Both(Probe, Probe) }
             func main() !void {
@@ -3504,7 +3500,7 @@ class Acceptance(CompilerCase):
                 }
             }
             func main() !void {
-                io.println(pretty(-1) catch (e) {
+                io.println(pretty(-1)! catch (e) {
                     switch e { Lookup.Unavailable => 99, _ => 0 }
                 })!;
                 io.println(pretty(0)!)!;
@@ -3564,7 +3560,7 @@ class Acceptance(CompilerCase):
                 #copy: disabled
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func ownerFallback() Owner { Owner(71) }
             func neverOwnerFallback() Owner { panic("unexpected fallback") }
@@ -3575,7 +3571,7 @@ class Acceptance(CompilerCase):
                 pub var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub copy() Self {
-                    io.println(50) catch {};
+                    io.println(50)! catch {};
                     Counted(id)
                 }
             }
@@ -3649,15 +3645,15 @@ class Acceptance(CompilerCase):
                 io.println(tag(v.pop#()))!;
                 var nested = opt.map<i32, ?i32>(7, missing);
                 io.println(tag(nested))!;
-                io.println(opt.flatten(nested) ?? 9)!;
-                io.println(opt.andThen<i32, i32>(7, missing) ?? 8)!;
+                io.println(opt.flatten(nested)? orelse 9)!;
+                io.println(opt.andThen<i32, i32>(7, missing)? orelse 8)!;
                 var data = [_]i32{0, 3};
                 var mapped = iter.map<iter.SliceIter<i32>, i32, ?i32>(iter.iter(data[:]), positive);
                 io.println(tag(mapped.next#()))!;
                 io.println(tag(mapped.next#()))!;
                 var kept = iter.filterMap<iter.SliceIter<i32>, i32, i32>(iter.iter(data[:]), positive);
-                io.println(kept.next#() ?? -1)!;
-                io.println(kept.next#() ?? -1)!;
+                io.println(kept.next#()? orelse -1)!;
+                io.println(kept.next#()? orelse -1)!;
             }
         ''', "1\n1\n0\n1\n0\n1\n9\n8\n1\n2\n3\n-1\n")
 
@@ -3700,13 +3696,13 @@ class Acceptance(CompilerCase):
                 var id: i32;
                 pub init(id: i32) : id(id) {}
                 pub method get() i32 { id }
-                pub deinit() { io.println(id + 100) catch {}; }
+                pub deinit() { io.println(id + 100)! catch {}; }
             }
             func main() !void {
                 var items = coll.Vec<Probe>();
                 for n in 0..9 { items.push#(Probe(n))!; }
                 io.println(items.len())!;
-                items.reserve#(~usize(0)) catch { io.println(items.len())!; };
+                items.reserve#(~usize(0))! catch { io.println(items.len())!; };
                 var previous = items.replace#(0, Probe(20)).unwrap();
                 io.println(previous.get())!;
                 var last = items.pop#().unwrap();
@@ -3744,7 +3740,7 @@ class Acceptance(CompilerCase):
                 if copied != "持久" { return 3; }
                 0
             }
-            export "C" func exercise() c_int { check() catch 4 }
+            export "C" func exercise() c_int { check()! catch 4 }
         """)
         consumer = self.source("allocation.c", """
             #include <stddef.h>
@@ -3805,7 +3801,7 @@ class Acceptance(CompilerCase):
             import (coll, mem)
             export "C" func allocate_default() c_int {
                 var v = coll.Vec<u8>();
-                v.push#(1) catch (reason) {
+                v.push#(1)! catch (reason) {
                     if reason == mem.AllocationError.AllocatorUnavailable { return 37; }
                     return 4;
                 };
@@ -3815,8 +3811,8 @@ class Acceptance(CompilerCase):
                 var backing = mem.zeroedBytes<64>();
                 var allocator = mem.FixedBufferAllocator(backing[:]);
                 var v = coll.Vec<u8>.withAllocator(unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
-                v.push#(19) catch { return 3; };
-                v.push#(10) catch { return 4; };
+                v.push#(19)! catch { return 3; };
+                v.push#(10)! catch { return 4; };
                 i32(v[0]) + i32(v[1])
             }
         """)
@@ -4156,14 +4152,14 @@ func main() !void {
             }
             func fallback(fail: bool) i32 {
                 var ran = false;
-                value := read(fail) catch (reason) {
+                value := read(fail)! catch (reason) {
                     ran = true;
                     if reason == Failure.Missing { 40 } else { 90 }
                 };
                 if ran { value + 2 } else { value + 1 }
             }
             func early(fail: bool) i32 {
-                value := read(fail) catch (reason) {
+                value := read(fail)! catch (reason) {
                     if reason == Failure.Missing { return 41; }
                     13
                 };
@@ -4171,20 +4167,20 @@ func main() !void {
             }
             func shadow() i32 {
                 reason := 7;
-                value := read(true) catch (reason) {
+                value := read(true)! catch (reason) {
                     if reason == Failure.Missing { 9 } else { 0 }
                 };
                 reason + value
             }
             func forward() !i32 {
-                var value = read(true) catch (reason) { return reason; };
+                var value = read(true)! catch (reason) { return reason; };
                 value + 100
             }
             func main() !void {
                 for result in [_]i32{fallback(false), fallback(true), early(false), early(true), shadow()} {
                     io.println(result)!;
                 }
-                io.println(forward() catch (reason) {
+                io.println(forward()! catch (reason) {
                     if reason == Failure.Missing { 11 } else { 0 }
                 })!;
             }
@@ -4194,7 +4190,7 @@ func main() !void {
             error Failure { Missing }
             func read() !i32 { Failure.Missing }
             func main() i32 {
-                value := read() catch (onlyInHandler) { 0 };
+                value := read()! catch (onlyInHandler) { 0 };
                 if onlyInHandler == Failure.Missing { 1 } else { value }
             }
         """)
@@ -4561,7 +4557,7 @@ func main() !void {
 
     def test_unavailable_hosted_packages_have_target_diagnostics(self):
         packages = {"task": "var group = task.TaskGroup();",
-                    "channel": "var ends = channel.bounded<i32>(1) catch { return; };", "net": ""}
+                    "channel": "var ends = channel.bounded<i32>(1)! catch { return; };", "net": ""}
         for package, operation in packages.items():
             with self.subTest(package=package):
                 source = self.source("target.vqr", f"import ({package}) func f() void {{ {operation} }}")
@@ -4624,7 +4620,7 @@ func main() !void {
                 { var readOnly: ref i32 = ref a; io.println(readOnly)!; }
                 io.println(b)!;
                 c := C{n: 9}; maybe := some(c);
-                var nested = some(maybe?.value()) ?? { return; };
+                var nested = (some(maybe?.value()))? orelse { return; };
                 io.println(nested!)!;
                 i := 0;
                 while i < 3 { i++; }
@@ -4641,7 +4637,7 @@ func main() !void {
                 #copy: disabled
                 pub var id: i32;
                 pub init(value: i32) : id(value) {}
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func lookup(mode: i32) core.ResultOptional<i32> {
                 if mode < 0 { return Lookup.Broken; }
@@ -4664,13 +4660,13 @@ func main() !void {
             comptime func atCompileTime(value: ?i32) ?i32 { value? + 1 }
             comptime const answer = atCompileTime(some(40));
             func main() !void {
-                io.println(increment(4)! ?? 0)!;
-                io.println(increment(0)! ?? 0)!;
-                var failed = increment(-1) catch (reason) {
+                io.println(increment(4)!? orelse 0)!;
+                io.println(increment(0)!? orelse 0)!;
+                var failed = increment(-1)! catch (reason) {
                     io.println(reason == Lookup.Broken)!;
                     null
                 };
-                io.println(failed ?? 0)!;
+                io.println(failed? orelse 0)!;
                 var value: ??i32 = some(null);
                 io.println(nested(value) != null)!;
                 io.println(peel(value) == null)!;
@@ -4679,15 +4675,15 @@ func main() !void {
                 outer = some(ok(42));
                 io.println(outside(outer).unwrap()!)!;
                 var item: ?Item = some(Item{id: 8});
-                io.println(field(item) ?? 0)!;
-                io.println(item?.id ?? 0)!;
+                io.println(field(item)? orelse 0)!;
+                io.println(item?.id orelse 0)!;
                 var callback: func(?i32) ?i32 = (x: ?i32) => x? + 1;
-                io.println(callback(some(7)) ?? 0)!;
-                io.println(callback(null) ?? 0)!;
+                io.println((callback(some(7)))? orelse 0)!;
+                io.println(callback(null)? orelse 0)!;
                 var counter = 0;
-                io.println(once(raw counter) ?? counter)!;
-                io.println(owned(some(new Probe(7)!)) ?? 0)!;
-                io.println(owned(null) ?? 0)!;
+                io.println(once(raw counter)? orelse counter)!;
+                io.println((owned(some(new Probe(7)!)))? orelse 0)!;
+                io.println(owned(null)? orelse 0)!;
                 var present: ?i32 = some(21);
                 {
                     var unused = [ref# counter]() ErrorId => { counter++; Lookup.Missing };
@@ -4696,7 +4692,7 @@ func main() !void {
                 var missing: ?i32 = null;
                 {
                     var failure = [ref# counter]() ErrorId => { counter++; Lookup.Missing };
-                    opt.okOrElseMut(missing, mut failure) catch (reason) {
+                    opt.okOrElseMut(missing, mut failure)! catch (reason) {
                         if reason != Lookup.Missing { return reason; }
                         0
                     };
@@ -4705,7 +4701,7 @@ func main() !void {
                 var map = coll.i32Map<i32>();
                 map.insert#(5, 30)!;
                 {
-                    var r = map.get(5) ?? { return Lookup.Missing; };
+                    var r = map.get(5)? orelse { return Lookup.Missing; };
                     io.println(r)!;
                 }
                 var absent = map.get(6);
@@ -4834,7 +4830,7 @@ func main() !void {
                     var both = View<i32>{first: ref number, second: ref alternate, tag: 99};
                     io.println(*both.first + *both.second + both.tag)!;
                     var included: ?View<i32> = some(both);
-                    var first: ref i32 = included?.first ?? { return; };
+                    var first: ref i32 = included?.first orelse { return; };
                     io.println(first)!;
                 }
                 number++;
@@ -4906,7 +4902,7 @@ func main() !void {
             class Asset {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func apply<F>(callback: mut F, n: i32) i32 { callback#(n) }
             func forward<F>(callback: mut F, n: i32) i32 {
@@ -5288,7 +5284,7 @@ func main() !void {
             }
             func fallback(hit: in ?Hit) Hit {
                 var empty = Hit.Empty;
-                hit ?? empty
+                hit? orelse empty
             }
             func increment(hit: in Hit) Hit {
                 switch hit {
@@ -5418,7 +5414,7 @@ func main() !void {
                 pub method# next() ?^i32 {
                     if sent { return null; }
                     sent = true;
-                    return some(new i32(41) catch panic("allocation failed"));
+                    return some((new i32(41))! catch panic("allocation failed"));
                 }
             }
             func main() !void {
@@ -5442,14 +5438,14 @@ func main() !void {
             class Probe {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func use(item: in Probe, value: i32) !void { io.println(item.id + value)!; }
             func stop() !i32 { return Failure.Stop; }
             func attempt() !void { use(Probe{id: 2}, stop()!)!; }
             func main() !void {
                 use(Probe{id: 1}, 100)!;
-                attempt() catch (reason) {
+                attempt()! catch (reason) {
                     if reason != Failure.Stop { return reason; }
                     io.println(3)!;
                 };
@@ -5486,7 +5482,7 @@ func main() !void {
             ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = raw n;"
              " var r: ref i32 = unsafe { ref *p }; set(p); }", "active borrow"),
             ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(raw n);"
-             " var address = p ?? raw b; var r: ref# i32 = unsafe { ref# *address }; }", "cannot prove the lifetime"),
+             " var address = p? orelse raw b; var r: ref# i32 = unsafe { ref# *address }; }", "cannot prove the lifetime"),
             ("func f() !void { var box = new i32(1)!; var p = box.asPtr();"
              " box = new i32(2)!; var r: ref i32 = unsafe { ref *p }; }", "cannot prove the lifetime"),
             ("func f() void { var n = 0; var b = 1; var p = raw n;"
@@ -5516,7 +5512,7 @@ func main() !void {
             class Owned {
                 #copy: disabled
                 pub init() {}
-                pub deinit() { io.println(17) catch {}; }
+                pub deinit() { io.println(17)! catch {}; }
             }
             func main() !void {
                 var owner = Owned();
@@ -5541,15 +5537,15 @@ func main() !void {
                 #copy: enable
                 pub var id: i32;
                 pub copy() Self {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted{id: id}
                 }
-                deinit() { io.println(200 + id) catch {}; }
+                deinit() { io.println(200 + id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func takeItem(item: move Owned) i32 { item.id }
         """
@@ -5627,7 +5623,7 @@ func main() !void {
             class Resource {
                 #copy: disabled
                 pub var label: i32;
-                deinit() { io.println(label) catch {}; }
+                deinit() { io.println(label)! catch {}; }
             }
             func expectFourBorrowed(value: in i32) void {
                 if value != 4 { panic("inspection passed the wrong borrowed payload"); }
@@ -5678,7 +5674,7 @@ func main() !void {
             func f() void {
                 var observed = 0;
                 var observer = [ref# observed](value: in i32) void => {
-                    var retained = new ref i32(ref value) catch { panic("allocation failed"); };
+                    var retained = new ref i32(ref value)! catch { panic("allocation failed"); };
                     observed = value;
                 };
                 opt.inspectMut<i32>(1, mut observer);
@@ -5783,7 +5779,7 @@ func main() !void {
                 io.println(opt.unwrapOr<i32>(null, 2))!;
                 io.println(opt.expect(o, "expected present"))!;
                 var bad: ?!i32 = some(Broken.Stop);
-                io.println((opt.transpose(bad) catch some(23)) ?? 0)!;
+                io.println(((opt.transpose(bad)! catch some(23)))? orelse 0)!;
                 var nested: ?!i32 = some(ok(11));
                 io.println(opt.transpose(nested)!.unwrap())!;
                 var items = opt.Collection<i32>.toVec(o)!;
@@ -5902,7 +5898,7 @@ func main() !void {
                 var present: !?i32 = some(9);
                 io.println(result.transpose(present).unwrap()!)!;
                 var rejected: !?i32 = Problem.Missing;
-                io.println(result.transpose(rejected).unwrap() catch 13)!;
+                io.println((result.transpose(rejected).unwrap())! catch 13)!;
                 values := [_]!i32{4, 5};
                 var results = iter.iter(values[:]);
                 var collected = result.collect<i32>(move(results))!;
@@ -6137,7 +6133,7 @@ func main() !void {
                 io.println(bits.insertBits(0x102u16, 0xffu16, 4, 4))!;
                 io.println(bits.nextPowerOfTwo(4u8)!)!;
                 io.println(bits.nextPowerOfTwo(5u8)!)!;
-                io.println(bits.nextPowerOfTwo(127i8) catch 22i8)!;
+                io.println(bits.nextPowerOfTwo(127i8)! catch 22i8)!;
                 io.println(bits.alignUp(17, 16)!)!;
                 io.println(bits.alignDown(17, 16))!;
                 var data = [_]u8{0, 0};
@@ -6440,7 +6436,7 @@ func main() !void {
             class Item {
                 #copy: disabled
                 pub var id: i32;
-                pub deinit() { io.println(id) catch {}; }
+                pub deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 var once = cell.OnceLock<i32>.new();
@@ -6450,7 +6446,7 @@ func main() !void {
                     Attempt.Failed
                 };
                 const fallback: i32 = 0;
-                once.getOrTryInitOwned#(move(rejected)) catch (reason) {
+                once.getOrTryInitOwned#(move(rejected))! catch (reason) {
                     if reason != Attempt.Failed { panic("unexpected error"); }
                     raw fallback
                 };
@@ -6494,14 +6490,14 @@ func main() !void {
             class Item {
                 #copy: disabled
                 pub var id: i32;
-                pub deinit() { io.println(id) catch {}; }
+                pub deinit() { io.println(id)! catch {}; }
             }
             func guard<F: Movable>(callback: move F) mem.ScopeGuard<F> {
                 mem.ScopeGuard<F>(move(callback))
             }
             func main() void {
                 var item = Item{id: 7};
-                var callback = [move item]() void => { io.println(item.id + 10) catch {}; };
+                var callback = [move item]() void => { io.println(item.id + 10)! catch {}; };
                 var cleanup = guard(move(callback));
                 cleanup.runNow#();
                 cleanup.runNow#();
@@ -6515,7 +6511,7 @@ func main() !void {
                 var number: i32;
                 pub init(number: i32) : number(number) {}
                 pub method id() i32 { number }
-                pub deinit() { io.println(number) catch {}; }
+                pub deinit() { io.println(number)! catch {}; }
             }
             func even(n: *const i32) bool { *n % 2 == 0 }
             func cleanup<F: Movable + Copyable>(callback: F) mem.ScopeGuard<F> {
@@ -6560,7 +6556,7 @@ func main() !void {
                 drop extracted;
                 {
                     var ran = 0;
-                    var callback = [ran]() void => { io.println(ran + 1) catch {}; };
+                    var callback = [ran]() void => { io.println(ran + 1)! catch {}; };
                     var guard = cleanup(move(callback));
                     io.println(guard.isArmed())!;
                     guard.runNow#();
@@ -6833,8 +6829,8 @@ func main() !void {
             ("pass_raw", "var values = coll.Vec<i32>.withAllocator(raw allocator);", b"E202"),
             ("free", """
                 var capability = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
-                var layout = mem.Layout.fromSizeAlign(16, 8) catch { return; };
-                var bytes = capability.alloc(layout) catch { return; };
+                var layout = mem.Layout.fromSizeAlign(16, 8)! catch { return; };
+                var bytes = capability.alloc(layout)! catch { return; };
                 switch bytes {
                     null => {},
                     some(address) => { capability.free(address, layout); },
@@ -6890,7 +6886,7 @@ func main() !void {
                     if value < 0 { return Trouble.Constructor; }
                 }
                 pub method get() i32 { number }
-                pub deinit() { io.println(number) catch {}; }
+                pub deinit() { io.println(number)! catch {}; }
             }
             func check(ref: mem.AllocatorRef) !i32 {
                 var value = unsafe { new(*ref.rawAddress()) i32(33) }!;
@@ -6921,7 +6917,7 @@ func main() !void {
                 io.println(heap.releases)!;
                 heap.refuse = true;
                 var disabled = unsafe { new(heap) i32(4) };
-                var refused = move(disabled) catch (e) {
+                var refused = (move disabled)! catch (e) {
                     io.println(e == Trouble.Refused)!;
                     return;
                 };
@@ -6933,7 +6929,7 @@ func main() !void {
             import (mem)
             export "C" func allocate(buffer: *[64]u8) c_int {
                 var arena = mem.FixedBufferAllocator(unsafe { (*buffer)[:] });
-                var value = unsafe { new(arena) i32(97) } catch { return -1; };
+                var value = (unsafe { new(arena) i32(97) })! catch { return -1; };
                 *value
             }
         """)
@@ -7167,8 +7163,8 @@ func main() !void {
     def test_numeric_conversion_facade(self):
         self.hosted("""
             import (convert, core)
-            comptime const floor = convert.floorToInt<i32>(-5.75) catch 0;
-            comptime const ceil = convert.ceilToInt<i32>(-5.75) catch 0;
+            comptime const floor = convert.floorToInt<i32>(-5.75)! catch 0;
+            comptime const ceil = convert.ceilToInt<i32>(-5.75)! catch 0;
             func main() !void {
                 io.println(floor)!;
                 io.println(ceil)!;
@@ -7357,22 +7353,22 @@ func main() !void {
             func wrapped(value: str) !u16 { parse.parseHex<u16>(value) }
             func main() !void {
                 io.println(parse.parseInt<i8>("-128", 10)!)!;
-                io.println(parse.parseInt<i8>("128", 10) catch i8(91))!;
-                io.println(parse.parseInt<i8>("-129", 10) catch i8(92))!;
-                io.println(parse.parseUint<u8>("-0", 10) catch u8(93))!;
+                io.println(parse.parseInt<i8>("128", 10)! catch i8(91))!;
+                io.println(parse.parseInt<i8>("-129", 10)! catch i8(92))!;
+                io.println(parse.parseUint<u8>("-0", 10)! catch u8(93))!;
                 io.println(parse.parseInt<i64>("-9223372036854775808", 10)!)!;
                 var top = parse.parseUint<u128>("340282366920938463463374607431768211455", 10)!;
                 var bottom = parse.parseInt<i128>("-170141183460469231731687303715884105728", 10)!;
                 io.println(top == ~u128(0))!;
                 io.println(convert.bitCast<u128, i128>(bottom) == (1u128 << 127))!;
-                var overflow = parse.parseUint<u128>("340282366920938463463374607431768211456", 10)
+                var overflow = parse.parseUint<u128>("340282366920938463463374607431768211456", 10)!
                                catch u128(73);
                 io.println(overflow == 73)!;
                 var prefix = parse.parseIntPrefix<i32>("+Z0𐐷", 36)!;
                 io.println(prefix.value)!;
                 io.println(prefix.consumed)!;
-                io.println(parse.parseInt<i32>("1a", 10) catch i32(94))!;
-                io.println(parse.parseInt<i32>("1", 1) catch i32(95))!;
+                io.println(parse.parseInt<i32>("1a", 10)! catch i32(94))!;
+                io.println(parse.parseInt<i32>("1", 1)! catch i32(95))!;
                 io.println(parse.parseWith<u16, func(str) !u16>("0x1a", wrapped)!)!;
                 io.println(parse.parseBinary<u16>("0B1011")!)!;
                 io.println(parse.parseOctal<i16>("-0o17")!)!;
@@ -7396,7 +7392,7 @@ func main() !void {
             import (parse)
             export "C" func read_number(data: u8, radix: u8) i32 {
                 if data == 0 { return 0; }
-                parse.parseInt<i32>("ABC123!", radix) catch i32(-1)
+                parse.parseInt<i32>("ABC123!", radix)! catch i32(-1)
             }
         """)
         self.process(VAQC, source, "--target", "thumbv7m-none-eabi", "--cpu", "cortex-m3",
@@ -7513,7 +7509,7 @@ func main() !void {
             class Resource {
                 #copy: disabled
                 pub var label: i32;
-                deinit() { io.println(label) catch {}; }
+                deinit() { io.println(label)! catch {}; }
             }
             func reject() !i32 { Failure.Retry }
             func accept() !i32 { 27 }
@@ -7596,7 +7592,7 @@ func main() !void {
                 pub init() : hits(atomic.Atomic<i32>(0)), once(cell.OnceLock<i32>.new()) {}
             }
             export "C" func make_state() *State {
-                var state = new State() catch { panic("allocation failed"); };
+                var state = (new State())! catch { panic("allocation failed"); };
                 Box.intoRaw(move(state))
             }
             export "C" func read_state(state: *State) c_int {
@@ -7666,7 +7662,7 @@ func main() !void {
                 io.println(job.isFinished())!;
                 job.requestStop();
                 io.println(job.join#()!)!;
-                io.println(job.join#() catch i32(-2))!;
+                io.println(job.join#()! catch i32(-2))!;
                 var transfer = Record{value: 17};
                 var owner = [move transfer]() Record => move(transfer);
                 var ownership = thread.Thread<Record>.spawnOwned(move(owner))!;
@@ -7674,7 +7670,7 @@ func main() !void {
                 io.println(result.value)!;
                 var fail = () !i32 => WorkError.Rejected;
                 var failure = thread.Thread<i32>.spawn(fail)!;
-                io.println(failure.join#() catch (reason) {
+                io.println(failure.join#()! catch (reason) {
                     if reason == WorkError.Rejected { i32(-3) } else { i32(-4) }
                 })!;
                 const noResult: func() void = () void => {};
@@ -7730,7 +7726,7 @@ func main() !void {
                     unsafe { await_permission(); }
                     move(resource)
                 };
-                var threadHandle = thread.Thread<Probe>.spawnOwned(move(callback)) catch (reason) {
+                var threadHandle = (thread.Thread<Probe>.spawnOwned(move(callback)))! catch (reason) {
                     if reason == thread.ThreadError.StartFailed { return 1; }
                     return 2;
                 };
@@ -7783,11 +7779,11 @@ func main() !void {
             export "C" func exercise() c_int {
                 var probe = Probe();
                 var callback = [move probe]() i32 => 23;
-                var worker = thread.Thread<i32>.spawnOwned(move(callback)) catch { return 1; };
+                var worker = (thread.Thread<i32>.spawnOwned(move(callback)))! catch { return 1; };
                 unsafe { await_cleanup(); }
                 var premature = worker.isFinished();
                 unsafe { allow_cleanup(); }
-                var result = worker.join#() catch { return 2; };
+                var result = worker.join#()! catch { return 2; };
                 if premature || result != 23 { 3 } else { 0 }
             }
         ''')
@@ -7816,15 +7812,15 @@ func main() !void {
                 #copy: enable
                 pub var id: i32;
                 pub copy() Self {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted{id: id}
                 }
-                deinit() { io.println(200 + id) catch {}; }
+                deinit() { io.println(200 + id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 {
@@ -7901,7 +7897,7 @@ func main() !void {
                 io.println(meta.isSendable<sync.MutexGuard<Pair>>())!;
                 var once = sync.Once.new();
                 var fail = () !void => { io.println(1)!; Failure.Retry };
-                once.callOnce#(fail) catch {};
+                once.callOnce#(fail)! catch {};
                 io.println(once.isDone())!;
                 var finish = () !void => io.println(2);
                 once.callOnce#(finish)!;
@@ -7925,13 +7921,13 @@ func main() !void {
                               pending(sync.WaitGroup.new()), condition(sync.CondVar.new()) {}
             }
             export "C" func make_state() *State {
-                var value = new State() catch { panic("state allocation failed"); };
-                value.asPtr().pending.add(6) catch { panic("add failed"); };
+                var value = (new State())! catch { panic("state allocation failed"); };
+                value.asPtr().pending.add(6)! catch { panic("add failed"); };
                 Box.intoRaw(move(value))
             }
             export "C" func worker(state: *const State) void {
                 for index in 0..2000 {
-                    var guard = state.counter.lock() catch { panic("lock failed"); };
+                    var guard = state.counter.lock()! catch { panic("lock failed"); };
                     var value = guard.get#();
                     value.value++;
                 }
@@ -7939,19 +7935,19 @@ func main() !void {
                 state.condition.notifyAll();
             }
             export "C" func monitor(state: *const State) void {
-                var guard = state.counter.lock() catch { panic("lock failed"); };
+                var guard = state.counter.lock()! catch { panic("lock failed"); };
                 guard.get#().waiting = true;
                 var threshold = (value: *Counter) bool => value.value == 12000;
-                var final = sync.waitUntil(raw state.condition, move(guard), threshold)
+                var final = (sync.waitUntil(raw state.condition, move(guard), threshold))!
                             catch { panic("condition failed"); };
             }
             export "C" func is_waiting(state: *const State) c_int {
-                var guard = state.counter.lock() catch { panic("lock failed"); };
+                var guard = state.counter.lock()! catch { panic("lock failed"); };
                 if guard.get#().waiting { 1 } else { 0 }
             }
             export "C" func finish(state: *State) u32 {
-                state.pending.wait() catch { panic("wait failed"); };
-                var guard = state.counter.lock() catch { panic("lock failed"); };
+                state.pending.wait()! catch { panic("wait failed"); };
+                var guard = state.counter.lock()! catch { panic("lock failed"); };
                 guard.get#().value
             }
             export "C" func free_state(state: *State) void {
@@ -8076,7 +8072,7 @@ func main() !void {
                 }
                 0
             }
-            export "C" func exercise() c_int { run() catch 6 }
+            export "C" func exercise() c_int { run()! catch 6 }
         """)
         consumer = self.source("shared.c", """
             #include <stddef.h>
@@ -8135,7 +8131,7 @@ func main() !void {
             class Probe {
                 #copy: disabled
                 pub var number: i32;
-                deinit() { io.println(number + 100) catch {}; }
+                deinit() { io.println(number + 100)! catch {}; }
             }
             func main() !void {
                 var original = mem.Shared<Probe>.new(Probe{number: 1})!;
@@ -8265,15 +8261,15 @@ func main() !void {
                 #copy: enable
                 pub var id: i32;
                 pub copy() Self {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted{id: id}
                 }
-                deinit() { io.println(200 + id) catch {}; }
+                deinit() { io.println(200 + id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func main() !void {
                 {
@@ -8303,7 +8299,7 @@ func main() !void {
                         },
                         _ => panic("closed channel should refuse a preserving send"),
                     }
-                    tx.send(value) catch (reason) {
+                    tx.send(value)! catch (reason) {
                         if reason != channel.ChannelError.Closed { return reason; }
                         io.println(9)!;
                     };
@@ -8359,7 +8355,7 @@ func main() !void {
             class Probe {
                 #copy: disabled
                 pub var marker: i32;
-                deinit() { io.println(marker + 100) catch {}; }
+                deinit() { io.println(marker + 100)! catch {}; }
             }
             func main() !void {
                 tx, rx := channel.bounded<Probe>(2)!;
@@ -8552,7 +8548,7 @@ func main() !void {
                     channel.TryRecv.Empty => {},
                     _ => { panic("timed out offer was retained"); },
                 }
-                var expired = last.recvTimeout#(delay) catch (reason) {
+                var expired = last.recvTimeout#(delay)! catch (reason) {
                     if reason != channel.ChannelError.Timeout { return reason; }
                     io.println(1)!;
                     null
@@ -8604,7 +8600,7 @@ func main() !void {
                 var second = rx.recv#()!.unwrap();
                 if first.marker == 29 && second.marker == 31 { 0 } else { 4 }
             }
-            export "C" func exercise() c_int { run() catch 5 }
+            export "C" func exercise() c_int { run()! catch 5 }
         ''')
         client = self.source("allocation.c", '''
             #include <stddef.h>
@@ -8632,7 +8628,7 @@ func main() !void {
             class Owned {
                 #copy: disabled
                 pub var value: i32;
-                deinit() { io.println(value) catch {}; }
+                deinit() { io.println(value)! catch {}; }
             }
             func main() !void {
                 sendA, recvA := channel.bounded<i32>(1)!;
@@ -8813,7 +8809,7 @@ func main() !void {
                 tx, rx := channel.bounded<i32>(0)!;
                 var waitReceiver = [move rx]() !bool => {
                     var reader = move(rx);
-                    reader.recv#() catch (reason) { return reason == channel.ChannelError.Cancelled; };
+                    reader.recv#()! catch (reason) { return reason == channel.ChannelError.Cancelled; };
                     false
                 };
                 var receiver = group.spawnOwned#<bool>(move(waitReceiver))!;
@@ -8843,7 +8839,7 @@ func main() !void {
                 timeoutTx, timeoutRx := channel.bounded<i32>(0)!;
                 var timeout = [move timeoutRx]() !bool => {
                     var reader = move(timeoutRx);
-                    reader.recvTimeout#(time.Duration.fromMillis(5)) catch (reason) {
+                    reader.recvTimeout#(time.Duration.fromMillis(5))! catch (reason) {
                         return reason == channel.ChannelError.Timeout;
                     };
                     false
@@ -8897,15 +8893,15 @@ func main() !void {
                 #copy: enable
                 pub var id: i32;
                 pub copy() Self {
-                    io.println(100 + id) catch {};
+                    io.println(100 + id)! catch {};
                     Counted{id: id}
                 }
-                deinit() { io.println(200 + id) catch {}; }
+                deinit() { io.println(200 + id)! catch {}; }
             }
             class Owned {
                 #copy: disabled
                 pub var id: i32;
-                deinit() { io.println(id) catch {}; }
+                deinit() { io.println(id)! catch {}; }
             }
             func typed() i32 { 5 }
             func main() !void {
@@ -8942,15 +8938,15 @@ func main() !void {
                     };
                     var sleeper = group.spawnOwned#<i32>(move(callback))!;
                     sleeper.cancel();
-                    io.println(sleeper.join#() catch (reason) {
+                    io.println(sleeper.join#()! catch (reason) {
                         if reason != task.TaskError.Cancelled { return reason; }
                         34
                     })!;
                 }
                 group.close#()!;
                 var owned = Owned{id: 41};
-                var callback = [move owned]() void => { io.println(999) catch {}; };
-                group.spawnOwned#<void>(move(callback)) catch (reason) {
+                var callback = [move owned]() void => { io.println(999)! catch {}; };
+                group.spawnOwned#<void>(move(callback))! catch (reason) {
                     if reason != task.TaskError.GroupClosed { return reason; }
                     io.println(51)!;
                     return;
@@ -8985,7 +8981,7 @@ func main() !void {
             class Resource {
                 #copy: disabled
                 pub var code: i32;
-                deinit() { io.println(code) catch {}; }
+                deinit() { io.println(code)! catch {}; }
             }
             func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
@@ -9007,7 +9003,7 @@ func main() !void {
                 var signal = group.spawn#<void>(move(source))!;
                 io.println(first.join#()!)!;
                 signal.join#()!;
-                io.println(first.join#() catch (reason) {
+                io.println(first.join#()! catch (reason) {
                     if reason == task.TaskError.AlreadyJoined { 1 } else { -1 }
                 })!;
 
@@ -9016,7 +9012,7 @@ func main() !void {
                 var available = sleeper.tryJoin#()!;
                 io.println(core.isNone<i32>(available))!;
                 sleeper.cancel();
-                io.println(sleeper.join#() catch (reason) {
+                io.println(sleeper.join#()! catch (reason) {
                     if reason == task.TaskError.Cancelled { 2 } else { -2 }
                 })!;
                 var timer = () !i32 => { task.sleep(time.Duration.fromMillis(3))!; 8 };
@@ -9028,7 +9024,7 @@ func main() !void {
                 group.joinAll#()!;
                 io.println(group.activeCount())!;
                 group.close#()!;
-                var ignored = unclaimed.join#() catch (reason) {
+                var ignored = unclaimed.join#()! catch (reason) {
                     if reason == task.TaskError.GroupClosed { io.println(3)!; }
                     return;
                 };

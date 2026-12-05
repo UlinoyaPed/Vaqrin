@@ -45,7 +45,7 @@ pub class Encoder {
         if content.asBytes()[0] == 45 {
             var negative = parse.parseInt<i128>(content)!;
             if negative == 0 { return writeU64#(0); }
-            var magnitude = u64(-(negative + 1)) catch { return serde.SerdeError.IntegerOutOfRange; };
+            var magnitude = (u64(-(negative + 1)))! catch { return serde.SerdeError.IntegerOutOfRange; };
             value#()!;
             return argument#(1, magnitude);
         }
@@ -198,11 +198,11 @@ pub class Decoder {
     }
     pub method# readI64() !i64 {
         var number = integer#()!;
-        i64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
+        i64(number)! catch { return serde.SerdeError.IntegerOutOfRange; }
     }
     pub method# readU64() !u64 {
         var number = integer#()!;
-        u64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
+        u64(number)! catch { return serde.SerdeError.IntegerOutOfRange; }
     }
     pub method# readF64() !f64 {
         if kind#()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
@@ -307,7 +307,7 @@ pub class Decoder {
         var head = readByte#()!;
         if head >> 5 != 3 { return serde.SerdeError.TypeMismatch; }
         var rawLength = argument#(head)!;
-        var length = convert.narrow<usize>(rawLength) catch { return serde.SerdeError.ByteLimit; };
+        var length = convert.narrow<usize>(rawLength)! catch { return serde.SerdeError.ByteLimit; };
         text.fromBytes(readBytes#(length)!)
     }
     method# begin(major: u8, expected: serde.DataKind) core.ResultOptional<usize> {
@@ -317,7 +317,7 @@ pub class Decoder {
         var count: ?usize = null;
         if (head & 31) != 31 {
             var rawLength = argument#(head)!;
-            var length = convert.narrow<usize>(rawLength) catch { return serde.SerdeError.ElementLimit; };
+            var length = convert.narrow<usize>(rawLength)! catch { return serde.SerdeError.ElementLimit; };
             if length > limits.maxElements - budget.elementCount() { return serde.SerdeError.ElementLimit; }
             count = some(length);
         }

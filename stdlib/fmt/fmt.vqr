@@ -57,7 +57,7 @@ pub func formatUint(value: u32, radix: u8) !string { formatUnsigned<u32>(value, 
 pub func formatUint(value: u64, radix: u8) !string { formatUnsigned<u64>(value, radix, false) }
 pub func formatUint(value: u128, radix: u8) !string { formatUnsigned<u128>(value, radix, false) }
 
-func byte(value: u32) u8 { u8(value) catch { panic("UTF-8 encoder byte overflow"); } }
+func byte(value: u32) u8 { u8(value)! catch { panic("UTF-8 encoder byte overflow"); } }
 
 func charBytes(value: char, output: *[4]u8) usize {
     var code = convert.fromChar(value);

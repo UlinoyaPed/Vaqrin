@@ -25,7 +25,7 @@ class HashNode {
 }
 
 func hashBucket(root: *const ?mem.Shared<HashNode>, hash: usize) ?*const PersistentVec<usize> {
-    var owner = opt.asPtr<mem.Shared<HashNode>>(root) ?? { return null; };
+    var owner = (opt.asPtr<mem.Shared<HashNode>>(root))? orelse { return null; };
     var node = owner.asPtr();
     while node.bit != 0 {
         var child = if (hash & node.bit) == 0 { raw node.left } else { raw node.right };
@@ -35,7 +35,7 @@ func hashBucket(root: *const ?mem.Shared<HashNode>, hash: usize) ?*const Persist
 }
 
 func insertIndex(root: ?mem.Shared<HashNode>, hash: usize, index: usize) !mem.Shared<HashNode> {
-    var owner = root ?? {
+    var owner = root? orelse {
         return HashNode.leaf(hash, PersistentVec<usize>.empty().push(index)!);
     };
     var node = owner.asPtr();
@@ -63,10 +63,10 @@ func changeIndex(root: mem.Shared<HashNode>, hash: usize, old: usize,
         var left = node.left.unwrap();
         var right = node.right.unwrap();
         if (hash & node.bit) == 0 {
-            var changed = changeIndex(left, hash, old, replacement)! ?? { return some(right); };
+            var changed = changeIndex(left, hash, old, replacement)!? orelse { return some(right); };
             return some(HashNode.branch(node.bit, changed, right)!);
         }
-        var changed = changeIndex(right, hash, old, replacement)! ?? { return some(left); };
+        var changed = changeIndex(right, hash, old, replacement)!? orelse { return some(left); };
         return some(HashNode.branch(node.bit, left, changed)!);
     }
     for position in usize(0)..node.indices.len() {

@@ -59,7 +59,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         switch beginInit#() {
             some(ptr) => ptr,
             null => {
-                var value = factory#() catch (reason) {
+                var value = factory#()! catch (reason) {
                     state.store#(0, atomic.Order.Release);
                     return reason;
                 };
@@ -72,7 +72,7 @@ pub class OnceLock<T: Movable + Sendable + Shareable> {
         switch beginInit#() {
             some(ptr) => ptr,
             null => {
-                var value = (move factory)() catch (reason) {
+                var value = ((move factory)())! catch (reason) {
                     state.store#(0, atomic.Order.Release);
                     return reason;
                 };

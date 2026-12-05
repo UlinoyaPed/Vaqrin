@@ -20,7 +20,7 @@ pub class BodyReader {
     var failure: ?ErrorId;
     pub init(reader: *io.Reader, framing: Framing, limits: HttpLimits, budget: ReadBudget,
               noBody: bool, untilClose: bool) !void
-        : source(reader), phase(BodyPhase.End), remaining(framing.length ?? 0),
+        : source(reader), phase(BodyPhase.End), remaining(framing.length? orelse 0),
           allowance(limits.maxBodyBytes), metadataAllowance(budget.remaining),
           maxLineBytes(limits.maxLineBytes), maxHeaders(limits.maxHeaders), trailers(0),
           line(coll.Vec<u8>()), seenCr(false), failure(null) {
@@ -38,7 +38,7 @@ pub class BodyReader {
     pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         if failure != null { return failure.unwrap(); }
-        advance#(dst) catch (reason) {
+        advance#(dst)! catch (reason) {
             if !io.isWouldBlock(reason) && !io.isInterrupted(reason) { failure = some(reason); }
             return reason;
         }

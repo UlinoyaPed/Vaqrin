@@ -24,7 +24,7 @@ pub class Codec_HelloRequest {
     }
     pub method# merge(value: *Msg_HelloRequest, reader: *protobuf.Reader) !void {
         for {
-            var field = reader.next#()! ?? { return; };
+            var field = reader.next#()!? orelse { return; };
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
@@ -61,7 +61,7 @@ pub class Codec_HelloReply {
     }
     pub method# merge(value: *Msg_HelloReply, reader: *protobuf.Reader) !void {
         for {
-            var field = reader.next#()! ?? { return; };
+            var field = reader.next#()!? orelse { return; };
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
@@ -99,7 +99,7 @@ class Adapter_Greeter_SayHello {
     pub method# call(request: move grpc.UnaryRequest) !grpc.UnaryResponse {
         var decoder = Codec_HelloRequest();
         var encoder = Codec_HelloReply();
-        var typed = protobuf.decode<Msg_HelloRequest>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits()) catch {
+        var typed = protobuf.decode<Msg_HelloRequest>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits())! catch {
             return grpc.reply(grpc.status(grpc.StatusCode.InvalidArgument, ""));
         };
         var result = service.rpc_SayHello#(move(typed), raw request)!;
@@ -127,7 +127,7 @@ class ConcurrentAdapter_Greeter_SayHello<H: ConcurrentService_Greeter + Shareabl
     pub method call(request: move grpc.UnaryRequest) !grpc.UnaryResponse {
         var decoder = Codec_HelloRequest();
         var encoder = Codec_HelloReply();
-        var typed = protobuf.decode<Msg_HelloRequest>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits()) catch {
+        var typed = protobuf.decode<Msg_HelloRequest>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits())! catch {
             return grpc.reply(grpc.status(grpc.StatusCode.InvalidArgument, ""));
         };
         var result = service.asPtr().rpc_SayHello(move(typed), raw request)!;

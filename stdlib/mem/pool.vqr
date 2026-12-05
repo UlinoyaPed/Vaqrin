@@ -30,7 +30,7 @@ pub class Pool<T> {
             },
             null => {
                 if count == ~usize(0) { return LayoutError.Overflow; }
-                var memory = backing.alloc(nodeLayout()!)! ?? { return AllocationError.OutOfMemory; };
+                var memory = (backing.alloc(nodeLayout()!)!)? orelse { return AllocationError.OutOfMemory; };
                 node = unsafe { ptrCast<*PoolNode<T>>(memory) };
                 *node = PoolNode<T>{all: nodes, free: null, acquired: false};
                 nodes = some(node);
@@ -58,7 +58,7 @@ pub class Pool<T> {
 
     pub method# clear() void {
         if active != 0 { panic("cannot clear a pool with live slots"); }
-        var allocation = nodeLayout() catch { panic("invalid pool node layout"); };
+        var allocation = nodeLayout()! catch { panic("invalid pool node layout"); };
         while nodes != null {
             var node = nodes.unwrap();
             nodes = node.all;
@@ -72,7 +72,7 @@ pub class Pool<T> {
     pub deinit() { clear#(); }
 
     method slotOffset() usize {
-        alignUp(layout<PoolNode<T>>().size(), layout<T>().align()) catch { panic("invalid pool slot offset"); }
+        alignUp(layout<PoolNode<T>>().size(), layout<T>().align())! catch { panic("invalid pool slot offset"); }
     }
     method nodeLayout() !Layout {
         var item = layout<T>();

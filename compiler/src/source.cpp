@@ -102,10 +102,10 @@ constexpr std::string_view keywords[] = {
     "class",    "interface", "enum", "error",  "type",   "public", "private",  "static",
     "operator", "embed",     "self", "extern", "export", "unsafe", "return",   "break", "generator", "yield",
     "continue", "if",        "else", "switch", "select", "for",    "in",       "move",
-    "new",      "catch",     "defer", "drop", "true", "false",  "null",   "_"};
+    "new",      "orelse",    "catch", "defer", "drop", "true", "false",  "null",   "_"};
 constexpr std::string_view punctuation[] = {
     "<<%=", "<<|=", "<<=", ">>=", "+%=", "-%=", "*%=", "+|=", "-|=", "*|=", "<<%", "<<|", "..=", "=>",
-    ":=",   "??",  "<<",  ">>",  "..",  "<=",  ">=",  "==",  "!=",  "&&",  "||",  "+=",  "-=",
+    ":=",   "<<",  ">>",  "..",  "<=",  ">=",  "==",  "!=",  "&&",  "||",  "+=",  "-=",
     "*=",   "/=",   "%=",  "&=",  "^=",  "|=",  "++",  "--",  "+%",  "-%",  "*%",  "+|",  "-|",  "*|"};
 
 class Lexer {

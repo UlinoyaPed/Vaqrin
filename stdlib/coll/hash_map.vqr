@@ -307,7 +307,7 @@ pub class HashMap<K: Movable, V: Movable> {
         var firstTombstone: ?usize = null;
         for examined in usize(0)..cap {
             var bucket = buckets.getPtr(index).unwrap();
-            if bucket.isEmpty() { return (null, some(firstTombstone ?? index)); }
+            if bucket.isEmpty() { return (null, some(firstTombstone? orelse index)); }
             if bucket.matches(hash, key, equalsFunction) { return (some(index), null); }
             if bucket.isTombstone() && firstTombstone == null { firstTombstone = some(index); }
             index++;
@@ -324,7 +324,7 @@ pub class HashMap<K: Movable, V: Movable> {
         var firstTombstone: ?usize = null;
         for examined := usize(0); examined < cap; examined++ {
             var bucket = buckets.getPtr(index).unwrap();
-            if bucket.isEmpty() { return firstTombstone ?? index; }
+            if bucket.isEmpty() { return firstTombstone? orelse index; }
             if bucket.isTombstone() && firstTombstone == null {
                 firstTombstone = some(index);
             }
@@ -424,7 +424,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# insertPair(entry: (K, V)) InsertResult<K, V> {
-            var plan = insertionPlan#(entry.0) catch (reason) {
+            var plan = insertionPlan#(entry.0)! catch (reason) {
                 key, value := move(entry);
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
@@ -448,7 +448,7 @@ pub class HashMap<K: Movable, V: Movable> {
         }
     } else {
         method# insertPair(entry: move (K, V)) InsertResult<K, V> {
-            var plan = insertionPlan#(entry.0) catch (reason) {
+            var plan = insertionPlan#(entry.0)! catch (reason) {
                 key, value := move(entry);
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
@@ -594,7 +594,7 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     pub method# getMutPtr(key: *const K) ?*V {
-        var index = findIndex(key, hashKey(key)) ?? { return null; };
+        var index = (findIndex(key, hashKey(key)))? orelse { return null; };
         some(buckets.getMutPtr#(index).unwrap().valueMut#())
     }
 
@@ -739,7 +739,7 @@ pub class Entry<K: Movable, V: Movable> {
         }
     }
     method queryPtr() *const K {
-        __vqr_optional_pointer(raw query) ?? { panic("hash map entry has already been consumed"); }
+        __vqr_optional_pointer(raw query)? orelse { panic("hash map entry has already been consumed"); }
     }
     method# takeKey() K {
         var value = core.Exchange<?K>.replace(mut query, null);

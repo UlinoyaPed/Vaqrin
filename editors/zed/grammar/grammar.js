@@ -25,7 +25,7 @@ module.exports = grammar({
       "as", "pub", "var", "const", "comptime", "func", "method", "generator", "class",
       "interface", "enum", "error", "type", "static", "operator",
       "embed", "self", "extern", "export", "unsafe", "return", "yield", "break", "continue",
-      "if", "else", "switch", "select", "for", "in", "move", "new", "catch", "defer", "drop", "_"
+      "if", "else", "switch", "select", "for", "in", "move", "new", "orelse", "catch", "defer", "drop", "_"
     ),
     boolean: _ => choice("true", "false"),
     null_literal: _ => "null",
@@ -38,7 +38,7 @@ module.exports = grammar({
     block_comment: _ => token(seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/")),
     operator: _ => choice(
       "<<%=", "<<|=", "<<=", ">>=", "+%=", "-%=", "*%=", "+|=", "-|=", "*|=",
-      "<<%", "<<|", "..=", "=>", ":=", "??", "<<", ">>", "..", "<=", ">=",
+      "<<%", "<<|", "..=", "=>", ":=", "<<", ">>", "..", "<=", ">=",
       "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "++",
       "--", "+%", "-%", "*%", "+|", "-|", "*|", "=", "+", "-", "*", "/", "%", "&",
       "^", "|", "~", "!", "?", "<", ">", "#"

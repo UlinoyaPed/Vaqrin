@@ -19,7 +19,7 @@ pub func bitCast<T, U: Copyable>(value: U) T { __vqr_convert_bit_cast<T>(value) 
 
 pub func checkedCast<T, U: Copyable>(value: U) core.ResultOptional<T> {
     var converted: !T = T(value);
-    var out = move(converted) catch (reason) {
+    var out = (move converted)! catch (reason) {
         if reason == NumericError.OutOfRange { return null; }
         return reason;
     };

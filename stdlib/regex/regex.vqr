@@ -108,7 +108,7 @@ pub class Regex {
     }
 
     pub method captureNamed(groups: *const Captures, name: str) ?Match {
-        var index = captureIndex(name) ?? { return null; };
+        var index = captureIndex(name)? orelse { return null; };
         groups.get(index)
     }
 
@@ -192,7 +192,7 @@ pub class Regex {
                     if matched.endByte > matched.startByte {
                         search = matched.endByte;
                     } else if matched.endByte < value.byteLen() {
-                        var next = unicode.decodeUtf8(value.asBytes()[matched.endByte..value.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+                        var next = unicode.decodeUtf8(value.asBytes()[matched.endByte..value.asBytes().len()])! catch { return RegexError.InvalidUtf8; };
                         for i in matched.endByte..(matched.endByte + next.1) {
                             output.push(value.asBytes()[i])!;
                         }
@@ -259,7 +259,7 @@ pub class FindIter {
                 if item.endByte > item.startByte {
                     offset = item.endByte;
                 } else if item.endByte < source.byteLen() {
-                    var next = unicode.decodeUtf8(source.asBytes()[item.endByte..source.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+                    var next = (unicode.decodeUtf8(source.asBytes()[item.endByte..source.asBytes().len()]))! catch { return RegexError.InvalidUtf8; };
                     offset = item.endByte + next.1;
                 } else {
                     done = true;
@@ -288,7 +288,7 @@ pub class CaptureIter {
                 if full.endByte > full.startByte {
                     offset = full.endByte;
                 } else if full.endByte < source.byteLen() {
-                    var next = unicode.decodeUtf8(source.asBytes()[full.endByte..source.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+                    var next = unicode.decodeUtf8(source.asBytes()[full.endByte..source.asBytes().len()])! catch { return RegexError.InvalidUtf8; };
                     offset = full.endByte + next.1;
                 } else {
                     done = true;
@@ -329,7 +329,7 @@ pub class SplitIter {
                     search = item.endByte;
                     if search == source.byteLen() { trailingEmpty = true; }
                 } else if item.endByte < source.byteLen() {
-                    var next = unicode.decodeUtf8(source.asBytes()[item.endByte..source.asBytes().len()]) catch { return RegexError.InvalidUtf8; };
+                    var next = unicode.decodeUtf8(source.asBytes()[item.endByte..source.asBytes().len()])! catch { return RegexError.InvalidUtf8; };
                     search = item.endByte + next.1;
                 } else {
                     search = source.byteLen() + 1;

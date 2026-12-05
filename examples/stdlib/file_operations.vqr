@@ -21,7 +21,7 @@ func main() !void {
     file.seek#(0, io.SeekOrigin.Start)!;
     {
         var reader = bufio.BufferedReader(raw file, 64)!;
-        var line = reader.readLine#(64)! ?? { return io.IoError.UnexpectedEof; };
+        var line = reader.readLine#(64)!? orelse { return io.IoError.UnexpectedEof; };
         var output = io.stdout();
         fmt.writeTo(raw output, "read: ")!;
         fmt.writeTo(raw output, line)!;
@@ -35,7 +35,7 @@ func main() !void {
 
     // The directory contains only the file this example created.
     var directory = fs.readDir(folder)!;
-    var entry = directory.next#()! ?? { return io.IoError.UnexpectedEof; };
+    var entry = directory.next#()!? orelse { return io.IoError.UnexpectedEof; };
     io.println(entry.name())!;
     directory.close#()
 }

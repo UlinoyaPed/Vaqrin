@@ -125,12 +125,12 @@ pub class Connection {
             if reason < 0 { broken = true; checkStatus(reason)!; }
             if count == 0 { break; }
             var wire = unsafe { __vqr_const_slice<u8>(some(ptrFromInt<*u8>(address)), count) };
-            io.writeAll(writer, wire) catch (reason) {
+            io.writeAll(writer, wire)! catch (reason) {
                 broken = true;
                 return reason;
             };
         }
-        writer.flush#() catch (reason) {
+        writer.flush#()! catch (reason) {
             broken = true;
             return reason;
         }
@@ -142,7 +142,7 @@ pub class Connection {
         var event = unsafe { __vqr_http2_next(handle, raw info[0], raw size) };
         if event == 0 { return null; }
         var source = NativeEvent(event);
-        var payload = coll.Vec<u8>.withCapacity(size) catch (reason) {
+        var payload = (coll.Vec<u8>.withCapacity(size))! catch (reason) {
             broken = true;
             return reason;
         };

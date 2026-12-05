@@ -26,16 +26,16 @@ pub class IsolatedResult {
         : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
 
     pub method termination() ?process.ExitStatus {
-        var output = opt.asRef<process.Output>(capture) ?? { return null; };
+        var output = opt.asRef<process.Output>(capture)? orelse { return null; };
         some(output.status())
     }
     // Even without captured output, derive the empty view from self.
     pub method stdout() []const u8 from self {
-        var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
+        var output = opt.asRef<process.Output>(capture)? orelse { return name.asBytes()[0..0]; };
         output.stdout()
     }
     pub method stderr() []const u8 from self {
-        var output = opt.asRef<process.Output>(capture) ?? { return name.asBytes()[0..0]; };
+        var output = opt.asRef<process.Output>(capture)? orelse { return name.asBytes()[0..0]; };
         output.stderr()
     }
 }
@@ -46,9 +46,9 @@ class IsolationRequest {
 }
 
 func readIsolationRequest() core.ResultOptional<IsolationRequest> {
-    var index = env.get(caseVariable)! ?? { return null; };
-    var report = env.get(reportVariable)! ?? { return TestError.InvalidIsolationRequest; };
-    var position = parse.parseUint<usize>(index) catch { return TestError.InvalidIsolationRequest; };
+    var index = env.get(caseVariable)!? orelse { return null; };
+    var report = env.get(reportVariable)!? orelse { return TestError.InvalidIsolationRequest; };
+    var position = parse.parseUint<usize>(index)! catch { return TestError.InvalidIsolationRequest; };
     env.remove(caseVariable)!;
     env.remove(reportVariable)!;
     some(IsolationRequest{index: position, report: move(report)})
@@ -68,7 +68,7 @@ func writeIsolationReport(request: IsolationRequest, status: Status) !void {
 }
 
 func readIsolatedStatus(completion: *fs.TempFile) !IsolatedStatus {
-    var bytes = io.readToEnd(completion, 1) catch (reason) {
+    var bytes = io.readToEnd(completion, 1)! catch (reason) {
         if reason == io.IoError.LimitExceeded { return IsolatedStatus.Incomplete; }
         return reason;
     };
@@ -93,7 +93,7 @@ func runIsolatedCase(item: TestCase, index: usize, program: path.Path, directory
     command.newProcessGroup#();
     var started = time.Instant.now()!;
     var deadline = time.Deadline.at(started.checkedAdd(options.timeout)!);
-    var output = command.outputBefore(options.outputLimit, deadline) catch (reason) {
+    var output = command.outputBefore(options.outputLimit, deadline)! catch (reason) {
         var status = if reason == process.ProcessError.DeadlineExceeded { IsolatedStatus.TimedOut }
                      else if reason == process.ProcessError.OutputLimit { IsolatedStatus.OutputLimit }
                      else { return reason; };
@@ -113,8 +113,8 @@ type IsolatedOutcome = !IsolatedResult;
 func waitIsolatedWorkers(workers: *coll.Vec<thread.Thread<void>>) !void {
     var failure: ?ErrorId = null;
     for {
-        var worker = workers.pop#() ?? { break; };
-        worker.join#() catch (reason) {
+        var worker = workers.pop#()? orelse { break; };
+        worker.join#()! catch (reason) {
             while !worker.isFinished() { thread.yieldNow(); }
             if failure == null { failure = some(reason); }
         };
@@ -158,7 +158,7 @@ func runIsolatedBatch(selected: []const IsolatedCase, program: path.Path, direct
     var workers = coll.Vec<thread.Thread<void>>.withCapacity(count)!;
     var launchError: ?ErrorId = null;
     for index in usize(0)..count {
-        var worker = thread.Thread<void>.spawn(run) catch (reason) {
+        var worker = (thread.Thread<void>.spawn(run))! catch (reason) {
             launchError = some(reason);
             break;
         };

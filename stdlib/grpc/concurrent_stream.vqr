@@ -101,13 +101,13 @@ pub class ConcurrentServerStream {
     }
     method# transact(operation: move StreamOperation) !StreamResult {
         checkDeadline()!;
-        requests.send(StreamCommand(move(operation))) catch (reason) {
+        requests.send(StreamCommand(move(operation)))! catch (reason) {
             if reason == channel.ChannelError.OutOfMemory { return RpcError.ResourceExhausted; }
             return RpcError.Cancelled;
         };
         if unsafe { __vqr_rt_signal_completion_fd(descriptor) } != 0 { return RpcError.ConnectionClosed; }
-        var reply = replies.recv#() catch { return RpcError.Cancelled; };
-        var response = move(reply) ?? { return RpcError.Cancelled; };
+        var reply = replies.recv#()! catch { return RpcError.Cancelled; };
+        var response = (move reply)? orelse { return RpcError.Cancelled; };
         var result = core.Exchange<StreamResult>.replace(mut response.result, StreamResult.End);
         switch result {
             StreamResult.Failure(reason) => { return reason; },
@@ -126,7 +126,7 @@ class ConcurrentStreamInput {
         : handler(handler), stream(move(stream)) {}
 
     pub method# run() !void {
-        var result = handler.handle(raw stream) catch (reason) { status(streamStatus(reason), "") };
+        var result = handler.handle(raw stream)! catch (reason) { status(streamStatus(reason), "") };
         stream.finish#(raw result)
     }
 }
@@ -178,7 +178,7 @@ class PendingStream {
     pub method# data(session: *http2.Connection, bytes: []const u8) !void {
         session.consumeConnection#(bytes.len())!;
         if !replyable { return; }
-        decoder.feed#(bytes) catch (reason) { return abort#(session, streamStatus(reason)); };
+        decoder.feed#(bytes)! catch (reason) { return abort#(session, streamStatus(reason)); };
     }
 
     pub method# end() void { ended = true; }
@@ -234,7 +234,7 @@ class PendingStream {
             var bytes = opt.asRef<coll.Vec<u8>>(outbound).unwrap().borrowSlice();
             session.sendData#(id, bytes[sentBytes..end], false)
         };
-        queued catch (reason) {
+        queued! catch (reason) {
             if reason != http2.Http2Error.ResourceLimit { return reason; }
             abort#(session, StatusCode.ResourceExhausted)!;
             return true;
@@ -245,7 +245,7 @@ class PendingStream {
 
     method# receive(session: *http2.Connection) !void {
         var before = decoder.unreadBytes();
-        var message = decoder.next#() catch (reason) {
+        var message = decoder.next#()! catch (reason) {
             reading = false;
             return reply#(StreamResult.Failure(reason));
         };
@@ -264,7 +264,7 @@ class PendingStream {
             null => {
                 if ended {
                     reading = false;
-                    decoder.finish() catch (reason) { return reply#(StreamResult.Failure(reason)); };
+                    decoder.finish()! catch (reason) { return reply#(StreamResult.Failure(reason)); };
                     return reply#(StreamResult.End);
                 }
                 // Credit a partial message so the peer can send past the initial window.

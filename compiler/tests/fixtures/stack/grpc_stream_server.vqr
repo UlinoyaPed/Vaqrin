@@ -4,7 +4,7 @@ import (core, env, fmt, grpc, io, net, protobuf, time, tls)
 error StreamTestError { BadValue }
 
 func receive(stream: *grpc.ServerStream) core.ResultOptional<i32> {
-    var message = stream.recvMessage#()! ?? { return null; };
+    var message = stream.recvMessage#()!? orelse { return null; };
     var reader = protobuf.Reader.open(message.asConstSlice(), protobuf.DecodeLimits())!;
     some(reader.next#()!.unwrap().asInt32()!)
 }
@@ -20,7 +20,7 @@ class Handler {
     pub method# handle(stream: *grpc.ServerStream) !grpc.Status {
         stream.initial.addText#("x-start", "vaqrin")!;
         if stream.path == "/interop.Stream/Broadcast" {
-            var value = receive(stream)! ?? { return StreamTestError.BadValue; };
+            var value = receive(stream)!? orelse { return StreamTestError.BadValue; };
             if receive(stream)! != null { return StreamTestError.BadValue; }
             send(stream, value)!;
             send(stream, value + 1)!;
@@ -28,13 +28,13 @@ class Handler {
         } else if stream.path == "/interop.Stream/Sum" {
             var total: i32 = 0;
             for {
-                var item = receive(stream)! ?? { break; };
+                var item = receive(stream)!? orelse { break; };
                 total += item;
             }
             send(stream, total)!;
         } else {
             for {
-                var item = receive(stream)! ?? { break; };
+                var item = receive(stream)!? orelse { break; };
                 send(stream, item * 2)!;
             }
         }

@@ -197,7 +197,7 @@ pub class TimeZone {
             var chosen = if policy == LocalTimePolicy.Later { latest.unwrap() } else { earliest.unwrap() };
             return UtcDateTime.fromUnixSeconds(chosen, local.time().nanosecond());
         }
-        var chosen = forward ?? { return TimeError.NonexistentLocalTime; };
+        var chosen = forward? orelse { return TimeError.NonexistentLocalTime; };
         UtcDateTime.fromUnixSeconds(chosen, local.time().nanosecond())
     }
 }

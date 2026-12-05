@@ -52,12 +52,12 @@ func main() !void {
         connection.flush#(raw secure)!;
         require(connection.receive#(raw secure)!)!;
         for {
-            var event = connection.next#()! ?? { break; };
+            var event = connection.next#()!? orelse { break; };
             switch event.kind {
                 http2.EventKind.Headers => {
                     var fields = event.headers()!;
                     for {
-                        var field = fields.next#()! ?? { break; };
+                        var field = fields.next#()!? orelse { break; };
                         if field.name == ":status" {
                             require(bytes.equal(field.value, "200".asBytes()))!;
                             statuses++;

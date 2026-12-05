@@ -341,6 +341,10 @@
         },
         {
           "type": "STRING",
+          "value": "orelse"
+        },
+        {
+          "type": "STRING",
           "value": "catch"
         },
         {
@@ -548,10 +552,6 @@
         {
           "type": "STRING",
           "value": ":="
-        },
-        {
-          "type": "STRING",
-          "value": "??"
         },
         {
           "type": "STRING",

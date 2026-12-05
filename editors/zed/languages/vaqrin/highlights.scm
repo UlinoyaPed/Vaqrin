@@ -40,12 +40,12 @@
 ; a binding named ref do not match. Operators/keywords cover expression starts.
 ((source_file
   [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move"])] .
+   (operator ["=" ":=" "=>" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move" "orelse" "catch"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "ref"))
 ((source_file
   [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "??" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move"])] .
+   (operator ["=" ":=" "=>" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move" "orelse" "catch"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . (operator "#") .
   [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "ref"))
@@ -53,7 +53,7 @@
 ; Raw address expressions accept a place name, self, or an explicit dereference.
 ((source_file
   [(bracket ["(" "[" "{"]) (delimiter ["," ";"])
-   (operator ["=" ":=" "=>" "??"]) (keyword ["return" "yield"])] .
+   (operator ["=" ":=" "=>"]) (keyword ["return" "yield" "orelse" "catch"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "raw"))
 

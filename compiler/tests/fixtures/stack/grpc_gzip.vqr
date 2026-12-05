@@ -23,7 +23,7 @@ func serve() !void {
 }
 
 func main() !void {
-    var endpoint = env.get("VAQRIN_RPC_ADDRESS")! ?? { return serve(); };
+    var endpoint = env.get("VAQRIN_RPC_ADDRESS")!? orelse { return serve(); };
     var settings = grpc.DialOptions();
     settings.allowH2c = true;
     var connection = grpc.dial(endpoint, settings)!;
@@ -38,13 +38,13 @@ func main() !void {
     connection.sendMessage#(raw short, "short".asBytes())!;
     connection.finishSend#(raw short)!;
 
-    var shortReply = connection.recvMessage#(raw short)! ?? { return TestError.Unexpected; };
+    var shortReply = connection.recvMessage#(raw short)!? orelse { return TestError.Unexpected; };
     if !bytes.equal(shortReply.asConstSlice(), "short".asBytes()) { return TestError.Unexpected; }
     if connection.recvMessage#(raw short)! != null { return TestError.Unexpected; }
     var shortStatus = short.complete#()!;
     if !shortStatus.status.isOk#() { return TestError.Unexpected; }
 
-    var longReply = connection.recvMessage#(raw large)! ?? { return TestError.Unexpected; };
+    var longReply = connection.recvMessage#(raw large)!? orelse { return TestError.Unexpected; };
     if !bytes.equal(longReply.asConstSlice(), message.asConstSlice()) { return TestError.Unexpected; }
     if connection.recvMessage#(raw large)! != null { return TestError.Unexpected; }
     var largeStatus = large.complete#()!;

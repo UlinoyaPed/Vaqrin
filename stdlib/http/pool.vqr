@@ -88,8 +88,8 @@ pub class AsyncPool {
 
     method# recycle(secure: bool, authority: string, connection: move AsyncConnection) void {
         if capacity == 0 || idleTimeout.isZero() || !connection.isOpen() { return; }
-        var expiry = time.Deadline.after(idleTimeout) catch { return; };
+        var expiry = time.Deadline.after(idleTimeout)! catch { return; };
         if entries.len() == capacity { var evicted = entries.remove#(0); }
-        entries.push#(IdleConnection(secure, move(authority), move(connection), expiry)) catch {};
+        entries.push#(IdleConnection(secure, move(authority), move(connection), expiry))! catch {};
     }
 }

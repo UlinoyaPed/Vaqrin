@@ -207,7 +207,7 @@ pub class BufferedWriter {
         var total: usize = 0;
         while total < src.len() {
             if data.len() == capacity {
-                flush#() catch (reason) {
+                flush#()! catch (reason) {
                     if total != 0 { return total; }
                     return reason;
                 };
@@ -254,7 +254,7 @@ pub class BufferedWriter {
         target = writer;
         finished = false;
     }
-    pub deinit() { finish#() catch {}; }
+    pub deinit() { finish#()! catch {}; }
 }
 
 pub class Token {
@@ -320,7 +320,7 @@ pub class Scanner {
                         pending.clear#();
                         return BufferError.TokenTooLong;
                     }
-                    pending.push#(byte) catch (reason) {
+                    pending.push#(byte)! catch (reason) {
                         reader.unreadByte#(byte)!;
                         consumed--;
                         return reason;
@@ -334,7 +334,7 @@ pub class Scanner {
         ByteToken(move(bytes), tokenStart, end)
     }
     pub method# next() core.ResultOptional<Token> {
-        var item = nextBytes#()! ?? { return null; };
+        var item = nextBytes#()!? orelse { return null; };
         var textValue = text.fromBytes(item.bytes())!;
         some(Token(move(textValue), item.start, item.end))
     }
@@ -353,7 +353,7 @@ pub class Scanner {
         }
     }
     pub method# readInt<T>() !T {
-        nextInt#<T>()! ?? { return io.IoError.UnexpectedEof; }
+        nextInt#<T>()!? orelse { return io.IoError.UnexpectedEof; }
     }
     pub method# nextFloat<T>() core.ResultOptional<T> {
         var item = next#()!;
@@ -363,7 +363,7 @@ pub class Scanner {
         }
     }
     pub method# readFloat<T>() !T {
-        nextFloat#<T>()! ?? { return io.IoError.UnexpectedEof; }
+        nextFloat#<T>()!? orelse { return io.IoError.UnexpectedEof; }
     }
     pub method# reset(source: *io.Reader) void {
         reader.reset#(source);

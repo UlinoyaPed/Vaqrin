@@ -355,7 +355,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var items: i32 = 0;
                 var failed = false;
                 for {
-                    var item = merged.next#() catch (reason) {
+                    var item = merged.next#()! catch (reason) {
                         debug.assert(reason == SourceError.Broken && !failed);
                         failed = true;
                         continue;
@@ -628,7 +628,7 @@ class StandardLibraryAcceptance(CompilerCase):
             import (debug, fs, testing, time)
             func waitFor(path: str) !void {
                 for attempt in 0..200 {
-                    var marker = fs.readFile(path, 1) catch {
+                    var marker = fs.readFile(path, 1)! catch {
                         time.sleep(time.Duration.fromMillis(5))!;
                         continue;
                     };
@@ -816,7 +816,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 pub method enabled(level: log.Level) bool { true }
                 pub method# handle(record: *const log.Record) !void { io.println(42) }
                 pub method# flush() !void {}
-                pub deinit() { io.println(99) catch {}; }
+                pub deinit() { io.println(99)! catch {}; }
             }
             func main() !void {
                 var inner = Handler();
@@ -1017,7 +1017,7 @@ class StandardLibraryAcceptance(CompilerCase):
         self.hosted(r"""
             import (hash, mem, random, bytes, coll)
             func feed(value: *const u16, state: *hash.Hasher) void {
-                var encoded = [2]u8{u8(*value & 255) catch { panic("byte conversion"); }, u8(*value >> 8) catch { panic("byte conversion"); }};
+                var encoded = [2]u8{u8(*value & 255)! catch { panic("byte conversion"); }, u8(*value >> 8)! catch { panic("byte conversion"); }};
                 state.write#(encoded[:]);
             }
             func main() !void {
@@ -1510,17 +1510,17 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(convert.bitCast<u64>(subnormal) == 1)!;
                 var invalidInputs = [4]str{"nan", " .5", ".", "+-1"};
                 for bad in invalidInputs {
-                    var invalid = parse.parseFloat<f64>(bad) catch (reason) {
+                    var invalid = parse.parseFloat<f64>(bad)! catch (reason) {
                         io.println(reason == parse.ParseError.InvalidSyntax)!;
                         continue;
                     };
                     io.println(false)!;
                 }
-                parse.parseFloat<f64>("1.5px") catch (reason) {
+                parse.parseFloat<f64>("1.5px")! catch (reason) {
                     io.println(reason == parse.ParseError.TrailingInput)!;
                     0.0
                 };
-                parse.parseFloat<f32>("1e39") catch (reason) {
+                parse.parseFloat<f32>("1e39")! catch (reason) {
                     io.println(reason == parse.ParseError.OutOfRange)!;
                     0.0f32
                 };
@@ -1539,7 +1539,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var decimal = json.JsonNumber.parse("1.25e2")!;
                 io.println(decimal.asF64()! == 125.0)!;
                 var integer = json.JsonNumber.parse("9007199254740993")!;
-                integer.asF64() catch (reason) {
+                integer.asF64()! catch (reason) {
                     io.println(reason == json.JsonError.InexactNumber)!;
                     0.0
                 };
@@ -1550,7 +1550,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var jsonReader = json.JsonDomDeserializer(json.parse(wire)!);
                 var signedZero = jsonReader.readF64#()!;
                 io.println(convert.bitCast<u64>(signedZero) == 0x8000000000000000u64)!;
-                jsonWriter.writeF64#(math.inf<f64>()) catch (reason) {
+                jsonWriter.writeF64#(math.inf<f64>())! catch (reason) {
                     io.println(reason == json.JsonSerdeError.UnsupportedNumber)!;
                 };
 
@@ -1599,7 +1599,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(text.equal(clonedValue, "owned"))!;
                 io.println(text.equal(liveValue, "有=值"))!;
                 env.remove(key)!;
-                env.set("bad=key", "value") catch (reason) {
+                env.set("bad=key", "value")! catch (reason) {
                     io.println(reason == env.EnvError.InvalidKey)!;
                 };
                 var executable = env.currentExe()!;
@@ -1623,7 +1623,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(captured.stderrText()!)!;
                 io.println(captured.status().code().unwrap())!;
                 io.println(captured.status().signal() == null)!;
-                command.output(10) catch (reason) {
+                command.output(10)! catch (reason) {
                     io.println(reason == process.ProcessError.OutputLimit)!;
                     var empty = process.Command.new(path.fromString("/bin/sh")!);
                     var zero = empty.output(0)!;
@@ -1635,7 +1635,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     var signaled = process.run(path.fromString("/bin/sh")!, terminate[:])!;
                     io.println(signaled.code() == null && signaled.signal().unwrap() == 15)!;
                     var missing = process.Command.new(path.fromString("./missing-executable")!);
-                    missing.status() catch (reason) {
+                    missing.status()! catch (reason) {
                         io.println(io.isSystemError(reason))!;
                         return;
                     };
@@ -1736,7 +1736,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 }
                 {
                     var input = noInput.stdin#().unwrap();
-                    input.write#("x".asBytes()) catch (reason) {
+                    input.write#("x".asBytes())! catch (reason) {
                         io.println(io.systemErrorCode(reason).unwrap() == BROKEN_PIPE_ERRNO)!;
                         usize(0)
                     };
@@ -2021,7 +2021,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 selectRow(a, take)?
             }
             func pick(a: in [2]i32, take: bool) []const i32 from a {
-                selectRow(a, take) ?? a[:]
+                selectRow(a, take)? orelse a[:]
             }
         """
         self.hosted(prelude + """
@@ -2038,7 +2038,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 if take { some(a[:]) } else { some(b) }
             }""", "untracked"),
             ("fallback", """func mixed(a: in [2]i32, b: []const i32) []const i32 from a {
-                selectRow(a, false) ?? b
+                selectRow(a, false)? orelse b
             }""", "untracked"),
             ("wrong_source", """func mixed(a: in [2]i32, b: in [2]i32, take: bool) ?[]const i32 from a {
                 if take { some(a[:]) } else { some(b[:]) }
@@ -2337,7 +2337,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 printString(json.parse("\"\\u0041\\u00e9\\u6c34\\ud83d\\ude80\"")!)!;
                 parseDuplicate(json.DuplicateKeyPolicy.KeepFirst)!;
                 parseDuplicate(json.DuplicateKeyPolicy.KeepLast)!;
-                var rejected = json.parse("{\"a\":\"old\",\"\\u0061\":\"new\"}") catch (reason) {
+                var rejected = json.parse("{\"a\":\"old\",\"\\u0061\":\"new\"}")! catch (reason) {
                     io.println(reason == json.JsonError.DuplicateKey)!;
                     return;
                 };
@@ -2542,7 +2542,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var output = io.MemoryWriter();
                 var encoder = json.Encoder(raw output, options);
                 var nested = json.parse("[[]]")!;
-                encoder.encodeValue#(nested) catch (reason) {
+                encoder.encodeValue#(nested)! catch (reason) {
                     if reason != json.JsonError.DepthLimit { return reason; }
                     io.println("depth limit")!;
                 };
@@ -2566,7 +2566,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var decoded = csv.parseRecord("\"a\"\"b\"\r\n", options)!;
                 io.println(decoded.len() == 1 && text.equal(decoded[0], "a\"b"))!;
                 options.maxRecordBytes = 7;
-                csv.parseRecord("\"a\"\"b\"\r\n", options) catch (reason) {
+                csv.parseRecord("\"a\"\"b\"\r\n", options)! catch (reason) {
                     io.println(reason == csv.CsvError.RecordLimit)!;
                     return;
                 };
@@ -2602,7 +2602,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     toml.Value.Integer(value) => { io.println(value)!; },
                     _ => panic("scanner did not advance to the next statement"),
                 }
-                var invalid = toml.parse("text = \"\\uD800\"") catch (reason) {
+                var invalid = toml.parse("text = \"\\uD800\"")! catch (reason) {
                     io.println(reason == toml.TomlError.InvalidString)!;
                     return;
                 };
@@ -2787,7 +2787,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var jsonReader = json.JsonDomDeserializer(json.parse("[]")!);
                 jsonReader.beginSeq#()!;
                 io.println(jsonReader.nextElement#()!)!;
-                jsonReader.readBool#() catch (reason) {
+                jsonReader.readBool#()! catch (reason) {
                     io.println(reason == serde.SerdeError.InvalidState)!;
                     false
                 };
@@ -2795,7 +2795,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var tomlReader = toml.TomlDomDeserializer(toml.Value.Array(coll.Vec<toml.Value>()));
                 tomlReader.beginSeq#()!;
                 io.println(tomlReader.nextElement#()!)!;
-                tomlReader.readString#() catch (reason) {
+                tomlReader.readString#()! catch (reason) {
                     io.println(reason == serde.SerdeError.InvalidState)!;
                     return;
                 };

@@ -206,7 +206,7 @@ pub func caseFold(value: str) !string {
 // Normalization uses the generated Unicode 17 decomposition and composition
 pub func normalize(value: str, form: NormalForm) !string { normalizeScalars(value, form) }
 pub func isNormalized(value: str, form: NormalForm) bool {
-    var normalized = normalize(value, form) catch { return false; };
+    var normalized = normalize(value, form)! catch { return false; };
     normalized == value
 }
 func normalizeScalars(value: str, form: NormalForm) !string {

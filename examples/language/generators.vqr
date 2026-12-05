@@ -26,9 +26,9 @@ generator modifiedPairs() (i64, i64) {
 }
 
 generator closeEarly() i64 {
-    defer { io.println("closed") catch { panic("output failed"); }; }
+    defer { io.println("closed")! catch { panic("output failed"); }; }
     yield 42;
-    io.println("ordinary tail") catch { panic("output failed"); };
+    io.println("ordinary tail")! catch { panic("output failed"); };
 }
 
 func main() !void {

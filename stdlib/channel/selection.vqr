@@ -76,16 +76,16 @@ func choiceWait(version: u32, deadline: ?time.Deadline) void {
 }
 
 func choiceClock(choice: *Choice) ?time.Instant {
-    var start = time.Instant.now() catch (reason) {
+    var start = time.Instant.now()! catch (reason) {
         choice.failure = some(reason);
         return null;
     };
     some(start)
 }
 func choiceDeadline(choice: *Choice, base: ?time.Instant, delay: time.Duration) ?time.Deadline {
-    var start = base ?? { return null; };
+    var start = base? orelse { return null; };
     if delay.isNegative() || delay.isZero() { return some(time.Deadline.at(start)); }
-    var target = start.checkedAdd(delay) catch (reason) {
+    var target = start.checkedAdd(delay)! catch (reason) {
         if choice.failure == null { choice.failure = some(reason); }
         return null;
     };
@@ -101,7 +101,7 @@ func choiceEarlier(first: ?time.Deadline, second: ?time.Deadline) ?time.Deadline
 }
 func choiceTimer(choice: *Choice, index: usize, alarm: ?time.Deadline) void {
     if alarm == null { return; }
-    if alarm.unwrap().expired() catch true { choice.choose#(index); }
+    if (alarm.unwrap().expired())! catch true { choice.choose#(index); }
 }
 
 class SelectNode<T: Movable + Sendable> {
@@ -172,7 +172,7 @@ class Ticket<T: Movable + Sendable> {
         }
         if !box.queue.isRendezvous() {
             if box.queue.isFull() { return false; }
-            box.queue.prepare#() catch {
+            box.queue.prepare#()! catch {
                 node.choice.failure = some(ChannelError.OutOfMemory);
                 return true;
             };
@@ -184,7 +184,7 @@ class Ticket<T: Movable + Sendable> {
                 var pending = some(takeOffered<T>(raw node));
                 box.deliver#(mut pending, Offer.Committed, null);
             } else {
-                var receiver = box.findChoice#(false, some(node.choice)) ?? { return false; };
+                var receiver = (box.findChoice#(false, some(node.choice)))? orelse { return false; };
                 receiver.value = some(takeOffered<T>(raw node));
                 receiver.choice.index = receiver.index;
             }
@@ -198,7 +198,7 @@ class Ticket<T: Movable + Sendable> {
             TryRecv.Value(item) => { node.value = some(move(item)); },
             TryRecv.Closed => {},
             TryRecv.Empty => {
-                var sender = box.findChoice#(true, some(node.choice)) ?? { return false; };
+                var sender = (box.findChoice#(true, some(node.choice)))? orelse { return false; };
                 node.value = some(takeOffered<T>(sender));
                 sender.choice.index = sender.index;
             },

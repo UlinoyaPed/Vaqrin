@@ -12,7 +12,7 @@ func send(connection: *grpc.ClientConn, call: *grpc.Call, value: i32) !void {
 }
 
 func receive(connection: *grpc.ClientConn, call: *grpc.Call, expected: i32) !void {
-    var message = connection.recvMessage#(call)! ?? { return StreamTestError.BadValue; };
+    var message = connection.recvMessage#(call)!? orelse { return StreamTestError.BadValue; };
     var reader = protobuf.Reader.open(message.asConstSlice(), protobuf.DecodeLimits())!;
     var field = reader.next#()!.unwrap();
     require(field.asInt32()! == expected)
@@ -22,7 +22,7 @@ func finish(connection: *grpc.ClientConn, call: *grpc.Call) !void {
     if connection.recvMessage#(call)! != null { return StreamTestError.BadValue; }
     var complete = call.complete#()!;
     require(complete.status.isOk#())!;
-    var repeated = call.complete#() catch (reason) {
+    var repeated = call.complete#()! catch (reason) {
         require(reason == grpc.RpcError.CallClosed)!;
         return;
     };

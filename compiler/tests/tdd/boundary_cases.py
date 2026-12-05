@@ -35,6 +35,23 @@ for name,setup,use,good in [
            'dangl|lifetime|invalid|ended|dead|drop|escape')
 reject('boundary.return-tuple-local-address','positions','S04 PROVENANCE','func f() (*i32,i32) {var n=1; (raw n,2)} // BAD','func f(n:mut i32) (*i32,i32) {(raw n,2)}','local|escape|return|lifetime|dangl')
 reject('boundary.return-local-slice','positions','S04 PROVENANCE','func f() []i32 {var a=[2]i32{1,2}; a[:]} // BAD','func f(a:mut [2]i32) []i32 {a[:]}','local|escape|return|lifetime|dangl')
+reject('boundary.return-local-subslice','positions','S04 PROVENANCE',
+       'func f() []const i32 {const a=[2]i32{1,2}; var s=a[:]; return s[0..1];} // BAD',
+       'func f(a: in [2]i32) []const i32 {var s=a[:]; return s[0..1];}',
+       'local|escape|return|lifetime|dangl')
+reject('boundary.dead-array-slice','positions','S04 PROVENANCE',
+       'func f() i32 {\nvar a=[2]i32{1,2}; var s=a[:]; drop a;\nreturn s[0]; // BAD\n}',
+       'return 1;',
+       'local|ended|drop|lifetime|dangl')
+reject('boundary.replaced-array-slice','positions','S08 PROVENANCE',
+       'func f() i32 {\nvar a=[2]i32{1,2}; var s=a[:]; a=[2]i32{3,4};\nreturn s[0]; // BAD\n}',
+       'return a[0];',
+       'invalid|position|lifetime')
+run('boundary.borrowed-array-subslice','positions','S04 PROVENANCE',
+    main('var a=[2]i32{1,2}; var s=tail(mut a); s[0]=7; out(a[1]);',
+         'func tail(a: mut [2]i32) []i32 {var s=a[:]; s[1..2]}'),'7\n')
+run('boundary.self-assignment-preserves-array-slice','positions','A05 S08 PROVENANCE',
+    main('var a=[2]i32{1,2}; var s=a[:]; a=a; s[1]=7; out(a[1]);'),'7\n')
 run('boundary.return-independent-pointer','positions','S04 C04 PROVENANCE',main('var n=2; var p=identity(raw n); *p=3; out(n);','func identity(x:*i32) *i32 {x}'),'3\n')
 # Result payload life has the same rules as Optional payload life.
 reject('boundary.result-payload-no-revival','positions','S07 PROVENANCE',ERROR+'''func f() !void {

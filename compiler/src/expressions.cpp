@@ -4,6 +4,7 @@
 #include <llvm/Support/SaveAndRestore.h>
 
 #include <charconv>
+#include <limits>
 
 namespace vqr::detail {
 
@@ -524,6 +525,10 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     writable = v.writable;
   } else {
     auto *slice = read(v, n->span);
+    if (v.origin.raw) {
+      requireSubposition(v.origin, n->span);
+      if (v.origin.root >= 0) checkRootAccess(v.origin.root, v.origin, false, n->span);
+    }
     count = ir.CreateExtractValue(slice, 1);
     address = ir.CreateExtractValue(slice, 0);
     writable = !t->readOnly;
@@ -552,6 +557,8 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     if (t->kind == Kind::Array) {
       origin = v.origin;
       origin.canProjectFields = false;
+    } else if (v.origin.raw) {
+      origin = v.origin;
     } else if (t->readOnly && v.origin.checkedView && v.origin.root >= 0 && !v.origin.raw) {
       // Scoped view inputs also accept ordinary slice descriptors. Their
       // parameter slots do not prove the lifetime of the storage underneath.
@@ -602,8 +609,27 @@ ValueAt Body::index(const Ast &n, Type *expected) {
   auto *slice = p.slice(element, !writable || checkedReadonly);
   auto *out = ir.CreateInsertValue(Constant::getNullValue(slice->ir), offset(lo), 0);
   auto origin = p.readonlyView(slice) ? viewOrigin(v, t->kind == Kind::Array) : Borrow{};
+  if (!origin.checkedView) {
+    if (t->kind == Kind::Array && v.address) {
+      origin = v.origin;
+      if (origin.root < 0) origin.root = v.local;
+      if (origin.root >= 0) {
+        if (origin.canProjectFields && !origin.alternatives) {
+          // A slice is tied to the array's elements, which are replaced
+          // when the enclosing array is replaced, even if its slot survives.
+          constexpr auto elements = std::numeric_limits<unsigned>::max();
+          origin.fields.push_back(elements);
+          trackSubposition(origin);
+        }
+        origin.raw = true;
+        origin.canProjectFields = false;
+      }
+    } else if (v.origin.raw) {
+      origin = v.origin;
+    }
+  }
   return trackView({slice, ir.CreateInsertValue(out, ir.CreateSub(hi, lo), 1), nullptr, false, -1,
-                    false, v.temporaryBorrow, origin}, n->span);
+                    false, v.temporaryBorrow || (t->kind == Kind::Array && !v.address), origin}, n->span);
 }
 
 ValueAt Body::unary(const Ast &n, Type *expected) {

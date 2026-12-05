@@ -164,6 +164,7 @@ struct Borrow {
   bool canProjectFields = true;
   bool untrackedSliceElement = false;
   int subposition = -1;
+  bool independentHeap = false;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;
@@ -180,6 +181,7 @@ struct ValueAt {
   bool temporaryBorrow = false;
   Borrow origin{};
   bool noPayload = false;
+  int movedBoxFrom = -1;
 
   bool hasBorrowPayload() const {
     auto *constant = dyn_cast_or_null<Constant>(value);
@@ -416,7 +418,7 @@ private:
   void retainDeferredLocal(int index, std::size_t scope);
   void requireInit(ValueAt v, Span span);
   bool requireLiveRoot(int root, bool raw, Span span);
-  void recheckCallBorrow(const Borrow &origin, Span span);
+  void recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> transferredBoxes = {});
   void checkAccess(ValueAt v, bool write, Span span);
   bool hasReceiverReservation(const ValueAt &v) const;
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);

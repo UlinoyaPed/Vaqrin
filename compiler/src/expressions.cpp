@@ -1768,6 +1768,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
                             best->definition.file->package == "core" && d.name == "swap";
   std::array<ValueAt, 2> swappedSlots{};
   SmallVector<int, 4> borrowedArguments;
+  SmallVector<int, 2> transferredBoxes;
   bool temporaryBorrow = receiver && receiver->temporaryBorrow;
   std::vector<int> deferredLoans;
   int receiverReservation = -1;
@@ -1808,6 +1809,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!p.scopedViewInput(t)) rejectViewEscape(value, n->children[i]->span);
     if (defer) validateDeferredBorrow(value, n->children[i]->span, defer->scope);
     auto *raw = read(value, n->span);
+    if (value.movedBoxFrom >= 0) transferredBoxes.push_back(value.movedBoxFrom);
     if (swapsStorage) swappedSlots[i - 1] = {t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
     if (borrowFrom == static_cast<int>(i - 1 + offset)) {
       returnOrigin = value.origin;
@@ -1837,7 +1839,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!defer) checkAccess(*receiver, !d.readOnly, n->span);
     if (!d.readOnly) invalidateOwnedAddresses(*receiver);
   }
-  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
+  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
   if (swapsStorage && swappedSlots[0].address != swappedSlots[1].address) {
     auto exact = [](const Borrow &origin) {
       return origin.root >= 0 && origin.canProjectFields && !origin.alternatives && !origin.captures;
@@ -2661,6 +2663,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   std::vector<llvm::Type *> irTypes;
   std::vector<int> drops, deferredLoans;
   SmallVector<int, 4> borrowedArguments;
+  SmallVector<int, 2> transferredBoxes;
   int deferredEnvironment = -1;
   enter();
   if (closureCall) {
@@ -2713,6 +2716,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (!p.scopedViewInput(parts[i])) rejectViewEscape(v, n->children[i + 1]->span);
     if (defer) validateDeferredBorrow(v, n->children[i + 1]->span, defer->scope);
     auto *value = read(v, n->span);
+    if (v.movedBoxFrom >= 0) transferredBoxes.push_back(v.movedBoxFrom);
     temporaryBorrow |= v.temporaryBorrow;
     if (target.type->count == i + 1) {
       returnOrigin = v.origin;
@@ -2738,7 +2742,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     requireInit(target, callee->span);
     recheckCallBorrow(target.origin, callee->span);
   }
-  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
+  for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
   for (auto i : drops)
     setAlive(i, false);
   auto *ret = parts.back();

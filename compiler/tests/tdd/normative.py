@@ -206,6 +206,16 @@ run('C05.alias-observable','parameters','C05',main('var n=0; modify(mut n,mut n)
 reject('C06.arg-move-invalidates-first','parameters','C06',RESOURCE+'func f(a: mut Resource,b: move Resource) void {}\nfunc g() void { var x=Resource(1); f(mut x,move x); } // BAD','func g() void { var x=Resource(1); var y=Resource(2); f(mut x,move y); }','invalid|move|uninitial|argument|borrow')
 run('C07.borrow-heap-transfer-owner','parameters','C07',main('var box=new Resource(2)! catch { panic("allocation"); }; f(mut *box,move box);',RESOURCE+'func f(a: mut Resource,b: move ^Resource) void { a.id=7; out((*b).id); }'),'7\n')
 # Unknown dynamic aliasing is permitted; this is check-only, never executes UB.
+run('C07.indirect-call-transfers-borrowed-heap-owner','parameters','C07',main(
+    'var box=new Resource(2)!; var callback:func(mut Resource, move ^Resource) void=f; '
+    'callback(mut *box,move box);',
+    RESOURCE+'func f(a:mut Resource,b:move ^Resource) void { a.id=7; out((*b).id); }',
+    result='!void'),'7\n')
+reject('C07.earlier-heap-borrow-rejects-destruction-in-later-argument','parameters','C07',RESOURCE+'''func f(a:mut Resource, n:i32) void { a.id=n; }
+func g() !void {
+    var box=new Resource(1)!;
+    f(mut *box, { var consumed=move box; drop consumed; 3 }); // BAD
+}''','f(mut *box, 3);','owner|initialized|moved|invalid|lifetime|borrow')
 add('C08.unknown-call-provenance','parameters','C08','check',unit('func f(a: mut i32, b: mut i32, effect: func() void) void { effect(); a=b; }\nfunc g(p: *i32, q: *i32, effect: func() void) void { f(mut *p,mut *q,effect); }'))
 run('C09.borrow-pointee-before-rebind','parameters','C09',main('var a=1; var b=2; var p=raw a; f(mut *p,mut p,raw b); out(a); out(*p);','func f(x: mut i32,p: mut *i32,q: *i32) void { p=q; x=9; }'),'9\n2\n')
 for name,bad,good,reason in [

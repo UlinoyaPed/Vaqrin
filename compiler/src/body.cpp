@@ -119,7 +119,8 @@ bool Borrow::overlaps(int owner, const Borrow &access) const {
 bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
       checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
-      untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition)
+      untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition ||
+      independentHeap != other.independentHeap)
     return false;
   return (alternatives == other.alternatives ||
           (alternatives && other.alternatives && *alternatives == *other.alternatives)) &&
@@ -255,10 +256,11 @@ bool Body::requireLiveRoot(int root, bool raw, Span span) {
   return true;
 }
 
-void Body::recheckCallBorrow(const Borrow &origin, Span span) {
+void Body::recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> transferredBoxes) {
   requireSubposition(origin, span);
-  // Later arguments can move the owner of an already evaluated argument.
-  // Recheck a known owner at the call boundary without reserving any alias.
+  // An owning argument keeps its Box allocation alive after the source
+  // slot has been moved from. Only a direct transfer proves that relationship.
+  if (origin.independentHeap && std::ranges::find(transferredBoxes, origin.root) != transferredBoxes.end()) return;
   if (origin.root >= 0 && !origin.raw && !origin.alternatives && !origin.captures)
     requireLiveRoot(origin.root, false, span);
 }
@@ -434,6 +436,7 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
     v.origin.raw = false;
     // The heap allocation has a distinct identity from the slot holding its Box.
     v.origin.canProjectFields = false;
+    v.origin.independentHeap = true;
     return {t->parts[0],
             nullptr,
             ir.CreateExtractValue(raw, 0),
@@ -2652,6 +2655,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
                 fail(n->span, "cannot move a receiver field used by a deferred cleanup", "E230");
           auto &state = consumedFields[field->index];
           v = {location.type, read(location, n->span, false)};
+          if (location.type->kind == Kind::Box) v.movedBoxFrom = state.local;
           invalidateSubpositions(location, n->span);
           initialized[state.local] = false;
           if (state.alive) ir.CreateStore(ir.getFalse(), state.alive);
@@ -2669,6 +2673,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       fail(n->span, "source cannot be moved", "E230");
     if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
     v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
+    if (l.type->kind == Kind::Box) v.movedBoxFrom = i;
     invalidateSubpositions(l, n->span);
     if (p.drops(l.type) && i != consumedSelf) invalidateOwnedAddresses(l);
     setAlive(i, false);

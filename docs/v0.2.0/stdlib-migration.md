@@ -22,6 +22,10 @@
 
 典型迁移：`ref# count = *freq.getOrInsert#(key, 0)!; count++;`。按签名逐调用点检查，禁止将 ref# r = p 误解为指针目标绑定。全库、示例、API 清单及工具待实现后迁移。
 
+### 通用交换迁移目标（待实现）
+
+将 `core.swap<T: Movable>(a: *T, b: *T)` 迁移为 `core.swap<T: Movable>(a: mut T, b: mut T)`，调用点按实际位置区分交换地址值、目标值和拥有句柄，不机械去掉 raw 或隐式解引用。审计 core、mem、容器、排序等内部/公开使用及示例；调用处满足 Movable、精确类型、可写及初始化契约。通过编译器受控完整槽位交换原语实现，不调用 copy/clone/deinit，禁止普通借用移出、默认复制回退及新增复制版 API。处理同槽、动态别名、失效和非法重叠；独立分配按既有地址稳定性契约。待实现、验证并更新标准库 API 文档；详见 [设计](design.md#通用存储交换coreswap)。
+
 ## 符合性核对（历史）
 
 核对基线为 `feature/v0.2.0` 的 [`1e249ef`](https://github.com/UlinoyaPed/Vaqrin/commit/1e249ef1043085e30489ee512cca485d34bf6283)。**标准库尚未完全符合 v0.2.0 规划。** 本次依据[规范草案](specification-draft.md)及[实施记录](implementation-plan.md)核对所有权、借用、指针权限、生成代码及发布验收。开发分支仍报告 `0.1.5`。

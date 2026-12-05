@@ -94,11 +94,7 @@ func aliasExample() void {
 - raw、别名、in/mut 和解引用共享权限、初始化及内部地址来源分析。明确悬垂访问、返回即将失效的局部地址及临时逃逸必须诊断；证明不足使用风险诊断及可选分析。目标有效性由程序员负责。
 
 ```vaqrin
-func swap<T: Copyable>(a: mut T, b: mut T) void {
-    var temp = a;
-    a = b;
-    b = temp;
-}
+// 使用标准库 core.swap<T: Movable>，无需复制目标。
 func example() void {
     var a = 10;
     var b = 20;
@@ -108,9 +104,9 @@ func example() void {
     ref# s = b;
     ref# item = *p;
     ref# slot = p;
-    swap(mut r, mut s); // T = i32，交换目标值
-    swap(mut p, mut q); // T = *i32，交换地址
-    swap(mut *p, mut *q); // T = i32
+    core.swap(mut r, mut s); // T = i32，交换目标值
+    core.swap(mut p, mut q); // T = *i32，交换地址
+    core.swap(mut *p, mut *q); // T = i32
     slot = raw b;       // 改写 p；item 仍绑定 a
     var n = r;         // 复制 i32
     var addr = raw r;
@@ -135,6 +131,28 @@ func example() void {
 类型、权限、初始化、复制/移动资格检查通过后，直接同类型同位置的复制自赋值（包括不同别名）为空操作，不调用 copy/deinit。直接 `dest = move source` 在 source 为合法完整非 Copyable Movable 拥有绑定、dest 为同一可写位置时亦为空操作，必须在实际转移前识别，source 保持 Alive。两端地址/投影求值副作用仍保留；不能以自赋值绕过契约，不能把不同但重叠的位置、转换、调用及复杂表达式当作自赋值。动态别名需要时比较有效存储身份（地址足以区分位置时可比较地址）；O0/O2 的 copy/deinit 可观察行为一致。
 
 `ref# r = x; r = move x;` 为合法直接自移动；`move r` 始终非法。`x = transform(move x)` 必须执行 transform，失败时 x 保持未初始化，成功时由原拥有绑定重建。非拥有路径不能通过赋值重建已移出的完整拥有槽。
+
+### 通用存储交换：core.swap
+
+标准库唯一的通用交换接口为 `pub func swap<T: Movable>(a: mut T, b: mut T) void`。它交换两个已初始化、精确同类型、可写的实际存储位置中的完整值及其所有权。调用写 `core.swap(mut a, mut b)`；沿用普通 mut 实参求值、权限、初始化和失效规则，不进行隐式取址、解引用、转换或临时物化。
+
+- **能力边界**：只要求 Movable，不要求 Copyable；允许既 Copyable 又 Movable 的类型以及非 Copyable Movable 类型。Movable 是类型重定位能力，不等于普通源码 `move` 操作或 Move 形参的资格。Copyable 裸指针、整数等可通过本操作交换，但仍不得显式 move；`#move: disabled` 或其他不可移动类型不得参与，即使 Copyable 或两个实参为同一位置也不能绕过类型、权限及初始化检查。
+- **交换语义**：两端位置、动态投影及其副作用依普通调用规则从左至右各求值一次；进入交换前两端均须仍有效且初始化。合法的同一实际位置交换为空操作，不终止任何对象/子位置；不同位置必须不重叠。可确定的非法重叠或失效必须诊断；无法证明时允许调用，可给风险诊断及可选运行时检查。违反实际有效性、不重叠或并发访问契约属于未定义行为。存储身份判断不能把不同位置仅因机器地址相同（例如零大小表示）误判为同一对象；在地址足以区分时可用地址比较。
+- **所有权**：不同合法位置间按语言重定位语义交换已有完整对象，不执行 copy、clone、deinit、用户代码或新的资源构造；无可恢复失败路径。两个槽位调用后均为 Alive；中间临时所有权和未初始化状态不得由用户代码观察，不泄漏、重复交付或重复析构。抽象上可经一个临时槽重定位 A、B、临时值；不是将普通 mut 扩展为可 move 借用。该操作不提供线程原子性、排他借用或一般 noalias 保证。
+- **地址有效性**：两个直接交换位置的身份和地址保留，指向完整槽位的别名/指针读取交换后的新值，不跟随对象。不同位置交换结束旧对象及内嵌子位置的生命周期；派生地址不自动复活，具体独立存储按其表示/API 契约判断。交换 Box 只交换拥有句柄及必要上下文，堆载荷保持地址；容器独立分配按各自失效契约。交换 `*box` 则是载荷对象的重定位。地址敏感、不可重定位对象须禁止移动或通过可移动 Box/句柄间接持有；不提供自引用修复。
+- **实现边界**：由编译器支持的受控完整存储交换原语实现，目标内部名 `__vqr_slot_swap<T>`，标准库通过 `unsafe { __vqr_slot_swap<T>(raw a, raw b); }` 包装。该内部名不承诺公开 ABI，不向普通源码开放；可复用现有 slot_take/slot_write 的 lowering，但不得暴露中间所有权或破坏 Copyable 类型的普通 move 限制。实现可按表示使用寄存器、分块搬运等合法重定位；不保证所有表示可任意按字节搬运。应避免不必要的大型整对象临时缓冲及堆分配；不要求零字节搬运。内联 N 字节对象通常 O(N)，固定大小 Box、指针、容器描述符通常 O(1)。优化级别不改变可观察语义。
+- **复制策略（明确暂缓）**：默认 swap 始终为移动/重定位交换，不自动回退到复制，不新增 `swapCopy`、`swapOrCopy`、Swappable、关键字、运算符或参数模式。Copyable 但不可 Movable 的类型在本 API 中编译拒绝；复制可调用 copy/deinit 并重建对象身份，不能静默替代交换已有所有权。待实际需求出现，再独立评估显式复制交换和不可移动对象的复制替换/最终位置构造契约；本版不承诺这类类型能通过三次普通赋值完成交换。
+
+```vaqrin
+core.swap(mut a, mut b);           // T 对象
+core.swap(mut array[i], mut array[j]);
+core.swap(mut p, mut q);           // 地址值
+core.swap(mut *p, mut *q);         // 目标对象
+core.swap(mut box1, mut box2);      // Box 所有权句柄
+core.swap(mut *box1, mut *box2);    // 堆载荷对象
+```
+
+现有 stdlib/core 的 `swap<T: Movable>(a: *T, b: *T)` 是待迁移的历史接口。迁移所有调用及 lowering，并按 [组合语义测试矩阵](semantic-edge-cases.md) 验收后才可宣称支持。
 
 ## 泛型可调用对象、Lambda 与工具
 

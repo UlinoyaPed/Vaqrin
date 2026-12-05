@@ -18,7 +18,7 @@
 | G01 | `func identity<T>(x: T) T { x }` | 隐含 Copyable，i32 实例通过 |
 | G02 | `func forward<T>(x: move T) T { move x }` | 隐含 Move 资格，^Resource 实例通过 |
 | G03 | G02 实例化 i32；声明 `T: Copyable` 且 `x: move T` | 前者实例拒绝；后者声明期拒绝 |
-| G04 | 无 Copyable 约束的 `swap<T>(a: mut T, b: mut T)` 复制目标 | 声明拒绝；加 Copyable 后成功 |
+| G04 | 无 Copyable 约束的普通 `copySwapExample<T>(a: mut T, b: mut T)` 复制目标（不是 core.swap） | 声明拒绝；加 Copyable 后成功 |
 | G05 | `F: func() void`、`f: move F` 后重复 `f()` | 非 Copyable Movable 的只读闭包可重复调用，Copyable 实例拒绝 |
 | G06 | Value/Move 依赖透明别名、聚合及嵌套签名 | 完整形参约束检查，按结构规则才推出内部能力 |
 | C01 | `observe(in p, mut p, raw y)`：a: in *const i32，b: mut *i32，先修改 b 再读 *a | p 初指 x=10，y=20，返回 10，转换临时 |
@@ -78,6 +78,23 @@
 | R03 | 普通函数仅参数模式不同；同签名方法仅消费权限不同 | 声明拒绝 |
 | R04 | 接口同时声明 get/get#；多个 embed 提升同名方法 | 分接收者契约匹配与派发；同权限等优候选须消歧 |
 | R05 | 泛型 F: func#() R 实例化只读闭包 | 在可写 F 路径 f#() 合法，直接调用规则不变 |
+
+## 通用存储交换
+
+| ID | 场景 | 预期 |
+| --- | --- | --- |
+| SW01 | i32、裸指针、Copyable Movable 聚合 | 成功交换；普通 `move p` 仍拒绝 |
+| SW02 | 非 Copyable Movable 资源及有自定义 deinit 的对象 | 所有权互换；交换期间零析构，最终各资源恰好一次 |
+| SW03 | 自定义 copy/clone 计数类型、内联大数组 | 无 copy/clone/deinit 调用；内容交换 |
+| SW04 | Copyable 但不可 Movable、不可复制且不可移动，含自交换 | 编译拒绝，无复制回退 |
+| SW05 | 同槽直接/别名/动态下标/裸指针 | 空操作，子位置保持有效，投影各求值一次 |
+| SW06 | 独立字段、数组元素、固定别名、指针目标 | 交换真实目标，两直接槽地址保持；旧子位置按规则失效 |
+| SW07 | swap 指针槽与 swap 指针目标分别测试 | 前者地址互换，后者目标值互换 |
+| SW08 | Box 句柄交换、Box 载荷交换、独立容器存储 | 句柄交换保持堆载荷地址；载荷交换结束旧内嵌子位置；容器按自身契约 |
+| SW09 | 只读、临时、异型、未初始化或前序实参确定失效 | 分别编译拒绝 |
+| SW10 | 不同但重叠的位置；动态未知重叠/失效 | 确定非法拒绝；未知可警告/检查，不执行潜在 UB |
+| SW11 | 直接调用内部交换原语、普通 mut 参数或解引用移出 | 普通用户源码拒绝；不放宽 Move 规则 |
+| SW12 | O0/O2、Debug/Release；大内联对象与固定大小句柄性能/IR | 语义一致，无用户钩子或额外资源构造；无错误 noalias/别名优化；检查搬运和临时存储开销 |
 
 ## 实测要求
 

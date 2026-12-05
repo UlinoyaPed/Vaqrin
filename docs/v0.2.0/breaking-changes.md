@@ -75,6 +75,15 @@
 
 无新增关键字。formatter 保持 `result! = 10` 与 `result!=10` 的词法区别。详见 [组合语义测试矩阵](semantic-edge-cases.md)。
 
+### 通用交换接口（待迁移）
+
+| 旧接口 | 新目标 | 迁移要点 |
+| --- | --- | --- |
+| `core.swap<T: Movable>(a: *T, b: *T)` | `core.swap<T: Movable>(a: mut T, b: mut T)` | 交换位置使用 `swap(mut a, mut b)`；旧地址实参须按实际意图写 `swap(mut *p, mut *q)`，而交换指针值须写 `swap(mut p, mut q)`。 |
+| Copyable 赋值式交换 | 移动/重定位交换 | 不调用 copy/deinit，不自动回退；不可移动类型拒绝。暂不新增 swapCopy、swapOrCopy 或 Swappable。 |
+
+详见 [设计](design.md#通用存储交换coreswap)。旧标准库实现尚待迁移。
+
 ## 相对旧 v0.2.0 开发草案的调整（历史）
 
 以下旧调整及前面的 v0.1.x 迁移表用于历史追踪；有冲突时以上述当前目标为准。

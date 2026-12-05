@@ -57,6 +57,14 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 `ref# r = x; r = move x;` 为合法直接自移动；`move r` 始终非法。`x = transform(move x)` 必须执行 transform，失败时 x 保持未初始化，成功时由原拥有绑定重建。非拥有路径不能通过赋值重建已移出的完整拥有槽。
 
+### 通用存储交换
+
+标准库目标接口为 `pub func swap<T: Movable>(a: mut T, b: mut T) void`。普通 mut 调用契约（精确类型、实际可写且已初始化的位置、从左至右各求值一次、进入函数前仍有效）全部适用。Movable 是语言重定位能力，不隐含非 Copyable；允许可复制的可移动类型参加交换，但不改变普通 move 表达式/形参资格。不可移动类型即使 Copyable 也必须拒绝。
+
+同一实际位置在通过全部契约检查后为空操作，保留对象及其子位置；不同位置必须不重叠。确定非法重叠/失效须拒绝，未知风险允许诊断或可选检查，违反实际有效性、不重叠或并发契约为未定义行为。非同位置交换按重定位语义交付完整原值及其所有权，结束旧内嵌子位置，保持两个直接槽位及其地址，结果均 Alive。Box/独立存储按各自稳定性契约保持地址；固定别名不随对象移动。不得调用 copy、clone、deinit、用户钩子或新增资源构造，不产生可恢复失败，不得观察中间未初始化状态；不提供原子性，不隐含全局排他或 noalias。允许编译器按合法表示优化，不保证所有类型 O(1)。
+
+该操作由内部受控原语支持，不能据此允许普通源码从 ref、in/mut、裸指针/Box 解引用或其他一般部分位置 move。默认 swap 不回退到 Copyable 交换；v0.2.0 不新增 swapCopy、swapOrCopy 或 Swappable。显式复制交换及不可移动对象复制替换契约有实际需求时独立评估。详见 [设计](design.md#通用存储交换coreswap)。
+
 ## 4. 原始指针、Box、非拥有引用及别名
 
 - `ref` / `ref#` 仅建立只读/可写固定别名，不构成类型，不延长目标寿命。
@@ -92,11 +100,7 @@ func aliasExample() void {
 - raw、别名、in/mut 和解引用共享权限、初始化及内部地址来源分析。明确悬垂访问、返回即将失效的局部地址及临时逃逸必须诊断；证明不足使用风险诊断及可选分析。目标有效性由程序员负责。
 
 ```vaqrin
-func swap<T: Copyable>(a: mut T, b: mut T) void {
-    var temp = a;
-    a = b;
-    b = temp;
-}
+// 使用标准库 core.swap<T: Movable>，无需复制目标。
 func example() void {
     var a = 10;
     var b = 20;
@@ -106,9 +110,9 @@ func example() void {
     ref# s = b;
     ref# item = *p;
     ref# slot = p;
-    swap(mut r, mut s); // T = i32，交换目标值
-    swap(mut p, mut q); // T = *i32，交换地址
-    swap(mut *p, mut *q); // T = i32
+    core.swap(mut r, mut s); // T = i32，交换目标值
+    core.swap(mut p, mut q); // T = *i32，交换地址
+    core.swap(mut *p, mut *q); // T = i32
     slot = raw b;       // 改写 p；item 仍绑定 a
     var n = r;         // 复制 i32
     var addr = raw r;

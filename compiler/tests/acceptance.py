@@ -6556,7 +6556,8 @@ func main() !void {
                 var slot = mem.MaybeUninit<Probe>.uninit();
                 unsafe { slot.write#(Probe(21)); slot.assumeInitDrop#(); }
                 var manually = mem.ManuallyDrop<Probe>.new(Probe(22));
-                core.drop<Probe>(mem.ManuallyDrop<Probe>.intoInner(move(manually)));
+                var extracted = mem.ManuallyDrop<Probe>.intoInner(move(manually));
+                drop extracted;
                 {
                     var ran = 0;
                     var callback = [ran]() void => { io.println(ran + 1) catch {}; };

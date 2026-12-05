@@ -161,6 +161,14 @@ run('G01.value-implicit-copy','generics','G01',main('out(identity(6));','func id
 run('G02.move-implicit-capability','generics','G02',main('var x = Resource(8); var y = forward(move x); out(y.id);',RESOURCE+'func forward<T>(x: move T) T { move x }'),'8\n')
 reject('G03.copyable-move-instantiation','generics','G03',RESOURCE+'func forward<T>(x: move T) T { move x }\nfunc f() void { var x = 1; var y = forward(move x); } // BAD','func f() void { var x = Resource(1); var y = forward(move x); }','copyable|move|ownership|constraint')
 reject('G03.contradictory-declaration','generics','G03','func f<T: Copyable>(x: move T) void {} // BAD','func f<T: Copyable>(x: T) void {}','copyable|move|contradict|constraint')
+reject('G03.contradictory-aggregate-move','generics','G03',
+       'class C<T> { comptime if meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } } // BAD',
+       'class C<T> { comptime if !meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } }',
+       'copyable|move|contradict|constraint',imports=('meta',))
+run('G03.invalid-move-candidate-does-not-hide-valid-overload','generics','G03',main(
+    'var x=Resource(3); out(route<i32>(move x));',
+    RESOURCE+'func route<T>(x: move T) i32 { 0 }\nfunc route<T>(x: move Resource) i32 { x.id }'),
+    '3\n')
 reject('G04.mut-not-copy','generics','G04','func f<T>(x: mut T) T { x } // BAD','func f<T: Copyable>(x: mut T) T { x }','copyable|copy|constraint')
 run('G05.owned-repeatable-closure','generics','G05',main('var x = Resource(4); var f = [move x]() i32 => x.id; out(twice(move f));',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f() + f() }'),'8\n')
 reject('G05.copyable-closure-not-move','generics','G05',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f()+f() }\nfunc f() void { var c = () i32 => 2; var n = twice(move c); } // BAD','func f() void { var x = Resource(2); var c = [move x]() i32 => x.id; var n = twice(move c); }','copyable|move|constraint')

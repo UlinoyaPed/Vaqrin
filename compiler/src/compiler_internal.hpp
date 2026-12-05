@@ -599,6 +599,7 @@ public:
   bool satisfies(Type *t, const Ast &constraint, const File &file, const Types &generics = {},
                  const Constants &values = {});
   bool movable(Type *t);
+  bool validMoveParameter(Type *t);
   bool transferable(Type *t, bool shared);
   bool drops(Type *t);
   bool customCopy(Type *t);
@@ -612,7 +613,8 @@ public:
   std::pair<Type *, Constant *> globalInitializer(Definition def, Type *expected);
   GlobalEntry &global(Definition d);
   std::vector<Type *> parameters(Definition def, const Types &types, Type *owner,
-                                 const Constants &values = {});
+                                 const Constants &values = {},
+                                 std::optional<unsigned> *invalidMove = nullptr);
   FunctionEntry &function(Definition d, Types substitutions = {}, Type *owner = nullptr,
                           Constants values = {});
   void lower(FunctionEntry &entry, bool needBody = false);

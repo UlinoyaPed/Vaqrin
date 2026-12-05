@@ -1276,7 +1276,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (typeOnly) return {};
     rejectWritableMarker(n);
   }
-  Ast mismatchedMarker;
+  Ast mismatchedMarker, invalidMoveArgument;
   std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
   const bool queryCallables = !typeOnly && hints && hints->callableContexts && n->span.source &&
@@ -1526,7 +1526,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     for (const auto &g : d.generics)
       if (g.type && !g.comptime) valid &= p.satisfies(subst.at(g.name), g.type, *def.file, subst, constants);
     if (!valid) continue;
-    Candidate c{def, subst, constants, p.parameters(def, subst, declaring, constants), {}};
+    std::optional<unsigned> invalidMove;
+    auto parameters = p.parameters(def, subst, declaring, constants, &invalidMove);
+    if (invalidMove) {
+      if (auto argument = n->children[*invalidMove + 1];
+          argumentModeMatches(argument, ParameterMode::Move))
+        invalidMoveArgument = argument;
+      continue;
+    }
+    Candidate c{def, subst, constants, std::move(parameters), {}};
     if (receiver) c.ranks.push_back(receiver->writable && d.readOnly);
     unsigned offset = receiver ? 1 : 0;
     for (unsigned i = 0; i < d.params.size(); ++i) {
@@ -1644,6 +1652,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (missingReceiverMarker) requireWritableMarker(n);
     if (consumingMismatch)
       fail(n->span, "consuming calls require a move method on an explicitly moved owning receiver", "E230");
+    if (invalidMoveArgument)
+      fail(invalidMoveArgument->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {

@@ -526,7 +526,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
     auto mode = parameterMode(n);
     if (mode == ParameterMode::Move) {
       ensureSized(inner, n->span);
-      if (!movable(inner) || copyable(inner) || (hasReference(inner) && inner->kind != Kind::Closure))
+      if (!validMoveParameter(inner))
         fail(n->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
       return inner;
     }
@@ -1076,6 +1076,10 @@ bool Program::movable(Type *t) {
   return true;
 }
 
+bool Program::validMoveParameter(Type *t) {
+  return movable(t) && !copyable(t) && (!hasReference(t) || t->kind == Kind::Closure);
+}
+
 bool Program::transferable(Type *t, bool shared) {
   std::set<std::pair<Type *, bool>> inspecting;
   auto trait = [&](auto &&self, Type *type, bool shared) -> bool {
@@ -1337,17 +1341,23 @@ bool hasComptimeParameters(const Decl &d) {
 }
 
 std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *owner,
-                                        const Constants &values) {
+                                        const Constants &values, std::optional<unsigned> *invalidMove) {
   std::vector<Type *> params;
   if (owner && !d.decl->associated) params.push_back(pointer(owner, d.decl->readOnly));
-  for (const auto &param : d.decl->params) {
+  for (unsigned i = 0; i < d.decl->params.size(); ++i) {
+    const auto &param = d.decl->params[i];
     auto mode = parameterMode(param.type);
     if ((param.comptime || d.decl->external || d.decl->exported) && mode != ParameterMode::Value)
       fail(param.span, "parameter modes require a native runtime parameter", "E230");
-    auto *t = type(param.type, *d.file, types, values);
+    const bool checkMoveForCandidate = invalidMove && mode == ParameterMode::Move;
+    auto *t = type(checkMoveForCandidate ? param.type->children.front() : param.type, *d.file, types, values);
+    ensureSized(t, param.span);
+    if (checkMoveForCandidate && !validMoveParameter(t)) {
+      *invalidMove = i;
+      return {};
+    }
     if (scopedCallableInput(t) && mode != t->parameterMode)
       fail(param.span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
-    ensureSized(t, param.span);
     params.push_back(t);
   }
   return params;
@@ -2385,8 +2395,15 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
       if (bound->kind == NodeKind::TypeFunction)
         auditNestedGenericCopyTypes(program, file, bound, facts);
   for (const auto &parameter : decl.params) {
-    if (decl.kind == DeclKind::Function && parameterMode(parameter.type) == ParameterMode::Value)
+    const auto mode = parameterMode(parameter.type);
+    if (decl.kind == DeclKind::Function && mode == ParameterMode::Value)
       auditGenericValueType(program, file, parameter.type, facts);
+    if (mode == ParameterMode::Move && !facts.empty()) {
+      ActiveCopyTypes active;
+      if (proveGenericCopy(program, file, parameter.type->children.front(), facts, active) ==
+          GenericCopyProof::Proven)
+        fail(parameter.type->span, "move parameter contradicts the Copyable constraint of its type", "E230");
+    }
     auditNestedGenericCopyTypes(program, file, parameter.type, facts);
   }
   auditNestedGenericCopyTypes(program, file, decl.type, facts);

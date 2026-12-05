@@ -88,7 +88,7 @@ void Body::requireInit(ValueAt v, Span span) {
   if (consumedSelf >= 0 && v.local == consumedSelf)
     requireCompleteReceiver(span);
   if (v.local >= 0 && !initialized[v.local])
-    fail(span, "local '" + locals[v.local].name + "' is not initialized on every incoming path", "E230");
+    fail(span, "local '" + locals[v.local].name + "' is not initialized on every incoming path (uninitialized or moved)", "E230");
 }
 
 bool Borrow::protects(int owner) const {
@@ -2036,20 +2036,50 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     if (p.hasReference(l.type)) fail(n->span, "assignment cannot replace reference storage", "E230");
     if (!whole) requireInit(l, n->span);
     const auto &op = n->text;
+    BasicBlock *samePosition = nullptr;
+    BindingStates unchanged;
+    auto comparePositions = [&](ValueAt source) {
+      if ((whole && !initialized[l.local]) ||
+          (isa<AllocaInst>(l.address) && isa<AllocaInst>(source.address)) ||
+          !l.address->getType()->isPointerTy() || !source.address->getType()->isPointerTy() ||
+          p.module->getDataLayout().getTypeAllocSize(p.storage(l.type)).isZero())
+        return;
+      unchanged = initialized;
+      samePosition = block("assign.done");
+      auto *replace = block("assign.replace");
+      ir.CreateCondBr(ir.CreateICmpEQ(l.address, source.address), samePosition, replace);
+      ir.SetInsertPoint(replace);
+    };
     ValueAt value;
     if (op == "=") {
-      auto rhs = n->children[1];
-      bool moved = rhs->kind == NodeKind::Move;
-      auto source = moved ? rhs->children[0] : rhs;
-      if (whole && source->kind == NodeKind::Name && findLocal(source->text) == l.local) {
-        requireInit(l, n->span);
-        if (!(moved ? p.movable(l.type) : p.copyable(l.type)))
-          fail(n->span, "value lacks required ownership capability");
-        return;
-      }
+      const auto &rhs = n->children[1];
       if (!p.movable(l.type) && !p.copyable(l.type) && (!whole || initialized[l.local]))
         fail(n->span, "cannot replace an immovable and noncopyable live value", "E230");
+      if (rhs->kind == NodeKind::Move && rhs->children.front()->kind == NodeKind::Name) {
+        const auto &source = rhs->children.front();
+        const int id = findLocal(source->text);
+        if (id >= 0 && locals[id].type == l.type) {
+          auto from = name(source);
+          if (from.address == l.address || (!p.copyable(l.type) && p.movable(l.type) && !locals[id].refCapture)) {
+            requireInit(from, rhs->span);
+            checkAccess(from, true, rhs->span);
+            if (!from.writable || locals[id].refCapture || patternBorrows.contains(id) ||
+                p.copyable(l.type) || !p.movable(l.type))
+              fail(rhs->span, "self move requires a writable, movable, non-Copyable owning binding", "E230");
+            if (from.address == l.address) return;
+            comparePositions(from);
+          }
+        }
+      }
       value = expression(rhs, l.type);
+      if (!samePosition && value.type == l.type && value.borrowed && value.address) {
+        requireInit(value, rhs->span);
+        checkAccess(value, false, rhs->span);
+        if (!p.copyable(l.type))
+          fail(rhs->span, "cannot copy value of type '" + l.type->name + "'", "E230");
+        if (value.address == l.address) return;
+        if (p.drops(l.type) || p.customCopy(l.type)) comparePositions(value);
+      }
     } else {
       auto *old = read(l, n->span, false);
       std::string bin = op == "++" ? "+" : op == "--" ? "-" : op.substr(0, op.size() - 1);
@@ -2072,6 +2102,10 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     rejectViewEscape(value, n->span);
     rejectTemporaryBorrow(value, n->span);
     auto *r = read(value, n->span);
+    if (!whole) {
+      requireInit(l, n->span);
+      checkAccess(l, true, n->span);
+    }
     if (p.drops(l.type)) invalidateOwnedAddresses(l);
     if (whole)
       dropLocal(l.local);
@@ -2088,6 +2122,11 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       if (storage >= 0) locals[storage].origin = value.origin.raw ? value.origin : Borrow{};
     } else if (whole && carriesBorrow(l.type)) {
       locals[l.local].origin = {};
+    }
+    if (samePosition) {
+      ir.CreateBr(samePosition);
+      ir.SetInsertPoint(samePosition);
+      merge({unchanged, initialized}, unchanged.size());
     }
     return;
   }

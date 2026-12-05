@@ -250,6 +250,17 @@ run('M06.consume-wrapper','ownership','M06',main('var x: ?Resource=some(Resource
 reject('M06.borrow-wrapper-no-partial','ownership','M06',RESOURCE+'func f(x: mut ?Resource) ?Resource { some(move x?) } // BAD','func f(x: mut ?Resource) ?Resource { null }','partial|move|borrow|owner')
 run('A01.copy-self-no-hook','ownership','A01',main('var x=Counted(3); ref# r=x; ref# s=x; x=x; r=s; var p=raw x; var q=raw x; *p=*q; out(x.id+200);',COUNTED),'203\n3\n')
 run('A02.move-self-no-hook','ownership','A02',main('var x=Resource(3); ref# r=x; r=move x; x=move x; out(x.id+100);',TRACED),'103\n3\n')
+run('A02.runtime-assignment-identity','ownership','A02',main('drive(true); drive(false);',
+    TRACED+'''func drive(same:bool) void {
+        var x=Resource(1); var y=Resource(2);
+        var dest=if same {raw x} else {raw y};
+        *dest=move x;
+        out((*dest).id+100);
+    }'''),'101\n2\n1\n2\n101\n1\n')
+run('A05.self-copy-evaluates-both-indices','ownership','A05',main(
+    'var a=[2]Counted{Counted(3),Counted(4)}; var n=0; '
+    'a[index(mut n)]=a[index(mut n)]; out(n);',
+    COUNTED+'func index(n:mut i32) usize { n++; 0 }'),'2\n4\n3\n')
 for name,body,good in [('noncopy','var x=Resource(1); x=x;','var x=Resource(1); x=move x;'),('readonly','const x=1; x=x;','const x=1; var y=x;'),('uninit','var x: i32; x=x;','var x: i32; x=1;')]:
     reject('A03.self-'+name,'ownership','A03',RESOURCE+f'func f() void {{ {body} }} // BAD',f'func f() void {{ {good} }}','copy|writ|const|uninitial|move|permission')
 run('A04.transform-success','ownership','A04',main('var x=Resource(3); x=transform(move x); out(x.id+100);',TRACED+'func transform(x: move Resource) Resource { Resource(x.id+1) }'),'3\n104\n4\n')

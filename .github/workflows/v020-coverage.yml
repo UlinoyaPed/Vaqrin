@@ -1,0 +1,127 @@
+name: v0.2.0 compiler source coverage
+
+# Measure when the coverage infrastructure changes, or explicitly on demand.
+# Do not hide acceptance failures or set
+# numerical release thresholds before establishing a measured baseline.
+on:
+  push:
+    branches: ['feature/v0.2.0']
+    paths:
+      - '.github/workflows/v020-coverage.yml'
+      - 'compiler/tests/tdd/source_coverage.py'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Target suite to measure
+        type: choice
+        options: [normative, proposal, all]
+        default: normative
+      legacy:
+        description: Also measure the existing CTest regressions separately
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LLVM_MAJOR: '20'
+      SUITE: ${{ inputs.suite || 'normative' }}
+      COVERAGE_ROOT: ${{ runner.temp }}/vqr-coverage
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate test and coverage harnesses
+        run: |
+          python3 compiler/tests/tdd/run.py --self-test --validate --suite all
+          python3 compiler/tests/tdd/source_coverage.py --self-test
+      - name: Install matching LLVM and runtime dependencies
+        run: |
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.gpg.asc"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg.asc" /usr/share/keyrings/llvm-snapshot.asc
+          printf 'deb [signed-by=/usr/share/keyrings/llvm-snapshot.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-%s main\n' "$LLVM_MAJOR" | sudo tee /etc/apt/sources.list.d/vaqrin-llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "clang-$LLVM_MAJOR" "llvm-$LLVM_MAJOR-dev" "lld-$LLVM_MAJOR" "lldb-$LLVM_MAJOR" "libclang-rt-$LLVM_MAJOR-dev" cmake ninja-build python3 openssl libssl-dev libnghttp2-dev zlib1g-dev gcc-arm-none-eabi
+          printf '/usr/lib/llvm-%s/bin\n' "$LLVM_MAJOR" >> "$GITHUB_PATH"
+      - name: Protocol fixtures for legacy regression
+        if: github.event_name == 'push' || inputs.legacy
+        run: |
+          python3 -m pip install --target "$RUNNER_TEMP/vaqrin-python" "grpcio-tools>=1.62,<2" "h2>=4.1,<5"
+          printf 'PYTHONPATH=%s\n' "$RUNNER_TEMP/vaqrin-python" >> "$GITHUB_ENV"
+      - name: Build and install the instrumented compiler
+        run: |
+          cmake -S compiler -B build/coverage -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_DIR="$(llvm-config --cmakedir)" \
+            -DVAQRIN_REQUIRE_BASELINE=ON -DBUILD_TESTING=ON \
+            '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'
+          cmake --build build/coverage --parallel 2
+          cmake --install build/coverage --prefix "$RUNNER_TEMP/vaqrin-coverage"
+      - name: Collect target test profile and status
+        id: target
+        run: |
+          mkdir -p "$COVERAGE_ROOT/raw-target" "$COVERAGE_ROOT/report"
+          # A four-file online merge pool per instrumented binary keeps the
+          # number of profile files bounded, even for thousands of invocations.
+          set +e
+          LLVM_PROFILE_FILE="$COVERAGE_ROOT/raw-target/%4m.profraw" \
+            python3 compiler/tests/tdd/run.py --compiler "$RUNNER_TEMP/vaqrin-coverage/bin/vaqc" \
+              --suite "$SUITE" --jobs 2 --output "$COVERAGE_ROOT/report/target-results"
+          result=$?
+          set -e
+          printf '%s\n' "$result" > "$COVERAGE_ROOT/report/target-exit.txt"
+          echo "exit=$result" >> "$GITHUB_OUTPUT"
+      - name: Collect independent legacy profile and status
+        if: github.event_name == 'push' || inputs.legacy
+        id: legacy
+        run: |
+          mkdir -p "$COVERAGE_ROOT/raw-legacy" "$COVERAGE_ROOT/report"
+          set +e
+          LLVM_PROFILE_FILE="$COVERAGE_ROOT/raw-legacy/%4m.profraw" \
+            ctest --test-dir build/coverage --output-on-failure --no-tests=error --parallel 1 \
+              > "$COVERAGE_ROOT/report/legacy-ctest.txt" 2>&1
+          result=$?
+          set -e
+          cat "$COVERAGE_ROOT/report/legacy-ctest.txt"
+          printf '%s\n' "$result" > "$COVERAGE_ROOT/report/legacy-exit.txt"
+          echo "exit=$result" >> "$GITHUB_OUTPUT"
+      - name: Measure target source coverage
+        if: always() && steps.target.outcome == 'success'
+        run: |
+          python3 compiler/tests/tdd/source_coverage.py --binary build/coverage/vaqc \
+            --profiles "$COVERAGE_ROOT/raw-target" --label "target-$SUITE" --commit "$GITHUB_SHA" \
+            --output "$COVERAGE_ROOT/report/target-coverage" --html
+      - name: Measure legacy and combined source coverage
+        if: always() && steps.legacy.outcome == 'success'
+        run: |
+          python3 compiler/tests/tdd/source_coverage.py --binary build/coverage/vaqc \
+            --profiles "$COVERAGE_ROOT/raw-legacy" --label legacy --commit "$GITHUB_SHA" \
+            --output "$COVERAGE_ROOT/report/legacy-coverage"
+          python3 compiler/tests/tdd/source_coverage.py --binary build/coverage/vaqc \
+            --profiles "$COVERAGE_ROOT/raw-target" "$COVERAGE_ROOT/raw-legacy" --label "union-$SUITE" --commit "$GITHUB_SHA" \
+            --output "$COVERAGE_ROOT/report/union-coverage" --html
+      - name: Preserve acceptance status (coverage is not a pass)
+        if: always() && steps.target.outcome == 'success'
+        env:
+          TARGET_EXIT: ${{ steps.target.outputs.exit }}
+          LEGACY_EXIT: ${{ steps.legacy.outputs.exit }}
+          LEGACY_REQUESTED: ${{ github.event_name == 'push' || inputs.legacy }}
+        run: |
+          test "$TARGET_EXIT" = 0
+          if [ "$LEGACY_REQUESTED" = true ]; then test "$LEGACY_EXIT" = 0; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-source-coverage-${{ github.sha }}-${{ env.SUITE }}
+          path: ${{ runner.temp }}/vqr-coverage/report/
+          if-no-files-found: warn

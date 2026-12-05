@@ -6,6 +6,7 @@ import collections
 import concurrent.futures
 import dataclasses
 import json
+import io
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 from cases import CASES, MATRIX_IDS, REQUIRED_GROUPS
@@ -21,7 +23,7 @@ from cases import CASES, MATRIX_IDS, REQUIRED_GROUPS
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 OPT = ('-O0', '-O2')
-MODES = {'run', 'check', 'reject', 'trap', 'format', 'ir', 'hints', 'project', 'cabi', 'callables'}
+MODES = {'run', 'check', 'reject', 'trap', 'format', 'ir', 'hints', 'project', 'cabi', 'callables', 'lsp', 'cache'}
 
 
 class Failure(Exception):
@@ -71,6 +73,14 @@ def validate(cases, expected=MATRIX_IDS, groups=REQUIRED_GROUPS, verify_matrix=T
             need(c.get('contexts'), f'{cid}: missing callable context oracle')
         if c['mode'] == 'cabi':
             need(c.get('c_source'), f'{cid}: missing C consumer')
+        if c['mode'] in {'run','trap','format','project'}:
+            need('stdout' in c or c.get('stdout_patterns'), f'{cid}: explicit runtime oracle required')
+        if c['mode'] == 'lsp':
+            need(c.get('lsp_buffers') and all('text' in b and 'diagnostics' in b for b in c['lsp_buffers']),
+                 f'{cid}: missing LSP buffers/oracles')
+        if c['mode'] == 'cache':
+            need(c.get('cache_source') and c.get('cache_edit') and c.get('cache_invalid') and
+                 'edited_exit' in c, f'{cid}: missing cache transition oracle')
         for name in set(c.get('files', {})) | set(c.get('checks', {})):
             need(str(path_safe(name)) not in {'main.vqr', 'program', 'program.exe'}, f'{cid}: reserved path')
         for expr in c.get('patterns', []) + c.get('forbidden', []) + c.get('stdout_patterns', []):
@@ -90,11 +100,11 @@ def validate(cases, expected=MATRIX_IDS, groups=REQUIRED_GROUPS, verify_matrix=T
     return covered
 
 
-def invoke(argv, cwd, timeout=40, stdin=''):
+def invoke(argv, cwd, timeout=40, stdin='', env=None):
     argv = list(map(str, argv))
     try:
         r = subprocess.run(argv, cwd=cwd, input=stdin.encode(), capture_output=True,
-                           timeout=timeout, check=False)
+                           timeout=timeout, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Failure(f'cannot complete {argv}: {e}') from e
     return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace')
@@ -144,6 +154,107 @@ def patterns(c, text):
         need(not re.search(pat, text, re.M), f'forbidden pattern {pat!r}\n{text[:4000]}')
 
 
+def lsp_message(method, params, identifier=None):
+    msg={'jsonrpc':'2.0','method':method,'params':params}
+    if identifier is not None: msg['id']=identifier
+    body=json.dumps(msg,ensure_ascii=False).encode('utf-8')
+    return b'Content-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body
+
+
+def lsp_parse(data):
+    stream=io.BytesIO(data)
+    messages=[]
+    while True:
+        header=stream.readline()
+        if not header: break
+        need(header.lower().startswith(b'content-length:'), f'invalid LSP header: {header!r}')
+        length=int(header.split(b':',1)[1]);need(length>0,'invalid LSP length')
+        need(stream.readline()==b'\r\n','missing LSP header separator')
+        body=stream.read(length);need(len(body)==length,'truncated LSP message')
+        messages.append(json.loads(body))
+    return messages
+
+
+def exercise_lsp(c, compiler, root, path, timeout):
+    uri=path.as_uri()
+    payload=lsp_message('initialize',{'capabilities':{'textDocument':{
+        'completion':{'completionItem':{'snippetSupport':True}}}}},0)
+    requests=[];identifier=1
+    for version, buffer in enumerate(c['lsp_buffers'],1):
+        doc={'uri':uri,'version':version}
+        if version==1:
+            payload+=lsp_message('textDocument/didOpen',{'textDocument':{**doc,'text':buffer['text']}})
+        else:
+            payload+=lsp_message('textDocument/didChange',{'textDocument':doc,'contentChanges':[{'text':buffer['text']}]})
+        for req in buffer.get('requests',[]):
+            text=buffer['text']; marker=req['at']
+            need(text.count(marker)==1, f'ambiguous LSP marker: {marker}')
+            idx=text.index(marker)+req.get('offset',0)
+            before=text[:idx]; pos={'line':before.count('\n'),
+                'character':len(before.rsplit('\n',1)[-1].encode('utf-16-le'))//2}
+            payload+=lsp_message('textDocument/'+req['method'],{'textDocument':{'uri':uri},'position':pos},identifier)
+            requests.append((identifier,req));identifier+=1
+    payload+=lsp_message('shutdown',{},identifier)+lsp_message('exit',{})
+    server=REPO/'editors/zed/src/server.py'
+    need(server.is_file(), 'missing LSP server in full repository')
+    proc=subprocess.run([sys.executable,str(server),str(root)],cwd=root,input=payload,capture_output=True,
+                        env={**os.environ,'VAQC':str(compiler)},timeout=timeout,check=False)
+    need(proc.returncode==0,f'LSP server exit {proc.returncode}: {proc.stderr.decode(errors="replace")}')
+    messages=lsp_parse(proc.stdout)
+    replies={m['id']:m for m in messages if 'id' in m}
+    need(0 in replies and identifier in replies,'missing initialize/shutdown reply')
+    need(replies[0].get('result',{}).get('capabilities',{}).get('positionEncoding')=='utf-16','wrong LSP position encoding')
+    for version, buffer in enumerate(c['lsp_buffers'],1):
+        reports=[m['params']['diagnostics'] for m in messages if m.get('method')=='textDocument/publishDiagnostics'
+                 and m.get('params',{}).get('uri')==uri and m.get('params',{}).get('version')==version]
+        need(reports, f'no diagnostics for unsaved version {version}')
+        diag=reports[-1]
+        if buffer['diagnostics']=='clean': need(not diag,f'version {version} unexpectedly invalid: {diag}')
+        else: need(any(re.search(buffer['diagnostics'],str(d.get('message','')),re.I) for d in diag),
+                   f'version {version}: wrong diagnostic {diag}')
+    for rid,req in requests:
+        reply=replies.get(rid,{})
+        need('result' in reply and 'error' not in reply, f'failed LSP {req["method"]}: {reply}')
+        result=reply['result']
+        if 'item' in req:
+            items=result.get('items',[]) if isinstance(result,dict) else result
+            need(isinstance(items,list),f'not completion items: {result}')
+            need(any(all(re.search(pat,str(item.get(k,''))) for k,pat in req['item'].items()) for item in items),
+                 f'missing completion contract {req["item"]}: {items}')
+        for pat in req.get('patterns',[]):
+            need(re.search(pat,json.dumps(result,ensure_ascii=False),re.I),f'missing LSP result {pat}: {result}')
+    need(path.read_text(encoding='utf-8')==c['source'],'LSP changed on-disk file')
+
+
+def exercise_cache(c, compiler, root, timeout):
+    for opt in c.get('opt',OPT):
+        work=root/opt[1:];work.mkdir()
+        source=write(work,'main.vqr',c['source'])
+        package=write(work,'stdlib/fixture/body.vqr',c['cache_source'])
+        cache=work/'ast'
+        env={**os.environ,'VAQRIN_AST_CACHE':str(cache),'VAQRIN_STDLIB_DIR':str(work/'stdlib'),
+             'VAQRIN_RUNTIME_DIR':str(REPO/'compiler/runtime')}
+        exe=work/'program'
+        def build(expected):
+            exe.unlink(missing_ok=True)
+            ok(invoke([compiler,opt,source,'-o',exe],work,timeout,env=env),f'cache build {opt}')
+            code,out,err=invoke([exe],work,timeout)
+            need(code==expected,f'cache executable expected exit {expected}, got {code}: {out} {err}')
+        build(c.get('exit',0))
+        entries=list(cache.glob('*.ast'));need(len(entries)==1,f'expected one AST cache record, got {entries}')
+        entry=entries[0]; signature=(entry.stat().st_ino,entry.stat().st_mtime_ns)
+        build(c.get('exit',0))
+        need(signature==(entry.stat().st_ino,entry.stat().st_mtime_ns),'warm AST cache not reused')
+        entry.write_bytes(b'corrupt syntax record')
+        build(c.get('exit',0));need(entry.stat().st_size>64,'corrupt AST record not replaced')
+        package.write_text(c['cache_edit'],encoding='utf-8');build(c['edited_exit'])
+        package.write_text(c['cache_invalid'],encoding='utf-8')
+        result=invoke([compiler,'check','--diagnostics=json',source],work,timeout,env=env)
+        # Must reject the newly edited obsolete syntax, not reuse warm code.
+        badline=next(i for i,line in enumerate(c['cache_invalid'].splitlines(),1) if '// BAD' in line)
+        assert_reject(result,package,badline,c['diagnostic'])
+
+
 def exercise(c, compiler, root):
     path = write(root, 'main.vqr', c['source'])
     for name, content in c.get('files', {}).items():
@@ -154,6 +265,12 @@ def exercise(c, compiler, root):
     def check(syntax=False):
         return call('check', *(['--syntax-only'] if syntax else []), '--diagnostics=json', path)
     mode = c['mode']
+    if mode == 'lsp':
+        exercise_lsp(c, compiler, root, path, timeout)
+        return
+    if mode == 'cache':
+        exercise_cache(c, compiler, root, timeout)
+        return
     if mode == 'reject':
         # Same file for both variants; sibling controls must not join package.
         path.write_text(c['control'], encoding='utf-8')
@@ -194,10 +311,17 @@ def exercise(c, compiler, root):
         ok(call('fmt', '--check', path), 'format check')
         need(ok(call('fmt', path), 'second format') == formatted, 'not idempotent')
         ok(check(), 'formatted source type check')
+    # Each optimization uses a new directory and its own pristine input
+    # files. Even undeclared side effects cannot leak across runs.
+    source_text = path.read_text(encoding='utf-8')
     for opt in c.get('opt', OPT):
+        work=root/opt[1:];work.mkdir()
+        local=write(work,'main.vqr',source_text)
+        for name, contents in c.get('files', {}).items(): write(work,name,contents)
+        def build(*args): return invoke([compiler,*args],work,timeout)
         if mode == 'ir':
-            output = root / 'module.ll'
-            ok(call(opt, '--emit=llvm-ir', path, '-o', output), f'IR {opt}')
+            output = work / 'module.ll'
+            ok(build(opt, '--emit=llvm-ir', local, '-o', output), f'IR {opt}')
             ir = output.read_text(encoding='utf-8')
             if c.get('ir_select'):
                 ir = '\n'.join(s for s in ir.splitlines() if re.search(c['ir_select'], s))
@@ -205,28 +329,20 @@ def exercise(c, compiler, root):
             patterns(c, ir)
             continue
         if mode == 'cabi':
-            obj, exe = root / 'module.o', root / 'consumer'
-            consumer = write(root, 'consumer.c', c['c_source'])
-            ok(call(opt, '--emit=obj', path, '-o', obj), f'C ABI {opt}')
-            ok(invoke([os.environ.get('CC', 'cc'), consumer, obj, '-o', exe], root, timeout), 'C link')
-            ok(invoke([exe], root, timeout), 'independent C consumer')
+            obj, exe = work / 'module.o', work / 'consumer'
+            consumer = write(work, 'consumer.c', c['c_source'])
+            ok(build(opt, '--emit=obj', local, '-o', obj), f'C ABI {opt}')
+            ok(invoke([os.environ.get('CC', 'cc'), consumer, obj, '-o', exe], work, timeout), 'C link')
+            ok(invoke([exe], work, timeout), 'independent C consumer')
             continue
-        # Re-create input and discard output before the second optimization level.
-        for name, content in c.get('files', {}).items():
-            write(root, name, content)
-        for name in c.get('checks', {}):
-            if name not in c.get('files', {}):
-                (root / path_safe(name)).unlink(missing_ok=True)
-        exe = root / ('program.exe' if os.name == 'nt' else 'program')
-        exe.unlink(missing_ok=True)
-        args = [opt, root if mode == 'project' else path, '-o', exe]
+        exe = work / ('program.exe' if os.name == 'nt' else 'program')
+        args = [opt, work if mode == 'project' else local, '-o', exe]
         if c.get('entry'):
             args.extend(['--entry', c['entry']])
-        ok(call(*args), f'build {opt}')
+        ok(build(*args), f'build {opt}')
         need(exe.is_file(), 'compiler did not produce executable')
-        code, out, err = invoke([exe, *c.get('args', [])], root, timeout, c.get('stdin', ''))
+        code, out, err = invoke([exe, *c.get('args', [])], work, timeout, c.get('stdin', ''))
         if mode == 'trap':
-            # POSIX: distinguish an actual compiled program trap from compile failure.
             need(code in {-4, -5, -6, -8}, f'expected trap signal, got {code}\n{err}')
         else:
             need(code == c.get('exit', 0), f'{opt}: exit={code}\n{out}\n{err}')
@@ -236,7 +352,7 @@ def exercise(c, compiler, root):
         else:
             need(out == c.get('stdout', ''), f'{opt}: expected {c.get("stdout", "")!r}, got {out!r}')
         for name, expected in c.get('checks', {}).items():
-            p = root / path_safe(name)
+            p = work / path_safe(name)
             need(p.is_file() and p.read_text(encoding='utf-8') == expected, f'file oracle failed: {name}')
 
 
@@ -251,7 +367,7 @@ class Result:
     detail: str = ''
 
 
-def one(c, compiler):
+def one(c, compiler, failure_dir=None):
     start = time.monotonic()
     status, detail = 'PASS', ''
     try:
@@ -263,7 +379,29 @@ def one(c, compiler):
         status, detail = 'FAIL', str(e)
     except Exception as e:
         status, detail = 'ERROR', f'{type(e).__name__}: {e}'
+    if status != 'PASS' and failure_dir is not None:
+        fixture=failure_dir/c['id'];fixture.mkdir(parents=True,exist_ok=True)
+        write(fixture,'case.json',json.dumps(c,ensure_ascii=False,indent=2)+'\n')
+        write(fixture,'source.vqr',c['source'])
+        if 'control' in c: write(fixture,'control.vqr',c['control'])
+        write(fixture,'failure.txt',detail+'\n')
     return Result(c['id'], c['suite'], c['group'], c['tags'], status, time.monotonic()-start, detail)
+
+
+def traceability(results, cases=CASES):
+    statuses={r.id:r.status for r in results}
+    data={}
+    for suite in ('normative','proposal'):
+        entries=[c for c in cases if c['suite']==suite]
+        tags=sorted({t for c in entries for t in c['tags']})
+        def stats(items):
+            counts=collections.Counter(statuses.get(c['id'],'NOT_RUN') for c in items)
+            return {'planned':len(items),'executed':len(items)-counts['NOT_RUN'],
+                    'counts':dict(counts),'all_passed':bool(items) and counts['PASS']==len(items),
+                    'missing_or_red':[c['id'] for c in items if statuses.get(c['id'])!='PASS']}
+        data[suite]={'total':stats(entries),'tags':{t:stats([c for c in entries if t in c['tags']]) for t in tags},
+                     'groups':{g:stats([c for c in entries if c['group']==g]) for g in sorted({c['group'] for c in entries})}}
+    return data
 
 
 def report(results, output, meta):
@@ -271,6 +409,7 @@ def report(results, output, meta):
     counts = dict(collections.Counter(r.status for r in results))
     (output/'results.json').write_text(json.dumps({'metadata': meta, 'counts': counts,
         'cases': [dataclasses.asdict(r) for r in results]}, ensure_ascii=False, indent=2)+'\n')
+    (output/'traceability.json').write_text(json.dumps(traceability(results),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     xml = ET.Element('testsuite', name='vaqrin-v020-tdd', tests=str(len(results)),
         failures=str(counts.get('FAIL', 0)), errors=str(counts.get('ERROR', 0)+counts.get('BLOCKED', 0)), skipped='0')
     for r in results:
@@ -312,6 +451,50 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(root.attrib['errors'],'1')
             self.assertEqual(root.attrib['skipped'],'0')
 
+    def test_lsp_framing_and_unicode(self):
+        data=lsp_message('test',{'text':'\u6c34\U0001f4da'},1)
+        self.assertEqual(lsp_parse(data)[0]['params']['text'],'\u6c34\U0001f4da')
+        with self.assertRaises(Failure): lsp_parse(data[:-1])
+
+    def test_partial_selection_is_not_full_coverage(self):
+        cs=[dict(id='a',suite='normative',group='test',tags=['S01']),
+            dict(id='b',suite='normative',group='test',tags=['S01'])]
+        result=traceability([Result('a','normative','test',['S01'],'PASS',0)],cs)['normative']['tags']['S01']
+        self.assertEqual(result['counts'],{'PASS':1,'NOT_RUN':1})
+        self.assertFalse(result['all_passed'])
+
+    def test_failing_control_stays_blocked_and_replayable(self):
+        c={'id':'control-test','suite':'normative','group':'test','tags':['S01'],'mode':'reject',
+           'source':'func f() void {bad();} // BAD','control':'func f() void {}','phase':'semantic','diagnostic':'bad'}
+        with tempfile.TemporaryDirectory() as t:
+            with patch(__name__+'.invoke',return_value=(1,'','unrecognized control syntax')):
+                result=one(c,Path('/fake/vaqc'),Path(t))
+            self.assertEqual(result.status,'BLOCKED')
+            fixture=Path(t)/c['id']
+            self.assertEqual(json.loads((fixture/'case.json').read_text()),c)
+            self.assertEqual((fixture/'control.vqr').read_text(),c['control'])
+
+    def test_optimization_runs_are_isolated(self):
+        dirs=[]
+        compiler=Path('/fake/vaqc')
+        c={'id':'isolation-test','suite':'normative','group':'test','tags':['S01'],'mode':'run',
+           'source':'func main() void {}','stdout':'ok\n','files':{'input.txt':'original'}}
+        def fake(argv,cwd,timeout=40,stdin='',env=None):
+            if argv[0]==compiler:
+                if argv[1]=='check': return 0,'',''
+                Path(argv[-1]).write_text('fake executable')
+                return 0,'',''
+            dirs.append(cwd)
+            self.assertEqual((cwd/'input.txt').read_text(),'original')
+            self.assertFalse((cwd/'undeclared-output').exists())
+            (cwd/'undeclared-output').write_text('generated')
+            (cwd/'input.txt').write_text('changed')
+            return 0,'ok\n',''
+        with patch(__name__+'.invoke',side_effect=fake):
+            result=one(c,compiler)
+        self.assertEqual(result.status,'PASS',result.detail)
+        self.assertEqual(len(set(dirs)),2)
+
     def test_paths(self):
         for p in ['../escape','/absolute','a/../../escape','a\\b']:
             with self.assertRaises(Failure):
@@ -344,9 +527,13 @@ def main():
             return 0
         need(a.compiler and a.compiler.resolve().is_file() and a.jobs>0,'valid --compiler and positive --jobs required')
         compiler = a.compiler.resolve()
+        failure_root=a.output.resolve()/'failures'
+        failure_root.mkdir(parents=True,exist_ok=True)
+        # Do not delete earlier reports or replay files in an existing output.
+        failure_dir=Path(tempfile.mkdtemp(prefix='run-',dir=failure_root))
         version = ok(invoke([compiler,'--version'],Path.cwd(),20),'compiler version').strip()
         with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
-            futures = [pool.submit(one,c,compiler) for c in selected]
+            futures = [pool.submit(one,c,compiler,failure_dir) for c in selected]
             results = []
             for f in concurrent.futures.as_completed(futures):
                 r=f.result();results.append(r)
@@ -355,7 +542,8 @@ def main():
                     print(r.detail[:2000],flush=True)
         results.sort(key=lambda r:r.id)
         return 0 if report(results,a.output.resolve(),{'compiler':str(compiler),'version':version,
-            'git_commit':os.environ.get('GITHUB_SHA','local/unrecorded'),'suite':a.suite,'filter':a.filter,'optimizations':list(OPT)}) else 1
+            'git_commit':os.environ.get('GITHUB_SHA','local/unrecorded'),'suite':a.suite,'filter':a.filter,'optimizations':list(OPT),
+            'replay_directory':str(failure_dir)}) else 1
     except (Failure, ValueError, OSError) as e:
         print(f'TDD infrastructure error: {e}',file=sys.stderr)
         return 2

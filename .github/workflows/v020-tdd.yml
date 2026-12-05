@@ -51,6 +51,7 @@ jobs:
         run: |
           python3 compiler/tests/tdd/run.py --self-test --validate --suite all
           python3 compiler/tests/installed_acceptance.py --self-test --validate
+          python3 compiler/tests/tdd/source_coverage.py --self-test
       - name: Install toolchain
         run: |
           curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.gpg.asc"

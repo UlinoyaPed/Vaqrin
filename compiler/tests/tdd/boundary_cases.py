@@ -1,0 +1,159 @@
+"""Focused negative/positive twins for semantic boundaries missed by the first pass."""
+from case_common import add, run, reject, main, unit, RESOURCE, TRACED, COUNTED, ERROR
+
+# Test the access path, not just the permission on the outer binding.
+for name,decl,setup,operation,control in [
+    ('const-array','','const a=[2]i32{1,2};','a[0]=7;','var n=a[0];'),
+    ('const-tuple','','const a=(1,2);','a.0=7;','var n=a.0;'),
+    ('in-array','','','a[0]=7;','var n=a[0];'),
+    ('const-owned-box',RESOURCE,'const a=new Resource(1)! catch {panic("alloc");};','(*a).id=7;','var n=(*a).id;'),
+    ('ref-owned-field',RESOURCE,'var x=Resource(1); ref a=x;','a.id=7;','var n=a.id;'),
+    ('readonly-slice','','var a0=[2]i32{1,2}; var a:[]const i32=a0[:];','a[0]=7;','var n=a[0];'),
+]:
+    sig='a: in [2]i32' if name=='in-array' else ''
+    prefix=decl+f'\nfunc f({sig}) void {{\n{setup}\n'
+    reject('boundary.permission-'+name,'positions','C04 S08 PERMISSION.OWNED',prefix+operation+' // BAD\n}',control,
+           'read.only|const|permission|writ')
+run('boundary.const-slice-handle-shallow','positions','C04 PERMISSION.VIEW',main('var a=[2]i32{1,2}; const s:[]i32=a[:]; s[0]=9; out(a[0]);'),'9\n')
+run('boundary.in-slice-handle-shallow','parameters','C04 PERMISSION.VIEW',main('var a=[2]i32{1,2}; var s=a[:]; change(in s); out(a[0]);','func change(s:in []i32) void {s[0]=9;}'),'9\n')
+run('boundary.converted-in-slice-snapshot','parameters','C01 C02 PERMISSION.VIEW',main('var a=[1]i32{10}; var b=[1]i32{20}; var s=a[:]; out(f(in s,mut s,b[:])); out(s[0]);','func f(a:in []const i32,b:mut []i32,c:[]i32) i32 {b=c; a[0]}'),'10\n20\n')
+reject('boundary.mut-slice-no-permission-conversion','parameters','C03 PERMISSION.VIEW','func f(x:mut []const i32) void {}\nfunc g() void {var a=[2]i32{1,2}; var s=a[:]; f(mut s);} // BAD','func g() void {var a=[2]i32{1,2}; var s:[]const i32=a[:]; f(mut s);}','type|exact|convert|permission|mut')
+run('boundary.for-ref-array-slice','control','CONTROL S08 PERMISSION.VIEW',main('var a=[3]i32{1,2,3}; for ref# x in a {x+=10;} var s=a[1..3]; for ref# x in s {x*=2;} for ref x in a {out(x);}'),'11\n24\n26\n')
+reject('boundary.for-ref-readonly','control','CONTROL PERMISSION.VIEW','func f(a:in [2]i32) void {for ref# x in a {x++;}} // BAD','func f(a:in [2]i32) void {for ref x in a {var n=x;}}','read.only|const|write|permission|ref')
+reject('boundary.ref-pattern-nonplace','control','CONTROL S07','func make() ?i32 {some(1)}\nfunc f() void {if let some(ref# x)=make() {x++;}} // BAD','func f() void {var a=make(); if let some(ref# x)=a {x++;}}','place|position|temporary|ref|borrow')
+
+# Known dangling addresses in ordinary aggregate paths. Check only; never
+# exercise a potentially undefined access. Valid controls retain the owner.
+for name,setup,use,good in [
+ ('tuple','var a=(raw x,2);','var n=*a.0;','var n=2;'),
+ ('array','var a=[1]*i32{raw x};','var n=*a[0];','var n=2;'),
+ ('optional','var a:?*i32=some(raw x);','var n=*(a? orelse {return;});','var n=2;'),
+ ('pointer-chain','var p=raw x; var a=raw p;','var n=**a;','var n=2;'),
+]:
+    reject('boundary.escape-through-'+name,'positions','S04 L05 PROVENANCE',
+           f'func f() void {{\nvar x=1; {setup}\ndrop x;\n{use} // BAD\n}}',good,
+           'dangl|lifetime|invalid|ended|dead|drop|escape')
+reject('boundary.return-tuple-local-address','positions','S04 PROVENANCE','func f() (*i32,i32) {var n=1; (raw n,2)} // BAD','func f(n:mut i32) (*i32,i32) {(raw n,2)}','local|escape|return|lifetime|dangl')
+reject('boundary.return-local-slice','positions','S04 PROVENANCE','func f() []i32 {var a=[2]i32{1,2}; a[:]} // BAD','func f(a:mut [2]i32) []i32 {a[:]}','local|escape|return|lifetime|dangl')
+run('boundary.return-independent-pointer','positions','S04 C04 PROVENANCE',main('var n=2; var p=identity(raw n); *p=3; out(n);','func identity(x:*i32) *i32 {x}'),'3\n')
+# Result payload life has the same rules as Optional payload life.
+reject('boundary.result-payload-no-revival','positions','S07 PROVENANCE',ERROR+'''func f() !void {
+var r:!i32=ok(1); var p=raw (r!); r=TestError.Bad; r=ok(2);
+var n=*p; // BAD
+}''','var n=r!;','payload|dangl|lifetime|invalid|ended')
+run('boundary.result-self-swap-preserves-payload','swap','SW05 S07',main('var r:!i32=ok(1); var p=raw (r!); core.swap(mut r,mut r); *p=9; out(r!);',result='!void'),'9\n',imports=('core',))
+reject('boundary.result-swap-invalidates-payload','swap','SW06 S07','''func f() !void {
+var r:!i32=ok(1); var s:!i32=ok(2); var p=raw (r!); core.swap(mut r,mut s);
+var n=*p; // BAD
+}''','var n=r!;','payload|dangl|lifetime|invalid|ended|projection',imports=('core',))
+
+# Generic/indirect/constructor/method paths must enforce the same modes.
+for name,decl,setup,bad,good in [
+ ('indirect','func edit(x:mut i32) void {x++;}','var cb:func(mut i32) void=edit; var n=1;','cb(n);','cb(mut n);'),
+ ('constructor','class C { pub init(x:mut i32) {x++;} }','var n=1;','var c=C(n);','var c=C(mut n);'),
+ ('method','class C {pub init() {} pub method edit(n:mut i32) void {n++;}}','var c=C();var n=1;','c.edit(n);','c.edit(mut n);'),
+ ('static','class C {pub static func edit(n:mut i32) void {n++;}}','var n=1;','C.edit(n);','C.edit(mut n);'),
+ ('closure','','var cb=(x:mut i32) void=>{x++;}; var n=1;','cb(n);','cb(mut n);'),
+ ('generic','func edit<F:func(x:mut i32) void>(f:in F,n:mut i32) void {f(mut n);}\nfunc inc(n:mut i32) void {n++;}','var n=1;','edit(in inc,n);','edit(in inc,mut n);'),
+]:
+    reject('boundary.call-marker-'+name,'parameters','C03 G06 CALL.CONTRACT',decl+f'\nfunc f() void {{\n{setup}\n{bad} // BAD\n}}',good,'mut|marker|argument|mode|contract')
+run('boundary.indirect-mut-alias','parameters','C05 CALL.CONTRACT',main('var n=1; var cb:func(mut i32,mut i32) void=edit; cb(mut n,mut n); out(n);','func edit(a:mut i32,b:mut i32) void {a=4;b+=a;}'),'8\n')
+reject('boundary.move-borrow-parameter','ownership','M05 G06','''func f(x:mut Resource) void {
+var y=move x; // BAD
+}'''+RESOURCE,'var n=x.id;','borrow|move|owner|mut')
+reject('boundary.move-from-in-parameter','ownership','M05 G06','''func f(x:in Resource) void {
+var y=move x; // BAD
+}'''+RESOURCE,'var n=x.id;','borrow|move|owner|read.only')
+reject('boundary.unsafe-indirect-call','callable','G06 CALL.UNSAFE','''unsafe func danger(x:i32) i32 {x}
+func f() void {var g:unsafe func(i32) i32=danger;
+var n=g(1); // BAD
+}''','var n=unsafe {g(1)};','unsafe|danger|permission')
+run('boundary.safe-satisfies-unsafe-contract','callable','G06 CALL.UNSAFE',main('out(unsafe {apply(in safe)});','func safe() i32 {9}\nunsafe func apply<F:unsafe func() i32>(f:in F) i32 {f()}'),'9\n')
+reject('boundary.generator-does-not-inherit-unsafe','generator','GENERATOR CALL.UNSAFE','''unsafe func danger() i32 {1}
+generator g() i32 {
+yield danger(); // BAD
+}''','yield unsafe {danger()};','unsafe|danger|permission')
+
+# Drop eligibility is about bindings, not object categories.
+for name,decl,bad,good in [
+ ('global','var x:i32=1;','func f() void {drop x;}','func f() void {var y=x;drop y;}'),
+ ('self','', 'class C {pub init() {} method# f() void {drop self;}}','class C {pub init() {} method# f() void {var n=1;drop n;}}'),
+ ('capture','', 'func f() void {var x=1;var c=[ref# x]() void=>{drop x;};}','func f() void {var x=1;var c=[ref# x]() void=>{var y=x;drop y;};}'),
+]:
+    reject('boundary.drop-'+name,'cleanup','D07 DROP.ELIGIBILITY',decl+'\n'+bad+' // BAD',good,'drop|local|binding|self|capture|global')
+run('boundary.drop-value-and-move-param','cleanup','D07 DROP.ELIGIBILITY',main('var x=Counted(1); takeCopy(x); takeOwner(Resource(2)); out(99);',COUNTED+TRACED+'''
+func takeCopy(x:Counted) void {drop x;out(10);}
+func takeOwner(x:move Resource) void {drop x;out(20);}
+'''),'101\n1\n10\n2\n20\n99\n1\n')
+run('boundary.defer-shadow-binding','cleanup','D01 D03',main('var n=1; {defer {out(n);} {var n=2;out(n);} n=3;}'),'2\n3\n')
+run('boundary.defer-error-lifo','cleanup','D05 E07',main('f()! catch (reason) {out(if reason==TestError.Bad {1}else{0});};',TRACED+ERROR+'''
+func f() !void {var a=Resource(4); defer {out(5);} var b=Resource(6); return TestError.Bad;}
+'''),'6\n5\n4\n1\n')
+run('boundary.defer-in-replacement','cleanup','D01 S01',main('var x=Resource(1); {defer inspect(in x);x=Resource(2);}',TRACED+'func inspect(x:in Resource) void {out(x.id+100);}'),'1\n102\n2\n')
+
+# Generic constraints checked at declaration time, with no useful instance.
+reject('boundary.generic-missing-copy-unused','generics','G04 G06','func f<T>(x:in T) T {x} // BAD','func f<T:Copyable>(x:in T) T {x}','copy|constraint|generic')
+reject('boundary.generic-missing-callable-unused','generics','G06','func f<F>(callback:in F) i32 {callback()} // BAD','func f<F:func() i32>(callback:in F) i32 {callback()}','callable|constraint|call|generic')
+reject('boundary.generic-mode-via-alias','generics','G03 G06','type Alias<T> = T;\nfunc f<T:Copyable>(x:move Alias<T>) void {} // BAD','func f<T>(x:move Alias<T>) void {}','copy|move|constraint|contradict')
+run('boundary.generic-conditional-member','generics','G01 G06',main('var a=Store<i32>(); var b=Store<Resource>(); var r=Resource(3);out(a.put(4));out(b.put(move r));','''
+class Store<T> {
+    pub init() {}
+    comptime if meta.isCopyable<T>() {
+        pub method put(value:T) i32 {1}
+    } else {
+        pub method put(value:move T) i32 {2}
+    }
+}
+'''+RESOURCE),'1\n2\n',imports=('meta',))
+
+# Precedence, syntax compatibility and integer/array bounds.
+run('boundary.explicit-value-pattern','control','CONTROL',main('out(f(3));out(f(4));','comptime const LIMIT=3; func f(x:i32) i32 {switch x {=LIMIT=>7, n=>n}}'),'7\n4\n')
+run('boundary.ordinary-const-runtime','control','CONTROL',main('const n=f(4);out(n);','func f(n:i32) i32 {n+1}'),'5\n')
+reject('boundary.comptime-depends-on-runtime','control','CONTROL','func f(x:i32) i32 {comptime const n=x; n} // BAD','func f(x:i32) i32 {const n=x; n}','comptime|constant|compile.time')
+for name,source,control,reason in [
+ ('nested-alias-too-deep','type T=???i32;','type Inner=??i32; type T=?Inner;','wrapper|alias|nest|type'),
+ ('nested-function-type','type F=func() !?i32;','type R=!?i32; type F=func() R;','wrapper|alias|nest|type'),
+ ('nested-enum-field','enum E {V(!?i32)}','type R=!?i32; enum E {V(R)}','wrapper|alias|nest|type'),
+ ('attribute-target',' #copy: disabled; func f() void {}','func f() void {}','attribute|copy|target'),
+ ('attribute-value','class C { #copy: maybe; }','class C { #copy: disabled; }','attribute|copy|value'),
+ ('duplicate-attribute','class C { #copy: enable; #copy: disabled; }','class C { #copy: disabled; }','attribute|copy|conflict|duplicate'),
+ ('old-addr','func f() void {var n=1; var p=&n;}','func f() void {var n=1; var p=raw n;}','address|operator|expression|expected'),
+ ('old-saturating','func f(x:u8) u8 {x+|1}','func f(x:u8) u8 {x+%1}','saturat|operator|expected'),
+]:
+    reject('boundary.syntax-'+name,'syntax','SYNTAX',source+' // BAD',control,reason,phase='removed')
+for name,decl,args in [
+ ('array-negative','func f(i:i32) i32 {var a=[2]i32{1,2}; a[i]}','-1'),
+ ('array-equal-length','func f(i:usize) i32 {var a=[2]i32{1,2}; a[i]}','2'),
+ ('slice-equal-length','func f(i:usize) i32 {var a=[2]i32{1,2};var s=a[:];s[i]}','2'),
+ ('empty-array','func f(i:usize) i32 {var a=[0]i32{};a[i]}','0'),
+ ('left-shift-overflow','func f(a:u8,b:u8) u8 {a<<b}','128u8,1u8'),
+ ('wrap-shift-count-still-checked','func f(a:u8,b:u8) u8 {a<<%b}','1u8,8u8'),
+]:
+    add('boundary.trap-'+name,'numeric','NUMERIC BOUNDS','trap',unit(main(f'var n=f({args}); if n==0 {{return;}}',decl)),stdout='')
+run('boundary.checked-narrow-and-truncation','numeric','NUMERIC',main('out(i32(u8(255u16)!));out(i32(u8(256u16)! catch 7u8));out(i32(convert.truncBits<u8,u16>(511u16)));'),'255\n7\n255\n',imports=('convert',))
+run('boundary.range-maximum-no-overflow','numeric','NUMERIC CONTROL',main('var n=0;for i in 254u8..=255u8 {n++;out(i32(i));}out(n);'),'254\n255\n2\n')
+run('boundary.generator-error-value-is-item','generator','GENERATOR E06',main('var g=f();out(g.next#()?! orelse -1 catch -2);out(g.next#()?! orelse -1 catch -2);out(g.next#()?! orelse -1 catch -2);',ERROR+'generator f() !i32 {yield TestError.Bad;yield ok(7);}'),'-2\n7\n-1\n')
+run('boundary.generator-close-after-final-yield','generator','GENERATOR D07',main('var g=f();out(g.next#()? orelse 0);out(g.next#()? orelse 0);g.close#();out(g.next#()? orelse 0);',TRACED+'generator f() i32 {var r=Resource(1);yield 7;out(99);}'),'7\n99\n1\n0\n0\n')
+
+# Explicit package imports, per-declaration visibility and qualified entry.
+HELPER='''package helper;
+pub func publicValue() i32 {7}
+func privateValue() i32 {9}
+pub class Counter {pub init() {} pub method value() i32 {8}}
+'''
+add('boundary.cross-package-public-and-alias','packages','PACKAGE VISIBILITY','project',
+    unit(main('out(util.publicValue());var c=util.Counter();out(c.value());'),('helper as util',),trace=True),
+    files={'helper/body.vqr':HELPER},entry='main::main',stdout='7\n8\n')
+add('boundary.cross-package-private','packages','PACKAGE VISIBILITY','reject',
+    unit('func f() i32 {helper.privateValue()} // BAD',('helper',)),
+    files={'helper/body.vqr':HELPER},control=unit('func f() i32 {helper.publicValue()}',('helper',)),
+    phase='semantic',diagnostic='private|public|visibility|access|not found|unknown')
+# NFC names are equivalent; a duplicate declaration may not be accepted just
+# because the source byte strings differ. The positive case also verifies
+# normalization for references rather than only declarations.
+run('boundary.unicode-nfc-use','control','CONTROL UNICODE',main('var caf\u00e9=9;out(cafe\u0301);'),'9\n')
+reject('boundary.unicode-nfc-duplicate','control','CONTROL UNICODE','''func f() void {
+var caf\u00e9=1;
+var cafe\u0301=2; // BAD
+}''','var other=2;','duplicate|redecl|binding|already|normaliz')
+run('boundary.zero-sized-resource-swap','swap','SW02 SW05 SW12',main('var a=Empty();var b=Empty();core.swap(mut a,mut b);core.swap(mut a,mut a);out(99);','class Empty {#copy: disabled;pub init() {} deinit() {out(1);}}'),'99\n1\n1\n',imports=('core',))

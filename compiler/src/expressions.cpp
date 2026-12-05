@@ -660,6 +660,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
     if (generatorItem && (v.local >= 0 || v.origin.root >= 0))
       fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
+    if (closure && v.writable) checkAccess(v, true, n->span);
     auto pointer = asPointer(v, n->span);
     trackSubposition(pointer.origin);
     return pointer;
@@ -2058,7 +2059,8 @@ void Body::bindCapture(const Capture &capture, Value *environment, Span span) {
   scopes.back().push_back(i);
   locals.back().declaration = capture.declaration;
   locals.back().reference = capture.safeAlias;
-  locals.back().lambdaCapture = true;
+  locals.back().fixedAlias = capture.reference;
+  locals.back().lambdaCapture = capture.index;
   locals.back().callableContract = capture.callableContract;
   if (capture.scoped) locals.back().origin.root = i;
   initialized.push_back(true);
@@ -2241,7 +2243,7 @@ ValueAt Body::materializeClosure(const Ast &n, Type *t) {
     }
     rejectViewEscape(v, n->children[i]->span);
     auto *stored = read(v, n->span);
-    if (capture.scoped) holdCaptureBorrow(capturedLoans, v, item->span);
+    if (capture.scoped) holdCaptureBorrow(capturedLoans, v, capture.index, item->span);
     if (p.drops(v.type))
       transfers.push_back(bind(" <capture " + std::to_string(i) + ">", v.type, true, stored, n->span));
     environment = ir.CreateInsertValue(environment, stored, capture.index);
@@ -2720,6 +2722,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   SmallVector<int, 4> borrowedArguments;
   SmallVector<int, 2> transferredBoxes;
   int deferredEnvironment = -1;
+  int temporaryEnvironment = -1;
+  const auto *captureResult = closureCall && target.type->captureAddressResult
+      ? &*target.type->captureAddressResult : nullptr;
+  const bool returnsEnvironmentAddress = captureResult &&
+      !std::ranges::find(target.type->captures, captureResult->index, &Capture::index)->reference;
+  if (returnsEnvironmentAddress && consumingCall)
+    fail(callee->span, "the address of a consumed closure environment cannot escape", "E230");
   enter();
   if (closureCall) {
     requireInit(target, n->span);
@@ -2731,9 +2740,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (defer) validateDeferredBorrow(target, callee->span, defer->scope, true);
     Value *env = target.address;
     if (!env) {
-      auto i = bind(" <closure>", target.type, true, read(target, n->span), n->span);
+      auto i = bind(" <closure>", target.type, true, read(target, n->span), n->span,
+                    returnsEnvironmentAddress ? std::optional(temporaryScope) : std::nullopt);
       recordBorrow(i, target, n->span);
       env = locals[i].slot;
+      if (returnsEnvironmentAddress) temporaryEnvironment = i;
       if (defer) deferredEnvironment = i;
     } else {
       if (!target.writable && writableInvocation)
@@ -2797,6 +2808,35 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     requireInit(target, callee->span);
     recheckCallBorrow(target.origin, callee->span);
   }
+  if (captureResult) {
+    if (returnsEnvironmentAddress) {
+      if (temporaryEnvironment >= 0 || (target.local >= 0 && !locals[target.local].reference &&
+                                       target.address == locals[target.local].slot))
+        returnOrigin.root = temporaryEnvironment >= 0 ? temporaryEnvironment : target.local;
+      else
+        returnOrigin = target.origin;
+      if (returnOrigin.canProjectFields && !returnOrigin.alternatives && !returnOrigin.captures)
+        returnOrigin.fields.push_back(captureResult->index);
+      returnTemporary = temporaryEnvironment >= 0 || target.temporaryBorrow;
+    } else if (target.origin.captures) {
+      const auto &loans = *target.origin.captures;
+      auto matchesCapture = [&](const CapturedLoan &loan) {
+        return loan.captureIndex == static_cast<int>(captureResult->index);
+      };
+      auto loan = std::ranges::find_if(loans, matchesCapture);
+      if (loan != loans.end() && std::none_of(std::next(loan), loans.end(), matchesCapture)) {
+        returnOrigin = {loan->root, -1, false, {}, loan->fields};
+        returnOrigin.subposition = loan->subposition;
+        returnOrigin.canProjectFields = loan->canProjectFields;
+      }
+    }
+    if (returnOrigin.root >= 0 && returnOrigin.canProjectFields && !returnOrigin.alternatives &&
+        !returnOrigin.captures) {
+      returnOrigin.fields.insert(returnOrigin.fields.end(), captureResult->fields.begin(), captureResult->fields.end());
+      trackSubposition(returnOrigin);
+    }
+    returnOrigin.raw = returnOrigin.root >= 0;
+  }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
   for (auto i : drops)
     setAlive(i, false);
@@ -2835,7 +2875,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   returnOrigin.checkedView = viewResult;
   return trackView({ret, f, nullptr, false, -1, false,
                     (p.hasReference(ret) || viewResult) ? returnTemporary || returnOrigin.root < 0
-                                                       : temporaryBorrow && carriesBorrow(ret),
+                                                       : (returnTemporary || temporaryBorrow) && carriesBorrow(ret),
                     returnOrigin}, n->span);
 }
 

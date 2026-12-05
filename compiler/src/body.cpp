@@ -98,6 +98,7 @@ bool Borrow::protects(int owner) const {
 static Borrow capturePath(const CapturedLoan &capture) {
   Borrow origin{capture.root, capture.via, false, {}, capture.fields};
   origin.subposition = capture.subposition;
+  origin.canProjectFields = capture.canProjectFields;
   return origin;
 }
 
@@ -133,18 +134,21 @@ static void appendCapturePaths(std::vector<CapturedLoan> &loans, const Borrow &s
     loans.insert(loans.end(), source.captures->begin(), source.captures->end());
   } else {
     loans.push_back({source.root, source.via, source.alternatives ? std::vector<unsigned>{} : source.fields, exclusive,
-                     source.alternatives ? -1 : source.subposition});
+                     source.alternatives ? -1 : source.subposition, -1,
+                     source.canProjectFields && !source.alternatives});
     if (source.alternatives)
       for (auto alternative : *source.alternatives)
-        loans.push_back({alternative, source.via, {}, exclusive});
+        loans.push_back({alternative, source.via, {}, exclusive, -1, -1, false});
   }
 }
 
 Borrow Body::captureBorrow(std::vector<CapturedLoan> loans, int carrier) {
   if (loans.empty()) return {};
   std::ranges::sort(loans, [](const CapturedLoan &left, const CapturedLoan &right) {
-    return std::tie(left.root, left.via, left.fields, left.exclusive, left.subposition) <
-           std::tie(right.root, right.via, right.fields, right.exclusive, right.subposition);
+    return std::tie(left.root, left.via, left.fields, left.exclusive, left.subposition, left.captureIndex,
+                    left.canProjectFields) <
+           std::tie(right.root, right.via, right.fields, right.exclusive, right.subposition, right.captureIndex,
+                    right.canProjectFields);
   });
   auto equal = std::ranges::unique(loans);
   loans.erase(equal.begin(), equal.end());
@@ -270,7 +274,7 @@ void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int c
   if (!requireLiveRoot(root, untrackedRaw, span)) return;
   if (locals[root].deferOuter >= 0)
     deferredCaptureWrites[locals[root].deferOuter] |= write;
-  if (write && locals[root].lambdaCapture && closure->callableReceiver == ParameterMode::In)
+  if (write && locals[root].lambdaCapture >= 0 && closure->callableReceiver == ParameterMode::In)
     closure->callableReceiver = ParameterMode::Mut;
   if (!p.options.auditBorrows) return;
   for (const auto &scope : scopes)
@@ -390,11 +394,13 @@ void Body::holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span)
   combined = combined.root < 0 ? value.origin : joinBorrow(combined, value.origin, value.type, span);
 }
 
-void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, Span span) {
+void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, int captureIndex, Span span) {
   if (value.origin.root < 0 || value.origin.raw)
     fail(span, "borrowed capture requires a tracked owner", "E230");
   pinBorrow(value, span, scopes.size() - 1);
+  auto start = loans.size();
   appendCapturePaths(loans, value.origin, value.type->kind == Kind::Reference && !value.type->readOnly);
+  for (auto &loan : llvm::drop_begin(loans, start)) loan.captureIndex = captureIndex;
 }
 
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
@@ -1531,13 +1537,24 @@ void Body::emitReturn(ValueAt value, Span span) {
   if (result == p.neverTy) fail(span, "never function cannot return normally");
   value = coerce(value, result, span);
   rejectTemporaryBorrow(value, span);
+  std::optional<CaptureAddress> captureAddress;
+  if (closure && carriesBorrow(result)) {
+    const auto &origin = value.origin;
+    if (origin.raw && origin.root >= 0 && !origin.alternatives && !origin.captures &&
+        origin.canProjectFields && !origin.independentHeap && locals[origin.root].lambdaCapture >= 0)
+      captureAddress = CaptureAddress{static_cast<unsigned>(locals[origin.root].lambdaCapture), origin.fields};
+    if (!sawCaptureReturn) closure->captureAddressResult = captureAddress;
+    else if (closure->captureAddressResult != captureAddress) closure->captureAddressResult.reset();
+    sawCaptureReturn = true;
+  }
   if (consumedSelf >= 0 && carriesBorrow(result) &&
       (value.origin.protects(consumedSelf) ||
        std::ranges::any_of(consumedFields, [&](const auto &field) { return value.origin.protects(field.local); })))
     fail(span, "cannot return the address of a consumed receiver or its fields", "E230");
   if (value.origin.raw && carriesBorrow(result)) {
     auto localStorage = [&](int root) {
-      return root >= 0 && !locals[root].borrowedParameter && !locals[root].refCapture;
+      return root >= 0 && !locals[root].borrowedParameter && !locals[root].refCapture &&
+             !(captureAddress && root == value.origin.root);
     };
     if (localStorage(value.origin.root) ||
         (value.origin.alternatives && std::ranges::any_of(*value.origin.alternatives, localStorage)))
@@ -1979,7 +1996,7 @@ void Body::statement(const Ast &n) {
 void Body::statementContents(const Ast &n, std::size_t bindingScope) {
   if (n->kind == NodeKind::Drop) {
     const int id = findLocal(n->text);
-    if (id < 0 || locals[id].constant || locals[id].lambdaCapture || locals[id].deferOuter >= 0)
+    if (id < 0 || locals[id].constant || locals[id].lambdaCapture >= 0 || locals[id].deferOuter >= 0)
       fail(n->span, "drop requires a local binding or parameter owned by this scope", "E230");
     const auto &local = locals[id];
     indexSymbol(n->bindingSpans.front(), local.declaration);

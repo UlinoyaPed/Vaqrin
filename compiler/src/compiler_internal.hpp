@@ -90,6 +90,12 @@ struct Capture {
   ParameterMode callableContract = ParameterMode::Value;
 };
 
+struct CaptureAddress {
+  unsigned index;
+  std::vector<unsigned> fields;
+  bool operator==(const CaptureAddress &) const = default;
+};
+
 inline ParameterMode callableReceiverContract(const Decl &declaration, Ast type) {
   if (!type) return ParameterMode::Value;
   if (parameterMode(type) != ParameterMode::Value) type = type->children.front();
@@ -121,6 +127,7 @@ struct Type {
   bool cAbi = false;
   bool scopedBorrow = false;
   std::vector<Capture> captures;
+  std::optional<CaptureAddress> captureAddressResult;
   std::vector<Type *> callable;
   Function *callEntry = nullptr;
   ParameterMode callableReceiver = ParameterMode::In;
@@ -144,6 +151,8 @@ struct CapturedLoan {
   std::vector<unsigned> fields;
   bool exclusive;
   int subposition = -1;
+  int captureIndex = -1;
+  bool canProjectFields = true;
 
   bool operator==(const CapturedLoan &) const = default;
 };
@@ -240,7 +249,7 @@ struct Local {
   bool staticGeneratorView = false;
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
-  bool lambdaCapture = false;
+  int lambdaCapture = -1;
   bool deferredLoan = false;
   bool fixedAlias = false;
   int storageOwner = -1;
@@ -332,6 +341,7 @@ private:
   const ReceiverField *receiverField(int local) const;
   void requireCompleteReceiver(Span span);
   Type *closure = nullptr;
+  bool sawCaptureReturn = false;
   Type *generatorItem = nullptr;
   Span generatorSpan{};
   Value *generatorState = nullptr;
@@ -437,7 +447,7 @@ private:
   Type *referenceHint(const Ast &n);
   void recordBorrow(int local, ValueAt v, Span span);
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);
-  void holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, Span span);
+  void holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, int captureIndex, Span span);
   Borrow captureBorrow(std::vector<CapturedLoan> loans, int carrier = -1);
   void mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span);
   void setAlive(int local, bool alive);

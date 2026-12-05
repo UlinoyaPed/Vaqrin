@@ -402,6 +402,26 @@ run('L01.read-and-write-capture','callable','L01',main('var n=1; var read=[ref# 
 run('L02.raw-capture-permissions','callable','L02',main('var n=1; var w=[ref# n]() => raw n; var r=[ref n]() => raw n; var p=w#(); *p=7; out(*r());'),'7\n')
 reject('L03.return-narrowing-not-permission','callable','L03','func f() void { var n=1; var c=[ref# n]() *const i32 => raw n; var p=c(); } // BAD','func f() void { var n=1; var c=[ref# n]() *const i32 => raw n; var p=c#(); }','call|writ|receiver|#|permission')
 run('L04.shallow-captured-pointer','callable','L04',main('var n=1; var p=raw n; var a=[p]() => raw p; var b=[p]() => raw *p; var c=[p]() void => { *p+=1; }; var slot=a#(); out(**slot); *b()=8; c(); out(n);'),'1\n9\n')
+reject('L02.borrowed-capture-address-cannot-escape','callable','L02 S04',
+       'func f() *i32 { var n=1; var access=[ref# n]() => raw n; access#() } // BAD',
+       'func f(n: mut i32) *i32 { var access=[ref# n]() => raw n; access#() }',
+       'local|escape|lifetime|address')
+reject('L04.owned-capture-slot-cannot-escape','callable','L04 S04',
+       'func f() *i32 { var n=1; var access=[n]() => raw n; access#() } // BAD',
+       'func f() i32 { var n=1; var access=[n]() => raw n; *access#() }',
+       'local|escape|lifetime|address')
+reject('L04.owned-capture-slot-ends-with-environment','callable','L04 S04',
+       'func f() i32 {\nvar n=1; var access=[n]() => raw n; var p=access#(); drop access;\nreturn *p; // BAD\n}',
+       'return n;',
+       'ended|drop|lifetime|invalid')
+run('L02.borrowed-capture-address-outlives-closure','callable','L02',main(
+    'var n=1; var access=[ref# n]() => raw n; var p=access#(); drop access; *p=8; out(n);'),
+    '8\n')
+reject('L04.consumed-environment-address-cannot-escape','callable','L04 S04',
+       RESOURCE+'func f() void {\nvar n=1; var own=Resource(2); var access=[move own,n]() => raw n;\n'
+       'var p=(move access)(); // BAD\n}',
+       'var p=access#();',
+       'consum|escape|environment|lifetime')
 run('L05.capture-target-not-alias','callable','L05',main('var n=1; ref# r=n; var c=[ref# r]() void => { r++; }; drop r; c#(); out(n);'),'2\n')
 reject('L05.capture-ended-owner','callable','L05','func f() void { var n=1; var c=[ref n]() i32 => n; drop n; var x=c(); } // BAD','func f() void { var n=1; var c=[ref n]() i32 => n; var x=c(); }','drop|dangl|lifetime|invalid|ended|capture')
 run('callable.context-dijkstra-signature','callable','G05 R05',main('var edge=Edge(8); out(cost(in edge,in e => e.distance));','''class Edge { pub var distance: i32; pub init(d: i32):distance(d) {} }

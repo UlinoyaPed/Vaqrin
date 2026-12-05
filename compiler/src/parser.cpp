@@ -77,9 +77,15 @@ struct Operator {
   std::string_view text;
   int precedence;
 };
-constexpr Operator operators[] = {{"catch", 1}, {"orelse", 2},  {"||", 3},   {"&&", 4},  {"|", 5},   {"^", 6},
-                                  {"&", 7},     {"==", 8},  {"!=", 8},   {"<", 9},   {"<=", 9},  {">", 9},
-                                  {">=", 9},    {"..", 10}, {"..=", 10}, {"<<", 11}, {">>", 11}, {"<<%", 11},
+constexpr int equalityPrecedence = 5;
+constexpr int orderedPrecedence = 6;
+constexpr int rangePrecedence = 7;
+constexpr Operator operators[] = {{"catch", 1}, {"orelse", 2}, {"||", 3}, {"&&", 4},
+                                  {"==", equalityPrecedence}, {"!=", equalityPrecedence},
+                                  {"<", orderedPrecedence}, {"<=", orderedPrecedence},
+                                  {">", orderedPrecedence}, {">=", orderedPrecedence},
+                                  {"..", rangePrecedence}, {"..=", rangePrecedence},
+                                  {"|", 8}, {"^", 9}, {"&", 10}, {"<<", 11}, {">>", 11}, {"<<%", 11},
                                   {"+", 12},    {"-", 12},  {"+%", 12},  {"-%", 12},
                                   {"*", 13},    {"/", 13},  {"%", 13},   {"*%", 13}};
 constexpr std::string_view assignments[] = {
@@ -887,7 +893,7 @@ Ast Parser::pattern() {
     if (eat("(")) list(")", [&] { p->children.push_back(pattern()); });
     return p;
   }
-  return make(NodeKind::PatternValue, t.span, "", {expression(10, true)});
+  return make(NodeKind::PatternValue, t.span, "", {expression(rangePrecedence, true)});
 }
 
 Ast Parser::match() {
@@ -1230,13 +1236,13 @@ Ast Parser::expression(int minimum, bool excludeFields) {
       require(")");
     }
     auto right = expression(p <= 2 ? p : p + 1, excludeFields);
-    if (p == 9) {
+    if (p == orderedPrecedence) {
       if (left->kind != NodeKind::Compare) left = make(NodeKind::Compare, t.span, "", {left});
       left->children.push_back(right);
       left->names.push_back(t.text);
       left->bindingSpans.push_back(t.span);
     } else {
-      if ((p == 8 || p == 10) && left->kind == NodeKind::Binary &&
+      if ((p == equalityPrecedence || p == rangePrecedence) && left->kind == NodeKind::Binary &&
           std::ranges::any_of(operators, [&](auto previous) {
             return previous.text == left->text && previous.precedence == p;
           }))

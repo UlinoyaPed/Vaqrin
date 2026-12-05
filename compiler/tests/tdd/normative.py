@@ -464,6 +464,11 @@ add('SW12.no-noalias','swap','SW12 C05','ir',unit('pub func alias(a: mut i32,b: 
 # Numeric, control, name, construction and tooling rules that are outside the
 # original independent-audit IDs but inside the normative target spec.
 run('numeric.wrap-and-bit-precedence','numeric','NUMERIC',main('var n:u8=250; n +%= 10; out(i32(n)); var flags=6; out(if flags & 2 == 2 {1}else{0}); var a:i8=7; var b:i8=3; out(i32(a+b));'),'4\n1\n10\n')
+run('numeric.shift-bit-range-precedence','numeric','NUMERIC',main(
+    'var flags=1 | 7 ^ 6 & 2 << 1; out(flags); '
+    'var hits=0; for i in 7 & 3 ..= 1 << 2 { hits+=i; } out(hits); '
+    'var calls=0; if 2 < next(mut calls) & 7 < 5 { out(calls); }',
+    'func next(n: mut i32) i32 { n++; 3 }'),'3\n7\n1\n')
 for name,decl,expr in [('unsigned-overflow','var n:u8=250;','n += 10;'),('signed-overflow','var n:i8=127;','n++;'),('zero-divide','var n=0;','var a=7/n;'),('wide-shift','var n=32;','var a=1<<n;'),('negative-shift','var n=-1;','var a=1<<n;'),('signed-div-overflow','var n:i32=-2147483648; var d:i32=-1;','var a=n/d;')]:
     # Get the value through a function to avoid accidentally testing only
     # compile-time rejection of a known constant expression.

@@ -28,26 +28,16 @@ pub func swap<T: Movable>(a: mut T, b: mut T) void {
     unsafe { __vqr_slot_swap<T>(raw a, raw b); }
 }
 
-// Replace an initialized, exclusively borrowed place and return its former
+// Replace an initialized, writable position and return its former
 // owner. The replacement is already owned before the slot is touched.
 pub class Exchange<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub static func replace(dst: mut T, value: T) T {
-            unsafe {
-                var address = dst.toRaw();
-                var previous = __vqr_slot_take<T>(address);
-                __vqr_slot_write<T>(address, move(value));
-                move(previous)
-            }
+            unsafe { __vqr_slot_replace<T>(raw dst, move value) }
         }
     } else {
         pub static func replace(dst: mut T, value: move T) T {
-            unsafe {
-                var address = dst.toRaw();
-                var previous = __vqr_slot_take<T>(address);
-                __vqr_slot_write<T>(address, move(value));
-                move(previous)
-            }
+            unsafe { __vqr_slot_replace<T>(raw dst, move value) }
         }
     }
 }

@@ -306,6 +306,28 @@ func f() void {
     var n=x.id; // BAD
 }''','x=Resource(2);','moved|uninitial|alive|invalid')
 run('A05.copy-before-drop','ownership','A05',main('var x=Counted(1); var y=Counted(2); x=y; out(x.id+200);',COUNTED),'102\n1\n202\n2\n2\n')
+run('A05.exchange-transfers-without-an-extra-copy','ownership','A05',main(
+    'var x=Counted(1); var old=core.Exchange<Counted>.replace(mut x,Counted(2)); '
+    'out(old.id+100); out(x.id+100);',
+    COUNTED),'101\n102\n1\n2\n',imports=('core',))
+reject('S07.take-ends-old-payload-position','positions','S07',
+       'func f() ?i32 { var x:?i32=some(1); ref r=x?; '
+       'var previous=opt.take(mut x); r } // BAD',
+       'func f() ?i32 { var x:?i32=some(1); ref r=x?; '
+       'var previous=opt.take(mut x); previous? orelse 0 }',
+       'invalid|position|payload|lifetime',imports=('opt',))
+reject('S08.exchange-invalidates-old-interior-address','positions','S08',
+       RESOURCE+'func f() i32 { var x=Resource(1); var p=raw x.id; '
+       'var old=core.Exchange<Resource>.replace(mut x,Resource(2)); *p } // BAD',
+       'func f() i32 { var x=Resource(1); var p=raw x; '
+       'var old=core.Exchange<Resource>.replace(mut x,Resource(2)); (*p).id }',
+       'invalid|position|payload|lifetime',imports=('core',))
+reject('S08.optional-storage-replace-invalidates-old-payload-address','positions','S08',
+       'func f() ?i32 { var x:?i32=some(1); var p=raw x?; '
+       'var old=opt.Storage<i32>.replace(mut x,2); *p } // BAD',
+       'func f() i32 { var x:?i32=some(1); var p=raw x; '
+       'var old=opt.Storage<i32>.replace(mut x,2); (*p)? orelse 0 }',
+       'invalid|position|payload|lifetime',imports=('opt',))
 run('A05.index-evaluated-once','ownership','A05',main('var a=[2]i32{2,3}; var i=0; a[index(mut i)]+=8; out(i); out(a[0]);','func index(i: mut i32) usize { i++; 0 }'),'1\n10\n')
 add('A06.format-token-boundary','tooling','A06 E09','format',unit(main('var r: !i32=ok(1); r! = 7; out(r!); out(if 1!=2 {1}else{0});',result='!void'),trace=True),stdout='7\n1\n',patterns=[r'r!\s+=\s+7',r'1\s*!=\s*2'])
 run('D01.alias-drop-defer-capture','cleanup','D01',main('var n=10; { ref# r=n; defer observe(in r); defer { observe(in r); } drop r; n=20; }','func observe(x: in i32) void { out(x); }'),'20\n20\n')

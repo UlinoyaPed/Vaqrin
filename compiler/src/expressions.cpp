@@ -1764,9 +1764,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     values.push_back(address);
   }
   std::vector<int> transfers;
-  const bool swapsStorage = !defer && best->definition.file->standard &&
-                            best->definition.file->package == "core" && d.name == "swap";
+  const bool standardCall = !defer && best->definition.file->standard;
+  const auto &package = best->definition.file->package;
+  const bool swapsStorage = standardCall && package == "core" && !declaring && d.name == "swap";
+  const auto *owner = declaring && declaring->kind == Kind::Class ? declaring->def.decl : nullptr;
+  const bool replacesStorage = standardCall && (package == "core" || package == "opt") &&
+      ((owner && d.name == "replace" && owner->name == (package == "core" ? "Exchange" : "Storage")) ||
+       (!declaring && package == "opt" && d.name == "take"));
   std::array<ValueAt, 2> swappedSlots{};
+  std::optional<ValueAt> replacedSlot;
   SmallVector<int, 4> borrowedArguments;
   SmallVector<int, 2> transferredBoxes;
   bool temporaryBorrow = receiver && receiver->temporaryBorrow;
@@ -1811,6 +1817,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto *raw = read(value, n->span);
     if (value.movedBoxFrom >= 0) transferredBoxes.push_back(value.movedBoxFrom);
     if (swapsStorage) swappedSlots[i - 1] = {t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
+    if (replacesStorage && i == 1)
+      replacedSlot = ValueAt{t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
     if (borrowFrom == static_cast<int>(i - 1 + offset)) {
       returnOrigin = value.origin;
       returnTemporary = value.temporaryBorrow;
@@ -1840,6 +1848,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!d.readOnly) invalidateOwnedAddresses(*receiver);
   }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
+  if (replacedSlot) invalidateSubpositions(*replacedSlot, n->span);
   if (swapsStorage && swappedSlots[0].address != swappedSlots[1].address) {
     auto exact = [](const Borrow &origin) {
       return origin.root >= 0 && origin.canProjectFields && !origin.alternatives && !origin.captures;

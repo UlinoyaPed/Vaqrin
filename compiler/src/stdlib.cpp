@@ -587,7 +587,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     return {slice, descriptor, nullptr, false, -1, false,
             data.temporaryBorrow || length.temporaryBorrow, std::move(origin)};
   }
-  if (key == "__vqr_slot_swap") {
+  if (key == "__vqr_slot_swap" || key == "__vqr_slot_replace") {
     if (!file.standard || file.package != "core")
       fail(n->span, "slot exchange is an internal core intrinsic", "E240");
     arity(2);
@@ -595,10 +595,19 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     auto left = expression(n->children[1], ptr);
     if (!live()) return neverValue();
     auto *a = read(left, n->span);
+    auto *type = p.storage(element);
+    if (key == "__vqr_slot_replace") {
+      auto next = expression(n->children[2], element);
+      if (!live()) return neverValue();
+      rejectViewEscape(next, n->span);
+      auto *replacement = read(next, n->span);
+      auto *previous = ir.CreateLoad(type, a);
+      ir.CreateStore(replacement, a);
+      return {element, previous};
+    }
     auto right = expression(n->children[2], ptr);
     if (!live()) return neverValue();
     auto *b = read(right, n->span);
-    auto *type = p.storage(element);
     if (a == b || layout.getTypeAllocSize(type).isZero()) return voidValue();
     auto *relocate = block("slot.swap"), *done = block("slot.swap.done");
     ir.CreateCondBr(ir.CreateICmpEQ(a, b), done, relocate);

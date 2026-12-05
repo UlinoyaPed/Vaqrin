@@ -27,11 +27,11 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 调用点按签名检查参数传递模式，适用于函数、方法、构造器、接口、间接函数值、Lambda、泛型回调及延迟调用。`mut` 参数必须显式标记，具名 Move 必须显式移动；`in` 形参暂允许省略调用点 `in`，也允许 `f(in value)`，两者等义。显式 `in` 仅匹配 in 参数，普通 Value 不可加 `in`/`mut`。缺少必需的标记、错配标记、将引用冒充所有者或仅按模式重载必须诊断。先以 Dijkstra 回调和真实标准库代码检验是否应强制 `in`，本轮不设强制标注门槛。`in`/`mut` 是实参标记而非普通值表达式；`move` 是前缀所有权操作，统一写 `move value`、`dest = move source`、`[move resource]`、`(move callback)(args)`。`move` 是关键字前缀，不是函数调用；`move(x)` 仅按 `move (x)` 的普通分组解析，二者不因空格改变语义，formatter 对简单操作数输出 `move x`。后缀优先于 move，先移动再解包用 `(move value)!` 或 `(move value)?`。参数从左到右求值；接收者先于参数。LSP 展示签名、推导类型、参数模式与回调契约，包括省略的 `in`；不能替代源码中必需的可写借用/移动标记。formatter 不自动添加或删除显式 `in`。显式 `in` 的价值在于让借用关系及潜在引用来源可见：`maximum(in a, in b)` 可以返回对调用者对象的引用，而按值参数的局部副本会在函数返回时销毁。只读借用本身不导致引用失效，也不证明返回引用一定来自这些参数；实际有效性及来源由 API 契约和程序员负责。
 
-普通数据位置可直接借用。安全引用按目标类型重借用，允许从可变缩窄到只读。精确匹配引用类型优先，例如只读引用句柄可以作为 Copyable 数据按值传递。指针和 Box 作为对象时具有各自的类型。要把其目标传给期望目标类型的函数，调用点必须写 `*p` 或 `*box`。泛型可推导指针对象自身的类型，永远不会凭指针或 Box 的形状猜测其目标类型。
+普通数据位置可直接借用。安全引用按目标类型重借用，允许从可变缩窄到只读。精确匹配引用类型优先，例如只读和可写引用句柄均可作为 Copyable 数据按值传递。指针和 Box 作为对象时具有各自的类型。要把其目标传给期望目标类型的函数，调用点必须写 `*p` 或 `*box`。泛型可推导指针对象自身的类型，永远不会凭指针或 Box 的形状猜测其目标类型。
 
 借用模式的泛型推导先看实参的目标位置类型。若形参的具体类型已经确定，则按其精确匹配规则处理。Value 模式的类型参数须有 Copyable 约束。Move 模式在实例化时验证非 Copyable 和 Movable。不同参数模式参与函数类型身份，不能用类型转换改变调用契约。仅靠参数模式差异形成的同名重载将被拒绝。
 
-绑定可写 `var name: T`、`var name = value`、`const name = value`、`comptime const name = value` 或 `name := value`。普通 `const` 限制绑定及其拥有子对象的写入和移出，不构造新的类型、不要求编译期求值；独立指针、引用和切片的目标访问权限由该访问路径决定。删除独立 `const T`，禁止 `var z: const i32`、`ref const T`；保留 `*const T`、`[]const T`、`ref T`、`ref# T`，目标权限参与类型身份。`:=` 引入新局部，解构的非忽略项均为新绑定，不与同作用域已有绑定混用。元组类型、字面量和模式均至少两个元素，`(x)` 是分组，`(x,)` 非法；已含至少两项的元组允许尾逗号。单个结果用 T，无结果用 void。
+绑定可写 `var name: T`、`var name = value`、`const name = value`、`comptime const name = value` 或 `name := value`。普通 `const` 限制绑定及其拥有子对象的写入和移出（不禁止 drop），不构造新的类型、不要求编译期求值；独立指针、引用和切片的目标访问权限由该访问路径决定。删除独立 `const T`，禁止 `var z: const i32`、`ref const T`；保留 `*const T`、`[]const T`、`ref T`、`ref# T`，目标权限参与类型身份。`:=` 引入新局部，解构的非忽略项均为新绑定，不与同作用域仍存活的绑定混用；已确定 drop 的名字可按提前结束规则重新声明。元组类型、字面量和模式均至少两个元素，`(x)` 是分组，`(x,)` 非法；已含至少两项的元组允许尾逗号。单个结果用 T，无结果用 void。
 
 ## 权限、引用与生命周期
 
@@ -56,18 +56,49 @@ func aliasExample() void {
 }
 ```
 
+### 固定引用绑定、句柄复制和权限传播
+
+所有权、访问权限与绑定可变性是独立维度。引用是非空、非拥有、目标固定的透明别名；`ref T` 与 `ref# T` 均为 Copyable，与 T 是否 Copyable 无关。复制引用句柄只复制其访问路径，不复制、不移动、不延长目标的寿命。可写引用允许别名，不提供独占、全局不变性或 noalias 保证。
+
+- 单独的局部引用绑定只能由 `ref name = source;` 或 `ref# name = source;` 建立；引用形参、匹配和迭代的显式引用绑定也遵守相同固定目标规则。source 必须是有效位置或返回的非拥有引用，目标与权限须匹配；再借用直接指向原目标。禁止用 `var`、`const`、`comptime const` 或 `:=` 声明或推导出顶层引用类型的局部绑定（包括透明别名和解构出的顶层引用）；普通单独的全局值绑定同样不能借此引入引用。声明后不能重新绑定、延迟初始化或通过赋值替换单个引用。需要改变指向时使用裸指针。引用类型仍可用于函数签名、返回值及聚合成员，不把这些位置误判为局部 var/const 引用声明。
+- 在目标值上下文，引用自动表现为其目标位置：`var v = r` 复制目标值（要求目标 Copyable），`r = b` 写入目标（要求可写），`r.member` 及方法调用使用目标。`ref# r` / `ref r` 表达显式取得引用句柄；`ref# s = r` 建立新的固定可写别名，`ref s = r` 可缩窄权限。明确期望引用类型的返回、实参及聚合初始化可复制匹配的引用句柄；`func f(x: ref# i32)` 可按值接收可写句柄，`f(r)` 或 `f(ref# a)` 合法，不能用该调用形式自动把普通值位置提升为可写引用。普通泛型推导或无明确引用预期的裸别名表达式使用目标类型；要以引用类型作为泛型实参，使用显式引用表达式或明确的引用类型。`mut` 仍是显式建立普通参数可写借用的模式，不保证所有副作用均在调用点带 mut。
+- `var u = ref# r`、`const u = ref# r`、`var u: ref# T = ref# r`、`u := ref# r` 及推导为顶层引用的 `var u = obj.getRef#()` 均拒绝。`ref# u = obj.getRef#()` 是合法的返回引用绑定。禁止 `r = ref# other` 改变指向；引用没有 move 资格，`move r` 和从其目标移出所有权均非法。`drop r` 只结束该别名绑定；其他派生引用直接指向原目标，不因来源引用绑定结束而失效。
+- 首版禁止直接嵌套引用 `ref ref T`、`ref# ref T`、`ref ref# T`、`ref# ref# T`（含通过类型别名形成的嵌套）；再借用时展平到原目标。允许引用指向指针、切片、Box 及含引用的聚合，也允许指针、Box、切片和聚合保存引用类型的值；不得借间接存储绕开单个引用的固定目标或权限检查。初始化一个聚合可以设置其引用成员，复制或完整替换聚合可以建立新的成员句柄；不可单独重绑定引用成员。引用载荷的匹配/迭代如需引入引用别名，用显式 `ref`/`ref#` 模式，普通值绑定不得偷偷引入引用。保留已有禁止部分移动的规则。
+- 普通 const、in、只读 method/func 调用和只读引用的限制沿拥有对象及其拥有子对象（字段、数组、元组、Box 载荷）传播；跨越独立的非拥有引用、裸指针或切片访问目标时，该句柄自身的目标权限决定是否可写。只读聚合中的句柄槽不可替换，但读取 `ref# T`/`*T`/`[]T` 句柄不撤销其已有的目标写权限。只读接收者可返回已有的可写引用或从合法外部可写路径取得引用，不得从自身只读拥有字段直接派生可写引用。只读并非纯函数或传递性全局不可变。显式 `[ref# x]` 捕获并写其目标仍要求可写闭包调用；`[x]` 裸别名按目标值复制，按值捕获含非拥有可写句柄的聚合或指针保留其独立访问能力。
+- 权限缩窄 `ref# T -> ref T`、`*T -> *const T`、`[]T -> []const T` 只改变该层权限，目标类型必须精确一致；不得递归地用内层权限变化进行可写存储的隐式型变。现有受规范约束的接口转换保持独立规则。
+
+```vaqrin
+func bump(r: ref# i32) void { r++; }
+func example() void {
+    var a = 10;
+    var b = 20;
+    ref# r = a;
+    ref# s = r;
+    ref t = r;
+    r = b;                  // a == 20，引用仍指向 a
+    var value = r;          // 复制 i32 目标值
+    bump(s);                // 复制引用句柄
+    var p: *i32 = raw a;
+    ref# slot = p;
+    slot = raw b;           // 改写指针变量 p，不是重绑定引用
+    *slot = 40;
+    drop r;                 // s、t 及 a 仍有效
+    s++;
+}
+```
+
 ## 泛型可调用对象、Lambda 与工具
 
 ### 统一接收者权限
 
-普通实例方法、接口方法和泛型可调用约束使用同一权限模型：`func` 默认只读，`func#` 可写，`move func` 消费。旧 `mut func` 及 `ref mut` 拼写迁移为 `func#` 与 `ref#`；`mut T` 和 `f(mut x)` 仍用于普通参数。删除 `const func`；`static func` 和包级函数没有接收者。`init`、`deinit` 是特殊生命周期操作，不受普通只读默认规则限制。
+普通实例方法和接口方法采用 `method`（默认只读）、`method#`（可写）、`move method`（消费）；泛型可调用约束独立保留 `func`、`func#`、`move func`。三者复用同一接收者权限模型。`mut T` 和 `f(mut x)` 仍用于普通参数。旧实例 `func` / `func#` / `move func` / `mut func` / `const func` 及 `ref mut` 不再是目标语法；`static func` 和包级 `func` 无接收者。特殊成员使用独立关键字。
 
 ```vaqrin
 class Counter {
     var count: i32;
-    pub func init(n: i32) : count(n) {}
-    pub func get() i32 { count }
-    pub func# increment(n: i32) void { count += n; }
+    pub init(n: i32) : count(n) {}
+    pub method get() i32 { count }
+    pub method# increment(n: i32) void { count += n; }
 }
 func update(counter: mut Counter) void {
     counter.increment#(1);
@@ -78,9 +109,35 @@ func update(counter: mut Counter) void {
 
 接收者与实参权限独立：`collection.update#(mut buffer)`。`f(mut obj.get())` 是传递可写位置（例如 `get()` 返回 `ref# T`），`f(obj.update#())` 是可写调用后按外层参数契约传递结果，`f(mut obj.update#())` 组合两者。调用标记不改变返回类型，也不授予返回值额外权限。链式调用逐次独立检查，如 `obj.getBuffer().resize#(1024)`（前提是返回可写位置）、`obj.update#()!`。消费调用继续使用 `move`，不把 `#` 用于消费或普通实参。
 
-`#` 是独立标点，统一表示相关引用/接收者的可写权限：`ref#`、`func#` 和调用后缀；不表示全局不变性、排他、一定发生写入、所有权或线程安全。属性仍写 `#implements: ...` 等，由声明位置区分，不参与表达式解析。formatter 统一输出紧邻的 `ref#`、`func#`、`method#<T>()`，普通空白不改变 token 含义。消费方法取得完整对象所有权并清理剩余资源，禁止消费借用或不具备 Move 资格的对象，不开放普通部分移动。接口方法与实现须匹配接收者权限及危险调用契约。中缀重载只允许只读接收者、按值或只读右操作数，运算符语法本身不写 `in`，禁止可写或消费操作数。
+`#` 是独立标点，统一表示相关引用/接收者的可写权限：`ref#`、`method#`、可调用约束 `func#` 和调用后缀；不表示全局不变性、排他、一定发生写入、所有权或线程安全。属性仍写 `#implements: ...` 等，由声明位置区分，不参与表达式解析。formatter 统一输出紧邻的 `ref#`、`method#`、`func#`、`method#<T>()`，普通空白不改变 token 含义。消费方法取得完整对象所有权并清理剩余资源，禁止消费借用或不具备 Move 资格的对象，不开放普通部分移动。接口方法与实现须匹配接收者权限及危险调用契约。中缀重载只允许只读接收者、按值或只读右操作数，运算符语法本身不写 `in`，禁止可写或消费操作数。
 
 危险权限参与固定函数类型和泛型可调用契约，如 `unsafe func(i32) i32`、`F: unsafe func#(i32) i32`；普通函数可满足允许危险调用的契约，危险函数不得隐式转换为普通函数值或安全可调用约束。C ABI 与危险权限分别表达，外部声明作者须如实标注调用前提，逐项审计旧 C 声明。
+
+### 特殊成员与生命周期操作
+
+`func` 声明无隐式接收者的普通函数；类内无接收者的函数仍写 `static func`。实例与接口方法用 `method`（默认只读）、`method#`（可写）和 `move method`（消费）。泛型可调用约束及非捕获函数类型仍使用 `func` 系列；普通方法改名不改变调用点、闭包调用契约或 `operator` 的独立形式。
+
+`init`、`deinit`、`copy`、`clone` 是独立关键字及类特殊成员声明，不加 `func`、`method` 或 `#`：
+
+| 声明 | 契约 |
+| --- | --- |
+| `pub init(args) : field(value) { ... }` | 现有构造、初始化、失败清理契约，构造写 `T(args)` 或 `new T(args)!`；不作为普通方法调用 |
+| `deinit() { ... }` | 无普通参数和返回值，编译器在拥有对象清理时调用；不得直接调用或显式重复析构 |
+| `pub copy() Self { ... }` | 只读接收者的不可失败复制钩子，沿用 Copyable、`#copy` 及自动复制规则；复制新对象的拥有资源，不复制借用目标，显式调用在钩子存在且可访问时写 `obj.copy()` |
+| `pub clone() Self { ... }` 或 `pub clone() !Self { ... }` | 只读接收者的显式复制/独立对象构造，可分配及报告失败，不自动赋予 Copyable；复制深度与共享的非拥有目标由类型契约说明，调用写 `obj.clone()` |
+
+特殊成员仍受访问控制、类型、所有权和危险调用契约约束；自动调用的 copy/deinit 不允许要求调用者提供显式 unsafe 授权或传播失败。`#copy` 属性保留；关键字 `copy`、`clone` 不再用于普通声明，旧同名普通 API 须按语义迁移。`copy`、`clone` 仅在相应特殊成员的显式访问位置作为成员名识别。旧 `func init/deinit/copy/clone`、`method init/deinit/copy/clone` 均不是目标语法。
+
+```vaqrin
+class Counter {
+    var count: i32;
+    pub init(n: i32) : count(n) {}
+    pub copy() Self { Self(count) }
+    pub clone() Self { Self(count) }
+    pub method get() i32 { count }
+    pub method# getRef() ref# i32 { ref# count }
+}
+```
 
 ### 显式可调用契约
 
@@ -100,7 +157,7 @@ func calRoute<F: func(edge: in Edge) f64>(
 
 ### Lambda 与所有权
 
-显式捕获 `[a, ref b, ref# c, move d]` 分别复制、只读借用、可写借用、转移所有权。不默认捕获。闭包视为编译器生成的对象，捕获成员沿用普通 Copyable、Movable、RAII 和访问权限；移动或复制非拥有引用不延长寿命。可写借用不封锁外部绑定，别名与生命周期由用户负责。不引入独立 Fn/FnMut/FnOnce trait 体系。
+显式捕获 `[a, ref b, ref# c, move d]` 分别复制、只读借用、可写借用、转移所有权。不默认捕获。闭包视为编译器生成的对象，捕获成员沿用普通 Copyable、Movable、RAII 和访问权限；复制非拥有引用不延长寿命；引用自身不能 move。可写借用不封锁外部绑定，别名与生命周期由用户负责。不引入独立 Fn/FnMut/FnOnce trait 体系。
 
 调用权限复用普通对象访问语义。以下三种泛型可调用约束为 v0.2.0 的目标语法；不新增独立的闭包 trait 或生命周期系统。
 
@@ -115,7 +172,7 @@ func calRoute<F: func(edge: in Edge) f64>(
 编译器根据 Lambda 对捕获环境的实际操作推导最低调用权限，无需在 Lambda 字面量上添加修饰词：
 
 - 只读取捕获成员、调用其只读操作，或不使用捕获环境，推导为 `func`。
-- 修改捕获成员、通过可写捕获修改其目标或需要可写访问捕获成员，推导为 `func#`。
+- 修改拥有捕获成员、通过显式 `[ref# x]` 捕获修改其目标或需要可写访问捕获成员，推导为 `func#`。通过按值捕获的独立非拥有句柄访问目标按句柄自身权限检查，不因目标写入自动要求环境可写。
 - 从拥有捕获移出资源或执行要求消费该拥有捕获的操作，推导为 `move func`；该操作不得移走非拥有捕获所指向的外部资源。任何可达执行路径需要更高权限时，整个闭包使用相应更高的最低调用权限。
 
 捕获模式决定资源如何进入环境，调用模式决定执行时如何访问环境。通过 `move resource` 捕获资源但只读取它的闭包仍可重复调用；`ref#` 捕获本身不必然要求可写调用。只读调用不表示纯函数、全局不变性或线程安全；可写调用不表示排他访问，也不产生借用锁或 LLVM noalias 保证。
@@ -175,6 +232,33 @@ calRoute(in map, start, dest, in edge => edge.distance);
 
 ## 语句、清理与错误
 
+### 提前结束绑定：drop
+
+`drop name;` 是独立语句（非表达式），提前、永久结束一个已初始化的具名局部绑定；`drop` 为关键字，不等于 `move` 或直接调用 `deinit`。普通局部 var/const、拥有型/按值形参、引用及 in/mut 借用形参均可 drop；非拥有形参只结束当前绑定。不得 drop 隐式 self、外层捕获绑定、全局、字段、数组元素、指针解引用、临时值、调用或其他非具名局部位置。不引入部分销毁。
+
+- 拥有型绑定立即执行该值的正常 RAII 清理（Box 释放其拥有的载荷）；普通无清理值、非拥有引用、裸指针、切片仅结束本地绑定，不销毁目标。清理记录在执行时消费，后续正常/异常传播、return、break、continue、生成器 close 或析构不能重复清理同一值。const 不妨碍结束自身生命周期。
+- 区分 Alive（已初始化且有效）、Uninitialized（未初始化或 move 后）和 Ended（drop 后）。move 转移所有权而保留原绑定，可依既有规则重新初始化；drop 要求当前绑定在全部可达前驱均 Alive，进入 Ended 后禁止读、写、借用、再 drop、move、重新初始化或调用。控制流合并与循环回边必须按实际绑定身份验证，不因优化级别改变语义。
+- 名字可以在原绑定已确定结束（所有可达路径均 Ended）后显式重新声明为新绑定；新声明具有新的身份和生命周期，旧引用/指针不能被视为自动指向新对象。路径状态不一致时禁止通过同作用域重声明掩盖未结束绑定；内层作用域仍按一般遮蔽规则处理。
+- 结束引用 r 不会结束其目标，也不会使已复制或再借用的引用失效。结束拥有对象时，编译器必须拒绝其能明确判定的后续悬垂访问（含通过引用、指针、视图、聚合、闭包及 defer）；证明不足仍按现有风险警告/可选分析规则，不恢复全局排他借用。已注册的 defer 块若仍依赖将被结束的绑定或目标，确定的无效访问必须诊断；登记时已求值并独立保存的值/句柄可继续使用，前提是目标有效。drop 只提前执行该绑定自身的清理，不提前运行其他 defer。
+
+```vaqrin
+func endExample() void {
+    var a = 10;
+    ref# r = a;
+    ref# s = r;
+    drop r;
+    // r++;             // 错误：绑定已结束
+    // ref# t = r;      // 错误：不能从结束绑定再借用
+    s++;
+    ref# r = a;         // 新的绑定
+    drop r;
+    drop s;
+    drop a;
+    var a = 20;         // 新对象，旧绑定不会复活
+}
+```
+
+
 条件和循环体均为块。范围循环与三段式循环使用 `for`，条件循环使用 `while`，无条件循环可写 `for {}`。循环头不加外层圆括号，表达式内部仍可用圆括号分组。标签只绑定词法内的循环，带标签退出经过所有被离开的作用域。 `for ref item in values` 和 `for ref# item in values` 分别建立非拥有只读和可写元素引用；实际访问时用户负责迭代器及集合存储的有效性。不能隐式把裸指针迭代结果变为引用。
 
 普通循环只作语句、不产生值；可证明永不正常退出的循环是 never 控制流路径，不支持 `break value`。if、switch 和块仍可产生尾值；`if let` 的绑定仅在成功分支有效。裸标识符模式总是绑定新名字，枚举成员必须限定（`Status.Ready`），内置包装构造仍可用 `some(x)`；字面量和范围直接匹配，具名常量或其他编译期值用 `=LIMIT` / `=(expression)` 显式值模式。switch 只以 `_` 作通配，删除 switch else；保留 if/select 的 else。属性来自正式登记表，未知属性、错误目标、非法值及冲突重复必须诊断，明确 `#implements`、`#copy`、`#move`、`#repr` 等属性的默认值、类型能力及 ABI 影响。方法名称查找以局部和参数优先于字段，`self.field` 消歧并提供遮蔽警告；自身可访问方法优先于同签名 embed 方法，唯一候选可提升，多个等优候选必须显式完整成员路径，字段不隐式提升。
@@ -232,11 +316,17 @@ parameter        = identifier ":" [ "in" | "mut" | "move" ] type ;
 reference-type   = "ref" [ "#" ] type ;
 borrow-expression = "ref" [ "#" ] place ;
 raw-expression   = "raw" place ;
-reference-binding = "ref" [ "#" ] identifier "=" place ";" ;
+reference-binding = "ref" [ "#" ] identifier "=" expression ";" ;
+(* source must be an existing place or a compatible reference result. *)
 result-type      = type ;
 argument         = [ "in" | "mut" ] expression ;
 move-expression  = "move" prefix-expression ;
-instance-head    = "func" [ "#" ] | "move" "func" ;
+instance-head    = "method" [ "#" ] | "move" "method" ;
+constructor      = "init" ... ;
+destructor       = "deinit" "(" ")" block ;
+copy-hook        = "copy" "(" ")" type block ;
+clone-hook       = "clone" "(" ")" type block ;
+drop-statement   = "drop" identifier ";" ;
 writable-call    = "#" [ generic-arguments ] arguments ;
 constraint       = constraint-item { "+" constraint-item } ;
 constraint-item  = trait | callable-constraint ;

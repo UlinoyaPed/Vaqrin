@@ -35,7 +35,11 @@
 | 隐式借用实参 | `f(mut x)` 强制可写借用标记；`f(in x)` 或 `f(x)` 均匹配 in 参数，暂不强制 in；普通值传递无标记 |
 | 函数式 `move(x)`、`[move(x)]` | 前缀 `move x`、`[move x]`；`(move x)!`、`(move f)(args)` 明确先移动；普通分组不因空格改变语义 |
 | `ref mut T` 及引用绑定、表达式、捕获、迭代、模式 | `ref# T`、`ref# x = value`、`ref# value`、`[ref# x]`、`for ref# x in xs`、`some(ref# x)`；只读仍为 ref |
-| `const func`、默认可写方法、上一稿 `mut func` | `func` 默认只读；`func#` 可写（方法、接口、可调用约束），`move func` 消费 |
+| 实例 `func`、`const func`、`mut func`、`func#`、`move func` | 实例与接口用 `method` / `method#` / `move method`；包级、静态函数及可调用约束保留各自 `func` 拼写 |
+| `func init/deinit/copy/clone`（含普通 method 前缀） | 独立 `init`、`deinit`、`copy`、`clone` 特殊成员；构造及析构调用机制不变，`copy` 不可失败，`clone` 显式且可失败 |
+| `var/const r: ref# T`、`var r = ref# x`、`r := ref# x` | `ref# r = x`（只读用 ref）；禁止普通声明推导/指定顶层引用；引用固定目标，`r = value` 写目标，不能重绑定，需换指向则用指针 |
+| 可写引用非 Copyable、旧严格引用聚合限制 | ref/ref# 均复制句柄，与目标 Copyable 无关；允许引用进入聚合，禁止直接嵌套引用及移动单个引用；只读权限沿拥有关系传播，独立非拥有句柄保留目标权限 |
+| 以 move 或人工析构模拟提前结束生命周期 | `drop name;` 立即结束 Alive 局部绑定并按所有权清理；不可复活，与 move 后可重新初始化区分；仅确定 Ended 后可同名重新声明 |
 | 前缀 `mut obj.method()`、`mut f(args)` | `obj.method#()`、`f#(args)`、`obj.method#<T>()`；普通实参 `mut` 不变，消费调用继续 `(move obj).method()` / `(move f)(args)` |
 | 上下文关键字 raw/ref | 保留关键字；`raw(*p)` 与 `raw (*p)` 等义 |
 | 普通裸指针解引用必须 unsafe | 普通显式解引用无需 unsafe；越过类型、初始化、所有权契约或危险调用仍须授权 |

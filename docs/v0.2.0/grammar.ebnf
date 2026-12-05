@@ -19,7 +19,7 @@ alias             = "type", identifier, [ generic-parameters ], "=", data-type, 
 class             = "class", identifier, [ generic-parameters ], "{",
                     { attribute }, { class-member }, "}", [ ";" ] ;
 class-member      = { attribute }, [ "pub" ],
-                    ( method | constructor | field | embedded-field )
+                    ( method | constructor | destructor | copy-hook | clone-hook | field | embedded-field )
                   | "comptime", "if", expression, "{", { class-member }, "}",
                     [ "else", "{", { class-member }, "}" ] ;
 field             = ( "var" | "const" ), identifier, binding-spec, ";" ;
@@ -39,7 +39,7 @@ error             = "error", identifier, "{", { attribute },
 global            = [ "comptime" ], ( "var" | "const" ), identifier, binding-spec, ";" ;
 binding-spec      = ":", data-type, [ "=", expression ] | "=", expression ;
 attribute         = "#", attribute-name, ":", attribute-value, attribute-end ;
-attribute-name    = identifier | "move" ;
+attribute-name    = identifier | "move" | "copy" ;
 attribute-value   = attribute-token, { attribute-token } ;
 attribute-end     = ";" | attribute-newline | before-closing-brace ;
 
@@ -54,8 +54,13 @@ method            = [ "comptime" ], [ "unsafe" ],
                     ( "static", "func", callable-name | instance-head, callable-name
                       | "operator", overload-operator ),
                     [ generic-parameters ], parameter-list, result-type, block, [ ";" ] ;
-constructor       = "func", "init", [ generic-parameters ], parameter-list,
+constructor       = "init", [ generic-parameters ], parameter-list,
                     [ result-type ], [ ":", initializer, { ",", initializer } ], block, [ ";" ] ;
+destructor        = "deinit", "(", ")", block, [ ";" ] ;
+copy-hook         = "copy", "(", ")", result-type, block, [ ";" ] ;
+clone-hook        = [ "unsafe" ], "clone", "(", ")", result-type, block, [ ";" ] ;
+(* copy result must be Self, clone result Self or !Self (including aliases).
+   Special members have their own contracts; init/deinit are not ordinary calls. *)
 initializer       = ( identifier | "self" ), arguments ;
 callable-name     = identifier | "select" | "new" ;
 parameter-list    = "(", [ parameter-group, { ",", parameter-group }, [ "," ] ], ")" ;
@@ -64,7 +69,7 @@ parameter-group   = [ "comptime" ], identifier-or-ignore, { ",", identifier-or-i
 identifier-or-ignore = identifier | "_" ;
 parameter-type    = [ "in" | "mut" | "move" ], data-type ;
 result-type       = data-type ;
-instance-head     = "func", [ "#" ] | "move", "func" ;
+instance-head     = "method", [ "#" ] | "move", "method" ;
 generic-parameters = "<", generic-parameter, { ",", generic-parameter }, [ "," ], ">" ;
 generic-parameter = identifier, [ ":", constraint ]
                   | "comptime", identifier, ":", data-type ;
@@ -108,7 +113,12 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    The mode in/mut/move is not a data-type prefix. Standalone const T is
    invalid; *const and []const qualify the target access path. Tuples have
    at least two elements; a singleton group cannot have a trailing comma.
-   There is no return source annotation. *)
+   There is no return source annotation. Directly nested reference types are
+   rejected after alias expansion; reference handle permissions are shallow.
+   References remain valid type expressions for signatures and aggregate
+   members, but ordinary var/const/short local bindings may not have a
+   top-level reference type. Reference-typed ordinary global bindings are
+   likewise rejected. *)
 
 (* ---------- Blocks, statements, and control ---------- *)
 
@@ -116,13 +126,18 @@ block             = "{", { statement }, [ tail ], "}" ;
 statement         = simple-statement, ";"
                   | block-expression, [ ";" ]
                   | loop, [ ";" ]
-                  | defer-statement | yield-statement ;
+                  | defer-statement | yield-statement | drop-statement ;
 simple-statement  = binding | ref-binding | short-binding | assignment
                   | return-expression | jump | expression ;
 tail              = expression ;
 binding           = ( "var" | "const" | "comptime", "const" ),
                     identifier-or-ignore, binding-spec ;
-ref-binding       = "ref", [ "#" ], identifier, "=", place ;
+ref-binding       = "ref", [ "#" ], identifier, "=", expression ;
+(* source must denote an existing place or a compatible reference result;
+   the binding is transparent and permanently attached to that target. *)
+drop-statement    = "drop", identifier, ";" ;
+(* Only a live named local binding (including eligible parameters) may be
+   dropped. drop is not an expression or a loop-header simple statement. *)
 short-binding     = identifier-or-ignore, { ",", identifier-or-ignore }, ":=", expression ;
 assignment        = place, assignment-operator, expression | place, update-operator ;
 assignment-operator = "=" | "+=" | "-=" | "*=" | "/=" | "%="
@@ -215,7 +230,9 @@ postfix-suffix    = arguments | generic-call-suffix | writable-call-suffix
                   | "[", ( ":" | expression ), "]" | "!" | "?" ;
 generic-call-suffix = generic-arguments ;
 writable-call-suffix = "#", [ generic-arguments ], arguments ;
-member-name       = callable-name | unsigned-integer-token ;
+member-name       = callable-name | "copy" | "clone" | unsigned-integer-token ;
+(* copy/clone selectors are reserved for the corresponding special member;
+   no method# call marker on these read-only hooks. *)
 arguments         = "(", [ argument-list ], ")" ;
 argument-list     = argument, { ",", argument }, [ "," ] ;
 argument          = [ "in" | "mut" ], expression ;
@@ -251,7 +268,7 @@ capture           = identifier | "ref", [ "#" ], identifier
    They never recursively flatten wrappers. See specification section 7.
    No whitespace-sensitive distinction for raw/ref/move/#. A # call suffix
    marks exactly that call, before optional generic arguments: f#<T>(x).
-   It requires a writable receiver and a static func# call contract, including
+   It requires a writable receiver and a static method# receiver or func# callable contract, including
    a generic constraint even when the concrete callable is read-only.
    # is not a standalone expression or a post-generic marker. In an argument
    list in/mut are argument modes; in is optional for in parameters and mut
@@ -296,12 +313,12 @@ identifier-continue = "_" | unicode-xid-continue ;
 (* EOF, the Unicode XID properties, an unescaped scalar permitted by the
    enclosing quote, and attribute token/boundary terminals are lexical
    categories. The c-abi string must decode to C. Reserved words and
-   standalone _ are excluded from identifier. raw, ref, mut, move, in,
+   standalone _ are excluded from identifier. raw, ref, mut, move, in, method, init, deinit, copy, clone, drop,
    let, while and other grammar keywords are reserved. The explicit
    callable-name exceptions select/new apply only in declared positions.
    from is no longer a return-source keyword. # is a punctuation token,
    used for writable refs, method/callable heads and call suffixes, or
-   declaration attributes in attribute context. Canonical ref#, func#,
+   declaration attributes in attribute context. Canonical ref#, method#, func#,
    f#<T>() have no space before #; spacing does not change token meaning.
    Strings distinguish escapes from raw scalars; decoder checks scalar/byte
    ranges according to the literal's type. Whitespace (except in bounded
@@ -320,7 +337,8 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
    inputs.cpp resolves file/package identities and explicit build entry;
    compiler.cpp, body.cpp, expressions.cpp, patterns.cpp, select.cpp and
    generic_interface.cpp enforce types, regions, ownership and lowering.
-   This snapshot does not implement the revised call markers, method modes,
+   This snapshot does not implement method declarations, independent special-member
+    keywords, fixed reference binding/Copyable rules, drop, or all revised call markers, method modes,
    prefix move, lexical handlers, reserved words or narrowed unsafe contract.
    Compatibility parsing in this snapshot also accepts some removed forms,
    notably a field-list class construction, legacy indirect patterns and

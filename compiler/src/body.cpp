@@ -117,7 +117,7 @@ bool Borrow::overlaps(int owner, const Borrow &access) const {
 bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
       checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
-      untrackedSliceElement != other.untrackedSliceElement)
+      untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition)
     return false;
   return (alternatives == other.alternatives ||
           (alternatives && other.alternatives && *alternatives == *other.alternatives)) &&
@@ -202,6 +202,7 @@ void Body::checkAccess(ValueAt v, bool write, Span span) {
     checkRootAccess(v.local, {v.local}, write, span);
   bool ownSlot =
       v.origin.raw && v.local >= 0 && !locals[v.local].reference && v.address == locals[v.local].slot;
+  if (!ownSlot) requireSubposition(v.origin, span);
   int root = !ownSlot && v.origin.root >= 0 ? v.origin.root : v.local;
   if (root < 0) return;
   if (!ownSlot && v.origin.captures) {
@@ -249,6 +250,7 @@ bool Body::requireLiveRoot(int root, bool raw, Span span) {
 }
 
 void Body::recheckCallBorrow(const Borrow &origin, Span span) {
+  requireSubposition(origin, span);
   // Later arguments can move the owner of an already evaluated argument.
   // Recheck a known owner at the call boundary without reserving any alias.
   if (origin.root >= 0 && !origin.raw && !origin.alternatives && !origin.captures)
@@ -284,11 +286,48 @@ void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int c
     }
 }
 
+void Body::trackSubposition(Borrow &origin) {
+  if (origin.root < 0 || origin.fields.empty() || !origin.canProjectFields || origin.alternatives) return;
+  const auto scope = locals[origin.root].scope;
+  if (scope >= scopes.size() || std::ranges::find(scopes[scope], origin.root) == scopes[scope].end()) return;
+  for (auto id : scopes[scope]) {
+    if (initialized[id] && locals[id].storageOwner == origin.root && locals[id].storagePath == origin.fields) {
+      origin.subposition = id;
+      return;
+    }
+  }
+  auto id = borrowSlot(p.voidTy, scope);
+  locals[id].storageOwner = origin.root;
+  locals[id].storagePath = origin.fields;
+  origin.subposition = id;
+}
+
+void Body::requireSubposition(const Borrow &origin, Span span) {
+  if (origin.subposition >= 0 && !initialized[origin.subposition])
+    fail(span, "the projected storage position was invalidated by replacement or move", "E230");
+}
+
+void Body::invalidateSubpositions(ValueAt destination) {
+  const bool ownSlot = destination.local >= 0 && !locals[destination.local].reference &&
+                       destination.address == locals[destination.local].slot;
+  const auto &origin = destination.origin;
+  if (!ownSlot && (!origin.canProjectFields || origin.alternatives)) return;
+  const int owner = ownSlot || origin.root < 0 ? destination.local : origin.root;
+  if (owner < 0) return;
+  const auto path = ownSlot ? ArrayRef<unsigned>{} : ArrayRef<unsigned>{origin.fields};
+  for (auto id : scopes[locals[owner].scope]) {
+    const auto &local = locals[id];
+    if (local.storageOwner == owner && local.storagePath.size() > path.size() &&
+        std::equal(path.begin(), path.end(), local.storagePath.begin()))
+      initialized[id] = false;
+  }
+}
+
 void Body::invalidateOwnedAddresses(ValueAt owner) {
   int root = owner.origin.root >= 0 ? owner.origin.root : owner.local;
   if (root < 0 || !p.drops(locals[root].type)) return;
   for (auto &local : locals)
-    if (local.origin.raw && local.origin.protects(root)) local.origin = {};
+    if (local.origin.raw && local.origin.subposition < 0 && local.origin.protects(root)) local.origin = {};
 }
 
 void Body::recordBorrow(int id, ValueAt v, Span span) {
@@ -375,6 +414,8 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
     auto *raw = read(v, span, false);
     if (v.origin.root < 0) v.origin.root = v.local;
     v.origin.raw = false;
+    // The heap allocation has a distinct identity from the slot holding its Box.
+    v.origin.canProjectFields = false;
     return {t->parts[0],
             nullptr,
             ir.CreateExtractValue(raw, 0),
@@ -1421,7 +1462,7 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
   requireInit(v, span);
   if (v.address) {
     checkAccess(v, false, span);
-    if (v.local >= 0 && !locals[v.local].reference && v.origin.raw) {
+    if (v.local >= 0 && !locals[v.local].reference && v.origin.raw && v.address == locals[v.local].slot) {
       if (v.writable) locals[v.local].origin = {};
       v.origin = {v.local, -1};
     }
@@ -1956,6 +1997,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       location.origin.root = location.local;
     location.origin.raw = false;
     checkAccess(location, writable, target->span);
+    trackSubposition(location.origin);
     auto *reference = p.reference(location.type, !writable);
     auto id = bind(n->names.front(), reference, writable, location.address, n->span, bindingScope);
     locals[id].fixedAlias = true;
@@ -2106,6 +2148,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       requireInit(l, n->span);
       checkAccess(l, true, n->span);
     }
+    invalidateSubpositions(l);
     if (p.drops(l.type)) invalidateOwnedAddresses(l);
     if (whole)
       dropLocal(l.local);
@@ -2568,6 +2611,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
                 fail(n->span, "cannot move a receiver field used by a deferred cleanup", "E230");
           auto &state = consumedFields[field->index];
           v = {location.type, read(location, n->span, false)};
+          invalidateSubpositions(location);
           initialized[state.local] = false;
           if (state.alive) ir.CreateStore(ir.getFalse(), state.alive);
           break;
@@ -2584,6 +2628,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       fail(n->span, "source cannot be moved", "E230");
     if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
     v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
+    invalidateSubpositions(l);
     if (p.drops(l.type) && i != consumedSelf) invalidateOwnedAddresses(l);
     setAlive(i, false);
     break;

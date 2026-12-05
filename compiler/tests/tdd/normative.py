@@ -114,6 +114,11 @@ run('S07.payload-projection','positions','S07',main('out(f()? orelse -1);','''fu
     r = 9;
     x?
 }'''),'9\n')
+run('S07.result-payload-address-survives-payload-write','positions','S07 A06',main(
+    'var r:!i32=ok(1); var p=raw (r!); r! = 4; *p+=3; out(r!);',result='!void'),'7\n')
+reject('S07.result-payload-address-invalidated-by-wrapper-replacement','positions','S07',
+       'func f() !i32 { var r:!i32=ok(1); var p=raw (r!); r=ok(8); *p } // BAD',
+       'func f() !i32 { var r:!i32=ok(1); var p=raw (r!); r! = 8; *p }','invalid|position|payload|lifetime')
 run('S08.field-slot-stable','positions','S08',main('var x = Resource(1); var p = raw x.id; x.id = 4; out(*p);',RESOURCE),'4\n')
 reject('S08.outer-replacement-invalidates-field','positions','S08',main('''
 var x = Resource(1); var p = raw x.id;

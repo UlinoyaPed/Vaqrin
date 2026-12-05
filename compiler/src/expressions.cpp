@@ -1,6 +1,7 @@
 #include "compiler_internal.hpp"
 
 #include <llvm/IR/CFG.h>
+#include <llvm/Support/SaveAndRestore.h>
 
 #include <charconv>
 
@@ -365,6 +366,7 @@ ValueAt Body::numeric(const Ast &n, Type *t) {
 }
 
 ValueAt Body::place(const Ast &n) {
+  llvm::SaveAndRestore guard(positionContext, true);
   auto v = expression(n);
   if (v.type == p.neverTy) return v;
   if (!v.address) fail(n->span, "expected an assignable storage location");
@@ -604,7 +606,10 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     if (!place.address) fail(n->span, "ref requires an existing storage location", "E230");
     return borrow(place, p.reference(place.type, op == "ref"), n->span, false);
   }
-  auto v = expression(n->children[0], op == "!" ? p.boolTy : nullptr);
+  auto v = [&] {
+    llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
+    return expression(n->children.front(), op == "!" ? p.boolTy : nullptr);
+  }();
   if (v.type == p.neverTy) return v;
   if (op == "raw") {
     const auto &target = n->children.front();
@@ -616,7 +621,9 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
     if (generatorItem && (v.local >= 0 || v.origin.root >= 0))
       fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
-    return asPointer(v, n->span);
+    auto pointer = asPointer(v, n->span);
+    trackSubposition(pointer.origin);
+    return pointer;
   }
   if (op == "*") {
     return dereference(v, n->span);
@@ -650,7 +657,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
           fail(n->span, "postfix '?' requires an Optional return channel ('?U' or '!?U')", "E201");
         }
       }
-      if (v.borrowed && !p.copyable(v.type->parts[0]))
+      if (!(positionContext || bindingAlias) && v.borrowed && !p.copyable(v.type->parts[0]))
         fail(n->span, "cannot copy the Optional payload; use '(move value)?' to consume a movable owner",
              "E230");
     } else if (v.type->kind != Kind::Result || (!handler && (!result || result->kind != Kind::Result))) {
@@ -671,6 +678,10 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     }
     ir.SetInsertPoint(success);
     auto out = payload(v, 1, v.type->parts[0]);
+    if ((positionContext || bindingAlias) && out.address) {
+      if (out.origin.canProjectFields && !out.origin.alternatives) out.origin.fields.push_back(1);
+      return out;
+    }
     return {out.type, read(out, n->span), nullptr, false, -1, false, out.temporaryBorrow, out.origin};
   }
   auto *raw = read(v, n->span);

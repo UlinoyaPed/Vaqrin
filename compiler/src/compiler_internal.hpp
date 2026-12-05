@@ -162,6 +162,7 @@ struct Borrow {
   // storage enclosing the place. A later field access cannot refine it.
   bool canProjectFields = true;
   bool untrackedSliceElement = false;
+  int subposition = -1;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;
@@ -239,6 +240,8 @@ struct Local {
   bool lambdaCapture = false;
   bool deferredLoan = false;
   bool fixedAlias = false;
+  int storageOwner = -1;
+  std::vector<unsigned> storagePath{};
   ParameterMode callableContract = ParameterMode::Value;
 };
 struct BindingState {
@@ -341,6 +344,7 @@ private:
   unsigned unsafeDepth = 0;
   unsigned explicitBorrowDepth = 0;
   bool bindingAlias = false;
+  bool positionContext = false;
   struct DeferredCall {
     FunctionType *signature;
     AttributeList attributes;
@@ -416,6 +420,9 @@ private:
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);
   Borrow joinBorrow(Borrow left, Borrow right, Type *type, Span span);
   void invalidateOwnedAddresses(ValueAt owner);
+  void trackSubposition(Borrow &origin);
+  void requireSubposition(const Borrow &origin, Span span);
+  void invalidateSubpositions(ValueAt destination);
   ValueAt dereference(ValueAt v, Span span, bool implicit = false);
   void checkUnwrap(Value *present, Span span);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);

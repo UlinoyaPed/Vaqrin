@@ -597,6 +597,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     auto first = type();
     if (eat(")")) return first;
     require(",");
+    if (at(")")) fail(current().span, "tuple type requires at least two elements", "E110");
     std::vector<Ast> parts{first};
     list(")", [&] { parts.push_back(type()); });
     return make(NodeKind::TypeTuple, start.span, "", std::move(parts));
@@ -852,7 +853,12 @@ Ast Parser::pattern() {
   }
   if (eat("null")) return make(NodeKind::PatternCase, t.span, "null");
   if (eat("(")) {
-    auto p = make(NodeKind::PatternTuple, t.span);
+    if (at(")")) fail(current().span, "empty tuple pattern", "E110");
+    auto first = pattern();
+    if (eat(")")) return first;
+    require(",");
+    if (at(")")) fail(current().span, "tuple pattern requires at least two elements", "E110");
+    auto p = make(NodeKind::PatternTuple, t.span, "", {first});
     list(")", [&] { p->children.push_back(pattern()); });
     return p;
   }
@@ -875,12 +881,10 @@ Ast Parser::match() {
   require("{");
   while (!eat("}")) {
     auto a = make(NodeKind::Arm, current().span);
-    if (eat("else"))
-      a->children.push_back(make(NodeKind::PatternAny, a->span));
-    else
-      do {
-        a->children.push_back(pattern());
-      } while (eat(","));
+    if (at("else")) fail(current().span, "use '_' instead of 'else' for a switch catch-all", "E110");
+    do {
+      a->children.push_back(pattern());
+    } while (eat(","));
     require("=>");
     auto previous = std::exchange(armExpression, true);
     a->tail = expression();
@@ -1039,6 +1043,7 @@ Ast Parser::primary(bool excludeFields) {
     auto n = expression();
     if (eat(")")) return n;
     require(",");
+    if (at(")")) fail(current().span, "tuple value requires at least two elements", "E110");
     std::vector<Ast> items{n};
     list(")", [&] { items.push_back(expression()); });
     return make(NodeKind::Tuple, t.span, "", std::move(items));

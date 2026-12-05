@@ -27,6 +27,20 @@ for name,bad,good,reason in [
 ]:
     reject('syntax.'+name,'syntax','SYNTAX',bad+' // BAD',good,reason,phase='removed')
 
+# Syntax-only rejection avoids counting a later type error as parser support.
+for part, bad, good in [
+    ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),
+    ('value', 'func f() void { var x = (1,); }', 'func f() void { var x = (1, 2,); }'),
+    ('pattern', 'func f(x: i32) i32 { switch x { (a,) => a } }',
+                'func f(x: i32) i32 { switch x { a => a } }'),
+]:
+    reject('syntax.singleton-' + part + '-parser', 'syntax', 'SYNTAX', bad + ' // BAD', good,
+           'tuple|comma|singleton|expected', phase='syntax')
+run('syntax.grouped-pattern', 'syntax', 'SYNTAX', main(
+    'out(f(3)); out(g((4, 5,)));',
+    'func f(x: i32) i32 { switch x { (a) => a } }\n'
+    'func g(x: (i32, i32,)) i32 { switch x { (a, b,) => a+b } }'), '3\n9\n')
+
 run('syntax.canonical','syntax','SYNTAX',main('''
 var n = C(5);
 n.add#<i32>(2);
@@ -131,6 +145,19 @@ for readonly,expected in [(True,10),(False,20)]:
 var x = 10; var y = 20; var p = raw x;
 out(observe(in p, mut p, raw y));
 ''',f'func observe(a: in {typ}, b: mut *i32, replacement: *i32) i32 {{ b = replacement; *a }}'),f'{expected}\n')
+run('C01.converted-in-indirect', 'parameters', 'C01 C02', main('''
+var x = 10; var y = 20; var p = raw x;
+var call: func(a: in *const i32, b: mut *i32, c: *i32) i32 = observe;
+out(call(in p, mut p, raw y)); out(*p);
+''', 'func observe(a: in *const i32, b: mut *i32, c: *i32) i32 { b = c; *a }'), '10\n20\n')
+reject('C01.no-qualifier-widening', 'parameters', 'C01',
+       'func f(x: in *i32) void {}\nfunc g() void { var n = 1; var p: *const i32 = raw n; f(in p); } // BAD',
+       'func g() void { var n = 1; var p = raw n; f(in p); }',
+       'argument|borrow|type|overload|convert')
+reject('C01.no-deep-qualifier-conversion', 'parameters', 'C01 C04',
+       'func f(x: in *const *const i32) void {}\nfunc g() void { var n = 1; var p = raw n; f(in raw p); } // BAD',
+       'func g() void { var n = 1; const p: *const i32 = raw n; var q = raw p; f(in q); }',
+       'argument|borrow|type|overload|convert')
 reject('C03.mut-no-conversion','parameters','C03','func f(x: mut *const i32) void {}\nfunc g() void { var a=1; var p=raw a; f(mut p); } // BAD','func g() void { var a=1; var p: *const i32=raw a; f(mut p); }','mut|exact|convert|type|permission')
 for mode in ['', 'in ', 'mut ']:
     for const in ['', 'const ']:

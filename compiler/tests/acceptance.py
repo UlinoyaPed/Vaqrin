@@ -3505,7 +3505,7 @@ class Acceptance(CompilerCase):
             }
             func main() !void {
                 io.println(pretty(-1) catch (e) {
-                    switch e { Lookup.Unavailable => 99, else => 0 }
+                    switch e { Lookup.Unavailable => 99, _ => 0 }
                 })!;
                 io.println(pretty(0)!)!;
                 io.println(pretty(1)!)!;
@@ -6527,7 +6527,7 @@ func main() !void {
                 var empty = coll.FixedVec<i32, 0>();
                 switch empty.tryPush(3) {
                     coll.PushResult.Full(value) => io.println(value)!,
-                    else => panic("zero capacity"),
+                    _ => panic("zero capacity"),
                 }
                 var numbers = coll.FixedVec<i32, 4>();
                 numbers.push(1); numbers.push(2); numbers.push(4);
@@ -6548,7 +6548,7 @@ func main() !void {
                     probes.push(Probe(11)); probes.push(Probe(12));
                     switch probes.push(Probe(13)) {
                         coll.PushResult.Full(value) => io.println(value.id())!,
-                        else => panic("capacity"),
+                        _ => panic("capacity"),
                     }
                     var first = probes.remove(0).unwrap();
                     io.println(first.id())!;
@@ -8752,11 +8752,11 @@ func main() !void {
                 if channel.recv(mut rx)!.unwrap() != 12 { return 1; }
                 switch channel.trySend(tx, 30) {
                     channel.TrySendResult.Sent => {},
-                    else => { return 2; },
+                    _ => { return 2; },
                 }
                 switch channel.tryRecv(mut rx) {
                     channel.TryRecv.Value(item) => if item == 30 { 0 } else { 3 },
-                    else => 4,
+                    _ => 4,
                 }
             }
         """)

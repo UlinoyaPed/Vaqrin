@@ -165,6 +165,12 @@ bool Program::scopedViewInput(Type *t) const {
   return t->kind == Kind::Reference && t->parameterMode == ParameterMode::In && readonlyView(t->parts[0]);
 }
 
+bool Program::canNarrowAddressPermission(Type *from, Type *target) {
+  return from && target && from->kind == target->kind &&
+         (target->kind == Kind::Pointer || target->kind == Kind::Slice) &&
+         !from->readOnly && target->readOnly && from->parts == target->parts;
+}
+
 bool Program::canAdaptViewInput(Type *from, Type *target) const {
   if (!from) return false;
   if (from->kind == Kind::Reference) from = from->parts[0];

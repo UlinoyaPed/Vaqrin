@@ -38,7 +38,7 @@ pub func graphemeBreak(ch: char) GraphemeBreak {
         11 => GraphemeBreak.T,
         12 => GraphemeBreak.LV,
         13 => GraphemeBreak.LVT,
-        else => GraphemeBreak.Other
+        _ => GraphemeBreak.Other
     }
 }
 

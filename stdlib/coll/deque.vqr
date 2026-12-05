@@ -455,7 +455,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         for i in usize(0)..N {
             switch slots.push(mem.MaybeUninit<T>.uninit()) {
                 PushResult.Stored => {},
-                else => panic("FixedDeque storage invariant"),
+                _ => panic("FixedDeque storage invariant"),
             }
         }
     }
@@ -663,7 +663,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
             var item = other.popFront().unwrap();
             switch pushBack(move(item)) {
                 PushResult.Stored => {},
-                else => panic("FixedDeque append capacity invariant"),
+                _ => panic("FixedDeque append capacity invariant"),
             }
         }
     }
@@ -676,7 +676,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
             var item = popBack().unwrap();
             switch result.pushFront(move(item)) {
                 PushResult.Stored => {},
-                else => panic("FixedDeque split capacity invariant"),
+                _ => panic("FixedDeque split capacity invariant"),
             }
         }
         move(result)
@@ -688,7 +688,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         for item in iterRef() {
             switch result.pushBack(*item) {
                 PushResult.Stored => {},
-                else => panic("FixedDeque clone capacity invariant"),
+                _ => panic("FixedDeque clone capacity invariant"),
             }
         }
         move(result)

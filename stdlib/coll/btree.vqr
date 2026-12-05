@@ -23,14 +23,14 @@ class BTreeNode<K: Movable, V: Movable> {
         pub func# insertEntry(index: usize, entry: (K, V)) void {
             switch entries.insert(index, move(entry)) {
                 PushResult.Stored => {},
-                else => panic("BTree node entry capacity invariant"),
+                _ => panic("BTree node entry capacity invariant"),
             }
         }
     } else {
         pub func# insertEntry(index: usize, entry: move (K, V)) void {
             switch entries.insert(index, move(entry)) {
                 PushResult.Stored => {},
-                else => panic("BTree node entry capacity invariant"),
+                _ => panic("BTree node entry capacity invariant"),
             }
         }
     }
@@ -44,7 +44,7 @@ class BTreeNode<K: Movable, V: Movable> {
     pub func# insertChild(index: usize, child: *BTreeNode<K, V>) void {
         switch children.insert(index, child) {
             PushResult.Stored => {},
-            else => panic("BTree node child capacity invariant"),
+            _ => panic("BTree node child capacity invariant"),
         }
     }
 

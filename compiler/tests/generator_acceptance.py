@@ -178,7 +178,7 @@ class Generators(CompilerCase):
                         switch i {
                             0 => { yield 10; },
                             2 => { yield 20; yield 21; break outer; },
-                            else => {},
+                            _ => {},
                         }
                         break;
                     }

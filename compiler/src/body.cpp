@@ -556,6 +556,15 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
         value = coerce(value, target, n->span);
       }
     }
+    // Qualification changes the value, not the type of the caller's slot.
+    // Only an in-argument may borrow the resulting full-expression temporary.
+    if (t->parameterMode == ParameterMode::In) {
+      auto *source = value.type->kind == Kind::Reference ? value.type->parts[0] : value.type;
+      if (p.canNarrowAddressPermission(source, target)) {
+        if (value.type->kind == Kind::Reference) value = dereference(value, n->span);
+        value = coerce(value, target, n->span);
+      }
+    }
     if (value.type != p.neverTy && value.type != target &&
         (value.type->kind != Kind::Reference || value.type->parts[0] != target))
       fail(n->span, "borrow argument requires '" + target->name + "'; dereference pointers and Box explicitly",
@@ -1266,9 +1275,7 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
     auto *view = ir.CreateInsertValue(PoisonValue::get(t->ir), read(v, span), 0);
     return {t, ir.CreateInsertValue(view, table, 1), nullptr, false, -1, false, v.temporaryBorrow};
   }
-  if (t->kind == Kind::Pointer && v.type->kind == Kind::Pointer && t->readOnly && t->parts == v.type->parts)
-    return {t, read(v, span), nullptr, false, -1, false, v.temporaryBorrow, v.origin};
-  if (t->kind == Kind::Slice && v.type->kind == Kind::Slice && t->readOnly && t->parts == v.type->parts)
+  if (p.canNarrowAddressPermission(v.type, t))
     return {t, read(v, span), nullptr, false, -1, false, v.temporaryBorrow, v.origin};
   if (t == p.viewTy && v.type == p.textTy)
     return trackView({t, textView(v, span), nullptr, false, -1, false, v.temporaryBorrow, viewOrigin(v, true)}, span);

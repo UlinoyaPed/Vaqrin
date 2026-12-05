@@ -360,6 +360,6 @@ pub func scriptFromId(value: u8) Script {
         173 => Script.Yezidi,
         174 => Script.Yi,
         175 => Script.ZanabazarSquare,
-        else => Script.Unknown,
+        _ => Script.Unknown,
     }
 }

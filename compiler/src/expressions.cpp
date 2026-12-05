@@ -1467,6 +1467,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           c.ranks.push_back(from == t->parts[0] ? 1 : 2);
           continue;
         }
+        auto *source = from->kind == Kind::Reference ? from->parts[0] : from;
+        if (t->parameterMode == ParameterMode::In && p.canNarrowAddressPermission(source, t->parts[0])) {
+          c.ranks.push_back(3);
+          continue;
+        }
         valid = false;
         break;
       }
@@ -1498,9 +1503,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           break;
         }
         if (!from && !math && a->kind != NodeKind::Null) break;
-        if (from && (((t->kind == Kind::Pointer || t->kind == Kind::Slice) && from->kind == t->kind &&
-                      t->readOnly && t->parts == from->parts) ||
-                     (t == p.viewTy && from == p.textTy))) {
+        if (p.canNarrowAddressPermission(from, t) || (t == p.viewTy && from == p.textTy)) {
           rank += 1;
           break;
         }

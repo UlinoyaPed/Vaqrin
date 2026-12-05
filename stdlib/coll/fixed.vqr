@@ -156,7 +156,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             var item = other.pop().unwrap();
             switch insert(base, move(item)) {
                 PushResult.Stored => {},
-                else => panic("FixedVec append capacity invariant"),
+                _ => panic("FixedVec append capacity invariant"),
             }
         }
     }
@@ -169,7 +169,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             var item = remove(index).unwrap();
             switch result.push(move(item)) {
                 PushResult.Stored => {},
-                else => panic("FixedVec split capacity invariant"),
+                _ => panic("FixedVec split capacity invariant"),
             }
         }
         move(result)
@@ -202,7 +202,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         for item in iterRef() {
             switch result.push(*item) {
                 PushResult.Stored => {},
-                else => panic("FixedVec clone capacity invariant"),
+                _ => panic("FixedVec clone capacity invariant"),
             }
         }
         move(result)

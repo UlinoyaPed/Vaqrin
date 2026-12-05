@@ -130,7 +130,7 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
                                 stack.push(thread)!;
                             }
                         },
-                        else => output.push(thread)!
+                        _ => output.push(thread)!
                     }
                 }
             }
@@ -224,7 +224,7 @@ func accepts(regex: *const Regex, state: State, cp: u32) bool {
             (cp != 10 && cp != 13 && cp != 0x2028 && cp != 0x2029)
         },
         Op.Class => classContains(regex, usize(state.value), cp),
-        else => false
+        _ => false
     }
 }
 

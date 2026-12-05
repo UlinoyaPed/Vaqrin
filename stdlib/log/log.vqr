@@ -266,7 +266,7 @@ func writeQuoted(writer: *io.Writer, value: str) !void {
             10 => io.writeString(writer, "\\n")!,
             13 => io.writeString(writer, "\\r")!,
             9 => io.writeString(writer, "\\t")!,
-            else => {
+            _ => {
                 if byte < 32 || byte == 127 { writeHexByte(writer, byte)!; }
                 else { io.writeAll(writer, data[i..i + 1])!; }
             },

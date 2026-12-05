@@ -66,7 +66,7 @@ func categoryFromId(id: u8) GeneralCategory {
         21 => GeneralCategory.Po, 22 => GeneralCategory.Ps, 23 => GeneralCategory.Sc,
         24 => GeneralCategory.Sk, 25 => GeneralCategory.Sm, 26 => GeneralCategory.So,
         27 => GeneralCategory.Zl, 28 => GeneralCategory.Zp, 29 => GeneralCategory.Zs,
-        else => GeneralCategory.Cn
+        _ => GeneralCategory.Cn
     }
 }
 pub func generalCategory(ch: char) GeneralCategory { charInfo(ch).category }

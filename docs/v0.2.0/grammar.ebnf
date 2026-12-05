@@ -108,8 +108,9 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    nested function or lambda signature, adjacent ? and ! of any combination
    require a named alias. Grouping parentheses do not split a wrapper run.
    A single type expression may spell at most two adjacent wrappers;
-   greater nesting composes aliases. ? and > may consume parts of a longer
-   punctuation token only in a type context, unlike expression ?? and >>.
+   greater nesting composes aliases. > may consume parts of a longer
+   punctuation token in a type context. ? is an individual token in both
+   type and expression contexts; there is no ?? token.
    The mode in/mut/move is not a data-type prefix. Standalone const T is
    invalid; *const and []const qualify the target access path. Tuples have
    at least two elements; a singleton group cannot have a trailing comma.
@@ -202,9 +203,9 @@ select-arm        = ( "else"
 (* ---------- Expressions and precedence, low to high ---------- *)
 
 expression        = catch-expression ;
-catch-expression  = coalesce-expression,
+catch-expression  = missing-handler,
                     [ "catch", ( "(", identifier, ")", block | catch-expression ) ] ;
-coalesce-expression = or-expression, [ "??", coalesce-expression ] ;
+missing-handler   = or-expression, [ "orelse", missing-handler ] ;
 or-expression     = and-expression, { "||", and-expression } ;
 and-expression    = equality-expression, { "&&", equality-expression } ;
 equality-expression = ordered-expression, [ ( "==" | "!=" ), ordered-expression ] ;
@@ -254,7 +255,7 @@ captures          = "[", [ capture, { ",", capture }, [ "," ] ], "]" ;
 capture           = identifier | "ref", [ "#" ], identifier
                   | "move", identifier ;
 
-(* Catch and ?? associate to the right; other repeated binary levels to
+(* Catch and orelse associate to the right; other repeated binary levels to
    the left. Equality and range are nonassociative without grouping.
    Ordered comparisons may chain and evaluate each tested operand once.
    A syntactically complete generic suffix followed by call/member access
@@ -262,10 +263,12 @@ capture           = identifier | "ref", [ "#" ], identifier
    targets are errors, not a fallback comparison parse. Comparisons can be
    disambiguated by grouping or separate logical comparisons.
    Calls and postfix operators apply left to right. The sequence ?. is ? then
-   . with ordinary postfix precedence; ?? is a coalescing token. Both ! and ?
-   unwrap exactly one layer; ?? and catch handle matching lexical signals
-   and unwrap one corresponding outer wrapper of the normal left result.
-   They never recursively flatten wrappers. See specification section 7.
+   . with ordinary postfix precedence. Repeated postfix ? and ! tokens
+   each unwrap exactly one matching layer, from left to right; x?? is x? ?.
+   There is no binary ?? operator. orelse and catch handle only matching
+   lexical signals and preserve the normal left result type, including any
+   remaining wrappers. An ineffective handler is a semantic error.
+   See specification section 7.
    No whitespace-sensitive distinction for raw/ref/move/#. A # call suffix
    marks exactly that call, before optional generic arguments: f#<T>(x).
    It requires a writable receiver and a static method# receiver or func# callable contract, including
@@ -314,7 +317,7 @@ identifier-continue = "_" | unicode-xid-continue ;
    enclosing quote, and attribute token/boundary terminals are lexical
    categories. The c-abi string must decode to C. Reserved words and
    standalone _ are excluded from identifier. raw, ref, mut, move, in, method, init, deinit, copy, clone, drop,
-   let, while and other grammar keywords are reserved. The explicit
+   let, while, orelse, catch and other grammar keywords are reserved. The explicit
    callable-name exceptions select/new apply only in declared positions.
    from is no longer a return-source keyword. # is a punctuation token,
    used for writable refs, method/callable heads and call suffixes, or
@@ -339,7 +342,7 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
    generic_interface.cpp enforce types, regions, ownership and lowering.
    This snapshot does not implement method declarations, independent special-member
     keywords, fixed reference binding/Copyable rules, drop, or all revised call markers, method modes,
-   prefix move, lexical handlers, reserved words or narrowed unsafe contract.
+   prefix move, the signal-only orelse/catch handlers, reserved words or narrowed unsafe contract.
    Compatibility parsing in this snapshot also accepts some removed forms,
    notably a field-list class construction, legacy indirect patterns and
    legacy for-& binding. They are not alternate normative productions.

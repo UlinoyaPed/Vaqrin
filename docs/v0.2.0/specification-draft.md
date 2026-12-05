@@ -297,24 +297,27 @@ func endExample() void {
 
 `!T` 是错误结果，`?T` 是可空值；`some(value)`、`ok(value)` 显式构造一层包装，不是额外类型。`expr?` 在有值时产生内部 `T`，缺失时产生缺失信号；`expr!` 成功时产生内部 `T`，失败时产生携带原错误标识的错误信号。每个后缀只解一层，操作数只求值一次；`lookup(id)!?` 从左到右先解错误通道再解缺失通道。删除独立 `?.` 运算符及 token，`user?.name` 等价于 `(user?).name`，成功得到成员值，不重新包装。
 
-`??` 局部处理缺失，`catch` 局部处理错误；两者处理左操作数求值过程中产生的同类信号与正常结果的最外层同类包装，按词法范围选择最近匹配的处理器，不捕获另一通道、右侧后备表达式、普通 return、trap 或独立函数/Lambda/生成器/延迟执行体内部的传播。未执行分支和后续尚未求值的操作数均不求值；正常值保留已发生副作用，失败时清理被离开的作用域，已发生的移动不回滚。后备值须与正常结果类型相容；`catch (reason) { ... }` 的错误绑定仅在处理器内有效，`return` 始终退出所在函数。
+`orelse` 与 `catch` 是统一的词法信号处理器：前者只处理左侧求值时由 `?` 发出的 Missing 信号，后者只处理由 `!` 发出的 Error 信号。两者均不检查或隐式解开左侧正常结果的包装；正常结果原样返回。`catch (reason) { ... }` 绑定原错误，绑定仅在处理器内有效。没有可达的同类信号时，处理器无效，须编译期诊断。后备表达式的类型须与左侧正常结果相容（never 路径按普通控制流规则处理）。缺失和错误是独立通道；Optional 与 Result 在类型层面保持区别，编译器复用信号路由、跳转、清理和状态合并机制。
 
-`??` 和 `catch` 同时处理两种来源：左侧求值时产生的同类传播信号，以及左侧正常求值结果的最外层同类包装。若左侧正常类型为 `?T` / `!T`，处理器恰好再解开其最外层，正常结果为 T，遇到 null / error 则执行后备；若正常类型没有对应外层包装，保留正常类型，只捕获左侧同类信号。无对应包装且没有可达同类信号时为无效处理器，编译期诊断。处理器不因左侧是否含传播后缀而改变正常类型，也不递归展平嵌套包装，不拆开其他通道的外层包装；后备类型须与处理后的正常结果相容（never 路径按普通控制流规则处理）。`catch (reason)` 在两种错误路径中绑定原错误。缺失与错误独立。
+每次显式后缀 `?` / `!` 恰好解开一层相应包装。删除二元 `??` 空值合并运算符及其独立 token，不提供别名或隐式解包兼容层；`orelse` 为保留关键字，逻辑或仍用 `||`。连续后缀按从左到右解析，例如 `x??`、`x???`、`x!!`、`x!?`、`x?!` 分别为逐层解包；每一步须匹配当前类型的外层包装，空白不改变 token 含义。前缀类型包装的既有别名限制不变。`orelse` 优先级低于 `||`、高于 `catch`，两种处理器仍各自右结合；`a!? orelse 0 catch -1` 解析为 `(a!? orelse 0) catch -1`。
 
-例如 `user: ?User` 且 `User.age: ?i32` 时，`user?.age ?? 0` 的结果为 i32：user 缺失或 age 缺失均为 0，否则取得 age。`user?.age? ?? 0` 与之等效。对于 `x: core.Optional<core.Optional<i32>>`，`x ?? some(0)` 的结果为 ?i32（外层存在、内层 null 时仍为 null），`x? ?? 0` 的结果为 i32（任一层缺失均为 0）。对于 `(if flag { a?; some(1) } else { null }) ?? 0`（假设 a 为 ?i32），无论左侧传播缺失还是正常产生 null，都执行默认值 0；正常 some(1) 得到 1。Result 的嵌套和混合路径同理。每个后缀与每个处理器最多各自解开一层；已发生副作用与移动不回滚，按离开作用域的规则清理。内层处理器的后备表达式不在该处理器自身保护范围内，仍可由外层相应处理器接收。
+信号按词法范围选择最近的同类处理器，跨过另一通道的处理器；不捕获自身右侧后备表达式、普通 return/break/continue、trap 或独立函数/Lambda/生成器/延迟执行体内部的信号。后备只在左侧发出相应信号时求值；被跳过的操作数不求值。已发生的副作用和移动不回滚，离开的作用域按既有 RAII/defer 规则清理，已 drop 的绑定不可复活，汇合按所有可达路径的初始化及生命周期状态检查。后备可以是表达式、块或适用的非正常完成路径（如 `return`、`break`、`continue`）；普通 return 始终退出当前函数，循环跳转仍遵守词法目标。内层处理器后备发出的信号可由外层同类处理器接收。
+
+例如 `user: ?User` 且 `User.age: ?i32` 时，`user?.age? orelse 0` 的正常结果是 i32，用户缺失或年龄缺失均触发后备；`user?.age orelse null` 的正常结果仍为 ?i32，只处理用户缺失，存在用户但年龄为空时保留正常 null，不执行后备。对于 `x: core.Optional<core.Optional<i32>>`，`x? orelse some(0)` 解一层，正常 some(null) 得到 null；`x?? orelse 0` 解两层，任一层缺失均得到 0。对嵌套 Result，`r! catch ok(0)` 保留内部 Result，`r!! catch 0` 显式解两层。无显式传播的 `x orelse 0`（x 为 ?i32）和 `read() catch 0`（read 返回 !i32）均非法；仅有未处理的包装值不构成信号。不能把旧 `x ?? y` 机械改成 `x orelse y`，也不能把旧表达式内已有传播信号的写法一律追加后缀，应按旧左侧正常类型确定显式解包次数。
 
 ```vaqrin
-var n = optional ?? 0;
-var name = user?.name ?? "Unknown";
-var age = user?.age ?? 0; // User.age: ?i32，结果为 i32
-var city = user?.address?.city ?? "Unknown";
-var sum = (a? + b?) ?? 0;
+var n = optional? orelse 0;
+var name = user?.name orelse "Unknown"; // User.name: str
+var age = user?.age? orelse 0; // User.age: ?i32
+var city = user?.address?.city orelse "Unknown"; // city: str
+var sum = (a? + b?) orelse 0;
 var value = (readNumber()! + readNumber()!) catch 0;
+var foundAge = findUser(1)!?.age? orelse 0 catch -1;
 ```
 
 无局部处理器时，信号只能到达当前函数或 Lambda 的相容返回通道：缺失返回外层 Optional 的 null 或 ResultOptional 的成功 null；错误通过最外层 Result 返回原错误。无相容通道必须编译报错，不自动将缺失转成错误或相反。生成器及延迟执行体禁止信号逃逸，允许在自身内部完整处理。编译器以分支、跳转及 RAII 清理实现，不引入运行时异常栈展开。
 
-简单包装使用 `?T`、`!T`。签名（含函数类型、Lambda）和字段（含枚举载荷）不得直写连续包装，括号不规避限制。别名定义最多直写两层，更深层通过具名别名或完整泛型名称组合。`core.Optional<T>`、`core.Result<T>` 是透明别名；`core.Result<core.Optional<T>>`、`core.Optional<core.Result<T>>` 明确表达顺序，保留已有 `core.ResultOptional<T>`、`core.OptionalResult<T>`、`core.NestedOptional<T>` 及业务别名。不同包装状态不得自动展平。连续后缀 `!?` 可直接写；连续缺失解包因 `??` token 需分组 `(x?)?`。
+简单包装使用 `?T`、`!T`。签名（含函数类型、Lambda）和字段（含枚举载荷）不得直写连续包装，括号不规避限制。别名定义最多直写两层，更深层通过具名别名或完整泛型名称组合。`core.Optional<T>`、`core.Result<T>` 是透明别名；`core.Result<core.Optional<T>>`、`core.Optional<core.Result<T>>` 明确表达顺序，保留已有 `core.ResultOptional<T>`、`core.OptionalResult<T>`、`core.NestedOptional<T>` 及业务别名。不同包装状态不得自动展平。连续后缀 `!?`、`??`、`!!` 等逐层解包，`??` 不再是二元运算符或独立 token。
 
 错误声明保持开放错误域，具名错误成员产生错误分支；`!void` 表示可失败且成功无额外载荷。未处理错误结果不得通过普通表达式语句静默丢弃。`.unwrap()` 等强制提取失败时 trap，不属于处理器捕获范围。
 
@@ -322,7 +325,7 @@ var value = (readNumber()! + readNumber()!) catch 0;
 
 ```vaqrin
 defer {
-    file.close#() catch (reason) { reportCloseFailure(reason); };
+    file.close#()! catch (reason) { reportCloseFailure(reason); };
 }
 ```
 
@@ -334,7 +337,7 @@ trap、进程强制终止或未定义行为没有正常栈展开保证。延迟�
 
 `+%`、`-%`、`*%` 与 `<<%` 以及其赋值式显式回绕或丢弃移出的高位。整数饱和通过 `num.saturatingAdd`、`num.saturatingSub`、`num.saturatingMul` 等命名 API，而非饱和算符。窄化可用检查型转换；只保留低位的意图用 `convert.truncBits<T, U>`，目标必须比源类型窄。布尔、位、算术、比较、范围、包装及短路运算的优先级见 [EBNF](grammar.ebnf)。`&` 是位与，`&&` 是短路逻辑与；不再用作取地址或引用标记。用户类型可为普通二元算术或比较声明适用的运算符方法，不能重载赋值、短路、移动、取地址、包装传播或清理来绕过这些规则。
 
-位运算从高到低为 `&`、`^`、`|`，整体位于移位之后、范围和比较之前；`flags & mask == 0` 解析为 `(flags & mask) == 0`。`&&` 高于 `||`。普通和回绕算术优先级、`??`/`catch` 右结合及有序比较链单次求值保持。
+位运算从高到低为 `&`、`^`、`|`，整体位于移位之后、范围和比较之前；`flags & mask == 0` 解析为 `(flags & mask) == 0`。`&&` 高于 `||`。普通和回绕算术优先级、`orelse`/`catch` 右结合及有序比较链单次求值保持。
 
 ## 9. 包、入口、外部接口及工具
 
@@ -359,7 +362,7 @@ func search(value: i32) Lookup<i32> {
 }
 
 func increment(value: mut i32) void { value++; }
-func report(value: i32) void { io.println(value) catch { panic("cannot report"); }; }
+func report(value: i32) void { io.println(value)! catch { panic("cannot report"); }; }
 
 func main() !void {
     var n = 40;
@@ -379,7 +382,7 @@ func main() !void {
 
 ## 11. 开发快照说明（非规范性）
 
-下述记录早于本轮修订，其中 `from`、独立 `?.`、旧函数式 move 解释、旧 `ref mut` / `mut func` 拼写、未标注的可写借用调用、旧方法权限与实例 func 声明、普通 func 特殊成员声明、旧引用复制限制和强制裸指针 unsafe 均不能作为当前目标语法；新增 drop、固定引用绑定及权限传播尚待实现。
+下述记录早于本轮修订，其中 `from`、独立 `?.`、旧函数式 move 解释、旧 `ref mut` / `mut func` 拼写、未标注的可写借用调用、旧方法权限与实例 func 声明、普通 func 特殊成员声明、旧引用复制限制和强制裸指针 unsafe 均不能作为当前目标语法；新增 drop、固定引用绑定、权限传播及仅处理信号的 orelse/catch 尚待实现。
 
 以下为此前严格借用模型下的历史实现记录。新安全定位取代旧目标；现有保守拒绝仍可能存在，须按[实施记录](implementation-plan.md)迁移，不代表新规范要求证明完整区域关系。
 

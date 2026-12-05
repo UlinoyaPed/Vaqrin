@@ -698,8 +698,7 @@ Ast Parser::statement(bool header) {
     bool writable = eat("#");
     auto binding = name();
     require("=");
-    auto n = make(NodeKind::Binding, start.span, "var",
-                  {make(NodeKind::Unary, start.span, writable ? "ref#" : "ref", {expression(1, header)})});
+    auto n = make(NodeKind::Binding, start.span, writable ? "ref#" : "ref", {expression(1, header)});
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
     return n;

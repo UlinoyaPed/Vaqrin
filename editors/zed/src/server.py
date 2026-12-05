@@ -106,6 +106,7 @@ class Symbol:
     type_parameters: tuple = ()
     declaration_only: bool = False
     parameters: tuple = ()
+    binding_mode: str = ""
 
 
 def location(symbol, text):
@@ -356,8 +357,10 @@ class SourceIndex:
             owner = self.owner(index)
             if owner and scope and not any(item.scope == scope for item in self.classes):
                 owner = ""
+            mode = ("ref#" if "#" in self.code[match.start():index] else "ref") if match[6] else ""
             self.symbols.append(Symbol(self.file, name, match[1] or "var", index, index + len(name),
-                                       declared, scope, owner, declared, public=True, initializer=initializer))
+                                       declared, scope, owner, declared, public=True, initializer=initializer,
+                                       binding_mode=mode))
 
     def visible(self, offset):
         result = []
@@ -789,7 +792,7 @@ class Server:
                 inferred = self.type_of(model, target)
                 detail = target.detail
                 if target.kind in ("var", "const"):
-                    detail = f"{target.kind} {target.name}" + (f": {inferred}" if inferred else "")
+                    detail = f"{target.binding_mode or target.kind} {target.name}" + (f": {inferred}" if inferred else "")
                     if (value := self.debug_value(model, target)) is not None:
                         detail += " = " + value.replace("\n", r"\n").replace("\r", r"\r")
                 fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", detail)), default=0))

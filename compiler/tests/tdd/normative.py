@@ -90,6 +90,12 @@ slot = raw b;
 item += 1; *p += 2;
 out(a); out(b); out(item); out(*p);
 '''),'11\n22\n11\n22\n')
+run('S05.raw-fixed-alias-uses-target','positions','S05',main(
+    'var value=4; ref# write=value; ref read=write; var p=raw write; *p+=3; out(*(raw read));'),
+    '7\n')
+reject('S05.readonly-alias-cannot-amplify-target-access','positions','S05',
+       'func f(x:in i32) void { ref# r=x; } // BAD',
+       'func f(x:in i32) void { ref r=x; }','write|writab|permission|read.only')
 run('S06.box-heap-stable','positions','S06',main('''
 var box = new Resource(7)! catch { panic("alloc"); };
 var q = raw *box;

@@ -607,8 +607,11 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
   auto v = expression(n->children[0], op == "!" ? p.boolTy : nullptr);
   if (v.type == p.neverTy) return v;
   if (op == "raw") {
-    auto *reference = referenceHint(n->children[0]);
-    if (reference && reference->kind == Kind::Reference)
+    const auto &target = n->children.front();
+    const int local = target->kind == NodeKind::Name ? findLocal(target->text) : -1;
+    const auto *reference = referenceHint(target);
+    if (reference && reference->kind == Kind::Reference &&
+        (local < 0 || (!locals[local].fixedAlias && !locals[local].borrowedParameter)))
       fail(n->span, "use toRaw() to convert a safe reference", "E230");
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
     if (generatorItem && (v.local >= 0 || v.origin.root >= 0))

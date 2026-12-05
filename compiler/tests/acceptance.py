@@ -3201,7 +3201,7 @@ class Acceptance(CompilerCase):
         self.hosted('''
             func read(pointer: *const i32) i32 { unsafe { *pointer } }
             func overwrite(pointer: *i32, value: i32) void { unsafe { *pointer = value; } }
-            func borrowed(value: in i32) i32 { read(value.toRaw()) }
+            func borrowed(value: in i32) i32 { read(raw value) }
             func raw(value: i32) i32 { value }
             func main() !void {
                 var numbers = [_]i32{2, 3};
@@ -3219,7 +3219,7 @@ class Acceptance(CompilerCase):
         ''', "7\n6\n11\n0\n")
         for code, diagnostic in (
             ("func bad() void { var x = 0; var p = &x; }", "use 'raw place'"),
-            ("func bad(x: in i32) *const i32 { raw x }", "use toRaw()"),
+            ("func bad(x: in i32) *i32 { raw x }", "cannot convert"),
             ("func bad() *const i32 { raw (1) }", "existing storage location"),
         ):
             with self.subTest(code=code):

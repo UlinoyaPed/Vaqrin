@@ -238,6 +238,7 @@ struct Local {
   bool borrowedParameter = false;
   bool lambdaCapture = false;
   bool deferredLoan = false;
+  bool fixedAlias = false;
   ParameterMode callableContract = ParameterMode::Value;
 };
 struct Loop {
@@ -327,6 +328,7 @@ private:
                             generatorClosing = 2, generatorCompleted = 3;
   unsigned unsafeDepth = 0;
   unsigned explicitBorrowDepth = 0;
+  bool bindingAlias = false;
   struct DeferredCall {
     FunctionType *signature;
     AttributeList attributes;

@@ -448,7 +448,7 @@ func sample(value: i32) !i32 {
             expected = {}
             short = {1, 5}
             for row, name, hint in ((1, "a", "i16"), (1, "b", "i64"), (2, "total", "i16"),
-                                    (3, "alias", "ref# i16"), (4, "i", "i64"), (5, "j", "i16"),
+                                    (3, "alias", "i16"), (4, "i", "i64"), (5, "j", "i16"),
                                     (7, "ptr", "*i16"), (8, "borrowed", "ref *i16")):
                 line = source.splitlines()[row]
                 end = line.index(name, 8 if row == 4 else 0) + len(name)

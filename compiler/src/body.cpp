@@ -239,7 +239,7 @@ bool Body::requireLiveRoot(int root, bool raw, Span span) {
   if (!initialized[root] || !inScope || (field && !initialized[consumedSelf])) {
     if (raw && !field && root != consumedSelf) return false;
     if (!inScope) fail(span, "reference would outlive its owner", "E230");
-    fail(span, "borrowed owner is no longer initialized", "E230");
+    fail(span, "borrowed owner is no longer initialized (moved or uninitialized)", "E230");
   }
   return true;
 }
@@ -388,7 +388,9 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
                               t->parts[0] == owner && v.local >= 0 &&
                               locals[v.local].name == "self";
   if (t->kind == Kind::Pointer && !hiddenReceiver) {
-    if (explicitBorrowDepth) {
+    if (bindingAlias) {
+      if (implicit) fail(span, "a pointer target alias requires explicit dereference", "E230");
+    } else if (explicitBorrowDepth) {
       if (implicit) fail(span, "raw pointer access in a checked borrow requires explicit dereference", "E240");
       if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
     } else if (registeringDefer || deferredCleanup) {
@@ -1439,6 +1441,14 @@ void Body::emitReturn(ValueAt value, Span span) {
       (value.origin.protects(consumedSelf) ||
        std::ranges::any_of(consumedFields, [&](const auto &field) { return value.origin.protects(field.local); })))
     fail(span, "cannot return the address of a consumed receiver or its fields", "E230");
+  if (value.origin.raw && carriesBorrow(result)) {
+    auto localStorage = [&](int root) {
+      return root >= 0 && !locals[root].borrowedParameter && !locals[root].refCapture;
+    };
+    if (localStorage(value.origin.root) ||
+        (value.origin.alternatives && std::ranges::any_of(*value.origin.alternatives, localStorage)))
+      fail(span, "the address of local storage cannot escape through a return", "E230");
+  }
   if (checkedViewReturn) {
     const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasViewPayload();
     if (!absent && (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives))
@@ -1694,6 +1704,7 @@ void Body::build(FunctionEntry &entry) {
       }
     } else {
       locals[id].origin = {id, -1, true};
+      locals[id].borrowedParameter = true;
     }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);
@@ -1892,6 +1903,35 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       fail(n->span, "defer currently requires an ordinary void function or method call", "E290");
     return;
   }
+  if (n->kind == NodeKind::Binding && (n->text == "ref" || n->text == "ref#")) {
+    const auto &target = n->children.front();
+    auto location = [&] {
+      llvm::SaveAndRestore guard(bindingAlias, true);
+      return expression(target);
+    }();
+    if (!live()) return;
+    if (!location.address || location.temporaryBorrow)
+      fail(target->span, "a ref binding requires an existing storage location", "E230");
+    const bool writable = n->text == "ref#";
+    if (writable && !location.writable)
+      fail(target->span, "ref# requires a writable location", "E230");
+    requireInit(location, target->span);
+    if (location.local >= 0 && !locals[location.local].reference &&
+        location.address == locals[location.local].slot)
+      location.origin = {location.local};
+    else if (location.origin.root < 0)
+      location.origin.root = location.local;
+    location.origin.raw = false;
+    checkAccess(location, writable, target->span);
+    auto *reference = p.reference(location.type, !writable);
+    auto id = bind(n->names.front(), reference, writable, location.address, n->span, bindingScope);
+    locals[id].fixedAlias = true;
+    indexLocal(id, n->bindingSpans.front());
+    recordBorrow(id, {reference, location.address, nullptr, false, -1, false, false, location.origin}, target->span);
+    hintBinding(n->bindingSpans.front(), location.type, EditorHints::BindingKind::Local);
+    debugLocal(id, n->span);
+    return;
+  }
   if (n->kind == NodeKind::Binding) {
     auto *t = n->type ? parseType(n->type) : nullptr;
     bool writable = n->text != "const" && n->text != "comptime";
@@ -2006,7 +2046,16 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       drop(l.type, l.address);
     if (l.type != p.voidTy) ir.CreateStore(r, l.address);
     if (whole) setAlive(l.local, true);
-    if (whole && carriesBorrow(l.type)) locals[l.local].origin = {};
+    if (l.type->kind == Kind::Pointer) {
+      int storage = whole ? l.local : -1;
+      if (l.local >= 0 && locals[l.local].fixedAlias && l.origin.root >= 0 &&
+          !l.origin.alternatives && l.origin.fields.empty() &&
+          locals[l.origin.root].slot == l.address && locals[l.origin.root].type == l.type)
+        storage = l.origin.root;
+      if (storage >= 0) locals[storage].origin = value.origin.raw ? value.origin : Borrow{};
+    } else if (whole && carriesBorrow(l.type)) {
+      locals[l.local].origin = {};
+    }
     return;
   }
   Type *expected = nullptr;

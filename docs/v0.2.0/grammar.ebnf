@@ -90,7 +90,6 @@ generic-argument  = data-type | literal-comptime-argument | "(", expression, ")"
 
 data-type         = "?", data-type | "!", data-type | "^", data-type
                   | "*", [ "const" ], data-type
-                  | "ref", [ "#" ], data-type
                   | "[", "]", [ "const" ], data-type
                   | "[", expression, "]", data-type
                   | "(", data-type, [ ",", data-type, { ",", data-type }, [ "," ] ], ")"
@@ -114,12 +113,10 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    The mode in/mut/move is not a data-type prefix. Standalone const T is
    invalid; *const and []const qualify the target access path. Tuples have
    at least two elements; a singleton group cannot have a trailing comma.
-   There is no return source annotation. Directly nested reference types are
-   rejected after alias expansion; reference handle permissions are shallow.
-   References remain valid type expressions for signatures and aggregate
-   members, but ordinary var/const/short local bindings may not have a
-   top-level reference type. Reference-typed ordinary global bindings are
-   likewise rejected. *)
+   No reference data type, reference return mode or independent ref expression.
+   ref/ref# are binding, pattern, iteration and capture markers only.
+   Non-owning addresses are ordinary pointer values. Pointer and slice
+   target permissions are shallow; no implicit dereference. *)
 
 (* ---------- Blocks, statements, and control ---------- *)
 
@@ -134,8 +131,8 @@ tail              = expression ;
 binding           = ( "var" | "const" | "comptime", "const" ),
                     identifier-or-ignore, binding-spec ;
 ref-binding       = "ref", [ "#" ], identifier, "=", expression ;
-(* source must denote an existing place or a compatible reference result;
-   the binding is transparent and permanently attached to that target. *)
+(* Source must denote an initialized place of appropriate access.
+   Alias permanently binds that place; no implicit dereference. *)
 drop-statement    = "drop", identifier, ";" ;
 (* Only a live named local binding (including eligible parameters) may be
    dropped. drop is not an expression or a loop-header simple statement. *)
@@ -195,6 +192,8 @@ select-arm        = ( "else"
    finish before the following block, not consume it as a literal. The loop
    header cannot have a redundant outer pair of parentheses. An arm's comma
    belongs to the arm/list syntax, not to an unparenthesized tuple return.
+   ref/ref# iteration requires actual element places (initially arrays and slices),
+   not a next result value. Ref patterns borrow the matched slot, not a pointee.
    A jump label must be on the same line. A tail expression must finish the
    block and be usable as its value; standalone assignment is not a value.
    Current parser also tolerates a final unlabeled/labeled jump or return
@@ -220,10 +219,10 @@ sum-expression    = product-expression,
 product-expression = prefix-expression,
                     { ( "*" | "/" | "%" | "*%" ), prefix-expression } ;
 prefix-expression = ( "!" | "-" | "~" | "*" ), prefix-expression
-                  | "raw", ref-source | "ref", [ "#" ], ref-source
+                  | "raw", address-source
                   | "move", prefix-expression
                   | postfix-expression ;
-ref-source        = ( identifier | "self" ), { postfix-suffix }
+address-source    = ( identifier | "self" ), { postfix-suffix }
                   | "*", prefix-expression | "(", expression, ")" ;
 postfix-expression = atom, { postfix-suffix } ;
 postfix-suffix    = arguments | generic-call-suffix | writable-call-suffix
@@ -267,7 +266,10 @@ capture           = identifier | "ref", [ "#" ], identifier
    each unwrap exactly one matching layer, from left to right; x?? is x? ?.
    There is no binary ?? operator. orelse and catch handle only matching
    lexical signals and preserve the normal left result type, including any
-   remaining wrappers. An ineffective handler is a semantic error.
+   remaining wrappers. Handler, if, switch and block joins produce values,
+   not places. Dereferencing a selected pointer yields a place; ?/! on an
+   existing wrapper place can project the active payload. Calls return values.
+   An ineffective handler is a semantic error.
    See specification section 7.
    No whitespace-sensitive distinction for raw/ref/move/#. A # call suffix
    marks exactly that call, before optional generic arguments: f#<T>(x).
@@ -275,8 +277,8 @@ capture           = identifier | "ref", [ "#" ], identifier
    a generic constraint even when the concrete callable is read-only.
    # is not a standalone expression or a post-generic marker. In an argument
    list in/mut are argument modes; in is optional for in parameters and mut
-   is required for mut parameters. f(obj.update#()) and f(mut obj.update#())
-   differ only in argument mode. Move is prefix; group
+   is required for mut parameters. f(obj.update#()) and f(mut *obj.update#())
+   pass a pointer result and borrow its target respectively (if it returns *T). Move is prefix; group
    it before subsequent calls or propagation: (move f)(x), (move value)!.
    move(x) parses as move applied to a grouped operand; simple operands
    canonically omit parentheses. select headers describe candidate operations,
@@ -341,7 +343,7 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
    compiler.cpp, body.cpp, expressions.cpp, patterns.cpp, select.cpp and
    generic_interface.cpp enforce types, regions, ownership and lowering.
    This snapshot does not implement method declarations, independent special-member
-    keywords, fixed reference binding/Copyable rules, drop, or all revised call markers, method modes,
+    keywords, alias-only bindings without a reference type, drop, or all revised call markers, method modes,
    prefix move, the signal-only orelse/catch handlers, reserved words or narrowed unsafe contract.
    Compatibility parsing in this snapshot also accepts some removed forms,
    notably a field-list class construction, legacy indirect patterns and

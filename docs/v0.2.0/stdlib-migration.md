@@ -6,7 +6,19 @@
 
 [新版设计](design.md)要求库签名明确表达所有权、访问权限、回调能力及危险调用权限，文档明确返回来源、引用/视图/迭代器失效条件和并发前提。`mut` 不默认排他，必要的排他性由单独的 API 契约规定；不能因无法追踪区域而拒绝合法引用传递。既有受检借用可用于明确错误诊断或可选分析。迁移优先检查容器结构修改、视图、守卫、闭包与异步任务，并把未约束的泛型回调改为显式可调用约束：只读回调使用 `F: func(...) R`，修改环境的回调使用 `F: func#(...) R`，消费环境的回调使用 `F: move func(...) R`；参数传递模式单独表达；可写调用用 `f#(...)`，接收者和显式 `mut` 实参独立。先完成统一调用检查，再单独验收传播机制，最后迁移全库。可重复调用的 API 不得只声明消费能力；消费入口沿用 Move 资格并显式移动闭包（`(move f)(args)`）。完善 LSP 和验收。下方为旧路线的历史核对与迁移记录，不作为要求完整生命周期证明的依据。
 
-最新迁移补充（尚未完成）：所有实例/接口声明迁移至 method 系列，static func、包级 func 与泛型 func 系列约束保留。构造器、析构器和真正的 Copyable 复制/显式克隆钩子改为独立 init/deinit/copy/clone；旧同名普通函数/方法按契约重新命名，保留 #copy 属性。容器、迭代、视图、cell、同步守卫和生成器检查 ref/ref# 的 Copyable、固定绑定及聚合中的非拥有权限；将普通 var/const/:= 引用局部改为显式 ref/ref#，不要把读取目标值的普通声明误改为别名。校验只读接收者返回既存可写句柄与从拥有字段借出的区别。必要时使用 drop 提前释放拥有资源或结束引用，禁止通过 move 或手调 deinit 模拟；保留库的失效条件、并发和清理顺序契约。全库、示例、API 清单和测试在实现后迁移，不将旧验收记录标成新语义已通过。
+最新迁移补充（尚未完成）：保留 method 系列、独立 init/deinit/copy/clone、#copy 及现有所有权契约。删除独立引用类型、引用表达式与引用专用 toRaw()；ref/ref# 仅为固定别名、捕获、模式及位置遍历。非拥有地址返回、字段、泛型及聚合使用指针，借用参数使用 in/mut；raw alias 取址，显式 *p 访问目标。保留守卫、视图、失效、并发及 RAII 契约。
+
+### 非拥有地址 API 合并目标（待迁移）
+
+| 范围 | 目标 |
+| --- | --- |
+| Vec 等序列 | `method get(index: usize) ?*const T`、`method# getMut(index: usize) ?*T`；合并等价 getPtr/getMutPtr，保留有不同边界行为的接口 |
+| HashMap、BTreeMap | `method get(key: in K) ?*const V`、`method# getMut(key: in K) ?*V`；getOrInsert 等成功返回 *V（保留错误包装、键值复制/移动与失效契约） |
+| Optional/Result | `asPtr<T>(value: in ?T) ?*const T`、`asMutPtr<T>(value: mut ?T) ?*T`，Result 同理；合并 asRef/asMutRef 与等价查询，getOrInsert 返回 *T，载荷清空/替换失效条件保留 |
+| 迭代器、生成器 | next# 返回值；地址元素为指针或含指针的元组。for p in iterMut#() 后显式 *p；ref 遍历仅实际元素位置，首版数组/切片 |
+| cell、I/O、线代、FFI、守卫 | 明确非拥有地址来源与失效条件，保留独立视图、锁和守卫 RAII；不得机械替换或移除真实排他业务前提 |
+
+典型迁移：`ref# count = *freq.getOrInsert#(key, 0)!; count++;`。按签名逐调用点检查，禁止将 ref# r = p 误解为指针目标绑定。全库、示例、API 清单及工具待实现后迁移。
 
 ## 符合性核对（历史）
 

@@ -26,7 +26,9 @@
 | 窄整数隐式提升、饱和算符 | 原位宽与显式饱和方法 | 跨位宽计算显式转换 |
 | 匿名目录查找、文件路径入口选择 | 显式导入、包入口 | 单文件实验使用 `vaqc run` |
 
-## 当前 v0.2.0 目标：语义显式性修订
+## 当前 v0.2.0 目标：语义显式性与仅绑定的引用
+
+本节覆盖所有与之冲突的历史规则。
 
 | 旧目标/拼写 | 当前目标 |
 | --- | --- |
@@ -34,11 +36,11 @@
 | `(x,)` | 禁止单元素元组（类型、值、模式）；至少两个元素 |
 | 隐式借用实参 | `f(mut x)` 强制可写借用标记；`f(in x)` 或 `f(x)` 均匹配 in 参数，暂不强制 in；普通值传递无标记 |
 | 函数式 `move(x)`、`[move(x)]` | 前缀 `move x`、`[move x]`；`(move x)!`、`(move f)(args)` 明确先移动；普通分组不因空格改变语义 |
-| `ref mut T` 及引用绑定、表达式、捕获、迭代、模式 | `ref# T`、`ref# x = value`、`ref# value`、`[ref# x]`、`for ref# x in xs`、`some(ref# x)`；只读仍为 ref |
+| 旧 ref/ref# 类型、表达式及绑定 | 仅保留 `ref r = place` / `ref# r = place`、捕获、模式和实际位置遍历；删除引用类型与表达式 |
 | 实例 `func`、`const func`、`mut func`、`func#`、`move func` | 实例与接口用 `method` / `method#` / `move method`；包级、静态函数及可调用约束保留各自 `func` 拼写 |
 | `func init/deinit/copy/clone`（含普通 method 前缀） | 独立 `init`、`deinit`、`copy`、`clone` 特殊成员；构造及析构调用机制不变，`copy` 不可失败，`clone` 显式且可失败 |
-| `var/const r: ref# T`、`var r = ref# x`、`r := ref# x` | `ref# r = x`（只读用 ref）；禁止普通声明推导/指定顶层引用；引用固定目标，`r = value` 写目标，不能重绑定，需换指向则用指针 |
-| 可写引用非 Copyable、旧严格引用聚合限制 | ref/ref# 均复制句柄，与目标 Copyable 无关；允许引用进入聚合，禁止直接嵌套引用及移动单个引用；只读权限沿拥有关系传播，独立非拥有句柄保留目标权限 |
+| `var r: ref# T`、`var r = ref# x`、引用返回/字段/泛型 | 固定别名用 `ref# r = x`；保存或返回地址用 `raw x` 与 `*T` / `*const T`；显式 `*p` 访问目标 |
+| 引用句柄 Copyable、嵌套与聚合特判、toRaw() | 删除独立引用类型；指针为 Copyable 普通值，raw alias 取得目标地址。swap(mut p, mut q) 交换地址，swap(mut r, mut s) 交换目标值 |
 | 以 move 或人工析构模拟提前结束生命周期 | `drop name;` 立即结束 Alive 局部绑定并按所有权清理；不可复活，与 move 后可重新初始化区分；仅确定 Ended 后可同名重新声明 |
 | 前缀 `mut obj.method()`、`mut f(args)` | `obj.method#()`、`f#(args)`、`obj.method#<T>()`；普通实参 `mut` 不变，消费调用继续 `(move obj).method()` / `(move f)(args)` |
 | 上下文关键字 raw/ref | 保留关键字；`raw(*p)` 与 `raw (*p)` 等义 |
@@ -54,7 +56,7 @@
 | 循环表达式 | 循环只作语句，非正常完成为 never 路径 |
 | 宽松属性或隐式选择 embed 方法 | 严格登记及诊断、确定性提升与显式消歧 |
 
-**不能静默迁移旧 `?.`**：旧结果为局部 Optional，新结果为解包后的值或缺失信号；旧代码若需保留局部 Optional，用 `opt.map` 或显式匹配，若使用默认值则按显式 `?` / `orelse` 语义审查。**不能机械迁移旧 `??` 或 `catch`**：旧左侧正常结果为对应包装时，迁移为 `(left)? orelse right` 或 `(left)! catch right`；若正常结果不是对应包装且已有信号，仅把 `??` 改为 `orelse` 或保留 `catch`，不再追加后缀。调用点按实际签名迁移，不能用文本替换猜测权限。标准库、示例、生成代码与工具链通过新版正反例验收后才可宣称支持。
+**不能静默迁移旧 `?.`**：旧结果为局部 Optional，新结果为解包后的值或缺失信号；旧代码若需保留局部 Optional，用 `opt.map` 或显式匹配，若使用默认值则按显式 `?` / `orelse` 语义审查。**不能机械迁移旧 `??` 或 `catch`**：旧左侧正常结果为对应包装时，迁移为 `(left)? orelse right` 或 `(left)! catch right`；若正常结果不是对应包装且已有信号，仅把 `??` 改为 `orelse` 或保留 `catch`，不再追加后缀。容器 ?ref T/?ref# T 返回改为 ?*const T/?*T，借用参数改 in/mut。ref# r = p 绑定指针槽，ref# r = *p 绑定目标。调用点按实际签名迁移，不能机械替换。标准库、示例、生成代码与工具链通过新版正反例验收后才可宣称支持。
 
 ## 相对旧 v0.2.0 开发草案的调整（历史）
 

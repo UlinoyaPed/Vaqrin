@@ -5,7 +5,7 @@ pub func partition<T: Movable, F: func#(value: in T) bool + Movable + Copyable>(
     var boundary: usize = 0;
     for index in usize(0)..values.len() {
         if predicate#(values[index]) {
-            if index != boundary { core.swap<T>(raw values[boundary], raw values[index]); }
+            if index != boundary { core.swap<T>(mut values[boundary], mut values[index]); }
             boundary++;
         }
     }

@@ -481,7 +481,7 @@ pub class Vec<T: Movable> {
         if length == 0 { null } else { getMutPtr#(length - 1) }
     }
 
-    pub method# swap(a: usize, b: usize) void { core.swap<T>(atMut#(a), atMut#(b)); }
+    pub method# swap(a: usize, b: usize) void { core.swap<T>(mut *atMut#(a), mut *atMut#(b)); }
 
     pub method# reverse() void {
         for i in usize(0)..(length / 2) { swap#(i, length - i - 1); }

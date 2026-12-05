@@ -6,7 +6,7 @@ core,function,,core.isNone,isNone<T>(value: *const ?T)->bool,目标设计；未�
 core,function,,core.isOk,isOk<T>(value: *const !T)->bool,源快照已有,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.isErr,isErr<T>(value: *const !T)->bool,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.unwrapOr,"unwrapOr<T>(value: ?T, fallback: func() T)->T",源快照已有,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
-core,function,,core.swap,"swap<T>(a: *T,b: *T)->void",目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
+core,function,,core.swap,"swap<T: Movable>(a: mut T,b: mut T)->void",目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.replace,"replace<T>(dst: *T,value: T)->T",目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.identity,identity<T>(value: T)->T,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
 core,function,,core.unreachable,unreachable()->never,目标设计；未证实实现,目标公开,最小预定义类型的辅助函数；不复制内建类型体系
@@ -233,7 +233,7 @@ mem,function,,mem.copyBytes,"copyBytes(src: []const u8,dst: []u8)->!void",目标
 mem,function,,mem.moveBytes,"moveBytes(src: []const u8,dst: []u8)->!void",目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
 mem,function,,mem.zeroBytes,zeroBytes(dst: []u8)->void,目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
 mem,function,,mem.compareBytes,"compareBytes(a: []const u8,b: []const u8)->cmp.Ordering",目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
-mem,function,,mem.swap,"swap<T>(a: *T,b: *T)->void",目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
+mem,function,,mem.swap,"swap<T: Movable>(a: mut T,b: mut T)->void",目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
 mem,function,,mem.replace,"replace<T>(dst: *T,value: T)->T",目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
 mem,function,,mem.dropInPlace,dropInPlace<T>(ptr: *T)->void,目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII
 mem,function,,mem.take,take<T>(ptr: *T)->T,目标设计；未证实实现,目标公开,分配、独占/共享所有权、未初始化槽与 RAII

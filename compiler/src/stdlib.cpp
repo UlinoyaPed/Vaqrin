@@ -587,6 +587,30 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     return {slice, descriptor, nullptr, false, -1, false,
             data.temporaryBorrow || length.temporaryBorrow, std::move(origin)};
   }
+  if (key == "__vqr_slot_swap") {
+    if (!file.standard || file.package != "core")
+      fail(n->span, "slot exchange is an internal core intrinsic", "E240");
+    arity(2);
+    if (!p.movable(element)) fail(n->span, "slot exchange requires a Movable element", "E230");
+    auto left = expression(n->children[1], ptr);
+    if (!live()) return neverValue();
+    auto *a = read(left, n->span);
+    auto right = expression(n->children[2], ptr);
+    if (!live()) return neverValue();
+    auto *b = read(right, n->span);
+    auto *type = p.storage(element);
+    if (a == b || layout.getTypeAllocSize(type).isZero()) return voidValue();
+    auto *relocate = block("slot.swap"), *done = block("slot.swap.done");
+    ir.CreateCondBr(ir.CreateICmpEQ(a, b), done, relocate);
+    ir.SetInsertPoint(relocate);
+    auto *first = ir.CreateLoad(type, a);
+    auto *second = ir.CreateLoad(type, b);
+    ir.CreateStore(second, a);
+    ir.CreateStore(first, b);
+    ir.CreateBr(done);
+    ir.SetInsertPoint(done);
+    return voidValue();
+  }
   if (key != "__vqr_free" && key != "__vqr_slot_take" && key != "__vqr_slot_write" &&
       key != "__vqr_slot_drop")
     fail(n->span, "unknown standard-library intrinsic");

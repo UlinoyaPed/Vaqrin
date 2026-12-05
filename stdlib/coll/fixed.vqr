@@ -189,7 +189,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     }
 
     pub method# swap(a: usize, b: usize) void {
-        core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
+        core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap());
     }
 
     pub method# reverse() void {

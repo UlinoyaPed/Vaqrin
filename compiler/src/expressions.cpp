@@ -1751,6 +1751,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     values.push_back(address);
   }
   std::vector<int> transfers;
+  const bool swapsStorage = !defer && best->definition.file->standard &&
+                            best->definition.file->package == "core" && d.name == "swap";
+  std::array<ValueAt, 2> swappedSlots{};
   SmallVector<int, 4> borrowedArguments;
   bool temporaryBorrow = receiver && receiver->temporaryBorrow;
   std::vector<int> deferredLoans;
@@ -1792,6 +1795,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!p.scopedViewInput(t)) rejectViewEscape(value, n->children[i]->span);
     if (defer) validateDeferredBorrow(value, n->children[i]->span, defer->scope);
     auto *raw = read(value, n->span);
+    if (swapsStorage) swappedSlots[i - 1] = {t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
     if (borrowFrom == static_cast<int>(i - 1 + offset)) {
       returnOrigin = value.origin;
       returnTemporary = value.temporaryBorrow;
@@ -1821,6 +1825,32 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!d.readOnly) invalidateOwnedAddresses(*receiver);
   }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span);
+  if (swapsStorage && swappedSlots[0].address != swappedSlots[1].address) {
+    auto exact = [](const Borrow &origin) {
+      return origin.root >= 0 && origin.canProjectFields && !origin.alternatives && !origin.captures;
+    };
+    auto owned = [&](int root) {
+      const auto &local = locals[root];
+      return local.slot && !local.refCapture && !local.reference && !local.borrowedParameter;
+    };
+    const auto &left = swappedSlots[0].origin;
+    const auto &right = swappedSlots[1].origin;
+    if (exact(left) && exact(right)) {
+      bool distinct = left.root != right.root && owned(left.root) && owned(right.root);
+      if (left.root == right.root && left.fields != right.fields) {
+        auto [a, b] = std::ranges::mismatch(left.fields, right.fields);
+        if (a == left.fields.end() || b == right.fields.end())
+          fail(n->span, "swap requires disjoint storage positions or the same position", "E230");
+        distinct = true;
+      }
+      if (distinct) {
+        invalidateSubpositions(swappedSlots[0]);
+        invalidateSubpositions(swappedSlots[1]);
+        if (swappedSlots[0].type->kind == Kind::Pointer && left.fields.empty() && right.fields.empty())
+          std::swap(locals[left.root].origin, locals[right.root].origin);
+      }
+    }
+  }
   for (auto i : transfers)
     setAlive(i, false);
   if (d.consumingReceiver) {

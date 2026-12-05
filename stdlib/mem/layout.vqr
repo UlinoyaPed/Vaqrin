@@ -76,7 +76,7 @@ pub func compareBytes(a: []const u8, b: []const u8) cmp.Ordering {
     cmp.compare(lhs, rhs)
 }
 
-pub func swap<T: Movable>(a: *T, b: *T) void { core.swap(a, b); }
+pub func swap<T: Movable>(a: mut T, b: mut T) void { core.swap(mut a, mut b); }
 pub unsafe func dropInPlace<T>(ptr: *T) void { unsafe { __vqr_slot_drop<T>(ptr); } }
 pub unsafe func take<T: Movable>(ptr: *T) T { unsafe { __vqr_slot_take<T>(ptr) } }
 // Placement initialization, not assignment. For either write, ptr must point

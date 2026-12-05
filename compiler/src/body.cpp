@@ -320,7 +320,7 @@ void Body::invalidateSubpositions(ValueAt destination) {
     const auto &local = locals[id];
     if (local.storageOwner == owner && local.storagePath.size() > path.size() &&
         std::equal(path.begin(), path.end(), local.storagePath.begin()))
-      initialized[id] = false;
+      initialized[id].life = BindingState::Life::Invalidated;
   }
 }
 
@@ -434,8 +434,8 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
                               t->parts[0] == owner && v.local >= 0 &&
                               locals[v.local].name == "self";
   if (t->kind == Kind::Pointer && !hiddenReceiver) {
-    if (bindingAlias) {
-      if (implicit) fail(span, "a pointer target alias requires explicit dereference", "E230");
+    if (bindingAlias || (ordinaryBorrowPosition && !p.options.strictRawPointers)) {
+      if (implicit) fail(span, "a borrowed pointer target requires explicit dereference", "E230");
     } else if (explicitBorrowDepth) {
       if (implicit) fail(span, "raw pointer access in a checked borrow requires explicit dereference", "E240");
       if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
@@ -513,7 +513,8 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (!v.address) {
     if (t->parameterMode == ParameterMode::In && p.hasReference(v.type))
       fail(span, "bind the reference-bearing aggregate before borrowing it", "E230");
-    if (!materialize || !t->readOnly) fail(span, "borrow requires an existing object", "E230");
+    if (!materialize || !t->readOnly)
+      fail(span, "borrow requires an existing storage position", "E230");
     auto id = bind(" <borrowed argument " + std::to_string(locals.size()) + ">", v.type, true, read(v, span),
                    span, temporaryScope);
     v = {v.type, nullptr, locals[id].slot, true, id, true, true,
@@ -527,7 +528,10 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     fail(span, "safe reference cannot be derived from an untracked closure capture", "E230");
   v.origin.raw = false;
   checkAccess(v, !t->readOnly, span);
+  if (ordinaryBorrowPosition) trackSubposition(v.origin);
   if (v.origin.root < 0 && v.origin.untrackedSliceElement && t->parameterMode != ParameterMode::Value) {
+    v.temporaryBorrow = true;
+  } else if (v.origin.root < 0 && ordinaryBorrowPosition && t->parameterMode != ParameterMode::Value) {
     v.temporaryBorrow = true;
   } else if (v.origin.root < 0 && explicitBorrowDepth) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
@@ -602,8 +606,14 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
                     : !hinted && useTargetContext ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
+    const bool ordinary = !scopedView && !registeringDefer && !deferredCleanup && !p.options.strictRawPointers;
+    llvm::SaveAndRestore borrowing(ordinaryBorrowPosition, ordinary);
+    llvm::SaveAndRestore positions(positionContext, ordinary || positionContext);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
     auto value = expression(n, context);
+    if (value.type != p.neverTy && t->parameterMode == ParameterMode::Mut &&
+        value.temporaryBorrow && !value.origin.untrackedSliceElement)
+      fail(n->span, "mut requires a writable position that is not a temporary object", "E230");
     if (scopedView && p.canAdaptViewInput(value.type, target)) {
       if (value.type->kind == Kind::Reference) value = dereference(value, n->span);
       if (value.type == p.textTy) {
@@ -759,7 +769,20 @@ void Body::registerDrop(int i, bool alive) {
 void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
   initialized.assign(locals.size(), false);
   if (states.empty()) return;
-  for (std::size_t i = 0; i < size; ++i) {
+  for (std::size_t i = 0; i < locals.size(); ++i) {
+    if (locals[i].storageOwner >= 0) {
+      // An edge that never acquired an address cannot have invalidated it.
+      if (std::ranges::any_of(states, [&](const auto &s) {
+            return i < s.size() && s[i].life == BindingState::Life::Invalidated;
+          }))
+        initialized[i].life = BindingState::Life::Invalidated;
+      else
+        initialized[i] = std::ranges::any_of(states, [&](const auto &s) {
+          return i < s.size() && static_cast<bool>(s[i]);
+        });
+      continue;
+    }
+    if (i >= size) continue;
     if (std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i].ended(); }))
       initialized[i].life = BindingState::Life::Ended;
     else if (std::ranges::any_of(states, [&](const auto &s) { return i < s.size() && s[i].mayHaveEnded(); }))

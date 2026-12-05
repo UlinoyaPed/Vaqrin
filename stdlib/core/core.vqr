@@ -24,13 +24,8 @@ pub func unwrapOrOwned<T: Movable>(value: move ?T, fallback: func() T) T {
     (move value)? orelse fallback()
 }
 
-pub func swap<T: Movable>(a: *T, b: *T) void {
-    if a == b { return; }
-    unsafe {
-        var previous = __vqr_slot_take<T>(a);
-        __vqr_slot_write<T>(a, __vqr_slot_take<T>(b));
-        __vqr_slot_write<T>(b, move(previous));
-    }
+pub func swap<T: Movable>(a: mut T, b: mut T) void {
+    unsafe { __vqr_slot_swap<T>(raw a, raw b); }
 }
 
 // Replace an initialized, exclusively borrowed place and return its former

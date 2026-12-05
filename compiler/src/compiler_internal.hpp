@@ -245,7 +245,7 @@ struct Local {
   ParameterMode callableContract = ParameterMode::Value;
 };
 struct BindingState {
-  enum class Life { Uninitialized, Alive, Ended, MaybeEnded };
+  enum class Life { Uninitialized, Alive, Ended, MaybeEnded, Invalidated };
   Life life = Life::Uninitialized;
 
   BindingState() = default;
@@ -345,6 +345,7 @@ private:
   unsigned explicitBorrowDepth = 0;
   bool bindingAlias = false;
   bool positionContext = false;
+  bool ordinaryBorrowPosition = false;
   struct DeferredCall {
     FunctionType *signature;
     AttributeList attributes;

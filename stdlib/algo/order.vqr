@@ -3,7 +3,7 @@ import (core)
 
 pub func reverse<T: Movable>(values: []T) void {
     for i in usize(0)..(values.len() / 2) {
-        core.swap<T>(raw values[i], raw values[values.len() - i - 1]);
+        core.swap<T>(mut values[i], mut values[values.len() - i - 1]);
     }
 }
 
@@ -20,7 +20,7 @@ func siftDown<T: Movable, F: func#(left: in T, right: in T) bool>(
         var child = root * 2 + 1;
         if child + 1 < end && less#(values[child], values[child + 1]) { child++; }
         if !less#(values[root], values[child]) { return; }
-        core.swap<T>(raw values[root], raw values[child]);
+        core.swap<T>(mut values[root], mut values[child]);
         root = child;
     }
 }
@@ -37,7 +37,7 @@ func drainHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, 
     var end = values.len();
     while end > 1 {
         end--;
-        core.swap<T>(raw values[0], raw values[end]);
+        core.swap<T>(mut values[0], mut values[end]);
         siftDown<T, F>(values, 0, end, mut less);
     }
 }
@@ -54,7 +54,7 @@ pub func pushHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable +
     while child > 0 {
         var parent = (child - 1) / 2;
         if !less#(values[parent], values[child]) { return; }
-        core.swap<T>(raw values[parent], raw values[child]);
+        core.swap<T>(mut values[parent], mut values[child]);
         child = parent;
     }
 }
@@ -63,7 +63,7 @@ pub func popHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable + 
         values: []T, less: F) void {
     if values.len() < 2 { return; }
     var last = values.len() - 1;
-    core.swap<T>(raw values[0], raw values[last]);
+    core.swap<T>(mut values[0], mut values[last]);
     siftDown<T, F>(values, 0, last, mut less);
 }
 
@@ -90,7 +90,7 @@ func mergeStable<T: Movable, F: func#(left: in T, right: in T) bool>(
     if middle == 0 || middle == values.len() { return; }
     if !less#(values[middle], values[middle - 1]) { return; }
     if values.len() == 2 {
-        core.swap<T>(raw values[0], raw values[1]);
+        core.swap<T>(mut values[0], mut values[1]);
         return;
     }
     var left: usize;

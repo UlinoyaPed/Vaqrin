@@ -382,7 +382,7 @@ for copyable in ['enable','disabled']:
     for selfswap in [True,False]:
         decl=f'class Pinned {{\n    #copy: {copyable}\n    #move: disabled\n    pub init() {{}}\n}}\n'
         call='core.swap(mut a,mut a);' if selfswap else 'core.swap(mut a,mut b);'
-        reject('SW04.pinned-'+copyable+('-self' if selfswap else '-distinct'),'swap','SW04',decl+f'func f() void {{ var a=Pinned(); var b=Pinned(); {call} }} // BAD','func f() void { var a=Pinned(); var b=Pinned(); }','movable|move|constraint|swap',imports=('core',))
+        reject('SW04.pinned-'+copyable+('-self' if selfswap else '-distinct'),'swap','SW04',decl+f'func f(a: mut Pinned, b: mut Pinned) void {{ {call} }} // BAD','func f(a: mut Pinned, b: mut Pinned) void {}','movable|move|constraint|swap',imports=('core',))
 run('SW05.dynamic-self-no-op','swap','SW05',main('var a=[2]Counted{Counted(1),Counted(2)}; var i=0; var p=raw a[0].id; core.swap(mut a[index(mut i)],mut a[index(mut i)]); out(i+100); out(*p+200);',COUNTED+'func index(n: mut i32) usize { n++; 0 }'),'102\n201\n2\n1\n',imports=('core',))
 run('SW06.alias-target-not-handle','swap','SW06 SW07',main('var a=Resource(1); var b=Resource(2); ref# r=a; ref# s=b; var p=raw a; core.swap(mut r,mut s); out(r.id); out((*p).id); out(s.id);',RESOURCE),'2\n2\n1\n',imports=('core',))
 reject('SW06.embedded-address-invalidated','swap','SW06',RESOURCE+'''func f() void {

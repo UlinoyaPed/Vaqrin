@@ -362,7 +362,7 @@ pub class HashMap<K: Movable, V: Movable> {
         next.reserve#(newCapacity)!;
         for i in usize(0)..newCapacity { next.push#(HashBucket<K, V>())!; }
 
-        core.swap<Vec<HashBucket<K, V>>>(raw buckets, raw next);
+        core.swap<Vec<HashBucket<K, V>>>(mut buckets, mut next);
         var previousLength = length;
         length = 0;
         tombstones = 0;

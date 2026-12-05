@@ -161,7 +161,7 @@ pub class VecDeque<T: Movable> {
             var value = unsafe { slots.getMutPtr#(source).unwrap().assumeInit#() };
             unsafe { next.getMutPtr#(i).unwrap().write#(move(value)); }
         }
-        core.swap<Vec<mem.MaybeUninit<T>>>(raw slots, raw next);
+        core.swap<Vec<mem.MaybeUninit<T>>>(mut slots, mut next);
         head = 0;
     }
 
@@ -403,7 +403,7 @@ pub class VecDeque<T: Movable> {
     }
 
     pub method# swap(a: usize, b: usize) void {
-        core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
+        core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap());
     }
 
     pub method# reverse() void {
@@ -616,7 +616,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
     }
 
     pub method# swap(a: usize, b: usize) void {
-        core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap());
+        core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap());
     }
 
     pub method# reverse() void {

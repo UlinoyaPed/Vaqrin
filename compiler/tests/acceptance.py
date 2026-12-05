@@ -812,7 +812,7 @@ class Acceptance(CompilerCase):
             "const_mut": ("const n = 1; edit(mut n);", "read-only"),
             "shared_mut": ("var n = 1; var r = ref n; edit(mut r);", "no accessible overload"),
             "implicit_pointer": ("var n = 1; var p = raw n; read(p);", "no accessible overload"),
-            "raw_access": ("var n = 1; var p = raw n; edit(mut *p);", "requires unsafe"),
+            "raw_readonly": ("const n = 1; var p = raw n; edit(mut *p);", "read-only"),
             "implicit_box": ("var b = new i32(1)!; edit(mut b);", "no accessible overload"),
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
@@ -855,9 +855,8 @@ class Acceptance(CompilerCase):
             ("var loan: ref Record = *pointer;", b"requires unsafe"),
             ("unsafe { var loan: ref Record = *pointer; }", b"cannot prove the lifetime"),
             ("unsafe { ref field = pointer.number; }", b"requires explicit dereference"),
-            ("unsafe { read(pointer.get()); }", b"checked borrow requires explicit dereference"),
-            ("bump(mut (*pointer).number);", b"requires unsafe"),
-            ("unsafe { bump(mut pointer.number); }", b"checked borrow requires explicit dereference"),
+            ("unsafe { read(pointer.get()); }", b"requires explicit dereference"),
+            ("unsafe { bump(mut pointer.number); }", b"requires explicit dereference"),
             ("var items = [_]ref i32{(*pointer).number};", b"requires unsafe"),
             ("var view = View{number: (*pointer).number};", b"requires unsafe"),
             ("var found = Match.Found((*pointer).number);", b"requires unsafe"),
@@ -871,7 +870,7 @@ class Acceptance(CompilerCase):
             func main() !void {
                 var record = Record{number: 41};
                 var pointer = raw record;
-                unsafe { bump(mut (*pointer).number); }
+                bump(mut (*pointer).number);
                 var loan: ref Record = unsafe { ref *pointer };
                 io.println(loan.number)!;
             }
@@ -5745,7 +5744,7 @@ func main() !void {
             func wouldTrap() i32 { unsafe { core.unreachableUnchecked() } }
             func main() !void {
                 a := 18; b := 2;
-                core.swap(raw a, raw b); core.swap(raw a, raw a);
+                core.swap(mut a, mut b); core.swap(mut a, mut a);
                 io.println(core.Exchange<i32>.replace(mut b, core.identity(a)))!;
                 var o: ?i32 = null;
                 io.println(opt.isNone(o))!;

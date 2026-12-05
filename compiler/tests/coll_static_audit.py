@@ -186,7 +186,7 @@ def main() -> int:
 
     check("if cap == 0 { return 0; }" in deque,
           "deque physical-index mapping lacks zero-capacity guard", errors)
-    check("core.swap<T>(getMut(a).unwrap(), getMut(b).unwrap())" in deque,
+    check("core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap())" in deque,
           "deque swap must address initialized logical elements", errors)
     check("if N == 0 { return 0; }" in deque,
           "FixedDeque physical-index mapping lacks N=0 guard", errors)
@@ -215,7 +215,7 @@ def main() -> int:
           "HashMap iterator must report pointer-index allocation failure", errors)
     check("state = BucketState.Empty;" in hash_map,
           "HashMap clear path does not restore Empty bucket state", errors)
-    check("core.swap<Vec<HashBucket<K, V>>>(raw buckets, raw next);" in hash_map,
+    check("core.swap<Vec<HashBucket<K, V>>>(mut buckets, mut next);" in hash_map,
           "HashMap rehash does not swap to the fully allocated table", errors)
     check("for i in usize(0)..next.len()" in hash_map,
           "HashMap rehash does not walk the old table after swap", errors)

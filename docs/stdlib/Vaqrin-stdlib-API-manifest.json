@@ -79,7 +79,7 @@
       "kind": "function",
       "owner": "",
       "symbol": "core.swap",
-      "contract": "swap<T>(a: *T,b: *T)->void",
+      "contract": "swap<T: Movable>(a: mut T,b: mut T)->void",
       "state": "目标设计；未证实实现",
       "target": "目标公开",
       "description": "最小预定义类型的辅助函数；不复制内建类型体系"
@@ -2349,7 +2349,7 @@
       "kind": "function",
       "owner": "",
       "symbol": "mem.swap",
-      "contract": "swap<T>(a: *T,b: *T)->void",
+      "contract": "swap<T: Movable>(a: mut T,b: mut T)->void",
       "state": "目标设计；未证实实现",
       "target": "目标公开",
       "description": "分配、独占/共享所有权、未初始化槽与 RAII"

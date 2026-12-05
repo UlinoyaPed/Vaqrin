@@ -9,10 +9,12 @@ import json
 import io
 import os
 from pathlib import Path, PurePosixPath
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -161,57 +163,116 @@ def lsp_message(method, params, identifier=None):
     return b'Content-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body
 
 
+def lsp_packet(stream):
+    header = stream.readline()
+    if not header:
+        return None
+    need(header.lower().startswith(b'content-length:'), f'invalid LSP header: {header!r}')
+    length = int(header.split(b':', 1)[1])
+    need(length > 0, 'invalid LSP length')
+    need(stream.readline() == b'\r\n', 'missing LSP header separator')
+    body = stream.read(length)
+    need(len(body) == length, 'truncated LSP message')
+    return json.loads(body)
+
+
 def lsp_parse(data):
-    stream=io.BytesIO(data)
-    messages=[]
-    while True:
-        header=stream.readline()
-        if not header: break
-        need(header.lower().startswith(b'content-length:'), f'invalid LSP header: {header!r}')
-        length=int(header.split(b':',1)[1]);need(length>0,'invalid LSP length')
-        need(stream.readline()==b'\r\n','missing LSP header separator')
-        body=stream.read(length);need(len(body)==length,'truncated LSP message')
-        messages.append(json.loads(body))
-    return messages
+    stream = io.BytesIO(data)
+    return list(iter(lambda: lsp_packet(stream), None))
 
 
 def exercise_lsp(c, compiler, root, path, timeout):
-    uri=path.as_uri()
-    payload=lsp_message('initialize',{'capabilities':{'textDocument':{
-        'completion':{'completionItem':{'snippetSupport':True}}}}},0)
-    requests=[];identifier=1
-    for version, buffer in enumerate(c['lsp_buffers'],1):
-        doc={'uri':uri,'version':version}
-        if version==1:
-            payload+=lsp_message('textDocument/didOpen',{'textDocument':{**doc,'text':buffer['text']}})
-        else:
-            payload+=lsp_message('textDocument/didChange',{'textDocument':doc,'contentChanges':[{'text':buffer['text']}]})
-        for req in buffer.get('requests',[]):
-            text=buffer['text']; marker=req['at']
-            need(text.count(marker)==1, f'ambiguous LSP marker: {marker}')
-            idx=text.index(marker)+req.get('offset',0)
-            before=text[:idx]; pos={'line':before.count('\n'),
-                'character':len(before.rsplit('\n',1)[-1].encode('utf-16-le'))//2}
-            payload+=lsp_message('textDocument/'+req['method'],{'textDocument':{'uri':uri},'position':pos},identifier)
-            requests.append((identifier,req));identifier+=1
-    payload+=lsp_message('shutdown',{},identifier)+lsp_message('exit',{})
-    server=REPO/'editors/zed/src/server.py'
+    uri = path.as_uri()
+    server = REPO / 'editors/zed/src/server.py'
     need(server.is_file(), 'missing LSP server in full repository')
-    proc=subprocess.run([sys.executable,str(server),str(root)],cwd=root,input=payload,capture_output=True,
-                        env={**os.environ,'VAQC':str(compiler)},timeout=timeout,check=False)
-    need(proc.returncode==0,f'LSP server exit {proc.returncode}: {proc.stderr.decode(errors="replace")}')
-    messages=lsp_parse(proc.stdout)
-    replies={m['id']:m for m in messages if 'id' in m}
-    need(0 in replies and identifier in replies,'missing initialize/shutdown reply')
-    need(replies[0].get('result',{}).get('capabilities',{}).get('positionEncoding')=='utf-16','wrong LSP position encoding')
-    for version, buffer in enumerate(c['lsp_buffers'],1):
-        reports=[m['params']['diagnostics'] for m in messages if m.get('method')=='textDocument/publishDiagnostics'
-                 and m.get('params',{}).get('uri')==uri and m.get('params',{}).get('version')==version]
-        need(reports, f'no diagnostics for unsaved version {version}')
-        diag=reports[-1]
-        if buffer['diagnostics']=='clean': need(not diag,f'version {version} unexpectedly invalid: {diag}')
-        else: need(any(re.search(buffer['diagnostics'],str(d.get('message','')),re.I) for d in diag),
-                   f'version {version}: wrong diagnostic {diag}')
+    requests = []
+    replies = {}
+    identifier = 1
+    deadline = time.monotonic() + timeout
+    messages = queue.Queue()
+
+    def next_match(predicate, description):
+        while True:
+            try:
+                item = messages.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty as err:
+                raise Failure(f'LSP timed out waiting for {description}') from err
+            if isinstance(item, Exception):
+                raise Failure(f'LSP framing failed: {item}') from item
+            need(item is not None, f'LSP ended before {description}')
+            if predicate(item):
+                return item
+
+    with tempfile.TemporaryFile() as stderr, subprocess.Popen(
+            [sys.executable, str(server), str(root)], cwd=root, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=stderr, env={**os.environ, 'VAQC': str(compiler)}) as proc:
+        def read_messages():
+            try:
+                while (item := lsp_packet(proc.stdout)) is not None:
+                    messages.put(item)
+            except Exception as err:
+                messages.put(err)
+            finally:
+                messages.put(None)
+
+        def send(method, params, rid=None):
+            proc.stdin.write(lsp_message(method, params, rid))
+            proc.stdin.flush()
+
+        reader = threading.Thread(target=read_messages, daemon=True)
+        reader.start()
+        try:
+            send('initialize', {'capabilities': {'textDocument': {
+                'completion': {'completionItem': {'snippetSupport': True}}}}}, 0)
+            init = next_match(lambda m: m.get('id') == 0, 'initialize reply')
+            need(init.get('result', {}).get('capabilities', {}).get('positionEncoding') == 'utf-16',
+                 'wrong LSP position encoding')
+            send('initialized', {})
+            for version, buffer in enumerate(c['lsp_buffers'], 1):
+                doc = {'uri': uri, 'version': version}
+                if version == 1:
+                    send('textDocument/didOpen', {'textDocument': {
+                        **doc, 'languageId': 'vaqrin', 'text': buffer['text']}})
+                else:
+                    send('textDocument/didChange', {'textDocument': doc,
+                         'contentChanges': [{'text': buffer['text']}]})
+                # The server debounces and cancels diagnostics when another
+                # edit arrives; wait for this exact version before advancing.
+                publication = next_match(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                    and m.get('params', {}).get('uri') == uri
+                    and m['params'].get('version') == version, f'diagnostics for version {version}')
+                diag = publication['params']['diagnostics']
+                if buffer['diagnostics'] == 'clean':
+                    need(not diag, f'version {version} unexpectedly invalid: {diag}')
+                else:
+                    need(any(re.search(buffer['diagnostics'], str(d.get('message', '')), re.I) for d in diag),
+                         f'version {version}: wrong diagnostic {diag}')
+                for req in buffer.get('requests', []):
+                    text = buffer['text']
+                    marker = req['at']
+                    need(text.count(marker) == 1, f'ambiguous LSP marker: {marker}')
+                    before = text[:text.index(marker) + req.get('offset', 0)]
+                    pos = {'line': before.count('\n'),
+                           'character': len(before.rsplit('\n', 1)[-1].encode('utf-16-le')) // 2}
+                    send('textDocument/' + req['method'], {'textDocument': {'uri': uri}, 'position': pos}, identifier)
+                    replies[identifier] = next_match(lambda m: m.get('id') == identifier,
+                                                       f'{req["method"]} reply')
+                    requests.append((identifier, req))
+                    identifier += 1
+            send('shutdown', {}, identifier)
+            next_match(lambda m: m.get('id') == identifier, 'shutdown reply')
+            send('exit', {})
+            proc.stdin.close()
+            proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+            stderr.seek(0)
+            need(proc.returncode == 0, f'LSP server exit {proc.returncode}: {stderr.read().decode(errors="replace")}')
+        except (OSError, subprocess.TimeoutExpired) as err:
+            raise Failure(f'LSP transport failed: {err}') from err
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            reader.join(timeout=1)
     for rid,req in requests:
         reply=replies.get(rid,{})
         need('result' in reply and 'error' not in reply, f'failed LSP {req["method"]}: {reply}')
@@ -477,6 +538,47 @@ class HarnessTests(unittest.TestCase):
         data=lsp_message('test',{'text':'\u6c34\U0001f4da'},1)
         self.assertEqual(lsp_parse(data)[0]['params']['text'],'\u6c34\U0001f4da')
         with self.assertRaises(Failure): lsp_parse(data[:-1])
+
+    def test_lsp_waits_for_each_debounced_document(self):
+        # A later edit or shutdown cancels a pending diagnostics publication,
+        # as it does in the actual server.
+        server = r'''
+import json
+import sys
+import threading
+timer = None
+def send(**fields):
+    body = json.dumps(fields).encode()
+    sys.stdout.buffer.write(f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+    sys.stdout.buffer.flush()
+while header := sys.stdin.buffer.readline():
+    length = int(header.split(b':', 1)[1])
+    sys.stdin.buffer.readline()
+    request = json.loads(sys.stdin.buffer.read(length))
+    method = request['method']
+    if method == 'initialize':
+        send(id=request['id'], result={'capabilities': {'positionEncoding':'utf-16'}})
+    elif method in ('textDocument/didOpen','textDocument/didChange'):
+        if timer is not None: timer.cancel()
+        doc = request['params']['textDocument']
+        timer = threading.Timer(0.05, send, kwargs={
+            'method':'textDocument/publishDiagnostics',
+            'params':{'uri':doc['uri'],'version':doc['version'],'diagnostics':[]}})
+        timer.start()
+    elif method == 'shutdown':
+        if timer is not None: timer.cancel()
+        send(id=request['id'], result=None)
+    elif method == 'exit':
+        break
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            write(root, 'editors/zed/src/server.py', server)
+            path = write(root, 'main.vqr', 'original')
+            case = {'source':'original', 'lsp_buffers':[
+                {'text':'first', 'diagnostics':'clean'}, {'text':'second', 'diagnostics':'clean'}]}
+            with patch(__name__+'.REPO', root):
+                exercise_lsp(case, Path('/fake/vaqc'), root, path, 5)
 
     def test_partial_selection_is_not_full_coverage(self):
         cs=[dict(id='a',suite='normative',group='test',tags=['S01']),

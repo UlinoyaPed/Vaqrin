@@ -1910,7 +1910,9 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       return expression(target);
     }();
     if (!live()) return;
-    if (!location.address || location.temporaryBorrow)
+    if (location.temporaryBorrow)
+      fail(target->span, "borrow from a temporary cannot escape this expression", "E230");
+    if (!location.address)
       fail(target->span, "a ref binding requires an existing storage location", "E230");
     const bool writable = n->text == "ref#";
     if (writable && !location.writable)

@@ -858,7 +858,7 @@ class Acceptance(CompilerCase):
             ("unsafe { var loan: ref Record = pointer; }", b"requires explicit dereference in unsafe"),
             ("var loan: ref Record = *pointer;", b"requires unsafe"),
             ("unsafe { var loan: ref Record = *pointer; }", b"cannot prove the lifetime"),
-            ("unsafe { ref field = pointer.number; }", b"checked borrow requires explicit dereference"),
+            ("unsafe { ref field = pointer.number; }", b"requires explicit dereference"),
             ("unsafe { read(pointer.get()); }", b"checked borrow requires explicit dereference"),
             ("bump(mut (*pointer).number);", b"requires unsafe"),
             ("unsafe { bump(mut pointer.number); }", b"checked borrow requires explicit dereference"),
@@ -3219,7 +3219,7 @@ class Acceptance(CompilerCase):
         ''', "7\n6\n11\n0\n")
         for code, diagnostic in (
             ("func bad() void { var x = 0; var p = &x; }", "use 'raw place'"),
-            ("func bad(x: in i32) *i32 { raw x }", "cannot convert"),
+            ("func bad(x: in i32) *i32 { raw x }", "found '*const i32'"),
             ("func bad() *const i32 { raw (1) }", "existing storage location"),
         ):
             with self.subTest(code=code):

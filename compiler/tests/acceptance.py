@@ -2428,6 +2428,11 @@ class Acceptance(CompilerCase):
                 }
                 total
             }
+            func sumOrdinary(view: []const u8) u64 {
+                var total: u64 = 0;
+                for ref item in view { total += u64(item); }
+                total
+            }
             func main() !void {
                 var owner = [4]u8{1, 2, 3, 4};
                 {
@@ -2446,16 +2451,15 @@ class Acceptance(CompilerCase):
                 }
                 owner[0] = 8;
                 io.println(sum(bytes(owner)))!;
+                io.println(sumOrdinary(owner[:]))!;
             }
-        """, "32\n8\n0\n15\n")
+        """, "32\n8\n0\n15\n17\n")
 
     def test_v020_checked_slice_reference_iteration_rejects_invalid_sources(self):
         prelude = """
             func bytes(value: in [4]u8) []const u8 from value { value[0..4] }
         """
         cases = {
-            "untracked": ("func f(value: []const u8) void { for ref x in value {} }",
-                          "checked readonly slice"),
             "unnamed": ("func f(value: in [4]u8) void { for ref x in bytes(value) {} }",
                         "requires a named"),
             "exclusive": ("func f(value: in []const u8) void { for ref# x in value {} }",
@@ -4253,7 +4257,6 @@ func main() !void {
         cases = (
             ("for ref item in [_]i32{1} {}", "named, owned fixed array"),
             ("for ref item in (0..2) {}", "named, owned fixed array"),
-            ("var view = values[:]; for ref item in view {}", "fixed array without borrowed elements"),
             ("var views = [_][]i32{values[:]}; for ref item in views {}", "fixed array without borrowed elements"),
             ("var iter = RawItems(); for ref item in iter {}", "fixed array without borrowed elements"),
             ("const fixed = [_]i32{1}; for ref# item in fixed {}", "read-only array"),

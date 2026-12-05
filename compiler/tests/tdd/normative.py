@@ -490,6 +490,18 @@ comptime const LIMIT=7;
 func f(x:Status) i32 { switch x { Status.Ready=>1, Status.Stopped=>2 } }
 func g(x:i32) i32 { switch x { =LIMIT=>1, n=>n } }'''),'1\n1\n4\n')
 run('control.for-ref-array-and-slice','control','CONTROL',main('var a=[3]i32{1,2,3}; for ref# x in a { x+=1; } var s=a[:]; for ref# x in s { x*=2; } for ref x in a { out(x); }'),'4\n6\n8\n')
+run('control.for-ref-slice-parameter-in-place','control','CONTROL',main(
+    'var a=[2]i32{8,9}; var target=first(a[:])? orelse { return; }; *target=12; out(a[0]);',
+    'func first(s: []i32) ?*i32 { for ref# item in s { return some(raw item); } null }'),
+    '12\n')
+reject('control.for-ref-readonly-slice-permission','control','CONTROL',
+       'func f(s: []const i32) void { for ref# item in s {} } // BAD',
+       'func f(s: []const i32) void { for ref item in s { var observed=item; } }',
+       'read.only|writable|permission')
+reject('control.for-ref-dead-array-slice','control','CONTROL S04',
+       'func f() void {\nvar a=[2]i32{1,2}; var s=a[:]; drop a;\nfor ref item in s {} // BAD\n}',
+       'var ignored=0;',
+       'ended|drop|lifetime|dangl')
 run('control.labelled-cleanup','control','CONTROL D07',main('outer: for i in 0..3 { var a=Resource(i+1); for j in 0..2 { var b=Resource(10+j); if i==1 { break outer; } continue outer; } }',TRACED),'10\n1\n10\n2\n')
 reject('control.no-break-value','control','CONTROL','func f() i32 { for { break 1; } } // BAD','func f() i32 { for { break; } 1 }','break|value|loop|expected',phase='removed')
 reject('control.nonexhaustive-value-match','control','CONTROL','enum E { A,B }\nfunc f(x:E) i32 { switch x { E.A=>1 } } // BAD','func f(x:E) i32 { switch x { E.A=>1,E.B=>2 } }','exhaust|match|switch|missing')

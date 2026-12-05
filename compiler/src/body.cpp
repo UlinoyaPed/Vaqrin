@@ -1510,7 +1510,7 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
       if (v.writable) locals[v.local].origin = {};
       v.origin = {v.local, -1};
     }
-    if (v.origin.root < 0) v.origin.root = v.local;
+    if (v.origin.root < 0 && !v.origin.untrackedSliceElement) v.origin.root = v.local;
     v.origin.raw = true;
     return {
         p.pointer(v.type, !v.writable), v.address, nullptr, false, -1, false, v.temporaryBorrow, v.origin};
@@ -2257,7 +2257,7 @@ ValueAt Body::loop(const Ast &n) {
   ValueAt start, last, array, iterator, nextItem;
   Borrow iterationSource{};
   Ast nextCall;
-  bool closed = false, enumerate = false;
+  bool closed = false, enumerate = false, ordinarySlice = false;
   Type *element = nullptr;
   AllocaInst *indexSlot = nullptr;
   Value *arrayPtr = nullptr, *length = nullptr;
@@ -2283,6 +2283,17 @@ ValueAt Body::loop(const Ast &n) {
         auto *pair = read(array, range->span);
         iterationSource = array.origin;
         pinBorrow(array, range->span, scopes.size() - 1);
+        arrayPtr = ir.CreateExtractValue(pair, 0);
+        length = ir.CreateExtractValue(pair, 1);
+      } else if (array.type->kind == Kind::Slice && !array.origin.checkedView && !array.temporaryBorrow) {
+        if (exclusive && array.type->readOnly)
+          fail(range->span, "cannot iterate a read-only slice with ref#", "E230");
+        auto *pair = read(array, range->span);
+        ordinarySlice = true;
+        iterationSource = array.origin;
+        requireSubposition(iterationSource, range->span);
+        if (iterationSource.raw && iterationSource.root >= 0)
+          checkRootAccess(iterationSource.root, iterationSource, false, range->span);
         arrayPtr = ir.CreateExtractValue(pair, 0);
         length = ir.CreateExtractValue(pair, 1);
       } else {
@@ -2463,6 +2474,7 @@ ValueAt Body::loop(const Ast &n) {
   enter();
   auto bindIteration = [&](std::size_t index, ValueAt value) {
     auto id = bind(n->names[index], value.type, true, read(value, n->span), n->span);
+    locals[id].fixedAlias = borrowing;
     indexLocal(id, n->bindingSpans[index]);
     recordBorrow(id, value, n->span);
     hintBinding(n->bindingSpans[index], locals[id].reference ? locals[id].reference : locals[id].type,
@@ -2492,16 +2504,24 @@ ValueAt Body::loop(const Ast &n) {
     const bool slice = array.type->kind == Kind::Slice;
     auto *addr = slice ? ir.CreateGEP(p.storage(element), arrayPtr, counter)
                        : ir.CreateGEP(array.type->ir, arrayPtr, {ir.getInt32(0), counter});
-    // Keep the storage proof AND an iteration-local lifetime. This prevents
-    // a reference into even an outer owner from escaping this iteration.
-    const auto iterationLifetime = pinBorrow({p.boolTy}, n->span, scopes.size() - 1);
     Borrow origin = iterationSource;
-    auto alternatives = origin.alternatives ? *origin.alternatives : std::vector<int>{};
-    alternatives.push_back(iterationLifetime); // Fresh local IDs are monotonic.
-    origin.alternatives = std::make_shared<const std::vector<int>>(std::move(alternatives));
-    origin.checkedView = false; // A scalar element is a normal shared borrow, not a view descriptor.
-    auto place = ValueAt{element, nullptr, addr, !slice && array.writable, -1, true, false, std::move(origin)};
-    bindIteration(0, borrow(place, p.reference(element, !exclusive), n->bindingSpans[0], false));
+    if (ordinarySlice) {
+      // The descriptor already supplies the element's address and permission.
+      // An unknown backing owner does not tie that address to the loop binding.
+      origin.raw = false;
+      origin.untrackedSliceElement = origin.root < 0;
+      bindIteration(0, {p.reference(element, !exclusive), addr, nullptr, false, -1, false,
+                        false, std::move(origin)});
+    } else {
+      // Keep the storage proof and the legacy checked iteration-local lifetime.
+      const auto iterationLifetime = pinBorrow({p.boolTy}, n->span, scopes.size() - 1);
+      auto alternatives = origin.alternatives ? *origin.alternatives : std::vector<int>{};
+      alternatives.push_back(iterationLifetime); // Fresh local IDs are monotonic.
+      origin.alternatives = std::make_shared<const std::vector<int>>(std::move(alternatives));
+      origin.checkedView = false;
+      auto place = ValueAt{element, nullptr, addr, !slice && array.writable, -1, true, false, std::move(origin)};
+      bindIteration(0, borrow(place, p.reference(element, !exclusive), n->bindingSpans[0], false));
+    }
   } else if (each) {
     Value *item = counter;
     if (arrayPtr) {

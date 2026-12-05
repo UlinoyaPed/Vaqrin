@@ -422,6 +422,12 @@ def report(results, output, meta):
     return all(r.status == 'PASS' for r in results)
 
 
+def select_cases(cases, suite, pattern):
+    regex = re.compile(pattern)
+    return [c for c in cases if (suite == 'all' or suite == c['suite'])
+            and (regex.search(c['id']) or regex.search(' '.join([c['id'], c['group'], *c['tags']])))]
+
+
 class HarnessTests(unittest.TestCase):
     def test_negative_oracle(self):
         with tempfile.TemporaryDirectory() as t:
@@ -433,6 +439,22 @@ class HarnessTests(unittest.TestCase):
                                             ((-11,'',r[2]),path,3,'moved'),((1,'','link error'),path,3,'moved')]:
                 with self.assertRaises(Failure):
                     assert_reject(result,file,line,pat)
+
+    def test_filter_can_replay_an_exact_case_id(self):
+        first = {'id':'S03', 'group':'positions', 'tags':['ownership'], 'suite':'normative'}
+        second = dict(first, id='S03-other')
+        proposal = dict(first, id='P03', suite='proposal')
+        cases = [first, second, proposal]
+        checks = [
+            ('normative', '^S03$', [first]),
+            ('normative', 'positions', [first, second]),
+            ('normative', 'S03 positions ownership', [first]),
+            ('proposal', '^P03$', [proposal]),
+            ('proposal', '^S03$', []),
+        ]
+        for suite, pattern, expected in checks:
+            with self.subTest(suite=suite, pattern=pattern):
+                self.assertEqual(select_cases(cases, suite, pattern), expected)
 
     def test_discovery(self):
         c = {'id':'x-1','suite':'normative','group':'test','tags':['S01'],'mode':'check','source':'func f() void {}'}
@@ -518,7 +540,7 @@ def main():
         print(f'Manifest: {len(CASES)} cases; {len(MATRIX_IDS)} pinned semantic IDs mapped')
         if a.self_test and not unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(HarnessTests)).wasSuccessful():
             return 1
-        selected = [c for c in CASES if (a.suite=='all' or a.suite==c['suite']) and re.search(a.filter,c['id']+' '+c['group']+' '+' '.join(c['tags']))]
+        selected = select_cases(CASES, a.suite, a.filter)
         need(selected,'selection discovered zero cases')
         if a.list:
             for c in selected:

@@ -35,11 +35,12 @@ jobs:
     env:
       LLVM_MAJOR: '20'
       SUITE: ${{ inputs.suite || 'normative' }}
-      COVERAGE_ROOT: ${{ runner.temp }}/vqr-coverage
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Set coverage output directory
+        run: printf 'COVERAGE_ROOT=%s/vqr-coverage\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Validate test and coverage harnesses
         run: |
           python3 compiler/tests/tdd/run.py --self-test --validate --suite all

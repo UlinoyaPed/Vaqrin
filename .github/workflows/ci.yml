@@ -40,6 +40,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate installed acceptance selection
+        run: python3 compiler/tests/installed_acceptance.py --validate
+
       - name: Install toolchains
         run: |
           curl --fail --silent --show-error --location \
@@ -106,13 +109,7 @@ jobs:
         if: matrix.build_type == 'Release'
         run: |
           cmake --install build/ci --prefix "$RUNNER_TEMP/vaqrin"
-          compiler="$RUNNER_TEMP/vaqrin/bin/vaqc"
-          python3 compiler/tests/acceptance.py "$compiler" Acceptance.test_shipped_packages_load_together Acceptance.test_task_channel_single_worker Acceptance.test_spec_task_example
-          python3 compiler/tests/io_acceptance.py "$compiler" IoAcceptance.test_task_and_io_runtimes_link_together
-          python3 compiler/tests/stdlib_acceptance.py "$compiler" StandardLibraryAcceptance.test_https_client
-          python3 compiler/tests/io_v2_acceptance.py "$compiler"
-          python3 compiler/tests/protocol_acceptance.py "$compiler"
-          python3 compiler/tools/release.py smoke "$RUNNER_TEMP/vaqrin"
+          python3 compiler/tests/installed_acceptance.py --prefix "$RUNNER_TEMP/vaqrin"
 
       - name: Upload CTest diagnostics
         if: failure()

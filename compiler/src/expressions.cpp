@@ -1276,7 +1276,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (typeOnly) return {};
     rejectWritableMarker(n);
   }
-  Ast mismatchedMarker, invalidMoveArgument;
+  Ast mismatchedMarker, invalidMoveArgument, invalidValueArgument;
+  Type *invalidValueType = nullptr;
   std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
   const bool queryCallables = !typeOnly && hints && hints->callableContexts && n->span.source &&
@@ -1618,6 +1619,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         valid = false;
         break;
       }
+      if (valid && parameterMode(d.params[i].type) == ParameterMode::Value &&
+          !p.copyable(c.parameters[offset + i])) {
+        invalidValueArgument = syntax;
+        invalidValueType = c.parameters[offset + i];
+        valid = false;
+        break;
+      }
       c.ranks.push_back(rank);
     }
     if (valid) candidates.push_back(std::move(c));
@@ -1654,6 +1662,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       fail(n->span, "consuming calls require a move method on an explicitly moved owning receiver", "E230");
     if (invalidMoveArgument)
       fail(invalidMoveArgument->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
+    if (invalidValueArgument)
+      p.verifyValueParameter(invalidValueType, ParameterMode::Value, invalidValueArgument->span);
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {

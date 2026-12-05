@@ -158,9 +158,16 @@ reject('positions.readonly-box','positions','S06',RESOURCE+'func f(b: in ^Resour
 
 # Parameter capabilities and address permission matrix (six pointer modes).
 run('G01.value-implicit-copy','generics','G01',main('out(identity(6));','func identity<T>(x: T) T { x }'),'6\n')
+run('G01.value-aggregate-implies-element-copy','generics','G01',main(
+    'var a=[2]i32{4,5}; out(first(a));',
+    'type Items<T> = [2]T; func first<T>(a: Items<T>) T { a[0] }'),'4\n')
 run('G02.move-implicit-capability','generics','G02',main('var x = Resource(8); var y = forward(move x); out(y.id);',RESOURCE+'func forward<T>(x: move T) T { move x }'),'8\n')
 reject('G03.copyable-move-instantiation','generics','G03',RESOURCE+'func forward<T>(x: move T) T { move x }\nfunc f() void { var x = 1; var y = forward(move x); } // BAD','func f() void { var x = Resource(1); var y = forward(move x); }','copyable|move|ownership|constraint')
 reject('G03.contradictory-declaration','generics','G03','func f<T: Copyable>(x: move T) void {} // BAD','func f<T: Copyable>(x: T) void {}','copyable|move|contradict|constraint')
+reject('G03.contradictory-implicit-copy','generics','G03',
+       'type Pair<T> = (T,T); func f<T>(x: move T, y: Pair<T>) void {} // BAD',
+       'type Pair<T> = (T,T); func f<T>(x: in T, y: Pair<T>) void {}',
+       'copyable|move|contradict|constraint')
 reject('G03.contradictory-aggregate-move','generics','G03',
        'class C<T> { comptime if meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } } // BAD',
        'class C<T> { comptime if !meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } }',
@@ -170,6 +177,10 @@ run('G03.invalid-move-candidate-does-not-hide-valid-overload','generics','G03',m
     RESOURCE+'func route<T>(x: move T) i32 { 0 }\nfunc route<T>(x: move Resource) i32 { x.id }'),
     '3\n')
 reject('G04.mut-not-copy','generics','G04','func f<T>(x: mut T) T { x } // BAD','func f<T: Copyable>(x: mut T) T { x }','copyable|copy|constraint')
+reject('G04.phantom-field-does-not-imply-copy','generics','G04',
+       'class Handle<T> { var p: *const T; } func f<T>(h: Handle<T>, x: in T) T { return x; } // BAD',
+       'class Handle<T> { var p: *const T; } func f<T: Copyable>(h: Handle<T>, x: in T) T { return x; }',
+       'copyable|copy|constraint')
 run('G05.owned-repeatable-closure','generics','G05',main('var x = Resource(4); var f = [move x]() i32 => x.id; out(twice(move f));',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f() + f() }'),'8\n')
 reject('G05.copyable-closure-not-move','generics','G05',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f()+f() }\nfunc f() void { var c = () i32 => 2; var n = twice(move c); } // BAD','func f() void { var x = Resource(2); var c = [move x]() i32 => x.id; var n = twice(move c); }','copyable|move|constraint')
 run('G06.alias-and-aggregate','generics','G06',main('var p: Pair<i32> = (2,3); var q = id(p); out(q.0+q.1);','type Pair<T> = (T,T); func id<T>(x: Pair<T>) Pair<T> { x }'),'5\n')

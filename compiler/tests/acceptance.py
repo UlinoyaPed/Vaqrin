@@ -974,12 +974,14 @@ class Acceptance(CompilerCase):
     def test_v020_audit_generic_copy_declarations(self):
         good = """
             import (meta)
-            func copy<T: Copyable>(value: T) T { value }
+            func copy<T>(value: T) T { value }
+            func copyMovable<T: Movable>(value: T) T { value }
             func borrow<T>(value: in T) void {}
             func consume<T: Movable>(value: move T) void {}
             func descriptor<T>(p: *const T, s: []const T, r: ref T) void {}
-            func optional<T: Copyable>(value: ?T) void {}
-            func tuple<T: Copyable>(value: (T, [2]T)) void {}
+            func optional<T>(value: ?T) void {}
+            func result<T>(value: !T) void {}
+            func tuple<T>(value: (T, [2]T)) void {}
             type Callback<T: Copyable> = func(T) void;
             type BorrowCallback<T> = func(in T) void;
             class Holder<T> {
@@ -993,47 +995,48 @@ class Acceptance(CompilerCase):
                 pub method# accept(value: T) void {}
                 pub method# callback<U: Copyable>(value: func(U) T) void {}
             }
+            class Implicit<T> {
+                pub method# accept(value: T) void {}
+                pub method# generic<U>(value: U) void {}
+                comptime if true { pub method# conditional(value: T) void {} }
+                pub method# shadow<T>(value: T) void {}
+            }
+            interface ImplicitInterface<T> { method# accept(value: T) void; }
             func main() void {}
         """
         source = self.source("generic-audit-good.vqr", good)
         self.process(VAQC, "check", source)
         cases = {
-            "unused": "func invalid<T>(value: T) void {}",
-            "movable": "func invalid<T: Movable>(value: T) void {}",
-            "optional": "func invalid<T>(value: ?T) void {}",
-            "result": "func invalid<T>(value: !T) void {}",
-            "array": "func invalid<T>(value: [2]T) void {}",
-            "tuple": "func invalid<T>(value: (i32, T)) void {}",
             "callback": "func invalid<T>(callback: func(T) void) void {}",
             "callback_alias": "type Bad<T> = func(T) void;",
             "field": "class Bad<T> { var callback: func(T) void; }",
-            "method": "class Bad<T> { pub method# accept(value: T) void {} }",
-            "method_generic": "class Bad { pub method# accept<T>(value: T) void {} }",
-            "interface": "interface Bad<T> { method# accept(value: T) void; }",
-            "conditional": "class Bad<T> { comptime if true { pub method# accept(value: T) void {} } }",
             "else": ("import (meta)\nclass Bad<T> { comptime if meta.isCopyable<T>() {} "
                      "else { pub method accept(value: T) void {} } }"),
-            "shadowed": "class Bad<T: Copyable> { pub method# accept<T>(value: T) void {} }",
         }
         for name, body in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", body + "\nfunc main() void {}")
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr,
-                              result.stderr.decode())
+                diagnostic = (b"generic Value parameter requires a Copyable type" if name == "else"
+                              else b"generic Value parameter requires a declared Copyable proof")
+                self.assertIn(diagnostic, result.stderr, result.stderr.decode())
         # The transition switch must not be silently ignored by syntax-only mode.
         rejected = self.process(VAQC, "check", "--syntax-only", "--audit-generic-copy",
                                 self.source("syntax.vqr", "func main() void {}"), good=False)
         self.assertIn(b"requires semantic check mode", rejected.stderr)
 
     def test_v020_default_generic_value_check_covers_build_and_run(self):
-        for signature in ("func unused<T>(v: T) void {}",
-                          "func unused<T>() void { var callback: func(T) void; }"):
+        cases = [
+            ("func unused<T>(v: ^T) void {}", b"generic Value parameter requires a Copyable type"),
+            ("func unused<T>() void { var callback: func(T) void; }",
+             b"generic Value parameter requires a declared Copyable proof"),
+        ]
+        for signature, diagnostic in cases:
             source = self.source("main.vqr", signature + "\nfunc main() void {}")
             for command in ("build", "run"):
                 with self.subTest(signature=signature, command=command):
                     result = self.process(VAQC, command, source, good=False)
-                    self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
 
     def test_v020_audit_generic_copy_aliases_and_nominal_types(self):
         prelude = """
@@ -1052,15 +1055,15 @@ class Acceptance(CompilerCase):
             }
         """
         good = prelude + """
-            func aliased<T: Copyable>(value: Wrapped<Identity<T>>) void {}
-            func array<T: Copyable, comptime N: usize>(value: Table<T, N>) void {}
+            func aliased<T>(value: Wrapped<Identity<T>>) void {}
+            func array<T, comptime N: usize>(value: Table<T, N>) void {}
             func pointer<T>(value: Ptr<T>) void {}
-            func record<T: Copyable>(value: Record<T>) void {}
+            func record<T>(value: Record<T>) void {}
             func descriptor<T>(value: Descriptor<T>) void {}
-            func enumValue<T: Copyable>(value: Choice<T>) void {}
+            func enumValue<T>(value: Choice<T>) void {}
             func bounded<T: Copyable>(value: in NeedsCopy<Identity<T>>) void {}
             func nested<T: Copyable>(value: func(Identity<T>) void) void {}
-            class SelfCopy<T: Copyable> {
+            class SelfCopy<T> {
                 var value: T;
                 pub static func accept(value: Self) void {}
             }
@@ -1072,27 +1075,23 @@ class Acceptance(CompilerCase):
                     pub method# acceptOther(value: Wrapped<T>) void {}
                 }
             }
+            func nestedRecord<T>(value: Record<Record<T>>) void {}
+            class Either<T, U> {
+                comptime if meta.isCopyable<T>() || meta.isCopyable<U>() {
+                    pub method accept(value: (T, U)) void {}
+                }
+            }
             func main() void {}
         """
         source = self.source("symbolic-copy-good.vqr", good)
         self.process(VAQC, "check", source)
         cases = {
-            "alias": ("func bad<T>(value: Identity<T>) void {}", "generic Value parameter"),
-            "nested_alias": ("func bad<T>(value: Wrapped<Identity<T>>) void {}", "generic Value parameter"),
-            "array_alias": ("func bad<T>(value: Table<T, 2>) void {}", "generic Value parameter"),
-            "nominal": ("func bad<T>(value: Record<T>) void {}", "generic Value parameter"),
-            "nested_nominal": ("func bad<T>(value: Record<Record<T>>) void {}", "generic Value parameter"),
-            "enum": ("func bad<T>(value: Choice<T>) void {}", "generic Value parameter"),
             "owner": ("func bad<T: Copyable>(value: Owner<T>) void {}", "generic Value parameter"),
             "box": ("func bad<T: Copyable>(value: ^T) void {}", "generic Value parameter"),
             "exclusive": ("func bad<T: Copyable>(value: ref# T) void {}", "generic Value parameter"),
             "bound": ("func bad<T>(value: in NeedsCopy<T>) void {}", "generic type argument"),
             "alias_bound": ("type Bad<T> = NeedsCopy<T>;", "generic type argument"),
             "callback": ("func bad<T>(value: func(Identity<T>) void) void {}", "generic Value parameter"),
-            "self": ("class Bad<T> { var payload: T; pub static func accept(value: Self) void {} }",
-                     "generic Value parameter"),
-            "or": ("class Bad<T, U> { comptime if meta.isCopyable<T>() || meta.isCopyable<U>() "
-                   "{ pub method accept(value: (T, U)) void {} } }", "generic Value parameter"),
             "cycle": ("type A<T> = B<T>; type B<T> = A<T>; func bad<T>(value: A<T>) void {}",
                       "cyclic type alias"),
         }
@@ -1138,7 +1137,6 @@ class Acceptance(CompilerCase):
         for case, member in {
             "reachable": "comptime if !meta.isCopyable<T>() { pub method take(value: T) void {} }",
             "unknown": "comptime if meta.isCopyable<U>() { pub method take(value: T) void {} }",
-            "shadowed": "pub method take<T>(value: T) void {}",
         }.items():
             with self.subTest(case=case):
                 source = self.source(case + ".vqr", """
@@ -1150,7 +1148,7 @@ class Acceptance(CompilerCase):
                     }
                 """)
                 result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"generic Value parameter requires a declared Copyable proof", result.stderr)
+                self.assertIn(b"generic Value parameter requires a Copyable type", result.stderr)
 
     def test_v020_default_generic_copy_local_types_and_conditional_layout(self):
         prelude = """
@@ -1419,9 +1417,7 @@ class Acceptance(CompilerCase):
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", program)
                 error = self.process(VAQC, "check", source, good=False).stderr
-                diagnostic = (b"generic Value parameter requires a declared Copyable proof"
-                              if "T: Movable" in program else b"Value parameter requires a Copyable type")
-                self.assertIn(diagnostic, error)
+                self.assertIn(b"Value parameter requires a Copyable type", error)
 
     def test_v020_value_copy_and_explicit_borrow_move_modes_remain_distinct(self):
         source = self.source("main.vqr", """

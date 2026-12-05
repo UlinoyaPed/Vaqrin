@@ -1721,9 +1721,9 @@ bool affectsCopyLayout(const Decl &member) {
 GenericCopyProof proveNominalCopy(Program &program, const File &file, const Decl &decl,
                                  const GenericCopyFacts &facts, ActiveCopyTypes &active) {
   using Proof = GenericCopyProof;
-  if (decl.kind == DeclKind::Interface) return Proof::Missing;
+  if (decl.kind == DeclKind::Interface) return Proof::Disproven;
   const auto mode = program.attribute(decl, "copy");
-  if (decl.kind == DeclKind::Class && mode == "disabled") return Proof::Missing;
+  if (decl.kind == DeclKind::Class && mode == "disabled") return Proof::Disproven;
 
   struct LayoutPath {
     GenericCopyFacts facts;
@@ -1783,7 +1783,7 @@ GenericCopyProof proveNominalCopy(Program &program, const File &file, const Decl
     if (decl.kind == DeclKind::Class) {
       if (mode == "enable" && state.validCopy) return Proof::Proven;
       if (mode == "enable" && state.hasCopy) return Proof::Deferred;
-      if (state.hasDeinit) return Proof::Missing;
+      if (state.hasDeinit) return Proof::Disproven;
     }
     auto result = Proof::Proven;
     for (const auto *member : state.fields) {
@@ -1816,7 +1816,7 @@ GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast 
     const auto &prefix = type->text;
     if (prefix == "?" || prefix == "!")
       return proveGenericCopy(program, file, type->children.front(), facts, active);
-    if (prefix == "^" || prefix == "ref#") return Proof::Missing;
+    if (prefix == "^" || prefix == "ref#") return Proof::Disproven;
     if (prefix == "*" || prefix == "*const" || prefix == "[]" ||
         prefix == "[]const" || prefix == "ref") return Proof::Proven;
     return Proof::Deferred;
@@ -1839,7 +1839,7 @@ GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast 
   if (definitions.empty()) {
     const auto &name = type->text;
     if ((name == "Box" || name == "__vqr_RawStorage") && type->children.size() == 1)
-      return Proof::Missing;
+      return Proof::Disproven;
     if (!type->children.empty()) return Proof::Deferred;
     if (name == "bool" || name == "char" || name == "str" || name == "string" ||
         name == "ErrorId" || name == "usize" || name == "isize" || name == "c_int" ||
@@ -1889,6 +1889,36 @@ void auditGenericValueType(Program &program, const File &file, const Ast &type,
   if (lacksGenericCopy(proveGenericCopy(program, file, type, facts, active)))
     fail(type->span, "generic Value parameter requires a declared Copyable proof; "
                      "use in, mut, or move as appropriate", "E230");
+}
+
+void addValueParameterCopyFacts(Program &program, const File &file, const Decl &decl,
+                                GenericCopyFacts &facts) {
+  if (facts.empty()) return;
+  auto prove = [&](const Ast &type, const GenericCopyFacts &assumptions) {
+    ActiveCopyTypes active;
+    return proveGenericCopy(program, file, type, assumptions, active);
+  };
+  bool changed;
+  do {
+    changed = false;
+    for (const auto &parameter : decl.params) {
+      if (parameterMode(parameter.type) != ParameterMode::Value) continue;
+      if (prove(parameter.type, facts) == GenericCopyProof::Disproven)
+        fail(parameter.type->span, "generic Value parameter requires a Copyable type; "
+                                  "this parameter type cannot be Copyable", "E230");
+      for (auto &[name, proof] : facts) {
+        if (proof != GenericCopyProof::Missing) continue;
+        // The complete parameter is Copyable by contract. An inner type is
+        // also Copyable only if making it non-Copyable disproves the whole.
+        auto assumptions = facts;
+        assumptions[name] = GenericCopyProof::Disproven;
+        if (prove(parameter.type, assumptions) == GenericCopyProof::Disproven) {
+          proof = GenericCopyProof::Proven;
+          changed = true;
+        }
+      }
+    }
+  } while (changed);
 }
 
 void auditNestedGenericCopyTypes(Program &program, const File &file, const Ast &type,
@@ -2241,7 +2271,7 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
   auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
 }
 
-void checkCallableBody(const Decl &decl) {
+void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
   struct CallableParameter {
     Ast signature;
     ParameterMode passing;
@@ -2262,7 +2292,9 @@ void checkCallableBody(const Decl &decl) {
     }
     if (signature) parameters.emplace(parameter.name, CallableParameter{signature, passing});
   }
-  if (parameters.empty()) return;
+  const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
+      decl.type->children.empty() && facts.contains(decl.type->text);
+  if (parameters.empty() && !genericReturn) return;
   using Names = std::set<std::string>;
   auto collectPatternNames = [](auto &&self, const Ast &pattern, Names &names) -> void {
     if (pattern->kind == NodeKind::PatternName || pattern->kind == NodeKind::PatternRef ||
@@ -2270,6 +2302,16 @@ void checkCallableBody(const Decl &decl) {
       names.insert(pattern->text);
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
+  };
+  auto checkReturn = [&](const Ast &value, const Names &shadowed) {
+    if (!genericReturn || !value || value->kind != NodeKind::Name || shadowed.contains(value->text)) return;
+    auto input = std::ranges::find(decl.params, value->text, &Parameter::name);
+    if (input == decl.params.end()) return;
+    const auto mode = parameterMode(input->type);
+    const auto &type = mode == ParameterMode::Value ? input->type : input->type->children.front();
+    if (type->kind == NodeKind::TypeName && type->children.empty() &&
+        type->text == decl.type->text && lacksGenericCopy(facts.at(type->text)))
+      fail(value->span, "returning this parameter by value requires Copyable or an explicit owning move", "E230");
   };
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed) -> void {
     if (!node) return;
@@ -2281,9 +2323,12 @@ void checkCallableBody(const Decl &decl) {
         if (statement->kind == NodeKind::Binding)
           lexical.insert(statement->names.begin(), statement->names.end());
       }
+      if (node == decl.body) checkReturn(node->tail, lexical);
       self(self, node->tail, lexical);
       return;
     }
+    if (node->kind == NodeKind::Return && !node->children.empty())
+      checkReturn(node->children.front(), shadowed);
     if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
       auto lexical = shadowed;
       self(self, node->children.front(), lexical);
@@ -2390,14 +2435,13 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
     }
     return;
   }
+  if (decl.kind == DeclKind::Function) addValueParameterCopyFacts(program, file, decl, facts);
   for (const auto &generic : decl.generics)
     for (auto bound = generic.type; bound; bound = bound->tail)
       if (bound->kind == NodeKind::TypeFunction)
         auditNestedGenericCopyTypes(program, file, bound, facts);
   for (const auto &parameter : decl.params) {
     const auto mode = parameterMode(parameter.type);
-    if (decl.kind == DeclKind::Function && mode == ParameterMode::Value)
-      auditGenericValueType(program, file, parameter.type, facts);
     if (mode == ParameterMode::Move && !facts.empty()) {
       ActiveCopyTypes active;
       if (proveGenericCopy(program, file, parameter.type->children.front(), facts, active) ==
@@ -2413,7 +2457,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   for (const auto &[name, value] : decl.initializers)
     auditGenericCopyExpression(program, file, value, facts);
   auditGenericCopyExpression(program, file, decl.body, facts);
-  checkCallableBody(decl);
+  checkGenericBody(decl, facts);
   if (program.options.auditGenericCopy && !facts.empty()) {
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) {

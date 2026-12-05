@@ -1,0 +1,4 @@
+"""Discover both explicit suites; importing the modules registers their cases."""
+from case_common import CASES, MATRIX_IDS, REQUIRED_GROUPS
+import normative  # noqa: F401
+import proposals  # noqa: F401

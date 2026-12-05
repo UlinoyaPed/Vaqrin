@@ -1,0 +1,389 @@
+"""Target grammar and language semantics; these cases are release gates."""
+from case_common import add, run, reject, unit, main, RESOURCE, TRACED, COUNTED, ERROR
+
+# New grammar and removal of historical forms. Removed forms can be rejected
+# either by the parser or by a specific migration diagnostic, never by an
+# unrelated failing import or unrecognized new syntax in the positive control.
+for name,bad,good,reason in [
+ ('reference-type','func f() ref i32 { panic("unused") }','func f() *const i32 { panic("unused") }','reference|ref|type|expected'),
+ ('reference-parameter','func f(a: ref# i32) void {}','func f(a: mut i32) void {}','reference|ref|type|expected'),
+ ('reference-field','class C { var a: ref i32; }','class C { var a: *const i32; pub init(a: *const i32): a(a) {} }','reference|ref|type|expected'),
+ ('from-return','func f(a: in i32) *const i32 from a { raw a }','func f(a: in i32) *const i32 { raw a }','from|expected|return|syntax'),
+ ('standalone-const','func f(a: const i32) void {}','func f(a: in i32) void {}','const|type|expected'),
+ ('singleton-tuple','func f() (i32,) { (1) }','func f() i32 { 1 }','tuple|comma|expected|singleton'),
+ ('instance-func','class C { func f() void {} }','class C { method f() void {} }','method|instance|func|expected'),
+ ('old-constructor','class C { func init() {} }','class C { init() {} }','init|constructor|method|expected'),
+ ('old-deinit','class C { func deinit() void {} }','class C { deinit() {} }','deinit|destructor|method|expected'),
+ ('old-mut-method','class C { mut func f() void {} }','class C { method# f() void {} }','method|mut|expected'),
+ ('old-mut-reference','func f() void { var x = 1; ref mut r = x; }','func f() void { var x = 1; ref# r = x; }','ref|mut|expected'),
+ ('direct-nested-type','func f() !?i32 { null }','type Lookup = !?i32; func f() Lookup { null }','wrapper|alias|nested|type'),
+ ('direct-nested-field','class C { var value: !?i32; init(): value(null) {} }','type Lookup = !?i32; class C { var value: Lookup; init(): value(null) {} }','wrapper|alias|nested|type'),
+ ('direct-singleton-value','func f() void { var x = (1,); }','func f() void { var x = (1); }','tuple|comma|expected|singleton'),
+ ('old-binary-coalesce','func f(x: ?i32) i32 { x ?? 0 }','func f(x: ?i32) i32 { x? orelse 0 }',r'operator|expected|optional|unwrap|orelse|\?'),
+ ('unknown-attribute','class C { #nonesuch: 7; init() {} }','class C { init() {} }','attribute|nonesuch|unknown'),
+ ('loop-parentheses','func f() void { for (var i = 0; i < 3; i++) {} }','func f() void { for var i = 0; i < 3; i++ {} }','for|loop|expected|parenthes'),
+ ('switch-else','func f(x: i32) i32 { switch x { 1 => 2, else => 3 } }','func f(x: i32) i32 { switch x { 1 => 2, _ => 3 } }','switch|pattern|else|expected'),
+ ('empty-brace-construction','class C {} func f() C { C{} }','class C {} func f() C { C() }','construct|literal|expected|brace'),
+]:
+    reject('syntax.'+name,'syntax','SYNTAX',bad+' // BAD',good,reason,phase='removed')
+
+run('syntax.canonical','syntax','SYNTAX',main('''
+var n = C(5);
+n.add#<i32>(2);
+out(n.get());
+var x: ?i32 = some(4);
+out(x? orelse 0);
+const pair = (1, 2);
+out(pair.1);
+''','''class C {
+    var count: i32;
+    pub init(n: i32): count(n) {}
+    pub method get() i32 { count }
+    pub method# add<T>(n: i32) void { count += n; }
+}'''),'7\n4\n2\n')
+
+# Position identity: a slot is not the same thing as the object in it.
+run('S01.replace-preserves-slot','positions','S01',main('''
+var x = Resource(1);
+ref# r = x;
+var p = raw x;
+x = Resource(2);
+out(r.id);
+out((*p).id);
+''',TRACED),'1\n2\n2\n2\n')
+for path in ['r.id','(*p).id']:
+    reject('S02.moved-'+('alias' if path[0]=='r' else 'pointer'),'positions','S02',main('''
+var x = Resource(1); ref# r = x; var p = raw x;
+var y = move x;
+var n = '''+path+'''; // BAD
+''',RESOURCE),'var n = y.id;','moved|uninitial|invalid|alive|lifetime')
+run('S03.reinitialize-original','positions','S03',main('''
+var x = Resource(1); ref# r = x; var p = raw x;
+var y = move x;
+x = Resource(3);
+out(r.id); out((*p).id); out(y.id);
+''',RESOURCE),'3\n3\n1\n')
+for expression in ['r.id','(*p).id']:
+    reject('S04.no-revival-'+('alias' if expression[0]=='r' else 'pointer'),'positions','S04',main('''
+var x = Resource(1); ref# r = x; var p = raw x;
+drop x; var x = Resource(4);
+var n = '''+expression+'''; // BAD
+''',RESOURCE),'var n = x.id;','ended|drop|invalid|lifetime|dangl|dead')
+run('S05.pointer-slot-and-target','positions','S05 C09',main('''
+var a = 10; var b = 20; var p = raw a;
+ref# slot = p; ref# item = *p;
+slot = raw b;
+item += 1; *p += 2;
+out(a); out(b); out(item); out(*p);
+'''),'11\n22\n11\n22\n')
+run('S06.box-heap-stable','positions','S06',main('''
+var box = new Resource(7)! catch { panic("alloc"); };
+var q = raw *box;
+var other = move box;
+(*q).id += 1; out((*other).id);
+''',RESOURCE),'8\n')
+reject('S07.optional-payload-no-revival','positions','S07', '''
+func f() ?i32 {
+    var x: ?i32 = some(1); ref# r = x?;
+    x = null; x = some(2);
+    return r; // BAD
+}
+''','return x?;','payload|invalid|ended|dangl|lifetime')
+run('S07.payload-projection','positions','S07',main('out(f()? orelse -1);','''func f() ?i32 {
+    var x: ?i32 = some(1); ref# r = x?;
+    r = 9;
+    x?
+}'''),'9\n')
+run('S08.field-slot-stable','positions','S08',main('var x = Resource(1); var p = raw x.id; x.id = 4; out(*p);',RESOURCE),'4\n')
+reject('S08.outer-replacement-invalidates-field','positions','S08',main('''
+var x = Resource(1); var p = raw x.id;
+x = Resource(2);
+var n = *p; // BAD
+''',RESOURCE),'var n = x.id;','invalid|lifetime|ended|dangl|field|projection')
+for dst in ['r','*p']:
+    reject('S09.reinit-'+('alias' if dst=='r' else 'pointer'),'positions','S09',main('''
+var x = Resource(1); ref# r = x; var p = raw x;
+var y = move x;
+'''+dst+''' = Resource(2); // BAD
+''',RESOURCE),'x = Resource(2);','uninitial|moved|reinitial|owner|borrow|invalid')
+reject('positions.ref-temporary','positions','S01','func f() void { ref r = 1+2; } // BAD','func f() void { var x = 1+2; ref r = x; }','place|temporary|lvalue|position|ref')
+reject('positions.ref-conditional','positions','S01','func f(a: in i32, b: in i32) void { ref r = if true { a } else { b }; } // BAD','func f(a: in i32, b: in i32) void { var v = if true { raw a } else { raw b }; ref r = *v; }','place|temporary|lvalue|position|ref')
+reject('positions.local-address-escape','positions','S04','func f() *i32 { var x = 1; return raw x; } // BAD','func f(x: mut i32) *i32 { raw x }','local|escape|dangl|lifetime|return')
+reject('positions.no-implicit-deref','positions','S05','func f(x: *Resource) i32 { x.id } // BAD\n'+RESOURCE,'func f(x: *Resource) i32 { (*x).id }','pointer|derefer|member')
+reject('positions.no-implicit-address','positions','S05','func f(a: i32) void { use(a); } // BAD\nfunc use(p: *const i32) void {}','func f(a: i32) void { use(raw a); }','pointer|convert|type|address|argument')
+reject('positions.readonly-box','positions','S06',RESOURCE+'func f(b: in ^Resource) void { (*b).id = 3; } // BAD','func f(b: in ^Resource) void { var id = (*b).id; }','read.only|writ|const|permission')
+
+# Parameter capabilities and address permission matrix (six pointer modes).
+run('G01.value-implicit-copy','generics','G01',main('out(identity(6));','func identity<T>(x: T) T { x }'),'6\n')
+run('G02.move-implicit-capability','generics','G02',main('var x = Resource(8); var y = forward(move x); out(y.id);',RESOURCE+'func forward<T>(x: move T) T { move x }'),'8\n')
+reject('G03.copyable-move-instantiation','generics','G03',RESOURCE+'func forward<T>(x: move T) T { move x }\nfunc f() void { var x = 1; var y = forward(move x); } // BAD','func f() void { var x = Resource(1); var y = forward(move x); }','copyable|move|ownership|constraint')
+reject('G03.contradictory-declaration','generics','G03','func f<T: Copyable>(x: move T) void {} // BAD','func f<T: Copyable>(x: T) void {}','copyable|move|contradict|constraint')
+reject('G04.mut-not-copy','generics','G04','func f<T>(x: mut T) T { x } // BAD','func f<T: Copyable>(x: mut T) T { x }','copyable|copy|constraint')
+run('G05.owned-repeatable-closure','generics','G05',main('var x = Resource(4); var f = [move x]() i32 => x.id; out(twice(move f));',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f() + f() }'),'8\n')
+reject('G05.copyable-closure-not-move','generics','G05',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f()+f() }\nfunc f() void { var c = () i32 => 2; var n = twice(move c); } // BAD','func f() void { var x = Resource(2); var c = [move x]() i32 => x.id; var n = twice(move c); }','copyable|move|constraint')
+run('G06.alias-and-aggregate','generics','G06',main('var p: Pair<i32> = (2,3); var q = id(p); out(q.0+q.1);','type Pair<T> = (T,T); func id<T>(x: Pair<T>) Pair<T> { x }'),'5\n')
+reject('G06.hidden-noncopy-aggregate','generics','G06',RESOURCE+'type Pair<T> = (T,T); func id<T>(x: Pair<T>) Pair<T> { x }\nfunc f() void { var p = (Resource(1),Resource(2)); var q = id(p); } // BAD','func f() void { var p = (1,2); var q = id(p); }','copyable|copy|constraint')
+
+for readonly,expected in [(True,10),(False,20)]:
+    typ='*const i32' if readonly else '*i32'
+    tag='C01' if readonly else 'C02'
+    run(tag+'.converted-in' if readonly else tag+'.exact-in','parameters',tag,main('''
+var x = 10; var y = 20; var p = raw x;
+out(observe(in p, mut p, raw y));
+''',f'func observe(a: in {typ}, b: mut *i32, replacement: *i32) i32 {{ b = replacement; *a }}'),f'{expected}\n')
+reject('C03.mut-no-conversion','parameters','C03','func f(x: mut *const i32) void {}\nfunc g() void { var a=1; var p=raw a; f(mut p); } // BAD','func g() void { var a=1; var p: *const i32=raw a; f(mut p); }','mut|exact|convert|type|permission')
+for mode in ['', 'in ', 'mut ']:
+    for const in ['', 'const ']:
+        typ=mode+'*'+const+'i32'; suffix=(mode.strip() or 'value')+('-const' if const else '-write')
+        marker='mut ' if mode=='mut ' else 'in ' if mode=='in ' else ''
+        init='var p: *'+const+'i32 = raw a;'
+        body='*p = 30;' if not const else 'var n = *p;'
+        if mode!='in ':
+            body+=' p = q;'
+        run('C04.'+suffix,'parameters','C04',main(f'var a=10; var b=20; {init} f({marker}p, raw b); out(a); out(*p);',f'func f(p: {typ}, q: *{const}i32) void {{ {body} }}'),f'{30 if not const else 10}\n{20 if mode=="mut " else (10 if const else 30)}\n')
+        if const:
+            reject('C04.no-write-target-'+suffix,'parameters','C04',f'func f(p: {typ}) void {{ *p=4; }} // BAD',f'func f(p: {typ}) void {{ var n=*p; }}','read.only|const|writ|permission')
+        if mode=='in ':
+            reject('C04.no-rebind-'+suffix,'parameters','C04',f'func f(p: {typ}, q: *{const}i32) void {{ p=q; }} // BAD',f'func f(p: {typ}, q: *{const}i32) void {{ var n=*p; }}','read.only|in |writ|permission')
+run('C04.shallow-nested-pointer','parameters','C04',main('var n=1; var p=raw n; var q: *const *i32 = raw p; **q = 9; out(n);'),'9\n')
+run('C05.alias-observable','parameters','C05',main('var n=0; modify(mut n,mut n); out(n);','func modify(a: mut i32,b: mut i32) void { a=10; b+=a; }'),'20\n')
+reject('C06.arg-move-invalidates-first','parameters','C06',RESOURCE+'func f(a: mut Resource,b: move Resource) void {}\nfunc g() void { var x=Resource(1); f(mut x,move x); } // BAD','func g() void { var x=Resource(1); var y=Resource(2); f(mut x,move y); }','invalid|move|uninitial|argument|borrow')
+run('C07.borrow-heap-transfer-owner','parameters','C07',main('var box=new Resource(2)! catch { panic("allocation"); }; f(mut *box,move box);',RESOURCE+'func f(a: mut Resource,b: move ^Resource) void { a.id=7; out((*b).id); }'),'7\n')
+# Unknown dynamic aliasing is permitted; this is check-only, never executes UB.
+add('C08.unknown-call-provenance','parameters','C08','check',unit('func f(a: mut i32, b: mut i32, effect: func() void) void { effect(); a=b; }\nfunc g(p: *i32, q: *i32, effect: func() void) void { f(mut *p,mut *q,effect); }'))
+run('C09.borrow-pointee-before-rebind','parameters','C09',main('var a=1; var b=2; var p=raw a; f(mut *p,mut p,raw b); out(a); out(*p);','func f(x: mut i32,p: mut *i32,q: *i32) void { p=q; x=9; }'),'9\n2\n')
+for name,bad,good,reason in [
+ ('missing-mut','f(x);','f(mut x);','mut|marker|argument|mode'),('mut-temporary','f(mut (x+1));','f(mut x);','temporary|place|position|mut'),
+ ('readonly-mut','ref r=x; f(mut r);','ref# r=x; f(mut r);','read.only|writ|mut|permission'),('wrong-in','f(in x);','f(mut x);','mut|in |argument|mode'),
+]:
+    reject('parameters.'+name,'parameters','C03','func f(x: mut i32) void {}\nfunc g() void { var x=1; '+bad+' } // BAD','func g() void { var x=1; '+good+' }',reason)
+reject('parameters.in-marker-to-value','parameters','G01','func f(x: i32) void {}\nfunc g() void { var x=1; f(in x); } // BAD','func g() void { var x=1; f(x); }','in|mode|argument')
+reject('parameters.move-pointer','parameters','C04','func f() void { var n=1; var p=raw n; var q=move p; } // BAD','func f() void { var n=1; var p=raw n; var q=p; }','copyable|move|pointer')
+run('parameters.in-temporary','parameters','C01',main('out(f(1+2)); out(f(in (3+4)));','func f(x: in i32) i32 { x }'),'3\n7\n')
+
+# Owning transfers, receiver consumption, partial construction, cleanup.
+HOLDER = '''
+class Holder {
+    #copy: disabled
+    var first: Resource;
+    var second: Resource;
+    pub init(a: move Resource,b: move Resource): first(move a),second(move b) {}
+    pub move method take() Resource { move self.first }
+}
+'''
+run('M01.consume-direct-field','ownership','M01',main('var h=Holder(Resource(1),Resource(2)); var v=(move h).take(); out(v.id+100);',TRACED+HOLDER),'2\n101\n1\n')
+reject('M02.no-partial-with-deinit','ownership','M02',RESOURCE+HOLDER.replace('pub move method take() Resource { move self.first }','deinit() {}\n    pub move method take() Resource { move self.first } // BAD'),'    pub move method take() Resource { Resource(0) }','deinit|partial|field|move|destruct')
+for name,bad,good in [('self','var p=raw self;','var n=second.id;'),('read','var n=first.id;','var n=second.id;'),('write','first=Resource(3);','second=Resource(3);'),('move','var a=move first;','var a=move second;')]:
+    reject('M03.partial-'+name,'ownership','M03',RESOURCE+HOLDER.replace('pub move method take() Resource { move self.first }','pub move method take() Resource {\n        var r=move first;\n        '+bad+' // BAD\n        move r\n    }'),good,'partial|uninitial|moved|self|field|alive')
+run('M04.branch-cleanup','ownership','M04',main('var a=Holder(Resource(1),Resource(2)); var r=(move a).choose(true); out(r.id+100); var b=Holder(Resource(3),Resource(4)); var s=(move b).choose(false); out(s.id+100);',TRACED+HOLDER.replace('pub move method take() Resource { move self.first }','pub move method choose(flag: bool) Resource { if flag { move first } else { move second } }')),'2\n101\n3\n104\n4\n1\n')
+for name,setup,expr in [('field','var h=Holder(Resource(1),Resource(2));','h.first'),('pointer','var x=Resource(1); var p=raw x;','*p'),('alias','var x=Resource(1); ref# p=x;','p'),('box','var box=new Resource(1)! catch { panic("alloc"); };','*box')]:
+    h=HOLDER.replace('var first: Resource;','pub var first: Resource;')
+    reject('M05.no-partial-'+name,'ownership','M05',RESOURCE+h+f'func g() void {{ {setup} var y=move {expr}; }} // BAD',f'func g() void {{ {setup} }}','partial|move|owner|borrow|reference|pointer|field')
+run('M06.consume-closure','ownership','M06',main('var x=Resource(3); var y=Resource(4); var f=[move x,move y]() Resource => move x; var a=(move f)(); out(a.id+100);',TRACED),'4\n103\n3\n')
+run('M06.consume-wrapper','ownership','M06',main('var x: ?Resource=some(Resource(5)); var y=(move x)? orelse { return; }; out(y.id+100);',TRACED),'105\n5\n')
+reject('M06.borrow-wrapper-no-partial','ownership','M06',RESOURCE+'func f(x: mut ?Resource) ?Resource { some(move x?) } // BAD','func f(x: mut ?Resource) ?Resource { null }','partial|move|borrow|owner')
+run('A01.copy-self-no-hook','ownership','A01',main('var x=Counted(3); ref# r=x; ref# s=x; x=x; r=s; var p=raw x; var q=raw x; *p=*q; out(x.id+200);',COUNTED),'203\n3\n')
+run('A02.move-self-no-hook','ownership','A02',main('var x=Resource(3); ref# r=x; r=move x; x=move x; out(x.id+100);',TRACED),'103\n3\n')
+for name,body,good in [('noncopy','var x=Resource(1); x=x;','var x=Resource(1); x=move x;'),('readonly','const x=1; x=x;','const x=1; var y=x;'),('uninit','var x: i32; x=x;','var x: i32; x=1;')]:
+    reject('A03.self-'+name,'ownership','A03',RESOURCE+f'func f() void {{ {body} }} // BAD',f'func f() void {{ {good} }}','copy|writ|const|uninitial|move|permission')
+run('A04.transform-success','ownership','A04',main('var x=Resource(3); x=transform(move x); out(x.id+100);',TRACED+'func transform(x: move Resource) Resource { Resource(x.id+1) }'),'3\n104\n4\n')
+run('A04.failed-transform-recovery','ownership','A04',main('var x=Resource(1); x=transform(move x)! catch Resource(9); out(x.id+100);',TRACED+ERROR+'func transform(x:move Resource) !Resource { return TestError.Bad; }'),'1\n109\n9\n')
+# A propagation which bypasses the assignment leaves the consumed source uninitialized.
+reject('A04.failure-before-commit','ownership','A04',RESOURCE+ERROR+'''func transform(x: move Resource) !Resource { return TestError.Bad; }
+func f() void {
+    var x=Resource(1);
+    { x=transform(move x)!; } catch {};
+    var n=x.id; // BAD
+}''','x=Resource(2);','moved|uninitial|alive|invalid')
+run('A05.copy-before-drop','ownership','A05',main('var x=Counted(1); var y=Counted(2); x=y; out(x.id+200);',COUNTED),'102\n1\n202\n2\n2\n')
+run('A05.index-evaluated-once','ownership','A05',main('var a=[2]i32{2,3}; var i=0; a[index(mut i)]+=8; out(i); out(a[0]);','func index(i: mut i32) usize { i++; 0 }'),'1\n10\n')
+add('A06.format-token-boundary','tooling','A06 E09','format',unit(main('var r: !i32=ok(1); r! = 7; out(r!); out(if 1!=2 {1}else{0});',result='!void'),trace=True),stdout='7\n1\n',patterns=[r'r!\s+=\s+7',r'1\s*!=\s*2'])
+run('D01.alias-drop-defer-capture','cleanup','D01',main('var n=10; { ref# r=n; defer observe(in r); defer { observe(in r); } drop r; n=20; }','func observe(x: in i32) void { out(x); }'),'20\n20\n')
+run('D02.deferred-value-vs-block','cleanup','D02',main('var n=10; { defer out(n); defer { out(n); } n=20; }'),'20\n10\n')
+run('D03.deferred-projection','cleanup','D03',main('var a=[2]i32{10,20}; var i: usize=0; { defer observe(in a[i]); defer { observe(in a[i]); } i=1; }','func observe(x: in i32) void { out(x); }'),'20\n10\n')
+reject('D04.defer-temporary','cleanup','D04',RESOURCE+'func inspect(x: in Resource) void {}\nfunc f() void { defer inspect(in Resource(1)); } // BAD','func f() void { var x=Resource(1); defer inspect(in x); }','defer|temporary|lifetime|borrow')
+reject('D04.defer-converted-in','cleanup','D04','func inspect(p: in *const i32) void {}\nfunc f() void { var x=1; var p=raw x; defer inspect(in p); } // BAD','func f() void { var x=1; var p: *const i32=raw x; defer inspect(in p); }','defer|temporary|lifetime|conversion|borrow')
+run('D05.defer-move-at-registration','cleanup','D05',main('var x=Resource(4); defer consume(move x); out(100);','func consume(x: move Resource) void { out(200+x.id); }\n'+TRACED),'100\n204\n4\n')
+reject('D06.defer-owner-ended','cleanup','D06',RESOURCE+'''func inspect(x: in Resource) void {}
+func f() void {
+    var x=Resource(1); defer { inspect(in x); }
+    drop x; // BAD
+}''','var n=x.id;','defer|drop|lifetime|invalid|dangl|ended')
+run('D07.drop-and-redeclare','cleanup','D07',main('var x=Resource(1); defer { out(99); } drop x; var x=Resource(2); out(100);',TRACED),'1\n100\n2\n99\n')
+for name,operation in [('read','var y=x;'),('assign','x=2;'),('borrow','ref r=x;'),('drop','drop x;'),('raw','var p=raw x;')]:
+    reject('drop.'+name+'-ended','cleanup','D07',f'func f() void {{ var x=1; drop x; {operation} }} // BAD','func f() void { var x=1; drop x; var x=2; }','drop|ended|dead|lifetime|binding|uninitial')
+reject('drop.branch-redeclare','cleanup','D07','func f(flag: bool) void { var x=1; if flag { drop x; } var x=2; } // BAD','func f(flag: bool) void { var x=1; if flag { drop x; } else { drop x; } var x=2; }','drop|ended|binding|redecl|already|duplicate|state')
+reject('drop.partial','cleanup','D07',RESOURCE+'func f() void { var r=Resource(1); drop r.id; } // BAD','func f() void { var r=Resource(1); drop r; }','drop|identifier|expected|binding|field',phase='removed')
+run('drop.const-and-pointer','cleanup','D07',main('const r=Resource(1); var n=5; var p=raw n; drop p; drop r; out(n);',TRACED),'1\n5\n')
+run('drop.loop-and-return','cleanup','D07',main('f();','''func f() void { for i in 0..3 { var r=Resource(i+1); if i==1 { drop r; continue; } if i==2 { return; } } }\n'''+TRACED),'1\n2\n3\n')
+
+# Both channels are lexical routing, never implicit unwrap of normal results.
+run('E01.unreachable-lexical-signal','signals','E01',main('var a: ?bool=null; out(if (false && a? orelse true) {1}else{0}); out(if (true || a? orelse false) {1}else{0}); out(some(10)? orelse 0);'),'0\n1\n10\n')
+run('E02.short-circuit-order','signals','E02',main('out(if f(null) {1}else{0}); out(if f(some(true)) {1}else{0});','func f(a: ?bool) bool { a? && false orelse true }'),'1\n0\n')
+for n,bad,good in [('missing-unwrapping','x orelse 0','x? orelse 0'),('wrong-channel','x? catch 0','x? orelse 0')]:
+    reject('E03.'+n,'signals','E03',f'func f(x: ?i32) i32 {{ {bad} }} // BAD',f'func f(x: ?i32) i32 {{ {good} }}','signal|propagat|handler|orelse|catch|missing|optional|error')
+reject('E03.no-error-signal','signals','E03','func f(x: !i32) i32 { x catch 0 } // BAD','func f(x: !i32) i32 { x! catch 0 }','signal|propagat|handler|catch|error|result')
+run('E04.handler-right-side-to-outer','signals','E04',main('out(f(some(1),some(2))); out(f(null,some(2))); out(f(null,null));','func f(a: ?i32,b: ?i32) i32 { (a? orelse b?) orelse 3 }'),'1\n2\n3\n')
+reject('E05.redundant-outer','signals','E05','func f(x: ?i32) i32 { (x? orelse 1) orelse 2 } // BAD','func f(x: ?i32) i32 { x? orelse 1 }','signal|propagat|handler|orelse|missing')
+run('E06.cross-channel','signals','E06',main('out(f(ok(some(7)))); out(f(ok(null))); out(f(TestError.Bad));',ERROR+'type Lookup = !?i32; func f(x: Lookup) i32 { x!? orelse 0 catch -1 }'),'7\n0\n-1\n')
+run('E06.normal-inner-null','signals','E06',main('out(f(some(null))? orelse -1); out(f(null)? orelse -1); out(g(some(null)));', '''type Nested = ??i32;
+func f(x: Nested) ?i32 { x? orelse some(2) }
+func g(x: Nested) i32 { x?? orelse 3 }'''),'-1\n2\n3\n')
+run('E06.normal-inner-error','signals','E06',main('out(f(ok(TestError.Bad))! catch -1); out(f(TestError.Bad)! catch -1); out(g(ok(TestError.Bad)));',ERROR+'''type Nested = !!i32;
+func f(x: Nested) !i32 { x! catch ok(2) }
+func g(x: Nested) i32 { x!! catch 3 }'''),'-1\n2\n3\n')
+reject('E07.lambda-boundary','signals','E07','func f(x: ?i32) i32 { { var g=[x]() ?i32 => x?; 1 } orelse 2 } // BAD','func f(x: ?i32) i32 { { var g=[x]() ?i32 => x?; x? } orelse 2 }','signal|handler|orelse|missing|propagat')
+reject('E07.defer-boundary','signals','E07','func f(x: ?i32) void { defer { var y=x?; } } // BAD','func f(x: ?i32) void { defer { var y=x? orelse 0; } }','defer|propagat|missing|signal|escape')
+reject('E07.generator-boundary','generator','E07','generator f(x: ?i32) i32 { yield x?; } // BAD','generator f(x: ?i32) i32 { yield x? orelse 0; }','generator|propagat|missing|signal|escape')
+run('E08.partial-tuple-cleanup','signals','E08',main('f(null); f(some(9));','''func f(opt: ?i32) void { var x=Resource(4); var pair=(move x,opt?) orelse { return; }; out(pair.1); }\n'''+TRACED),'4\n9\n4\n')
+run('E09.own-wrapper-prefix','signals','E09 M06',main('var x: ?Resource=some(Resource(1)); var r=(move x)? orelse { return; }; out(r.id+100);',TRACED),'101\n1\n')
+reject('E09.no-move-partial-payload','signals','E09 M05',RESOURCE+'func f(x: move ?Resource) Resource { move x? orelse Resource(0) } // BAD','func f(x: move ?Resource) Resource { (move x)? orelse Resource(0) }','partial|move|owner|place|payload')
+run('signals.user-chain','signals','E06 E09',main('out(age(some(User(some(8))))); out(age(some(User(null)))); out(age(null));','''class User { pub var age: ?i32; pub init(a: ?i32): age(a) {} }
+func age(user: in ?User) i32 { user?.age? orelse 0 }'''),'8\n0\n0\n')
+run('signals.handler-lazy','signals','E01 E04',main('out(some(1)? orelse fallback()); var x: ?i32=null; out(x? orelse fallback());','func fallback() i32 { out(99); 7 }'),'1\n99\n7\n')
+run('signals.return-break-continue','signals','E04 D07',main('out(f(null)); out(f(some(2))); for i in 0..4 { var x: ?i32=if i==1 {null}else{some(i)}; var n=x? orelse { continue; }; if n==3 { break; } out(n); }','func f(x: ?i32) i32 { x? orelse { return 9; } }'),'9\n2\n0\n2\n')
+
+# Callable contracts, capture access and overload resolution.
+run('L01.read-and-write-capture','callable','L01',main('var n=1; var read=[ref# n]() i32 => n; var write=[ref# n]() void => { n++; }; out(read()); write#(); out(read());'),'1\n2\n')
+run('L02.raw-capture-permissions','callable','L02',main('var n=1; var w=[ref# n]() => raw n; var r=[ref n]() => raw n; var p=w#(); *p=7; out(*r());'),'7\n')
+reject('L03.return-narrowing-not-permission','callable','L03','func f() void { var n=1; var c=[ref# n]() *const i32 => raw n; var p=c(); } // BAD','func f() void { var n=1; var c=[ref# n]() *const i32 => raw n; var p=c#(); }','call|writ|receiver|#|permission')
+run('L04.shallow-captured-pointer','callable','L04',main('var n=1; var p=raw n; var a=[p]() => raw p; var b=[p]() => raw *p; var c=[p]() void => { *p+=1; }; var slot=a#(); out(**slot); *b()=8; c(); out(n);'),'1\n9\n')
+run('L05.capture-target-not-alias','callable','L05',main('var n=1; ref# r=n; var c=[ref# r]() void => { r++; }; drop r; c#(); out(n);'),'2\n')
+reject('L05.capture-ended-owner','callable','L05','func f() void { var n=1; var c=[ref n]() i32 => n; drop n; var x=c(); } // BAD','func f() void { var n=1; var c=[ref n]() i32 => n; var x=c(); }','drop|dangl|lifetime|invalid|ended|capture')
+run('callable.context-dijkstra-signature','callable','G05 R05',main('var edge=Edge(8); out(cost(in edge,in e => e.distance));','''class Edge { pub var distance: i32; pub init(d: i32):distance(d) {} }
+func cost<F: func(edge: in Edge) i32>(edge: in Edge, weight: in F) i32 { weight(in edge) }'''),'8\n')
+run('callable.write-through-contract','callable','R05',main('var n=0; var c=[ref# n](x: i32) void=>{n+=x;}; repeat(mut c); out(n);','func repeat<F: func#(x: i32) void>(f: mut F) void { f#(10); f#(20); }'),'30\n')
+reject('callable.in-cannot-write','callable','R05','func f<F: func#() void>(x: in F) void { x#(); } // BAD','func f<F: func#() void>(x: mut F) void { x#(); }','read.only|receiver|write|permission|in')
+reject('callable.unsafe-contract','callable','G06','unsafe func bad(x:i32) i32 { x }\nfunc f() void { var cb: func(i32) i32=bad; } // BAD','func f() void { var cb: unsafe func(i32) i32=bad; }','unsafe|danger|contract|function|type')
+reject('callable.unsafe-scope-is-lexical','callable','G06','unsafe func danger() void {}\nfunc f() void { unsafe { var c=() void=>{danger();}; } } // BAD','func f() void { unsafe { var c=() void=>{unsafe {danger();}}; } }','unsafe|danger|permission')
+
+METHODS='''class Counter {
+    var n: i32;
+    pub init(v:i32):n(v) {}
+    pub method get() *const i32 { raw n }
+    pub method# get() *i32 { raw n }
+    pub method# inc() void { n++; }
+    pub static func zero() Counter { Counter(0) }
+}'''
+run('R01.receiver-overload','methods','R01',main('var c=Counter(1); var p=c.get#(); *p=7; out(*c.get());',METHODS),'7\n')
+for name,bad,good in [('missing-hash','c.inc();','c.inc#();'),('const-hash','const d=Counter(1); d.get#();','const d=Counter(1); var p=d.get();'),('static-hash','var d=Counter.zero#();','var d=Counter.zero();')]:
+    reject('R02.'+name,'methods','R02',METHODS+f'\nfunc f() void {{ var c=Counter(1); {bad} }} // BAD',f'func f() void {{ var c=Counter(1); {good} }}','method|receiver|write|#|permission|overload|call')
+reject('R02.no-auto-downgrade','methods','R02','class C { pub init() {} pub method read() i32 {1} }\nfunc f() void { var c=C(); var x=c.read#(); } // BAD','func f() void { var c=C(); var x=c.read(); }','method|receiver|#|overload|call')
+reject('R03.mode-only-overload','methods','R03','func f(x: in i32) void {}\nfunc f(x: mut i32) void {} // BAD','func g(x: mut i32) void {}','overload|duplicate|mode|signature')
+reject('R03.consume-only-overload','methods','R03','class C { #copy: disabled; method f() void {} move method f() void {} } // BAD','class C { #copy: disabled; method f() void {} move method g() void {} }','overload|duplicate|consume|signature|method')
+run('R04.interface-receiver-modes','methods','R04',main('var c=Counter(2); access(mut c); out(*c.get());','''interface Access { method get() *const i32; method# get() *i32; }
+'''+METHODS.replace('class Counter {','class Counter {\n    #implements: Access')+'\nfunc access<T: Access>(c: mut T) void { var p=c.get#(); *p=8; }'),'8\n')
+run('R05.readonly-adapts-to-write-contract','callable','R05',main('var cb=() i32=>7; out(call(mut cb));','func call<F: func#() i32>(f: mut F) i32 { f#() }'),'7\n')
+
+# Relocation-only swap: exercise both direct storage and independent allocations.
+run('SW01.scalar-pointer','swap','SW01 SW07',main('var a=1; var b=2; core.swap(mut a,mut b); out(a); out(b); var p=raw a; var q=raw b; core.swap(mut p,mut q); out(*p); out(*q); core.swap(mut *p,mut *q); out(a); out(b);'),'2\n1\n1\n2\n1\n2\n',imports=('core',))
+run('SW02.resource-no-deinit-during-swap','swap','SW02',main('var a=Resource(1); var b=Resource(2); core.swap(mut a,mut b); out(a.id+100); out(b.id+100);',TRACED),'102\n101\n1\n2\n',imports=('core',))
+run('SW03.copy-hook-not-called','swap','SW03 SW12',main('var a=Counted(1); var b=Counted(2); core.swap(mut a,mut b); out(a.id+200); out(b.id+200);',COUNTED),'202\n201\n1\n2\n',imports=('core',))
+array_a=','.join(str(i) for i in range(1024))
+array_b=','.join(str(i+2000) for i in range(1024))
+run('SW03.large-inline-array','swap','SW03 SW12',main(f'var a=[1024]i32{{{array_a}}}; var b=[1024]i32{{{array_b}}}; core.swap(mut a,mut b); out(a[0]); out(a[1023]); out(b[0]); out(b[1023]);'),'2000\n3023\n0\n1023\n',imports=('core',))
+for copyable in ['enable','disabled']:
+    for selfswap in [True,False]:
+        decl=f'class Pinned {{\n    #copy: {copyable}\n    #move: disabled\n    pub init() {{}}\n}}\n'
+        call='core.swap(mut a,mut a);' if selfswap else 'core.swap(mut a,mut b);'
+        reject('SW04.pinned-'+copyable+('-self' if selfswap else '-distinct'),'swap','SW04',decl+f'func f() void {{ var a=Pinned(); var b=Pinned(); {call} }} // BAD','func f() void { var a=Pinned(); var b=Pinned(); }','movable|move|constraint|swap',imports=('core',))
+run('SW05.dynamic-self-no-op','swap','SW05',main('var a=[2]Counted{Counted(1),Counted(2)}; var i=0; var p=raw a[0].id; core.swap(mut a[index(mut i)],mut a[index(mut i)]); out(i+100); out(*p+200);',COUNTED+'func index(n: mut i32) usize { n++; 0 }'),'102\n201\n2\n1\n',imports=('core',))
+run('SW06.alias-target-not-handle','swap','SW06 SW07',main('var a=Resource(1); var b=Resource(2); ref# r=a; ref# s=b; var p=raw a; core.swap(mut r,mut s); out(r.id); out((*p).id); out(s.id);',RESOURCE),'2\n2\n1\n',imports=('core',))
+reject('SW06.embedded-address-invalidated','swap','SW06',RESOURCE+'''func f() void {
+    var a=Resource(1); var b=Resource(2); var p=raw a.id;
+    core.swap(mut a,mut b);
+    var n=*p; // BAD
+}''','var n=a.id;','invalid|lifetime|ended|dangl|field|projection',imports=('core',))
+run('SW08.box-address-stable','swap','SW08',main('var a=new Resource(1)!; var b=new Resource(2)!; var p=raw *a; core.swap(mut a,mut b); out((*p).id); out((*b).id); out((*a).id);',RESOURCE,result='!void'),'1\n1\n2\n',imports=('core',))
+run('SW08.swap-payload-not-box','swap','SW08',main('var a=new Resource(1)!; var b=new Resource(2)!; var p=raw *a; core.swap(mut *a,mut *b); out((*p).id); out((*a).id); out((*b).id);',RESOURCE,result='!void'),'2\n2\n1\n',imports=('core',))
+for name,body,good,reason in [('readonly','const a=1; var b=2; core.swap(mut a,mut b);','var a=1; var b=2; core.swap(mut a,mut b);','const|writ|mut|permission'),('temporary','var a=1; core.swap(mut a,mut (1+2));','var a=1; var b=2; core.swap(mut a,mut b);','temporary|position|place|mut'),('different-type','var a:i32=1; var b:i64=2; core.swap(mut a,mut b);','var a:i32=1; var b:i32=2; core.swap(mut a,mut b);','type|mut|match|constraint|deduc'),('uninitialized','var a:i32; var b=2; core.swap(mut a,mut b);','var a:i32=1; var b=2; core.swap(mut a,mut b);','uninitial|alive|initialized')]:
+    reject('SW09.'+name,'swap','SW09','func f() void { '+body+' } // BAD','func f() void { '+good+' }',reason,imports=('core',))
+add('SW10.unknown-overlap-not-global-exclusion','swap','SW10','check',unit('func f(a: *i32,b: *i32) void { core.swap(mut *a,mut *b); }',('core',)))
+reject('SW11.private-intrinsic','swap','SW11','func f() void { var a=1; var b=2; unsafe { __vqr_slot_swap<i32>(raw a,raw b); } } // BAD','func f() void { var a=1; var b=2; core.swap(mut a,mut b); }','intrinsic|internal|private|unknown|undefined|reserved|not declared|not found',imports=('core',))
+add('SW12.no-noalias','swap','SW12 C05','ir',unit('pub func alias(a: mut i32,b: mut i32) i32 { a=3; b+=a; b }\nfunc main() void { var x=1; alias(mut x,mut x); }'),patterns=[r'define[^\n]*alias'],forbidden=[r'\bnoalias\b'],ir_select=r'^define\b.*alias')
+
+# Numeric, control, name, construction and tooling rules that are outside the
+# original independent-audit IDs but inside the normative target spec.
+run('numeric.wrap-and-bit-precedence','numeric','NUMERIC',main('var n:u8=250; n +%= 10; out(i32(n)); var flags=6; out(if flags & 2 == 2 {1}else{0}); var a:i8=7; var b:i8=3; out(i32(a+b));'),'4\n1\n10\n')
+for name,decl,expr in [('unsigned-overflow','var n:u8=250;','n += 10;'),('signed-overflow','var n:i8=127;','n++;'),('zero-divide','var n=0;','var a=7/n;'),('wide-shift','var n=32;','var a=1<<n;'),('negative-shift','var n=-1;','var a=1<<n;'),('signed-div-overflow','var n:i32=-2147483648; var d:i32=-1;','var a=n/d;')]:
+    # Get the value through a function to avoid accidentally testing only
+    # compile-time rejection of a known constant expression.
+    # Passing through a runtime function parameter avoids treating a valid
+    # compile-time diagnostic as a failed runtime trap test.
+    if name == 'unsigned-overflow':
+        params, args, body = 'x:u8', '250', 'var n=x; n+=10;'
+    elif name == 'signed-overflow':
+        params, args, body = 'x:i8', '127', 'var n=x; n++;'
+    elif name == 'signed-div-overflow':
+        params, args, body = 'n:i32,d:i32', '-2147483648,-1', 'var a=n/d;'
+    else:
+        params, args, body = 'n:i32', {'zero-divide':'0','wide-shift':'32','negative-shift':'-1'}[name], expr
+    add('numeric.trap-'+name,'numeric','NUMERIC','trap',unit(main(f'fail({args});', f'func fail({params}) void {{ {body} }}')),stdout='')
+reject('numeric.no-promotion','numeric','NUMERIC','func f(a:i8,b:i32) i32 { a+b } // BAD','func f(a:i8,b:i32) i32 { i32(a)+b }','type|integer|convert|mixed|operand|promotion')
+run('numeric.comparison-chain-once','numeric','NUMERIC',main('var n=0; out(if 0 < middle(mut n) < 3 {1}else{0}); out(n);','func middle(n:mut i32) i32 { n++; 2 }'),'1\n1\n')
+run('control.match-qualified-and-value-pattern','control','CONTROL',main('out(f(Status.Ready)); out(g(7)); out(g(4));','''enum Status { Ready, Stopped }
+comptime const LIMIT=7;
+func f(x:Status) i32 { switch x { Status.Ready=>1, Status.Stopped=>2 } }
+func g(x:i32) i32 { switch x { =LIMIT=>1, n=>n } }'''),'1\n1\n4\n')
+run('control.for-ref-array-and-slice','control','CONTROL',main('var a=[3]i32{1,2,3}; for ref# x in a { x+=1; } var s=a[:]; for ref# x in s { x*=2; } for ref x in a { out(x); }'),'4\n6\n8\n')
+run('control.labelled-cleanup','control','CONTROL D07',main('outer: for i in 0..3 { var a=Resource(i+1); for j in 0..2 { var b=Resource(10+j); if i==1 { break outer; } continue outer; } }',TRACED),'10\n1\n10\n2\n')
+reject('control.no-break-value','control','CONTROL','func f() i32 { for { break 1; } } // BAD','func f() i32 { for { break; } 1 }','break|value|loop|expected',phase='removed')
+reject('control.nonexhaustive-value-match','control','CONTROL','enum E { A,B }\nfunc f(x:E) i32 { switch x { E.A=>1 } } // BAD','func f(x:E) i32 { switch x { E.A=>1,E.B=>2 } }','exhaust|match|switch|missing')
+run('control.unicode-and-tuple','control','CONTROL',main('var 数量=3; a,b := (数量,4); out(a+b);'),'7\n')
+reject('control.short-binding-existing','control','CONTROL','func f() void { var x=1; x,y := (2,3); } // BAD','func f() void { var x=1; a,y := (2,3); }','binding|new|redecl|duplicate|already')
+run('control.static-and-special-members','methods','CONTROL',main('var a=Counted(2); var b=a.copy(); out(b.id+200);',COUNTED),'102\n202\n2\n2\n')
+
+# Generator factory, optional yields, ownership of paused locals and close.
+run('generator.lazy-close-exhaustion','generator','GENERATOR D07',main('var g=gen(); out(100); out(g.next#()? orelse 0); g.close#(); g.close#(); out(g.next#()? orelse 0);','generator gen() i32 { var r=Resource(1); defer {out(9);} yield 7; out(8); }\n'+TRACED),'100\n7\n9\n1\n0\n')
+run('generator.optional-yield-not-end','generator','GENERATOR E06',main('var g=gen(); var first=g.next#(); out(if first==null {0}else{1}); out(first?? orelse -1); out(g.next#()?? orelse -1); out(if g.next#()==null {0}else{1});','generator gen() ?i32 { yield null; yield some(7); }'),'1\n-1\n7\n0\n')
+run('generator.early-exit-owned-iterator','generator','GENERATOR M06',main('var g=gen(); for x in move g { out(x.id+100); break; }','generator gen() Resource { var guard=Resource(9); yield Resource(1); yield Resource(2); }\n'+TRACED),'101\n1\n9\n')
+run('generator.drop-inside-pause','generator','GENERATOR D07',main('var g=gen(); out(g.next#()? orelse 0); drop g;','generator gen() i32 { var r=Resource(1); drop r; yield 8; }\n'+TRACED),'1\n8\n')
+reject('generator.borrow-factory','generator','GENERATOR','generator f(x: in i32) i32 { yield x; } // BAD','generator f(x:i32) i32 { yield x; }','generator|borrow|parameter|in')
+reject('generator.yield-outside','generator','GENERATOR','func f() void { yield 1; } // BAD','func f() void {}','yield|generator',phase='removed')
+add('tooling.alias-is-target-type','tooling','S05 TOOLING','hints',unit('func main() void { var x=1; ref# r=x; var y=r; }'),hints=[{'type':'i32'}],hint_types=['i32','i32','i32'])
+add('tooling.hash-before-generic','tooling','R01 E09 TOOLING','format',unit(main('var c=C(); c.f#<i32>(); out(c.get());','class C { var n:i32; pub init():n(1) {} pub method# f<T>() void { n++; } pub method get() i32 {n} }'),trace=True),patterns=[r'f#<i32>\(\)'],stdout='2\n')
+add('abi.independent-c-consumer','abi','ABI','cabi',unit('export "C" func vqr_square(x:i32) i32 { x*x }'),c_source='#include <stdint.h>\nextern int32_t vqr_square(int32_t);\nint main(void){return vqr_square(7)==49?0:1;}\n')
+add('packages.same-package-multiple-files','packages','PACKAGE','project',unit(main('out(add(2,3));'),trace=True),files={'math.vqr':'package main;\nfunc add(a:i32,b:i32) i32 { a+b }\n'},entry='main::main',stdout='5\n')
+
+
+# Additional orthogonal cases for ordinary language boundaries and error paths.
+reject('syntax.old-reference-expression','syntax','SYNTAX','func f(x: in i32) void { var y=ref x; } // BAD','func f(x: in i32) void { ref y=x; }','ref|expression|reference|expected',phase='removed')
+reject('syntax.old-special-copy','syntax','SYNTAX','class C { #copy: enable; func copy() Self { Self() } } // BAD','class C { #copy: enable; copy() Self { Self() } }','copy|special|method|func|expected',phase='removed')
+reject('syntax.hash-after-generic','syntax','R02','class C { pub init() {} pub method# f<T>() void {} }\nfunc g() void { var c=C(); c.f<i32>#(); } // BAD','func g() void { var c=C(); c.f#<i32>(); }','#|generic|call|expected',phase='removed')
+reject('syntax.bare-hash','syntax','R02','class C { pub init() {} pub method# f() void {} }\nfunc g() void { var c=C(); c.f#; } // BAD','func g() void { var c=C(); c.f#(); }','#|call|expected',phase='removed')
+reject('positions.raw-readonly-owned-field','positions','S08','class C { var x:i32; pub init():x(1) {} method address() *i32 { raw x } } // BAD','class C { var x:i32; pub init():x(1) {} method address() *const i32 { raw x } }','const|readonly|read.only|permission|type|pointer')
+run('positions.readonly-independent-pointer','positions','S05 C04',main('var n=1; var x=C(raw n); var p=x.address(); *p=4; out(n);','class C { var p:*i32; pub init(p:*i32):p(p) {} pub method address() *i32 {p} }'),'4\n')
+reject('parameters.move-copyable-int','parameters','G03','func f() void { var x=1; var y=move x; } // BAD','func f() void { var x=1; var y=x; }','move|copyable')
+reject('parameters.value-rejects-noncopy-temporary','parameters','G03',RESOURCE+'func sink<T>(x:T) void {}\nfunc f() void {sink(Resource(1));} // BAD','func f() void {sink(1);}','copy|constraint|value|argument')
+run('parameters.left-to-right','parameters','C05',main('var n=0; out(f(step(mut n),step(mut n))); out(n);','func step(n:mut i32) i32 { n++; n } func f(a:i32,b:i32) i32 {10*a+b}'),'12\n2\n')
+run('parameters.receiver-before-args','parameters','C09',main('var a=C(1); var b=C(2); var p=raw a; (*p).set#(redirect(mut p,raw b)); out(a.n); out(b.n);','class C { pub var n:i32; pub init(v:i32):n(v) {} pub method# set(v:i32) void {n=v;} }\nfunc redirect(p:mut *C,q:*C) i32 {p=q;9}'),'9\n2\n')
+reject('drop.parameter-ended','cleanup','D07','func f(x:mut i32) void { drop x; x=4; } // BAD','func f(x:mut i32) void { x=4; drop x; }','drop|ended|dead|lifetime|binding')
+run('drop.borrow-parameter-not-target','cleanup','D07',main('var n=1; f(mut n); out(n);','func f(x:mut i32) void { x=3; drop x; }'),'3\n')
+run('drop.all-paths-end','cleanup','D07',main('f(true); f(false);','func f(flag:bool) void { var x=Resource(1); if flag {drop x;} else {drop x;} var x=Resource(2); }\n'+TRACED),'1\n2\n1\n2\n')
+reject('signals.discard-error-result','signals','E03','func f() void { failure(); } // BAD\nfunc failure() !i32 {ok(1)}','func f() void { var x=failure()! catch 0; }','discard|unused|error|result|handle')
+reject('signals.no-compatible-return-channel','signals','E03','func f(x:?i32) i32 {x?} // BAD','func f(x:?i32) ?i32 {x?}','missing|optional|return|propagat|signal')
+reject('signals.error-cannot-be-missing','signals','E03',ERROR+'func f(x:!i32) ?i32 {x!} // BAD','func f(x:!i32) !i32 {x!}','error|result|return|propagat|signal')
+run('signals.normal-null-not-outer-missing','signals','E06',main('out(if f(some(User(null)))==null {1}else{0}); out(f(null)? orelse -1);','class User { pub var age:?i32; pub init(x:?i32):age(x) {} } func f(u:in ?User) ?i32 {u?.age orelse some(7)}'),'1\n7\n')
+run('signals.error-before-missing-handler','signals','E06',main('out(f(null)); out(f(some(2)));','''func g() !i32 {return TestError.Bad;}
+func f(x:?i32) i32 {x? orelse g()! catch -1}
+'''+ERROR),'-1\n2\n')
+run('signals.dynamic-self-move-other-slot','ownership','A02',main('var x=Resource(1); var y=Resource(2); var p=raw y; *p=move x; out(y.id+100);',TRACED),'2\n101\n1\n')
+reject('callable.write-mark-required','callable','L01','func f() void {var n=1; var c=[ref# n]() void=>{n++;}; c();} // BAD','func f() void {var n=1; var c=[ref# n]() void=>{n++;}; c#();}','write|writable|receiver|#|call')
+reject('callable.copy-capture-noncopy','callable','G05',RESOURCE+'func f() void {var x=Resource(1); var c=[x]() i32=>x.id;} // BAD','func f() void {var x=Resource(1); var c=[ref x]() i32=>x.id;}','copy|capture|constraint')
+run('callable.mutable-owned-capture','callable','L01',main('var n=1; var c=[n]() i32=>{n++;n}; out(c#()); out(c#()); out(n);'),'2\n3\n1\n')
+reject('methods.embed-ambiguity','methods','R04','''class A {pub init() {} pub method read() i32 {1}}
+class B {pub init() {} pub method read() i32 {2}}
+class C {pub embed a:A; pub embed b:B; pub init():a(A()),b(B()) {}}
+func f() i32 {var c=C(); c.read()} // BAD''','func f() i32 {var c=C(); c.a.read()}','ambig|candidate|embed|overload')
+run('methods.static-func-no-receiver','methods','R01',main('var c=C.zero(); out(c.get());','class C {var n:i32; pub init(n:i32):n(n) {} pub static func zero() C {C(0)} pub method get() i32 {n}}'),'0\n')
+run('numeric.unsigned-shift-wrap','numeric','NUMERIC',main('var n:u8=129; n <<%= 1; out(i32(n));'),'2\n')
+run('numeric.ordered-range-bounds','control','CONTROL',main('var n=0; for i in 1..3 {n+=i;} out(n); n=0; for i in 1..=3 {n+=i;} out(n);'),'3\n6\n')
+reject('control.for-ref-rejects-value-iterator','control','CONTROL','generator items() i32 {yield 1;}\nfunc f() void {for ref x in items() {var n=x;}} // BAD','func f() void {for x in items() {var n=x;}}','ref|iterat|place|position|value')
+run('control.optional-borrow-pattern','control','CONTROL S07',main('var x:?i32=some(2); if let some(ref# r)=x {r+=3;} out(x? orelse -1);'),'5\n')
+reject('control.switch-alternative-binding-set','control','CONTROL','enum E {A(i32),B(i32)}\nfunc f(x:E) i32 {switch x { E.A(a),E.B(b)=>a }} // BAD','func f(x:E) i32 {switch x { E.A(a),E.B(a)=>a }}','pattern|binding|alternative|name|match')
+run('generator.close-before-start','generator','GENERATOR',main('var g=gen(Resource(1)); g.close#(); out(g.next#()? orelse 0);','generator gen(r:move Resource) i32 {out(99);yield r.id;}\n'+TRACED),'1\n0\n')
+add('tooling.callable-context-contract','tooling','TOOLING G05 R05','callables',unit('''
+class Edge {pub var distance:i32; pub init(d:i32):distance(d) {}}
+func cost<F:func(edge:in Edge) i32>(edge:in Edge,weight:in F) i32 {weight(in edge)}
+func f() void {var e=Edge(3);var n=cost(in e,in edge=>edge.distance);}
+'''),contexts=[{'argument':1,'receiver':'in','passing':'in','result':'i32','parameters':[{'name':'edge','type':'in Edge'}]}])

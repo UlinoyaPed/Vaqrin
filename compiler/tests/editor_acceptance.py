@@ -152,7 +152,7 @@ func apply(x: mut i32) void {
             generator pair() (i64, i64) { yield (1, 2); }
             func main() void {
                 var generatorObject = pair();
-                var item = generatorObject.next();
+                var item = generatorObject.next#();
             }
         """)
         result = self.process(VAQC, "check", "--editor-hints", source)
@@ -460,9 +460,9 @@ func sample(value: i32) !i32 {
 
             source = """import (bufio, coll)
 func query(scanner: *bufio.Scanner) !void {
-    num := scanner.readInt<i32>()!;
+    num := scanner.readInt#<i32>()!;
     vec := coll.Vec<i32>();
-    rest := vec.splitOff(0)!;
+    rest := vec.splitOff#(0)!;
     for i in 0..num {}
     empty := coll.Vec<i32>.withCapacity(0)!;
     unknownName;
@@ -573,7 +573,7 @@ func test() !i32 {
     var grouped = invoke<i32>(callback, (7, 8), 9);
     var n = reader.parseInt<i32>("7", 10)!;
     var vec = coll.Vec<i32>();
-    var rest = vec.splitOff(0)!;
+    var rest = vec.splitOff#(0)!;
     value + grouped + n + callback(10, 11) + 𐐀(12, 13)
 }
 """

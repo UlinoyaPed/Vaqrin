@@ -60,23 +60,23 @@ pub class Vector<T: Copyable + Movable> {
     init(values: move coll.Vec<T>) : values(move(values)) {}
     pub static func zeros(n: usize) !Self {
         var values = coll.Vec<T>.withCapacity(n)!;
-        for i in usize(0)..n { values.push(T(0))!; }
+        for i in usize(0)..n { values.push#(T(0))!; }
         Vector<T>(move(values))
     }
     pub static func fromSlice(values: []const T) !Self { Vector<T>(coll.Vec<T>.fromSlice(values)!) }
     pub method len() usize { values.len() }
     pub method get(index: usize) ?ref T from self { values.get(index) }
-    pub method# getMut(index: usize) ?ref# T from self { values.getMut(index) }
+    pub method# getMut(index: usize) ?ref# T from self { values.getMut#(index) }
     pub method asSlice() []const T from self { values.borrowSlice() }
-    pub method# asMutSlice() []T { values.asSlice() }
+    pub method# asMutSlice() []T { values.asSlice#() }
     pub clone() !Self { Vector<T>(values.clone()!) }
     pub method# resize(n: usize, value: T) !void {
         if n <= values.len() {
-            values.truncate(n);
+            values.truncate#(n);
             return;
         }
-        values.reserve(n)!;
-        for i in values.len()..n { values.push(value)!; }
+        values.reserve#(n)!;
+        for i in values.len()..n { values.push#(value)!; }
     }
     pub method dot(other: in Self) !T { dotSlices<T>(asSlice(), other.asSlice()) }
     pub method norm() T { norm2<T>(asSlice()) }
@@ -102,7 +102,7 @@ pub class Matrix<T: Copyable + Movable> {
     pub static func zeros(rows: usize, cols: usize) !Self {
         var count = area(rows, cols)!;
         var values = coll.Vec<T>.withCapacity(count)!;
-        for i in usize(0)..count { values.push(T(0))!; }
+        for i in usize(0)..count { values.push#(T(0))!; }
         Matrix<T>(rows, cols, move(values))
     }
     pub static func fromFlat(rows: usize, cols: usize, values: []const T) !Self {
@@ -127,10 +127,10 @@ pub class Matrix<T: Copyable + Movable> {
     }
     pub method# getMut(row: usize, col: usize) ?ref# T from self {
         if row >= height || col >= width { return null; }
-        values.getMut(row * width + col)
+        values.getMut#(row * width + col)
     }
     pub method at(row: usize, col: usize) T { *get(row, col).unwrap() }
-    pub method# set(row: usize, col: usize, value: T) void { *getMut(row, col).unwrap() = value; }
+    pub method# set(row: usize, col: usize, value: T) void { *getMut#(row, col).unwrap() = value; }
     pub method row(index: usize) ?[]const T from self {
         if index >= height { return null; }
         var start = index * width;
@@ -142,12 +142,12 @@ pub class Matrix<T: Copyable + Movable> {
         some(values.asSlice()[start..start + width])
     }
     pub method asSlice() []const T from self { values.borrowSlice() }
-    pub method# asMutSlice() []T { values.asSlice() }
+    pub method# asMutSlice() []T { values.asSlice#() }
     pub clone() !Self { Matrix<T>(height, width, values.clone()!) }
     pub method transposeCopy() !Self {
         var out = Matrix<T>.zeros(width, height)!;
         for i in usize(0)..height {
-            for j in usize(0)..width { out.set(j, i, at(i, j)); }
+            for j in usize(0)..width { out.set#(j, i, at(i, j)); }
         }
         move(out)
     }
@@ -182,7 +182,7 @@ pub class Matrix<T: Copyable + Movable> {
     pub method# swapRows(a: usize, b: usize) void {
         if a >= height || b >= height { panic("matrix row out of bounds"); }
         if a == b { return; }
-        for j in usize(0)..width { values.swap(a * width + j, b * width + j); }
+        for j in usize(0)..width { values.swap#(a * width + j, b * width + j); }
     }
 }
 
@@ -199,7 +199,7 @@ pub func trace<T: Copyable + Movable>(value: in Matrix<T>) !T {
 pub func outer<T: Copyable + Movable>(a: in []const T, b: in []const T) !Matrix<T> {
     var out = Matrix<T>.zeros(a.len(), b.len())!;
     for i in usize(0)..a.len() {
-        for j in usize(0)..b.len() { out.set(i, j, a[i] * b[j]); }
+        for j in usize(0)..b.len() { out.set#(i, j, a[i] * b[j]); }
     }
     move(out)
 }
@@ -212,7 +212,7 @@ pub func kron<T: Copyable + Movable>(a: in Matrix<T>, b: in Matrix<T>) !Matrix<T
         for j in usize(0)..a.cols() {
             var factor = a.at(i, j);
             for k in usize(0)..b.rows() {
-                for l in usize(0)..b.cols() { out.set(i * b.rows() + k, j * b.cols() + l, factor * b.at(k, l)); }
+                for l in usize(0)..b.cols() { out.set#(i * b.rows() + k, j * b.cols() + l, factor * b.at(k, l)); }
             }
         }
     }
@@ -232,7 +232,7 @@ pub class LU<T: Copyable + Movable> {
         }
         var factors = matrix.clone()!;
         var permutation = coll.Vec<usize>.withCapacity(size)!;
-        for i in usize(0)..size { permutation.push(i)!; }
+        for i in usize(0)..size { permutation.push#(i)!; }
         var odd = false;
         for k in usize(0)..size {
             var pivot = k;
@@ -243,18 +243,18 @@ pub class LU<T: Copyable + Movable> {
             }
             if largest == T(0) { return LinalgError.Singular; }
             if pivot != k {
-                factors.swapRows(pivot, k);
-                permutation.swap(pivot, k);
+                factors.swapRows#(pivot, k);
+                permutation.swap#(pivot, k);
                 odd = !odd;
             }
             var diagonal = factors.at(k, k);
             for i in k + 1..size {
                 var scale = factors.at(i, k) / diagonal;
-                factors.set(i, k, scale);
+                factors.set#(i, k, scale);
                 for j in k + 1..size {
                     var reduced = factors.at(i, j) - scale * factors.at(k, j);
                     if !math.isFinite<T>(reduced) { return LinalgError.NonFinite; }
-                    factors.set(i, j, reduced);
+                    factors.set#(i, j, reduced);
                 }
             }
         }
@@ -265,7 +265,7 @@ pub class LU<T: Copyable + Movable> {
         if rhs.len() != size { return LinalgError.ShapeMismatch; }
         var out = Vector<T>.zeros(size)!;
         var source = rhs.asSlice();
-        var values = out.asMutSlice();
+        var values = out.asMutSlice#();
         for i in usize(0)..size {
             var value = source[permutation[i]];
             for j in usize(0)..i { value -= factors.at(i, j) * values[j]; }
@@ -294,11 +294,11 @@ pub class LU<T: Copyable + Movable> {
         var out = Matrix<T>.zeros(size, size)!;
         var basis = Vector<T>.zeros(size)!;
         for j in usize(0)..size {
-            *basis.getMut(j).unwrap() = T(1);
+            *basis.getMut#(j).unwrap() = T(1);
             var column = solve(basis)!;
-            *basis.getMut(j).unwrap() = T(0);
+            *basis.getMut#(j).unwrap() = T(0);
             var values = column.asSlice();
-            for i in usize(0)..size { out.set(i, j, values[i]); }
+            for i in usize(0)..size { out.set#(i, j, values[i]); }
         }
         move(out)
     }

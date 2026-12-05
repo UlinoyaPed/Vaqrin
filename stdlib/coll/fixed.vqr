@@ -25,27 +25,27 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
     pub method# getMut(index: usize) ?*T {
         if index >= length { return null; }
-        some(raw (*slots.asPtr())[index])
+        some(raw (*slots.asPtr#())[index])
     }
 
     pub method first() ?*const T { get(0) }
     pub method# firstMut() ?*T { getMut(0) }
     pub method last() ?*const T { if length == 0 { null } else { get(length - 1) } }
-    pub method# lastMut() ?*T { if length == 0 { null } else { getMut(length - 1) } }
+    pub method# lastMut() ?*T { if length == 0 { null } else { getMut#(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
-        pub method# push(value: T) PushResult<T> { tryPush(move(value)) }
+        pub method# push(value: T) PushResult<T> { tryPush#(move(value)) }
         pub method# tryPush(value: T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { __vqr_slot_write<T>(address(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(address#(length), move(value)); }
             length++;
             PushResult<T>.Stored()
         }
     } else {
-        pub method# push(value: move T) PushResult<T> { tryPush(move(value)) }
+        pub method# push(value: move T) PushResult<T> { tryPush#(move(value)) }
         pub method# tryPush(value: move T) PushResult<T> {
             if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { __vqr_slot_write<T>(address(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(address#(length), move(value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -54,7 +54,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub method# pop() ?T {
         if length == 0 { return null; }
         length--;
-        unsafe { some(__vqr_slot_take<T>(address(length))) }
+        unsafe { some(__vqr_slot_take<T>(address#(length))) }
     }
 
     comptime if meta.isCopyable<T>() {
@@ -62,8 +62,8 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe {
-                for i := length; i > index; i-- { transfer(i - 1, i); }
-                __vqr_slot_write<T>(address(index), move(value));
+                for i := length; i > index; i-- { transfer#(i - 1, i); }
+                __vqr_slot_write<T>(address#(index), move(value));
             }
             length++;
             PushResult<T>.Stored()
@@ -73,8 +73,8 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
             if length == N { return PushResult<T>.Full(move(value)); }
             unsafe {
-                for i := length; i > index; i-- { transfer(i - 1, i); }
-                __vqr_slot_write<T>(address(index), move(value));
+                for i := length; i > index; i-- { transfer#(i - 1, i); }
+                __vqr_slot_write<T>(address#(index), move(value));
             }
             length++;
             PushResult<T>.Stored()
@@ -83,9 +83,9 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
     pub method# remove(index: usize) ?T {
         if index >= length { return null; }
-        var value = unsafe { __vqr_slot_take<T>(address(index)) };
+        var value = unsafe { __vqr_slot_take<T>(address#(index)) };
         length--;
-        for i := index; i < length; i++ { transfer(i + 1, i); }
+        for i := index; i < length; i++ { transfer#(i + 1, i); }
         some(move(value))
     }
 
@@ -99,7 +99,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         pub method# replace(index: usize, value: T) ?T {
             if index >= length { return null; }
             unsafe {
-                var slot = address(index);
+                var slot = address#(index);
                 var previous = __vqr_slot_take<T>(slot);
                 __vqr_slot_write<T>(slot, move(value));
                 some(move(previous))
@@ -108,14 +108,14 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
         pub method# replacePreserving(index: usize, value: T) ReplaceResult<T> {
             if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
-            var previous = replace(index, move(value)).unwrap();
+            var previous = replace#(index, move(value)).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     } else {
         pub method# replace(index: usize, value: move T) ?T {
             if index >= length { return null; }
             unsafe {
-                var slot = address(index);
+                var slot = address#(index);
                 var previous = __vqr_slot_take<T>(slot);
                 __vqr_slot_write<T>(slot, move(value));
                 some(move(previous))
@@ -124,7 +124,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
         pub method# replacePreserving(index: usize, value: move T) ReplaceResult<T> {
             if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
-            var previous = replace(index, move(value)).unwrap();
+            var previous = replace#(index, move(value)).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     }
@@ -132,11 +132,11 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub method# truncate(n: usize) void {
         while length > n {
             length--;
-            unsafe { __vqr_slot_drop<T>(address(length)); }
+            unsafe { __vqr_slot_drop<T>(address#(length)); }
         }
     }
 
-    pub method# clear() void { truncate(0); }
+    pub method# clear() void { truncate#(0); }
 
     pub method# extend<I: Movable + Copyable>(values: I) !void {
         for item in move(values) {
@@ -153,8 +153,8 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         if other.length > N - length { return CapacityError.Overflow; }
         var base = length;
         while other.length > 0 {
-            var item = other.pop().unwrap();
-            switch insert(base, move(item)) {
+            var item = other.pop#().unwrap();
+            switch insert#(base, move(item)) {
                 PushResult.Stored => {},
                 _ => panic("FixedVec append capacity invariant"),
             }
@@ -179,10 +179,10 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         var kept: usize = 0;
         for i in usize(0)..length {
             if predicate(get(i).unwrap()) {
-                if kept != i { transfer(i, kept); }
+                if kept != i { transfer#(i, kept); }
                 kept++;
             } else {
-                unsafe { __vqr_slot_drop<T>(address(i)); }
+                unsafe { __vqr_slot_drop<T>(address#(i)); }
             }
         }
         length = kept;
@@ -221,19 +221,19 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         IntoFixedVecIter<T, N>(move(value))
     }
 
-    pub deinit() { clear(); }
+    pub deinit() { clear#(); }
 
-    method# address(index: usize) *T { raw (*slots.asPtr())[index] }
+    method# address(index: usize) *T { raw (*slots.asPtr#())[index] }
 
     method# transfer(from: usize, to: usize) void {
-        unsafe { __vqr_slot_write<T>(address(to), __vqr_slot_take<T>(address(from))); }
+        unsafe { __vqr_slot_write<T>(address#(to), __vqr_slot_take<T>(address#(from))); }
     }
 }
 
 pub class IntoFixedVecIter<T: Movable, comptime N: usize> {
     var source: FixedVec<T, N>;
     pub init(values: move FixedVec<T, N>) : source(move(values)) {}
-    pub method# next() ?T { source.remove(0) }
-    pub method# nextBack() ?T { source.pop() }
+    pub method# next() ?T { source.remove#(0) }
+    pub method# nextBack() ?T { source.pop#() }
     pub method remaining() usize { source.len() }
 }

@@ -43,7 +43,7 @@ func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
         if width > remaining { width = remaining; }
         var right = left + width;
         var result = unsafe {
-            (*cursor).compareExchangeWeak(left, right, atomic.Order.Relaxed, atomic.Order.Relaxed)
+            (*cursor).compareExchangeWeak#(left, right, atomic.Order.Relaxed, atomic.Order.Relaxed)
         };
         if result.exchanged { return (left, right); }
         left = result.old;
@@ -56,7 +56,7 @@ func runRange<F: Copyable>(left: usize, right: usize, stop: *atomic.AtomicFlag, 
         if unsafe { (*stop).test(atomic.Order.Relaxed) } { return; }
         task.checkCancelled()!;
         operation(index) catch (reason) {
-            unsafe { (*stop).testAndSet(atomic.Order.Relaxed); }
+            unsafe { (*stop).testAndSet#(atomic.Order.Relaxed); }
             return reason;
         };
     }
@@ -84,7 +84,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
                 var stopped = unsafe { ptrFromInt<*atomic.AtomicFlag>(stopAddress) };
                 runRange(left, right, stopped, operation)
             };
-            workers.push(group.spawn<void>(run)!)!;
+            workers.push#(group.spawn#<void>(run)!)!;
         } else {
             var minimum = options.minimumChunk;
             var divisor = if options.schedule == Schedule.Dynamic { usize(0) } else { 2 * count };
@@ -97,19 +97,19 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
                     runRange(first, last, stopped, operation)!;
                 }
             };
-            workers.push(group.spawn<void>(run)!)!;
+            workers.push#(group.spawn#<void>(run)!)!;
         }
         left = right;
     }
     var failure: ?ErrorId = null;
     while workers.len() != 0 {
-        var worker = workers.pop().unwrap();
-        worker.join() catch (reason) {
+        var worker = workers.pop#().unwrap();
+        worker.join#() catch (reason) {
             if failure == null { failure = some(reason); }
-            group.cancel();
+            group.cancel#();
         };
     }
-    group.close()!;
+    group.close#()!;
     if failure != null { return failure.unwrap(); }
 }
 
@@ -122,16 +122,16 @@ pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
     var output = coll.Vec<U>.withCapacity(input.len())!;
     if input.len() == 0 { return move(output); }
     var slots = coll.Vec<?U>.withCapacity(input.len())!;
-    for index in usize(0)..input.len() { slots.push(null)!; }
+    for index in usize(0)..input.len() { slots.push#(null)!; }
     var source = __vqr_pointer_address(raw input[0]);
-    var target = __vqr_pointer_address(slots.getMutPtr(0).unwrap());
+    var target = __vqr_pointer_address(slots.getMutPtr#(0).unwrap());
     var apply = [source, target, transform](index: usize) !void => {
         var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
         var mapped: U = transform(item)!;
         unsafe { *ptrFromInt<*?U>(target).offset(index) = some(move(mapped)); }
     };
     parallelFor(0, input.len(), options, apply)!;
-    for item in coll.Vec<?U>.intoIter(move(slots)) { output.push((move item).unwrap())!; }
+    for item in coll.Vec<?U>.intoIter(move(slots)) { output.push#((move item).unwrap())!; }
     move(output)
 }
 
@@ -151,7 +151,7 @@ pub func parallelFilter<T: Copyable + Movable + Sendable, F: Copyable + Movable 
     var mask = parallelMap<T, bool>(input, options, predicate)!;
     var output = coll.Vec<T>();
     for index in usize(0)..input.len() {
-        if mask[index] { output.push(input[index])!; }
+        if mask[index] { output.push#(input[index])!; }
     }
     move(output)
 }
@@ -165,9 +165,9 @@ pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
     if input.len() == 0 { return identity; }
     var count = chunkCount(input.len(), options);
     var partial = coll.Vec<A>.withCapacity(count)!;
-    for index in usize(0)..count { partial.push(identity)!; }
+    for index in usize(0)..count { partial.push#(identity)!; }
     var source = __vqr_pointer_address(raw input[0]);
-    var target = __vqr_pointer_address(partial.getMutPtr(0).unwrap());
+    var target = __vqr_pointer_address(partial.getMutPtr#(0).unwrap());
     var size = input.len();
     var compute = [source, target, size, count, identity, fold](chunk: usize) !void => {
         var left = chunkStart(size, count, chunk);
@@ -216,7 +216,7 @@ pub func parallelFind<T: Copyable + Sendable, F: Copyable + Movable + Sendable>(
         var match = unsafe { ptrFromInt<*atomic.Atomic<usize>>(bestAddress) };
         if index >= (unsafe { (*match).load(atomic.Order.Relaxed) }) { return; }
         var value = unsafe { *ptrFromInt<*const T>(base).offset(index) };
-        if predicate(value)! { unsafe { (*match).fetchMin(index, atomic.Order.Relaxed); } }
+        if predicate(value)! { unsafe { (*match).fetchMin#(index, atomic.Order.Relaxed); } }
     };
     parallelFor(0, input.len(), options, check)!;
     var first = best.load();

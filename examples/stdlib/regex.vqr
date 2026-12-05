@@ -20,7 +20,7 @@ func main() !void {
     var matches = emptyExpression.findAll("aa");
     var count: usize = 0;
     for {
-        var item = matches.next()!;
+        var item = matches.next#()!;
         if item == null { break; }
         count++;
     }

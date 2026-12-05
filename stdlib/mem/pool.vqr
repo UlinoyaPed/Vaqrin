@@ -69,7 +69,7 @@ pub class Pool<T> {
         count = 0;
     }
 
-    pub deinit() { clear(); }
+    pub deinit() { clear#(); }
 
     method slotOffset() usize {
         alignUp(layout<PoolNode<T>>().size(), layout<T>().align()) catch { panic("invalid pool slot offset"); }

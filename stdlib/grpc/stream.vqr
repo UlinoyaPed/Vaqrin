@@ -13,23 +13,23 @@ class DeferredEvents {
         if events.len() >= 1024 || size > 4 * 1024 * 1024 - buffered {
             return http2.Http2Error.ResourceLimit;
         }
-        events.push(move(event))!;
+        events.push#(move(event))!;
         buffered += size;
     }
     pub method# next(session: *http2.Connection) core.ResultOptional<http2.Event> {
-        if events.len() != 0 { return take(0); }
-        session.next()
+        if events.len() != 0 { return take#(0); }
+        session.next#()
     }
     pub method# forStream(stream: i32) ?http2.Event {
         for index in usize(0)..events.len() {
-            if events.getPtr(index).unwrap().stream == stream { return take(index); }
+            if events.getPtr(index).unwrap().stream == stream { return take#(index); }
         }
         null
     }
     method# take(index: usize) ?http2.Event {
         var size = events.getPtr(index).unwrap().payload().len();
         buffered -= size;
-        events.remove(index)
+        events.remove#(index)
     }
 }
 
@@ -63,7 +63,7 @@ pub class ServerStream {
           metadata(core.Exchange<Metadata>.replace(mut request.metadata, Metadata())), deadline(request.deadline),
           initial(Metadata()), trailing(Metadata()) {
         if (request.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip {
-            decoder.useCompression(Compression.Gzip);
+            decoder.useCompression#(Compression.Gzip);
         }
     }
     pub method maxMessageBytes() usize { limit }
@@ -75,33 +75,33 @@ pub class ServerStream {
         checkDeadline()!;
         if acknowledged { return; }
         var headers = http2.HeaderBlock();
-        headers.add(":status", "200")!;
-        headers.add("content-type", "application/grpc")!;
-        headers.add("grpc-accept-encoding", "identity,gzip")!;
-        if compression == Compression.Gzip { headers.add("grpc-encoding", "gzip")!; }
+        headers.add#(":status", "200")!;
+        headers.add#("content-type", "application/grpc")!;
+        headers.add#("grpc-accept-encoding", "identity,gzip")!;
+        if compression == Compression.Gzip { headers.add#("grpc-encoding", "gzip")!; }
         initial.writeTo(raw headers)!;
-        session.respond(id, headers, false)!;
+        session.respond#(id, headers, false)!;
         acknowledged = true;
-        flush()
+        flush#()
     }
     pub method# sendMessage(message: []const u8) !void {
         checkDeadline()!;
         var data = frameMessage(message, limit, compression)!;
-        sendHeaders()!;
-        session.sendData(id, data.borrowSlice(), false)!;
-        flush()
+        sendHeaders#()!;
+        session.sendData#(id, data.borrowSlice(), false)!;
+        flush#()
     }
     pub method# recvMessage() core.ResultOptional<coll.Vec<u8>> {
         for {
             checkDeadline()!;
-            var payload = decoder.next()!;
+            var payload = decoder.next#()!;
             if payload != null { return move(payload); }
             if ended { return null; }
-            var event = nextEvent()!;
+            var event = nextEvent#()!;
             switch event.kind {
                 http2.EventKind.Data => {
-                    decoder.feed(event.payload())!;
-                    session.consume(id, event.payload().len())!;
+                    decoder.feed#(event.payload())!;
+                    session.consume#(id, event.payload().len())!;
                 },
                 http2.EventKind.EndStream => {
                     decoder.finish()!;
@@ -115,22 +115,22 @@ pub class ServerStream {
     }
     pub method# finish(result: move Status) !void {
         if cancelled { return; }
-        socket.setTimeout(timeout)!;
+        socket.setTimeout#(timeout)!;
         if acknowledged {
             var trailers = http2.HeaderBlock();
             trailing.writeTo(raw trailers)!;
             encodeStatus(raw trailers, raw result)!;
-            session.sendTrailers(id, trailers)!;
+            session.sendTrailers#(id, trailers)!;
         } else {
             var headers = core.Exchange<Metadata>.replace(mut initial, Metadata());
             var trailers = core.Exchange<Metadata>.replace(mut trailing, Metadata());
             var response = UnaryResponse(move(headers), move(trailers), move(result), null);
             sendResponse(session, id, raw response, limit, Compression.Identity)!;
         }
-        session.flush(socket)
+        session.flush#(socket)
     }
     method# nextEvent() !http2.Event {
-        var waiting = deferred.forStream(id);
+        var waiting = deferred.forStream#(id);
         if waiting != null {
             switch move(waiting) {
                 some(event) => { return move(event); },
@@ -138,15 +138,15 @@ pub class ServerStream {
             };
         }
         for {
-            var incoming = session.next()! ?? {
-                flush()!;
-                if !session.receive(socket)! { return RpcError.ConnectionClosed; }
+            var incoming = session.next#()! ?? {
+                flush#()!;
+                if !session.receive#(socket)! { return RpcError.ConnectionClosed; }
                 continue;
             };
             if incoming.stream == id { return move(incoming); }
             var stopped = incoming.kind == http2.EventKind.GoAway &&
                 (incoming.code != 0 || incoming.stream < id);
-            deferred.queueEvent(move(incoming))!;
+            deferred.queueEvent#(move(incoming))!;
             if stopped { return RpcError.ConnectionClosed; }
         }
     }
@@ -157,20 +157,20 @@ pub class ServerStream {
             if remaining.isZero() { return RpcError.DeadlineExceeded; }
             if remaining.compare(duration) == cmp.Ordering.Less { duration = remaining; }
         }
-        socket.setTimeout(duration)!;
-        session.flush(socket)
+        socket.setTimeout#(duration)!;
+        session.flush#(socket)
     }
 }
 
 func performStream(handler: *StreamingHandler, wire: *Transport, connection: *http2.Connection,
                    deferred: *DeferredEvents, id: i32, head: move HeaderInfo, options: ServeOptions) !void {
     var stream = ServerStream(wire, connection, deferred, id, move(head), options);
-    var outcome = handler.handle(raw stream) catch (reason) {
+    var outcome = handler.handle#(raw stream) catch (reason) {
         if reason == RpcError.Cancelled { return; }
-        return stream.finish(status(streamStatus(reason), ""));
+        return stream.finish#(status(streamStatus(reason), ""));
     };
     if stream.deadline != null && stream.deadline.unwrap().expired()! {
-        return stream.finish(status(StatusCode.DeadlineExceeded, ""));
+        return stream.finish#(status(StatusCode.DeadlineExceeded, ""));
     }
-    stream.finish(move(outcome))
+    stream.finish#(move(outcome))
 }

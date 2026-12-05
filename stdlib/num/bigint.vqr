@@ -14,7 +14,7 @@ pub class BigUint {
     var limbs: coll.Vec<u32>;
 
     init() : limbs(coll.Vec<u32>()) {}
-    init(data: move coll.Vec<u32>) : limbs(move(data)) { normalize(); }
+    init(data: move coll.Vec<u32>) : limbs(move(data)) { normalize#(); }
 
     pub static func zero() Self { BigUint() }
 
@@ -25,7 +25,7 @@ pub class BigUint {
         var out = coll.Vec<u32>.withCapacity(4)!;
         var raw = value;
         for i in usize(0)..4 {
-            out.push(u32(raw & 0xffffffffu128)!)!;
+            out.push#(u32(raw & 0xffffffffu128)!)!;
             raw >>= 32;
         }
         BigUint(move(out))
@@ -58,8 +58,8 @@ pub class BigUint {
         if bytes.len() > ~usize(0) - 3 { return coll.CapacityError.Overflow; }
         var count = (bytes.len() + 3) / 4;
         var words = coll.Vec<u32>.withCapacity(count)!;
-        for i in usize(0)..count { words.push(0)!; }
-        var data = words.asSlice();
+        for i in usize(0)..count { words.push#(0)!; }
+        var data = words.asSlice#();
         for i in usize(0)..bytes.len() {
             var source = if endian == meta.Endian.Little { i } else { bytes.len() - i - 1 };
             var word = i / 4;
@@ -80,8 +80,8 @@ pub class BigUint {
         for byte in bytes {
             var digit = bigDigit(byte);
             if digit >= u32(radix) { return NumError.InvalidDigit; }
-            result.mulSmall(u32(radix))!;
-            result.addSmall(digit)!;
+            result.mulSmall#(u32(radix))!;
+            result.addSmall#(digit)!;
         }
         move(result)
     }
@@ -111,7 +111,7 @@ pub class BigUint {
 
     pub clone() !Self {
         var out = coll.Vec<u32>.withCapacity(limbs.len())!;
-        for limb in limbs.asConstSlice() { out.push(limb)!; }
+        for limb in limbs.asConstSlice() { out.push#(limb)!; }
         BigUint(move(out))
     }
 
@@ -124,10 +124,10 @@ pub class BigUint {
             var left = if index < limbs.len() { u64(limbs.asConstSlice()[index]) } else { u64(0) };
             var right = if index < other.limbs.len() { u64(other.limbs.asConstSlice()[index]) } else { u64(0) };
             var total = left + right + carry;
-            out.push(u32(total & 0xffffffffu64)!)!;
+            out.push#(u32(total & 0xffffffffu64)!)!;
             carry = total >> 32;
         }
-        if carry != 0 { out.push(u32(carry)!)!; }
+        if carry != 0 { out.push#(u32(carry)!)!; }
         BigUint(move(out))
     }
 
@@ -140,10 +140,10 @@ pub class BigUint {
             var right = if index < other.limbs.len() { u64(other.limbs.asConstSlice()[index]) } else { u64(0) };
             right += borrow;
             if left < right {
-                out.push(u32((u64(0x100000000) + left - right) & 0xffffffffu64)!)!;
+                out.push#(u32((u64(0x100000000) + left - right) & 0xffffffffu64)!)!;
                 borrow = 1;
             } else {
-                out.push(u32(left - right)!)!;
+                out.push#(u32(left - right)!)!;
                 borrow = 0;
             }
         }
@@ -155,8 +155,8 @@ pub class BigUint {
         if limbs.len() > ~usize(0) - other.limbs.len() { return coll.CapacityError.Overflow; }
         var count = limbs.len() + other.limbs.len();
         var out = coll.Vec<u32>.withCapacity(count)!;
-        for i in usize(0)..count { out.push(0)!; }
-        var data = out.asSlice();
+        for i in usize(0)..count { out.push#(0)!; }
+        var data = out.asSlice#();
         for i in usize(0)..limbs.len() {
             var carry: u64 = 0;
             for j in usize(0)..other.limbs.len() {
@@ -185,11 +185,11 @@ pub class BigUint {
         var index = bitLength();
         while index > 0 {
             index--;
-            remainder.mulSmall(2)!;
-            if getBit(index) { remainder.addSmall(1)!; }
+            remainder.mulSmall#(2)!;
+            if getBit(index) { remainder.addSmall#(1)!; }
             if remainder.compare(other) != cmp.Ordering.Less {
-                remainder.subInPlace(other)!;
-                quotient.setBit(index)!;
+                remainder.subInPlace#(other)!;
+                quotient.setBit#(index)!;
             }
         }
         (move(quotient), move(remainder))
@@ -211,14 +211,14 @@ pub class BigUint {
         var shift = count % 32;
         if limbs.len() > ~usize(0) - words - 1 { return coll.CapacityError.Overflow; }
         var out = coll.Vec<u32>.withCapacity(limbs.len() + words + 1)!;
-        for i in usize(0)..words { out.push(0)!; }
+        for i in usize(0)..words { out.push#(0)!; }
         var carry: u64 = 0;
         for limb in limbs.asConstSlice() {
             var value = (u64(limb) << shift) | carry;
-            out.push(u32(value & 0xffffffffu64)!)!;
+            out.push#(u32(value & 0xffffffffu64)!)!;
             carry = value >> 32;
         }
-        if carry != 0 { out.push(u32(carry)!)!; }
+        if carry != 0 { out.push#(u32(carry)!)!; }
         BigUint(move(out))
     }
 
@@ -228,8 +228,8 @@ pub class BigUint {
         if words >= limbs.len() { return BigUint(); }
         var countOut = limbs.len() - words;
         var out = coll.Vec<u32>.withCapacity(countOut)!;
-        for i in usize(0)..countOut { out.push(0)!; }
-        var data = out.asSlice();
+        for i in usize(0)..countOut { out.push#(0)!; }
+        var data = out.asSlice#();
         var carry: u64 = 0;
         var index = limbs.len();
         while index > words {
@@ -247,20 +247,20 @@ pub class BigUint {
         var count = if limbs.isEmpty() { usize(1) } else { limbs.len() * 4 };
         var out = coll.Vec<u8>.withCapacity(count)!;
         if limbs.isEmpty() {
-            out.push(0)!;
+            out.push#(0)!;
         } else {
             for limb in limbs.asConstSlice() {
                 var value = limb;
                 for i in usize(0)..4 {
-                    out.push(u8(value & 0xffu32)!)!;
+                    out.push#(u8(value & 0xffu32)!)!;
                     value >>= 8;
                 }
             }
             while out.len() > 1 && out.asConstSlice()[out.len() - 1] == 0 {
-                out.truncate(out.len() - 1);
+                out.truncate#(out.len() - 1);
             }
         }
-        if endian == meta.Endian.Big { out.reverse(); }
+        if endian == meta.Endian.Big { out.reverse#(); }
         move(out)
     }
 
@@ -270,11 +270,11 @@ pub class BigUint {
         var work = clone()!;
         var output = coll.Vec<u8>();
         while !work.isZero() {
-            var digit = work.divSmallInPlace(u32(radix))!;
+            var digit = work.divSmallInPlace#(u32(radix))!;
             var byte = if digit < 10 { u8(48 + digit)! } else { u8(87 + digit)! };
-            output.push(byte)!;
+            output.push#(byte)!;
         }
-        output.reverse();
+        output.reverse#();
         text.fromBytes(output.asConstSlice())
     }
 
@@ -286,40 +286,40 @@ pub class BigUint {
 
     method# setBit(index: usize) !void {
         var word = index / 32;
-        while limbs.len() <= word { limbs.push(0)!; }
-        var data = limbs.asSlice();
+        while limbs.len() <= word { limbs.push#(0)!; }
+        var data = limbs.asSlice#();
         data[word] = data[word] | (u32(1) << (index % 32));
     }
 
     method# normalize() void {
         while limbs.len() > 0 && limbs.asConstSlice()[limbs.len() - 1] == 0 {
-            limbs.truncate(limbs.len() - 1);
+            limbs.truncate#(limbs.len() - 1);
         }
     }
 
     method# mulSmall(factor: u32) !void {
         if factor == 0 || isZero() {
-            limbs.clear();
+            limbs.clear#();
             return;
         }
         var carry: u64 = 0;
-        var data = limbs.asSlice();
+        var data = limbs.asSlice#();
         for i in usize(0)..data.len() {
             var total = u64(data[i]) * u64(factor) + carry;
             data[i] = u32(total & 0xffffffffu64)!;
             carry = total >> 32;
         }
-        if carry != 0 { limbs.push(u32(carry)!)!; }
+        if carry != 0 { limbs.push#(u32(carry)!)!; }
     }
 
     method# addSmall(value: u32) !void {
         if value == 0 { return; }
         if limbs.isEmpty() {
-            limbs.push(value)!;
+            limbs.push#(value)!;
             return;
         }
         var carry = u64(value);
-        var data = limbs.asSlice();
+        var data = limbs.asSlice#();
         var index: usize = 0;
         while carry != 0 && index < data.len() {
             var total = u64(data[index]) + carry;
@@ -327,13 +327,13 @@ pub class BigUint {
             carry = total >> 32;
             index++;
         }
-        if carry != 0 { limbs.push(u32(carry)!)!; }
+        if carry != 0 { limbs.push#(u32(carry)!)!; }
     }
 
     method# divSmallInPlace(divisor: u32) !u32 {
         if divisor == 0 { return NumError.DivisionByZero; }
         var remainder: u64 = 0;
-        var data = limbs.asSlice();
+        var data = limbs.asSlice#();
         var index = data.len();
         while index > 0 {
             index--;
@@ -341,14 +341,14 @@ pub class BigUint {
             data[index] = u32(current / u64(divisor))!;
             remainder = current % u64(divisor);
         }
-        normalize();
+        normalize#();
         u32(remainder)!
     }
 
     method# subInPlace(other: in Self) !void {
         if compare(other) == cmp.Ordering.Less { return NumError.Underflow; }
         var borrow: u64 = 0;
-        var data = limbs.asSlice();
+        var data = limbs.asSlice#();
         for index in usize(0)..data.len() {
             var left = u64(data[index]);
             var right = if index < other.limbs.len() { u64(other.limbs.asConstSlice()[index]) } else { u64(0) };
@@ -361,7 +361,7 @@ pub class BigUint {
                 borrow = 0;
             }
         }
-        normalize();
+        normalize#();
     }
 }
 
@@ -415,9 +415,9 @@ pub class BigInt {
         var little = coll.Vec<u8>.withCapacity(bytes.len())!;
         for i in usize(0)..bytes.len() {
             var source = if endian == meta.Endian.Little { i } else { bytes.len() - i - 1 };
-            little.push(bytes[source])!;
+            little.push#(bytes[source])!;
         }
-        var data = little.asSlice();
+        var data = little.asSlice#();
         var negative = (data[data.len() - 1] & 0x80) != 0;
         if !negative {
             var mag = BigUint.fromBytes(little.asConstSlice(), meta.Endian.Little)!;
@@ -518,9 +518,9 @@ pub class BigInt {
     }
 
     pub method# shr(count: usize) !Self {
-        var shifted = magnitude.shr(count)!;
+        var shifted = magnitude.shr#(count)!;
         if sign < 0 {
-            var restored = shifted.shl(count)!;
+            var restored = shifted.shl#(count)!;
             if restored.compare(magnitude) != cmp.Ordering.Equal {
                 var one = BigUint.fromU64(1)!;
                 shifted = shifted.add(one)!;
@@ -565,22 +565,22 @@ pub class BigInt {
     }
 
     pub method# toText(radix: u8) !string {
-        var digits = magnitude.toText(radix)!;
+        var digits = magnitude.toText#(radix)!;
         if sign >= 0 { return digits; }
         var out = coll.Vec<u8>.withCapacity(digits.byteLen() + 1)!;
-        out.push(45)!;
-        for byte in digits.asBytes() { out.push(byte)!; }
+        out.push#(45)!;
+        for byte in digits.asBytes() { out.push#(byte)!; }
         text.fromBytes(out.asConstSlice())
     }
 
     pub method# toBytes(endian: meta.Endian) !coll.Vec<u8> { toTwosComplementBytes(endian) }
 
     pub method# toTwosComplementBytes(endian: meta.Endian) !coll.Vec<u8> {
-        var out = magnitude.toBytes(meta.Endian.Little)!;
+        var out = magnitude.toBytes#(meta.Endian.Little)!;
         if sign >= 0 {
-            if (out.asConstSlice()[out.len() - 1] & 0x80) != 0 { out.push(0)!; }
+            if (out.asConstSlice()[out.len() - 1] & 0x80) != 0 { out.push#(0)!; }
         } else {
-            var data = out.asSlice();
+            var data = out.asSlice#();
             for i in usize(0)..data.len() { data[i] = u8(255u32 - u32(data[i]))!; }
             var carry: u16 = 1;
             for i in usize(0)..data.len() {
@@ -589,9 +589,9 @@ pub class BigInt {
                 data[i] = u8(total & 0xffu16)!;
                 carry = total >> 8;
             }
-            if (data[data.len() - 1] & 0x80) == 0 { out.push(0xff)!; }
+            if (data[data.len() - 1] & 0x80) == 0 { out.push#(0xff)!; }
         }
-        if endian == meta.Endian.Big { out.reverse(); }
+        if endian == meta.Endian.Big { out.reverse#(); }
         move(out)
     }
 }

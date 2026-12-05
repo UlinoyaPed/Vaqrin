@@ -26,7 +26,7 @@ class HashBucket<K: Movable, V: Movable> {
     pub method storedHash() usize { hashCode }
     pub method keyRef() *const K { key.asConstPtr() }
     pub method valueRef() *const V { value.asConstPtr() }
-    pub method# valueMut() *V { value.asPtr() }
+    pub method# valueMut() *V { value.asPtr#() }
 
     pub method matches(
         hash: usize, needle: *const K,
@@ -40,8 +40,8 @@ class HashBucket<K: Movable, V: Movable> {
             if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
             newKey, newValue := move(entry);
             unsafe {
-                __vqr_slot_write<K>(key.asPtr(), move(newKey));
-                __vqr_slot_write<V>(value.asPtr(), move(newValue));
+                __vqr_slot_write<K>(key.asPtr#(), move(newKey));
+                __vqr_slot_write<V>(value.asPtr#(), move(newValue));
             }
             hashCode = hash;
             state = BucketState.Occupied;
@@ -51,8 +51,8 @@ class HashBucket<K: Movable, V: Movable> {
             if state == BucketState.Occupied { panic("writing an occupied hash bucket"); }
             newKey, newValue := move(entry);
             unsafe {
-                __vqr_slot_write<K>(key.asPtr(), move(newKey));
-                __vqr_slot_write<V>(value.asPtr(), move(newValue));
+                __vqr_slot_write<K>(key.asPtr#(), move(newKey));
+                __vqr_slot_write<V>(value.asPtr#(), move(newValue));
             }
             hashCode = hash;
             state = BucketState.Occupied;
@@ -62,8 +62,8 @@ class HashBucket<K: Movable, V: Movable> {
     pub method# take() (K, V) {
         if state != BucketState.Occupied { panic("taking an empty hash bucket"); }
         state = BucketState.Tombstone;
-        var oldKey = unsafe { key.assumeInit() };
-        var oldValue = unsafe { value.assumeInit() };
+        var oldKey = unsafe { key.assumeInit#() };
+        var oldValue = unsafe { value.assumeInit#() };
         (move(oldKey), move(oldValue))
     }
 
@@ -71,23 +71,23 @@ class HashBucket<K: Movable, V: Movable> {
         if state != BucketState.Occupied { return; }
         state = BucketState.Tombstone;
         unsafe {
-            key.assumeInitDrop();
-            value.assumeInitDrop();
+            key.assumeInitDrop#();
+            value.assumeInitDrop#();
         }
     }
 
     pub method# clearEntry() void {
         if state == BucketState.Occupied {
             unsafe {
-                key.assumeInitDrop();
-                value.assumeInitDrop();
+                key.assumeInitDrop#();
+                value.assumeInitDrop#();
             }
         }
         state = BucketState.Empty;
         hashCode = 0;
     }
 
-    pub deinit() { clearEntry(); }
+    pub deinit() { clearEntry#(); }
 }
 
 // The cursor owns its traversal state and optional pointer list, not the
@@ -107,7 +107,7 @@ pub class MapIterRef<K: Movable, V: Movable> {
           snapshot(some(IteratorSnapshot<(*const K, *const V)>(move(items), count))) {}
     pub method# next() ?(*const K, *const V) {
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => return saved.take(false),
+            some(saved) => return saved.take#(false),
             null => {},
         }
         if count == 0 { return null; }
@@ -124,7 +124,7 @@ pub class MapIterRef<K: Movable, V: Movable> {
 
     pub method# nextBack() ?(*const K, *const V) {
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => return saved.take(true),
+            some(saved) => return saved.take#(true),
             null => {},
         }
         if count == 0 { return null; }
@@ -151,10 +151,10 @@ pub class Keys<K: Movable, V: Movable> {
     var source: MapIterRef<K, V>;
     pub init(source: move MapIterRef<K, V>) : source(move(source)) {}
     pub method# next() ?*const K {
-        switch source.next() { some(entry) => some(entry.0), null => null, }
+        switch source.next#() { some(entry) => some(entry.0), null => null, }
     }
     pub method# nextBack() ?*const K {
-        switch source.nextBack() { some(entry) => some(entry.0), null => null, }
+        switch source.nextBack#() { some(entry) => some(entry.0), null => null, }
     }
     pub method remaining() usize { source.remaining() }
 }
@@ -163,10 +163,10 @@ pub class Values<K: Movable, V: Movable> {
     var source: MapIterRef<K, V>;
     pub init(source: move MapIterRef<K, V>) : source(move(source)) {}
     pub method# next() ?*const V {
-        switch source.next() { some(entry) => some(entry.1), null => null, }
+        switch source.next#() { some(entry) => some(entry.1), null => null, }
     }
     pub method# nextBack() ?*const V {
-        switch source.nextBack() { some(entry) => some(entry.1), null => null, }
+        switch source.nextBack#() { some(entry) => some(entry.1), null => null, }
     }
     pub method remaining() usize { source.remaining() }
 }
@@ -336,19 +336,19 @@ pub class HashMap<K: Movable, V: Movable> {
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# insertAt(index: usize, hash: usize, entry: (K, V)) *V {
-            var bucket = buckets.getMutPtr(index).unwrap();
+            var bucket = buckets.getMutPtr#(index).unwrap();
             if bucket.isTombstone() { tombstones--; }
-            bucket.write(hash, move(entry));
+            bucket.write#(hash, move(entry));
             length++;
-            bucket.valueMut()
+            bucket.valueMut#()
         }
     } else {
         method# insertAt(index: usize, hash: usize, entry: move (K, V)) *V {
-            var bucket = buckets.getMutPtr(index).unwrap();
+            var bucket = buckets.getMutPtr#(index).unwrap();
             if bucket.isTombstone() { tombstones--; }
-            bucket.write(hash, move(entry));
+            bucket.write#(hash, move(entry));
             length++;
-            bucket.valueMut()
+            bucket.valueMut#()
         }
     }
 
@@ -359,8 +359,8 @@ pub class HashMap<K: Movable, V: Movable> {
             null => {},
             some(owner) => { next = Vec<HashBucket<K, V>>.withAllocator(owner); },
         }
-        next.reserve(newCapacity)!;
-        for i in usize(0)..newCapacity { next.push(HashBucket<K, V>())!; }
+        next.reserve#(newCapacity)!;
+        for i in usize(0)..newCapacity { next.push#(HashBucket<K, V>())!; }
 
         core.swap<Vec<HashBucket<K, V>>>(raw buckets, raw next);
         var previousLength = length;
@@ -368,11 +368,11 @@ pub class HashMap<K: Movable, V: Movable> {
         tombstones = 0;
 
         for i in usize(0)..next.len() {
-            var bucket = next.getMutPtr(i).unwrap();
+            var bucket = next.getMutPtr#(i).unwrap();
             if bucket.isOccupied() {
                 var hash = bucket.storedHash();
-                var pair = bucket.take();
-                insertAt(insertionIndex(hash), hash, move(pair));
+                var pair = bucket.take#();
+                insertAt#(insertionIndex(hash), hash, move(pair));
             }
         }
         if length != previousLength { panic("hash table rehash lost an entry"); }
@@ -382,16 +382,16 @@ pub class HashMap<K: Movable, V: Movable> {
         if length == ~usize(0) { return CapacityError.Overflow; }
         var cap = buckets.len();
         if cap == 0 {
-            rehash(8)!;
+            rehash#(8)!;
             return true;
         }
         if length + 1 > cap - cap / 8 {
             if cap > ~usize(0) / 2 { return CapacityError.Overflow; }
-            rehash(cap * 2)!;
+            rehash#(cap * 2)!;
             return true;
         }
         if tombstones > cap / 4 {
-            rehash(cap)!;
+            rehash#(cap)!;
             return true;
         }
         false
@@ -399,7 +399,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# reserve(minEntries: usize) !void {
         var target = hashTableCapacity(minEntries)!;
-        if target > buckets.len() { rehash(target)!; }
+        if target > buckets.len() { rehash#(target)!; }
     }
 
     pub method# reserveAdditional(extra: usize) !void {
@@ -416,7 +416,7 @@ pub class HashMap<K: Movable, V: Movable> {
         switch location.0 {
             some(index) => (index, hash, true),
             null => {
-                var index = if ensureRoomForOne()! { insertionIndex(hash) } else { location.1.unwrap() };
+                var index = if ensureRoomForOne#()! { insertionIndex(hash) } else { location.1.unwrap() };
                 (index, hash, false)
             },
         }
@@ -424,23 +424,23 @@ pub class HashMap<K: Movable, V: Movable> {
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# insertPair(entry: (K, V)) InsertResult<K, V> {
-            var plan = insertionPlan(entry.0) catch (reason) {
+            var plan = insertionPlan#(entry.0) catch (reason) {
                 key, value := move(entry);
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
             if plan.2 {
-                var bucket = buckets.getMutPtr(plan.0).unwrap();
-                var previous = bucket.take();
+                var bucket = buckets.getMutPtr#(plan.0).unwrap();
+                var previous = bucket.take#();
                 oldKey, oldValue := move(previous);
-                bucket.write(plan.1, move(entry));
+                bucket.write#(plan.1, move(entry));
                 return InsertResult<K, V>.Replaced(move(oldValue));
             }
-            insertAt(plan.0, plan.1, move(entry));
+            insertAt#(plan.0, plan.1, move(entry));
             InsertResult<K, V>.Inserted()
         }
 
         method# insertValuePair(entry: (K, V)) core.ResultOptional<V> {
-            switch insertPair(move(entry)) {
+            switch insertPair#(move(entry)) {
                 InsertResult.Inserted => null,
                 InsertResult.Replaced(previous) => some(move(previous)),
                 InsertResult.Failed(reason, _, _) => return reason,
@@ -448,23 +448,23 @@ pub class HashMap<K: Movable, V: Movable> {
         }
     } else {
         method# insertPair(entry: move (K, V)) InsertResult<K, V> {
-            var plan = insertionPlan(entry.0) catch (reason) {
+            var plan = insertionPlan#(entry.0) catch (reason) {
                 key, value := move(entry);
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
             if plan.2 {
-                var bucket = buckets.getMutPtr(plan.0).unwrap();
-                var previous = bucket.take();
+                var bucket = buckets.getMutPtr#(plan.0).unwrap();
+                var previous = bucket.take#();
                 oldKey, oldValue := move(previous);
-                bucket.write(plan.1, move(entry));
+                bucket.write#(plan.1, move(entry));
                 return InsertResult<K, V>.Replaced(move(oldValue));
             }
-            insertAt(plan.0, plan.1, move(entry));
+            insertAt#(plan.0, plan.1, move(entry));
             InsertResult<K, V>.Inserted()
         }
 
         method# insertValuePair(entry: move (K, V)) core.ResultOptional<V> {
-            switch insertPair(move(entry)) {
+            switch insertPair#(move(entry)) {
                 InsertResult.Inserted => null,
                 InsertResult.Replaced(previous) => some(move(previous)),
                 InsertResult.Failed(reason, _, _) => return reason,
@@ -476,61 +476,61 @@ pub class HashMap<K: Movable, V: Movable> {
     comptime if meta.isCopyable<K>() {
         comptime if meta.isCopyable<V>() {
             pub method# insertPreserving(key: K, value: V) InsertResult<K, V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
             pub method# insert(key: K, value: V) core.ResultOptional<V> {
-                insertValuePair((move(key), move(value)))
+                insertValuePair#((move(key), move(value)))
             }
             pub method# getOrInsert(key: K, initial: V) !ref# V from self {
-                var address = getOrInsertPair((move(key), move(initial)))!;
+                var address = getOrInsertPair#((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
             pub method# getOrInsertPtr(key: K, initial: V) !*V {
-                getOrInsertPair((move(key), move(initial)))
+                getOrInsertPair#((move(key), move(initial)))
             }
         } else {
             pub method# insertPreserving(key: K, value: move V) InsertResult<K, V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
             pub method# insert(key: K, value: move V) core.ResultOptional<V> {
-                insertValuePair((move(key), move(value)))
+                insertValuePair#((move(key), move(value)))
             }
             pub method# getOrInsert(key: K, initial: move V) !ref# V from self {
-                var address = getOrInsertPair((move(key), move(initial)))!;
+                var address = getOrInsertPair#((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
             pub method# getOrInsertPtr(key: K, initial: move V) !*V {
-                getOrInsertPair((move(key), move(initial)))
+                getOrInsertPair#((move(key), move(initial)))
             }
         }
     } else {
         comptime if meta.isCopyable<V>() {
             pub method# insertPreserving(key: move K, value: V) InsertResult<K, V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
             pub method# insert(key: move K, value: V) core.ResultOptional<V> {
-                insertValuePair((move(key), move(value)))
+                insertValuePair#((move(key), move(value)))
             }
             pub method# getOrInsert(key: move K, initial: V) !ref# V from self {
-                var address = getOrInsertPair((move(key), move(initial)))!;
+                var address = getOrInsertPair#((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
             pub method# getOrInsertPtr(key: move K, initial: V) !*V {
-                getOrInsertPair((move(key), move(initial)))
+                getOrInsertPair#((move(key), move(initial)))
             }
         } else {
             pub method# insertPreserving(key: move K, value: move V) InsertResult<K, V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
             pub method# insert(key: move K, value: move V) core.ResultOptional<V> {
-                insertValuePair((move(key), move(value)))
+                insertValuePair#((move(key), move(value)))
             }
             pub method# getOrInsert(key: move K, initial: move V) !ref# V from self {
-                var address = getOrInsertPair((move(key), move(initial)))!;
+                var address = getOrInsertPair#((move(key), move(initial)))!;
                 unsafe { __vqr_borrow_from_self(address) }
             }
             pub method# getOrInsertPtr(key: move K, initial: move V) !*V {
-                getOrInsertPair((move(key), move(initial)))
+                getOrInsertPair#((move(key), move(initial)))
             }
         }
     }
@@ -542,20 +542,20 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# getMut(key: in K) ?ref# V from self {
         var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
-        unsafe { __vqr_borrow_from_self(buckets.getMutPtr(index).unwrap().valueMut()) }
+        unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(index).unwrap().valueMut#()) }
     }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# getOrInsertPair(entry: (K, V)) !*V {
-            var plan = insertionPlan(entry.0)!;
-            if plan.2 { return buckets.getMutPtr(plan.0).unwrap().valueMut(); }
-            insertAt(plan.0, plan.1, move(entry))
+            var plan = insertionPlan#(entry.0)!;
+            if plan.2 { return buckets.getMutPtr#(plan.0).unwrap().valueMut#(); }
+            insertAt#(plan.0, plan.1, move(entry))
         }
     } else {
         method# getOrInsertPair(entry: move (K, V)) !*V {
-            var plan = insertionPlan(entry.0)!;
-            if plan.2 { return buckets.getMutPtr(plan.0).unwrap().valueMut(); }
-            insertAt(plan.0, plan.1, move(entry))
+            var plan = insertionPlan#(entry.0)!;
+            if plan.2 { return buckets.getMutPtr#(plan.0).unwrap().valueMut#(); }
+            insertAt#(plan.0, plan.1, move(entry))
         }
     }
 
@@ -564,12 +564,12 @@ pub class HashMap<K: Movable, V: Movable> {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr(at).unwrap().valueMut()) };
+                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
             var initial: V = (move create)();
-            var address = getOrInsertPair((move(key), move(initial)))!;
+            var address = getOrInsertPair#((move(key), move(initial)))!;
             unsafe { __vqr_borrow_from_self(address) }
         }
 
@@ -580,12 +580,12 @@ pub class HashMap<K: Movable, V: Movable> {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr(at).unwrap().valueMut()) };
+                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
             var initial: V = (move create)();
-            var address = getOrInsertPair((move(key), move(initial)))!;
+            var address = getOrInsertPair#((move(key), move(initial)))!;
             unsafe { __vqr_borrow_from_self(address) }
         }
 
@@ -595,7 +595,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# getMutPtr(key: *const K) ?*V {
         var index = findIndex(key, hashKey(key)) ?? { return null; };
-        some(buckets.getMutPtr(index).unwrap().valueMut())
+        some(buckets.getMutPtr#(index).unwrap().valueMut#())
     }
 
     pub method getKeyValue(key: *const K) ?(*const K, *const V) {
@@ -618,7 +618,7 @@ pub class HashMap<K: Movable, V: Movable> {
         switch findIndex(key.toRaw(), hash) {
             null => null,
             some(index) => {
-                var pair = buckets.getMutPtr(index).unwrap().take();
+                var pair = buckets.getMutPtr#(index).unwrap().take#();
                 length--;
                 tombstones++;
                 some(move(pair))
@@ -627,7 +627,7 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     pub method# remove(key: in K) ?V {
-        switch removeEntry(key) {
+        switch removeEntry#(key) {
             null => null,
             some(pair) => {
                 oldKey, oldValue := move(pair);
@@ -649,7 +649,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# clear() void {
         for i in usize(0)..buckets.len() {
-            buckets.getMutPtr(i).unwrap().clearEntry();
+            buckets.getMutPtr#(i).unwrap().clearEntry#();
         }
         length = 0;
         tombstones = 0;
@@ -671,7 +671,7 @@ pub class HashMap<K: Movable, V: Movable> {
     pub method keys() Keys<K, V> { Keys<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
     pub method values() Values<K, V> { Values<K, V>(MapIterRef<K, V>(buckets.asConstSlice(), length)) }
 
-    pub deinit() { clear(); }
+    pub deinit() { clear#(); }
 }
 
 pub class Entry<K: Movable, V: Movable> {
@@ -701,9 +701,9 @@ pub class Entry<K: Movable, V: Movable> {
             null => null,
         }
     }
-    pub method# getMut() ?*V { map.getMutPtr(queryPtr()) }
+    pub method# getMut() ?*V { map.getMutPtr#(queryPtr()) }
     pub method# andModify<F: Movable + Copyable>(callback: F) *Self {
-        switch getMut() {
+        switch getMut#() {
             some(address) => { (move callback)(address); },
             null => {},
         }
@@ -712,25 +712,25 @@ pub class Entry<K: Movable, V: Movable> {
     comptime if meta.isCopyable<V>() {
         pub method# orInsert(value: V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
     } else {
-        pub method# orInsert(value: move V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
+        pub method# orInsert(value: move V) !*V { map.getOrInsertPtr#(takeKey#(), move(value)) }
     }
     pub method# orInsertWith<F: Movable + Copyable>(create: F) !*V {
-        switch getMut() {
+        switch getMut#() {
             some(value) => {
-                var used = takeKey();
+                var used = takeKey#();
                 return value;
             },
             null => {},
         }
         var initial: V = (move create)();
-        map.getOrInsertPtr(takeKey(), move(initial))
+        map.getOrInsertPtr#(takeKey#(), move(initial))
     }
     pub method# removeEntry() ?(K, V) {
-        var key = takeKey();
-        map.removeEntry(key)
+        var key = takeKey#();
+        map.removeEntry#(key)
     }
     pub method# remove() ?V {
-        switch removeEntry() {
+        switch removeEntry#() {
             some(pair) => {
                 key, value := move(pair);
                 some(move(value))
@@ -751,7 +751,7 @@ pub class SetIterRef<T: Movable> {
     var source: MapIterRef<T, u8>;
     pub init(source: move MapIterRef<T, u8>) : source(move(source)) {}
     pub method# next() ?*const T {
-        switch source.next() {
+        switch source.next#() {
             null => null,
             some(entry) => {
                 key, value := move(entry);
@@ -839,14 +839,14 @@ pub class HashSet<T: Movable> {
 
     comptime if meta.isCopyable<T>() {
         pub method# insert(value: T) !bool {
-            switch values.insert(move(value), 0u8)! {
+            switch values.insert#(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
             }
         }
     } else {
         pub method# insert(value: move T) !bool {
-            switch values.insert(move(value), 0u8)! {
+            switch values.insert#(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
             }
@@ -854,7 +854,7 @@ pub class HashSet<T: Movable> {
     }
 
     pub method# remove(value: in T) bool {
-        switch values.remove(value) {
+        switch values.remove#(value) {
             null => false,
             some(_) => true,
         }
@@ -874,7 +874,7 @@ pub class HashSet<T: Movable> {
     pub method# reserve(n: usize) !void { values.reserve(n) }
     pub method# clear() void { values.clear(); }
     pub method iterRef() !SetIterRef<T> { SetIterRef<T>(values.iterRef()!) }
-    pub deinit() { values.clear(); }
+    pub deinit() { values.clear#(); }
 }
 
 pub func i32Map<V: Movable>() HashMap<i32, V> {

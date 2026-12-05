@@ -28,10 +28,10 @@ pub class UnsignedIntegerCodec<T> {
 
 pub class FloatCodec<T> {
     pub method# encode(value: *const T, serializer: *Serializer) !void {
-        serializer.writeF64(convert.widen<f64>(*value))
+        serializer.writeF64#(convert.widen<f64>(*value))
     }
     pub method# decode(deserializer: *Deserializer) !T {
-        var value = deserializer.readF64()!;
+        var value = deserializer.readF64#()!;
         convert.narrow<T>(value)
     }
 }

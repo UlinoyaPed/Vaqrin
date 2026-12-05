@@ -12,18 +12,18 @@ class ValueCodec<T> {
     } else {
         comptime if valueKind<T>() == 2 {
             pub static func encode(value: *const T, serializer: *Serializer) !void {
-                serializer.writeString(*value)
+                serializer.writeString#(*value)
             }
-            pub static func decode(deserializer: *Deserializer) !T { deserializer.readString() }
+            pub static func decode(deserializer: *Deserializer) !T { deserializer.readString#() }
         } else {
             comptime if valueKind<T>() == 3 {
                 pub static func encode(value: *const T, serializer: *Serializer) !void {
                     var wide = convert.widen<i128>(*value);
                     var raw = fmt.formatInt(wide, 10)!;
-                    serializer.writeNumber(raw)
+                    serializer.writeNumber#(raw)
                 }
                 pub static func decode(deserializer: *Deserializer) !T {
-                    var number = deserializer.readNumber()!;
+                    var number = deserializer.readNumber#()!;
                     parse.parseInt<T>(number, 10)
                 }
             } else {
@@ -31,31 +31,31 @@ class ValueCodec<T> {
                     pub static func encode(value: *const T, serializer: *Serializer) !void {
                         var wide = convert.widen<u128>(*value);
                         var raw = fmt.formatUint(wide, 10)!;
-                        serializer.writeNumber(raw)
+                        serializer.writeNumber#(raw)
                     }
                     pub static func decode(deserializer: *Deserializer) !T {
-                        var number = deserializer.readNumber()!;
+                        var number = deserializer.readNumber#()!;
                         parse.parseUint<T>(number, 10)
                     }
                 } else {
                     comptime if valueKind<T>() == 5 {
                         pub static func encode(value: *const T, serializer: *Serializer) !void {
                             var codec = FloatCodec<T>();
-                            codec.encode(value, serializer)
+                            codec.encode#(value, serializer)
                         }
                         pub static func decode(deserializer: *Deserializer) !T {
                             var codec = FloatCodec<T>();
-                            codec.decode(deserializer)
+                            codec.decode#(deserializer)
                         }
                     } else {
                         comptime if valueKind<T>() == 6 {
                             pub static func encode(value: *const T, serializer: *Serializer) !void {
                                 var codec = CharCodec();
-                                codec.encode(value, serializer)
+                                codec.encode#(value, serializer)
                             }
                             pub static func decode(deserializer: *Deserializer) !T {
                                 var codec = CharCodec();
-                                codec.decode(deserializer)
+                                codec.decode#(deserializer)
                             }
                         } else {
                             pub static func encode(value: *const T, serializer: *Serializer) !void {
@@ -82,14 +82,14 @@ pub func decodeValue<T>(deserializer: *Deserializer) !T {
 
 pub func encodeOptional<T>(value: *const ?T, serializer: *Serializer) !void {
     switch *value {
-        null => serializer.writeNull(),
+        null => serializer.writeNull#(),
         some(ref item) => encodeValue<T>(item.toRaw(), serializer),
     }
 }
 
 pub func decodeOptional<T>(deserializer: *Deserializer) core.ResultOptional<T> {
-    if deserializer.kind()! == DataKind.Null {
-        deserializer.readNull()!;
+    if deserializer.kind#()! == DataKind.Null {
+        deserializer.readNull#()!;
         return null;
     }
     some(decodeValue<T>(deserializer)!)

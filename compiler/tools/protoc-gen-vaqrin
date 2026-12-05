@@ -174,11 +174,11 @@ class Generator:
             p.line(f"var nested = {target}.subMessage()!;")
             p.line(f"var codec = {self.codec(field.type_name)}();")
             pointer = source + ".asPtr()" if boxed(field) else "raw " + source
-            p.line(f"codec.encode({pointer}, raw nested)!;")
-            p.line(f"{target}.writeMessage({field.number}, raw nested)!;")
+            p.line(f"codec.encode#({pointer}, raw nested)!;")
+            p.line(f"{target}.writeMessage#({field.number}, raw nested)!;")
         else:
             argument = source + ".asConstSlice()" if field.type == Field.TYPE_BYTES else source
-            p.line(f"{target}.write{SCALARS[field.type][1]}({field.number}, {argument})!;")
+            p.line(f"{target}.write{SCALARS[field.type][1]}#({field.number}, {argument})!;")
 
     def scalar_read(self, field):
         if field.type == Field.TYPE_BYTES:
@@ -205,17 +205,17 @@ class Generator:
                 if packable(field) and (not field.options.HasField("packed") or field.options.packed):
                     p.line("var packed_" + field.name + " = protobuf.PackedWriter(writer.maximum());")
                     p.start(f"for item in {source}.iterRef()")
-                    p.line(f"packed_{field.name}.write{SCALARS[field.type][1]}(*item)!;")
+                    p.line(f"packed_{field.name}.write{SCALARS[field.type][1]}#(*item)!;")
                     p.end()
-                    p.line(f"writer.writePacked({field.number}, raw packed_{field.name})!;")
+                    p.line(f"writer.writePacked#({field.number}, raw packed_{field.name})!;")
                 else:
                     p.start(f"for item in {source}.iterRef()")
                     argument = "item" if field.type == Field.TYPE_MESSAGE else "(*item)"
                     if field.type == Field.TYPE_MESSAGE:
                         p.line("var nested = writer.subMessage()!;")
                         p.line(f"var codec = {self.codec(field.type_name)}();")
-                        p.line("codec.encode(item, raw nested)!;")
-                        p.line(f"writer.writeMessage({field.number}, raw nested)!;")
+                        p.line("codec.encode#(item, raw nested)!;")
+                        p.line(f"writer.writeMessage#({field.number}, raw nested)!;")
                     else:
                         self.encode_field(field, argument)
                     p.end()
@@ -239,14 +239,14 @@ class Generator:
             p.line(f"{choice}.Unset => {{}},")
             p.end(";")
         p.start("for raw in value.unknownFields.iterRef()")
-        p.line("writer.appendUnknown(raw.asConstSlice())!;")
+        p.line("writer.appendUnknown#(raw.asConstSlice())!;")
         p.end()
         p.end()
 
     def verify_wire(self, field):
         p = self.out
         p.start(f"if field.wireType() != protobuf.WireType.{wire_type(field)}")
-        p.line("value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!;")
+        p.line("value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!;")
         p.line("continue;")
         p.end()
 
@@ -258,9 +258,9 @@ class Generator:
             p.line(f"var nested = {target}();")
             p.line(f"protobuf.mergeMessage<{target}>(field, raw nested, raw codec)!;")
             if self.map_entry(field):
-                p.line(f"value.put_{field.name}(move(nested))!;")
+                p.line(f"value.put_{field.name}#(move(nested))!;")
             else:
-                p.line(f"{source}.push(move(nested))!;")
+                p.line(f"{source}.push#(move(nested))!;")
             return
         pattern = "some" if variant is None else variant
         p.start(f"switch {source}")
@@ -278,7 +278,7 @@ class Generator:
         p = self.out
         p.start(f"pub method# merge(value: *{name}, reader: *protobuf.Reader) !void")
         p.start("for")
-        p.line("var field = reader.next()! ?? { return; };")
+        p.line("var field = reader.next#()! ?? { return; };")
         p.start("switch field.number()")
         for field in sorted(definition.field, key=lambda f: f.number):
             p.start(f"{field.number} =>")
@@ -292,7 +292,7 @@ class Generator:
                 p.start("if field.wireType() == protobuf.WireType.LengthDelimited")
                 p.line("var packed = field.asPacked()!;")
                 p.start("while packed.remaining() != 0")
-                p.line(f"{source}.push(packed.read{SCALARS[field.type][1]}()!)!;")
+                p.line(f"{source}.push#(packed.read{SCALARS[field.type][1]}#()!)!;")
                 p.end()
                 p.line("continue;")
                 p.end()
@@ -302,13 +302,13 @@ class Generator:
             else:
                 incoming = self.scalar_read(field)
                 if repeated(field):
-                    p.line(f"{source}.push({incoming})!;")
+                    p.line(f"{source}.push#({incoming})!;")
                 elif field.proto3_optional or variant:
                     p.line(f"{source} = {variant or 'some'}({incoming});")
                 else:
                     p.line(f"{source} = {incoming};")
             p.end(",")
-        p.line("_ => { value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!; },")
+        p.line("_ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!; },")
         p.end(";")
         p.end()
         p.end()
@@ -343,7 +343,7 @@ class Generator:
             p.line("return;")
             p.end()
             p.end()
-            p.line(f"{items}.push(move(entry))")
+            p.line(f"{items}.push#(move(entry))")
             p.end()
         p.end()
         p.line()
@@ -379,11 +379,11 @@ class Generator:
                 call = f"Call_{name}_{escape(method.name)}"
                 request = "" if method.client_streaming else f"input: *const {input_type}, "
                 p.start(f"pub method# {method_name}({request}options: *const grpc.CallOptions) !{call}")
-                p.line(f'var call = connection.start("{path}", options)!;')
+                p.line(f'var call = connection.start#("{path}", options)!;')
                 p.line(f"var typed = {call}(connection, move(call));")
                 if not method.client_streaming:
-                    for operation in ("typed.send(input)", "typed.finishSend()"):
-                        p.line(operation + " catch (reason) { typed.cancel() catch {}; return reason; };")
+                    for operation in ("typed.send#(input)", "typed.finishSend#()"):
+                        p.line(operation + " catch (reason) { typed.cancel#() catch {}; return reason; };")
                 p.line("move(typed)")
                 p.end()
             else:
@@ -391,7 +391,7 @@ class Generator:
                 p.line(f"var encoder = {self.codec(method.input_type)}();")
                 p.line(f"var decoder = {self.codec(method.output_type)}();")
                 p.line(f"var body = protobuf.encode<{input_type}>(input, raw encoder, connection.maxMessageBytes())!;")
-                p.line(f'var result = connection.unary("{path}", body.asConstSlice(), options)!;')
+                p.line(f'var result = connection.unary#("{path}", body.asConstSlice(), options)!;')
                 p.line(f"grpc.decodeResponse<{output_type}>(move(result), raw decoder, protobuf.DecodeLimits())")
                 p.end()
         p.end()
@@ -437,10 +437,10 @@ class Generator:
             streaming = method.client_streaming or method.server_streaming
             if concurrent:
                 register = "registerConcurrentStreaming" if streaming else "registerConcurrent"
-                p.line(f'unsafe {{ server.{register}<{member_type(method)}>("{self.service_path(service, method)}", raw handle_{method.name})!; }}')
+                p.line(f'unsafe {{ server.{register}#<{member_type(method)}>("{self.service_path(service, method)}", raw handle_{method.name})!; }}')
             else:
                 register = "registerStreaming" if streaming else "register"
-                p.line(f'server.{register}("{self.service_path(service, method)}", raw handle_{method.name})!;')
+                p.line(f'server.{register}#("{self.service_path(service, method)}", raw handle_{method.name})!;')
         p.end()
         p.end()
         p.line()
@@ -470,10 +470,11 @@ class Generator:
         p.line(f"pub init(service: {service_type}) : service({owned}) {{}}")
         declaration = "method" if concurrent else "method#"
         target = "service.asPtr()" if concurrent else "service"
+        marker = "" if concurrent else "#"
         if streaming:
             p.start(f"pub {declaration} handle(stream: *{raw}) !grpc.Status")
             p.line(f"var typed = {wrapper}(stream);")
-            p.line(f"{target}.rpc_{method.name}(raw typed)")
+            p.line(f"{target}.rpc_{method.name}{marker}(raw typed)")
             p.end()
         else:
             p.start(f"pub {declaration} call(request: move grpc.UnaryRequest) !grpc.UnaryResponse")
@@ -482,7 +483,7 @@ class Generator:
             p.line(f"var typed = protobuf.decode<{input_type}>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits()) catch {{")
             p.line('    return grpc.reply(grpc.status(grpc.StatusCode.InvalidArgument, ""));')
             p.line("};")
-            p.line(f"var result = {target}.rpc_{method.name}(move(typed), raw request)!;")
+            p.line(f"var result = {target}.rpc_{method.name}{marker}(move(typed), raw request)!;")
             p.line(f"grpc.encodeResponse<{output_type}>(move(result), raw encoder, 4 * 1024 * 1024)")
             p.end()
         p.end()
@@ -499,16 +500,16 @@ class Generator:
         p.start(f"pub method# send(input: *const {input_type}) !void")
         p.line(f"var codec = {encoder}();")
         p.line(f"var message = protobuf.encode<{input_type}>(input, raw codec, connection.maxMessageBytes())!;")
-        p.line("connection.sendMessage(raw call, message.asConstSlice())")
+        p.line("connection.sendMessage#(raw call, message.asConstSlice())")
         p.end()
         p.start(f"pub method# recv() core.ResultOptional<{output_type}>")
-        p.line("var raw = connection.recvMessage(raw call)! ?? { return null; };")
+        p.line("var raw = connection.recvMessage#(raw call)! ?? { return null; };")
         p.line(f"var codec = {decoder}();")
         p.line(f"some(protobuf.decode<{output_type}>(raw.asConstSlice(), raw codec, protobuf.DecodeLimits())!)")
         p.end()
-        p.line("pub method# finishSend() !void { connection.finishSend(raw call) }")
-        p.line("pub method# cancel() !void { connection.cancel(raw call) }")
-        p.line("pub method# complete() !grpc.UnaryResponse { call.complete() }")
+        p.line("pub method# finishSend() !void { connection.finishSend#(raw call) }")
+        p.line("pub method# cancel() !void { connection.cancel#(raw call) }")
+        p.line("pub method# complete() !grpc.UnaryResponse { call.complete#() }")
         p.end()
         p.line()
 
@@ -519,7 +520,7 @@ class Generator:
         p.line(f"pub var raw: *{raw};")
         p.line(f"pub init(raw: *{raw}) : raw(raw) {{}}")
         p.start(f"pub method# recv() core.ResultOptional<{input_type}>")
-        p.line("var bytes = raw.recvMessage()! ?? { return null; };")
+        p.line("var bytes = raw.recvMessage#()! ?? { return null; };")
         p.line(f"var codec = {encoder}();")
         p.line(f"var value = protobuf.decode<{input_type}>(bytes.asConstSlice(), raw codec, protobuf.DecodeLimits()) catch {{")
         p.line("    return grpc.RpcError.Protocol;")
@@ -529,7 +530,7 @@ class Generator:
         p.start(f"pub method# send(output: *const {output_type}) !void")
         p.line(f"var codec = {decoder}();")
         p.line(f"var bytes = protobuf.encode<{output_type}>(output, raw codec, raw.maxMessageBytes())!;")
-        p.line("raw.sendMessage(bytes.asConstSlice())")
+        p.line("raw.sendMessage#(bytes.asConstSlice())")
         p.end()
         p.end()
         p.line()

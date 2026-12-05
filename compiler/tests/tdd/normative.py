@@ -293,6 +293,11 @@ METHODS='''class Counter {
     pub static func zero() Counter { Counter(0) }
 }'''
 run('R01.receiver-overload','methods','R01',main('var c=Counter(1); var p=c.get#(); *p=7; out(*c.get());',METHODS),'7\n')
+run('R01.receiver-marker-selects-overload-before-arguments','methods','R01',main(
+    'var c=Counter(6); out(c.select(4)); out(c.select#(4)); out(c.value);',
+    'class Counter { pub var value:i32; pub init(v:i32):value(v) {} '
+    'pub method select(x:i32) i32 { value+x } '
+    'pub method# select(x:i32) i32 { value+=x; value+100 } }'),'10\n110\n10\n')
 for name,bad,good in [('missing-hash','c.inc();','c.inc#();'),('const-hash','const d=Counter(1); d.get#();','const d=Counter(1); var p=d.get();'),('static-hash','var d=Counter.zero#();','var d=Counter.zero();')]:
     reject('R02.'+name,'methods','R02',METHODS+f'\nfunc f() void {{ var c=Counter(1); {bad} }} // BAD',f'func f() void {{ var c=Counter(1); {good} }}','method|receiver|write|#|permission|overload|call')
 reject('R02.no-auto-downgrade','methods','R02','class C { pub init() {} pub method read() i32 {1} }\nfunc f() void { var c=C(); var x=c.read#(); } // BAD','func f() void { var c=C(); var x=c.read(); }','method|receiver|#|overload|call')

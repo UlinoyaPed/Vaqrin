@@ -87,8 +87,8 @@ pub func parseBool(value: in str) !bool {
 
 pub func parseChar(value: str) !char {
     var cursor = text.chars(value);
-    var first = cursor.next();
-    var rest = cursor.next();
+    var first = cursor.next#();
+    var rest = cursor.next#();
     if core.isNone(first) || core.isSome(rest) { return ParseError.InvalidSyntax; }
     first.unwrap()
 }

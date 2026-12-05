@@ -70,7 +70,7 @@ pub class GraphemeSegmenter {
             zwjAfterEp = false;
             indicState = 0;
         }
-        updateContext(ch);
+        updateContext#(ch);
         previous = some(ch);
         boundary
     }
@@ -156,14 +156,14 @@ pub class Graphemes {
             pendingFirst = false;
         } else {
             var first = decodeUtf8(bytes[offset..bytes.len()]) catch { offset = bytes.len(); return null; };
-            segmenter.feed(first.0);
+            segmenter.feed#(first.0);
             offset += first.1;
         }
 
         while offset < bytes.len() {
             var next = decodeUtf8(bytes[offset..bytes.len()]) catch { offset = bytes.len(); return null; };
             var nextStart = offset;
-            if segmenter.feed(next.0) {
+            if segmenter.feed#(next.0) {
                 pendingFirst = true;
                 pendingWidth = next.1;
                 offset = nextStart;

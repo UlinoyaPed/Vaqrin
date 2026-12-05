@@ -116,15 +116,15 @@ pub class HeaderMap {
         while first < end && (raw[first] == 32 || raw[first] == 9) { first++; }
         while end > first && (raw[end - 1] == 32 || raw[end - 1] == 9) { end--; }
         var ownedValue = text.fromBytes(raw[first..end])!;
-        entries.push((move(ownedName), move(ownedValue)))!
+        entries.push#((move(ownedName), move(ownedValue)))!
     }
     pub method# set(name: str, value: str) !void {
         var pending = HeaderMap();
-        pending.append(name, value)!;
-        entries.reserveAdditional(1)!;
-        remove(name);
-        var field = pending.entries.pop().unwrap();
-        entries.push(move(field))!
+        pending.append#(name, value)!;
+        entries.reserveAdditional#(1)!;
+        remove#(name);
+        var field = pending.entries.pop#().unwrap();
+        entries.push#(move(field))!
     }
     pub method get(name: str) ?str {
         for field in entries.iterRef() {
@@ -149,7 +149,7 @@ pub class HeaderMap {
         var i: usize = 0;
         while i < entries.len() {
             if sameName(entries[i].0, name) {
-                var removed = entries.remove(i);
+                var removed = entries.remove#(i);
                 found = true;
             } else { i++; }
         }

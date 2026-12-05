@@ -34,7 +34,7 @@ pub class Frame {
     pub init(message: str, location: ?SourceLocation, attrs: []const log.Attr) !void
         : messageValue(text.fromBytes(message.asBytes())!), locationValue(move(location)),
           attrsValue(coll.Vec<log.Attr>()) {
-        for index in usize(0)..attrs.len() { attrsValue.push(attrs[index].clone()!)!; }
+        for index in usize(0)..attrs.len() { attrsValue.push#(attrs[index].clone()!)!; }
     }
     pub method message() str { messageValue }
     pub method location() ?SourceLocation { locationValue }
@@ -72,28 +72,28 @@ pub class Report {
     pub method contextFrames() []const Frame { frames.asConstSlice() }
     pub method causeSlice() []const Report { children.asConstSlice() }
     pub method frameCount() usize { frames.len() }
-    pub method# reserveFrames(count: usize) !void { frames.reserve(count)!; }
-    pub method# reserveCauses(count: usize) !void { children.reserve(count)!; }
+    pub method# reserveFrames(count: usize) !void { frames.reserve#(count)!; }
+    pub method# reserveCauses(count: usize) !void { children.reserve#(count)!; }
     pub method causeCount() usize { children.len() }
 
     pub method# addContext(message: str) !void {
         var empty = [0]log.Attr{};
-        frames.push(Frame(message, null, empty[:])!)!
+        frames.push#(Frame(message, null, empty[:])!)!
     }
     pub method# addContextAt(message: str, location: SourceLocation, attrs: []const log.Attr) !void {
-        frames.push(Frame(message, some(move(location)), attrs)!)!
+        frames.push#(Frame(message, some(move(location)), attrs)!)!
     }
     pub method# withContext(message: str) !Self {
         var result = clone()!;
         result.addContext(message)!;
         move(result)
     }
-    pub method# addCause(report: move Report) !void { children.push(move(report))!; }
+    pub method# addCause(report: move Report) !void { children.push#(move(report))!; }
     pub method join(other: move Report) !Self {
         var result = Report.new("multiple errors")!;
-        result.reserveCauses(2)!;
-        result.addCause(clone()!)!;
-        result.addCause(move(other))!;
+        result.reserveCauses#(2)!;
+        result.addCause#(clone()!)!;
+        result.addCause#(move(other))!;
         move(result)
     }
     pub method matches(cause: ErrorId) bool {
@@ -105,10 +105,10 @@ pub class Report {
     pub clone() !Self {
         var result = Report(messageValue, errorValue)!;
         result.severityValue = severityValue;
-        result.reserveFrames(frames.len())!;
-        result.reserveCauses(children.len())!;
-        for index in usize(0)..frames.len() { result.frames.push(frames[index].clone()!)!; }
-        for index in usize(0)..children.len() { result.children.push(children[index].clone()!)!; }
+        result.reserveFrames#(frames.len())!;
+        result.reserveCauses#(children.len())!;
+        for index in usize(0)..frames.len() { result.frames.push#(frames[index].clone()!)!; }
+        for index in usize(0)..children.len() { result.children.push#(children[index].clone()!)!; }
         move(result)
     }
     pub method format(writer: *io.Writer) !void {
@@ -194,12 +194,12 @@ func formatU32(value: u32) !string {
         number /= 10;
     }
     var output = text.StringBuilder();
-    if count == 0 { output.append("0")!; }
+    if count == 0 { output.append#("0")!; }
     while count > 0 {
         count--;
         var one = [1]u8{digits[count]};
         var part = text.fromBytes(one[:])!;
-        output.append(part)!;
+        output.append#(part)!;
     }
     output.build()
 }
@@ -207,23 +207,23 @@ func formatU32(value: u32) !string {
 pub class ErrorSink {
     var reports: coll.Vec<Report>;
     pub init() : reports(coll.Vec<Report>()) {}
-    pub method# push(report: move Report) !void { reports.push(move(report))!; }
+    pub method# push(report: move Report) !void { reports.push#(move(report))!; }
     pub method len() usize { reports.len() }
     pub method isEmpty() bool { reports.isEmpty() }
     pub method# clear() void { reports.clear(); }
     pub method# drain() ReportDrain {
         var owned = core.Exchange<coll.Vec<Report>>.replace(mut reports, coll.Vec<Report>());
-        owned.reverse();
+        owned.reverse#();
         ReportDrain(move(owned))
     }
     pub method# toReport() !Report {
         if reports.isEmpty() { return ReportError.Empty; }
-        if reports.len() == 1 { return reports.pop().unwrap(); }
+        if reports.len() == 1 { return reports.pop#().unwrap(); }
         var result = Report.new("multiple errors")!;
-        result.reserveCauses(reports.len())!;
+        result.reserveCauses#(reports.len())!;
         while reports.len() > 0 {
-            var item = reports.remove(0).unwrap();
-            result.addCause(move(item))!;
+            var item = reports.remove#(0).unwrap();
+            result.addCause#(move(item))!;
         }
         move(result)
     }
@@ -232,7 +232,7 @@ pub class ErrorSink {
 pub class ReportDrain {
     var items: coll.Vec<Report>;
     pub init(items: move coll.Vec<Report>) : items(move(items)) {}
-    pub method# next() ?Report { items.pop() }
+    pub method# next() ?Report { items.pop#() }
 }
 
 pub func fromError(cause: ErrorId) !Report { Report.fromError(cause) }
@@ -254,8 +254,8 @@ pub func is(report: *const Report, cause: ErrorId) bool {
 pub func join(reports: []const Report) !Report {
     if reports.len() == 0 { return ReportError.Empty; }
     var result = Report.new("multiple errors")!;
-    result.reserveCauses(reports.len())!;
-    for index in usize(0)..reports.len() { result.addCause(reports[index].clone()!)!; }
+    result.reserveCauses#(reports.len())!;
+    for index in usize(0)..reports.len() { result.addCause#(reports[index].clone()!)!; }
     move(result)
 }
 pub func wrap(cause: ErrorId, message: str) !Report { withContext(cause, message) }

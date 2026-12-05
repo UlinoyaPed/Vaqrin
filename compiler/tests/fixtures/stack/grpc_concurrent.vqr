@@ -12,7 +12,7 @@ class Handler {
             };
         }
         var response = grpc.response(coll.Vec<u8>.fromSlice(request.body.asConstSlice())!);
-        response.initial.addText("x-worker", "ready")!;
+        response.initial.addText#("x-worker", "ready")!;
         move(response)
     }
 }
@@ -20,23 +20,23 @@ class Handler {
 class Echo {
     #implements: grpc.ConcurrentStreamingHandler
     pub method handle(stream: *grpc.ConcurrentServerStream) !grpc.Status {
-        stream.initial.addText("x-stream", "ready")!;
+        stream.initial.addText#("x-stream", "ready")!;
         for {
-            var input = stream.recvMessage() catch (reason) {
+            var input = stream.recvMessage#() catch (reason) {
                 if task.isCancelled() { io.println("stream cancelled")!; }
                 return reason;
             };
             var message = move(input) ?? { break; };
             if bytes.equal(message.asConstSlice(), "pressure".asBytes()) {
                 var pressure = coll.Vec<u8>.withCapacity(131072)!;
-                for index in usize(0)..131072 { pressure.push(0)!; }
-                stream.sendMessage(pressure.asConstSlice())!;
+                for index in usize(0)..131072 { pressure.push#(0)!; }
+                stream.sendMessage#(pressure.asConstSlice())!;
                 io.println("pressure drained")!;
             } else {
-                stream.sendMessage(message.asConstSlice())!;
+                stream.sendMessage#(message.asConstSlice())!;
             }
         }
-        stream.trailing.addText("x-stream-end", "received")!;
+        stream.trailing.addText#("x-stream-end", "received")!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
 }
@@ -64,10 +64,10 @@ func main() !void {
         options.shutdownTimeout = time.Duration.fromMillis(300);
     }
     unsafe {
-        server.registerConcurrent("/interop.Concurrent/Wait", raw handler)!;
-        server.registerConcurrent("/interop.Concurrent/Fast", raw handler)!;
-        server.registerConcurrentStreaming("/interop.Concurrent/Echo", raw echo)!;
-        server.registerConcurrent("/interop.Concurrent/Stop", raw stopHandler)!;
+        server.registerConcurrent#("/interop.Concurrent/Wait", raw handler)!;
+        server.registerConcurrent#("/interop.Concurrent/Fast", raw handler)!;
+        server.registerConcurrentStreaming#("/interop.Concurrent/Echo", raw echo)!;
+        server.registerConcurrent#("/interop.Concurrent/Stop", raw stopHandler)!;
     }
     var listener = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
     io.println(listener.localAddr()!.port())!;
@@ -76,11 +76,11 @@ func main() !void {
         var cert = (move certificate).unwrap();
         var key = env.get("VAQRIN_RPC_KEY")!.unwrap();
         var config = tls.TlsConfig();
-        config.addProtocol("h2".asBytes())!;
+        config.addProtocol#("h2".asBytes())!;
         config.requireProtocol = true;
         var acceptor = tls.TlsAcceptor.fromPem(cert, key, move(config))!;
-        return server.acceptConcurrentTls(raw listener, raw acceptor, options, null, some(stop.asPtr()));
+        return server.acceptConcurrentTls#(raw listener, raw acceptor, options, null, some(stop.asPtr()));
     }
-    socket, peer := listener.accept(null)!;
-    server.serveConcurrentH2c(move(socket), options, some(stop.asPtr()))
+    socket, peer := listener.accept#(null)!;
+    server.serveConcurrentH2c#(move(socket), options, some(stop.asPtr()))
 }

@@ -31,8 +31,8 @@ func durationHeader(duration: time.Duration) !string {
     var output = text.StringBuilder();
     var magnitude = u64(total)!;
     var digits = fmt.formatUint(magnitude, 10)!;
-    output.append(digits)!;
-    output.append(suffix)!;
+    output.append#(digits)!;
+    output.append#(suffix)!;
     output.build()
 }
 
@@ -76,7 +76,7 @@ func parseHeaders(event: *const http2.Event) !HeaderInfo {
     var info = HeaderInfo();
     var reader = event.headers()!;
     for {
-        var field = reader.next()! ?? { break; };
+        var field = reader.next#()! ?? { break; };
         var name: str = field.name;
         if name == ":status" {
             var value = text.fromBytes(field.value)!;
@@ -116,7 +116,7 @@ func parseHeaders(event: *const http2.Event) !HeaderInfo {
             var value = text.fromBytes(field.value)!;
             info.details = decodeBinary(value)!;
         } else {
-            info.metadata.readField(raw field)!;
+            info.metadata.readField#(raw field)!;
         }
     }
     move(info)

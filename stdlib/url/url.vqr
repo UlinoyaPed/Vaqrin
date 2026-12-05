@@ -49,7 +49,7 @@ func startsWithAt(data: []const u8, offset: usize, prefix: str) bool {
 func appendAscii(builder: *text.StringBuilder, value: u8) !void {
     var byte = [1]u8{value};
     var textValue = text.fromBytes(byte[:])!;
-    builder.append(textValue)!
+    builder.append#(textValue)!
 }
 func validateScheme(value: []const u8) !void {
     if value.len() == 0 || !isAlpha(value[0]) { return UrlError.InvalidScheme; }
@@ -176,8 +176,8 @@ func lowerAscii(value: str) !string {
     var data = value.asBytes();
     var out = coll.Vec<u8>.withCapacity(data.len())!;
     for byte in data {
-        if 65 <= byte && byte <= 90 { out.push(byte + 32)!; }
-        else { out.push(byte)!; }
+        if 65 <= byte && byte <= 90 { out.push#(byte + 32)!; }
+        else { out.push#(byte)!; }
     }
     text.fromBytes(out.asConstSlice())
 }
@@ -203,11 +203,11 @@ func normalizePercent(value: str) !string {
 }
 func removeLastSegment(output: *coll.Vec<u8>) void {
     while output.len() > 0 {
-        if output.asSlice()[output.len() - 1] == 47 { break; }
-        var ignored = output.pop();
+        if output.asSlice#()[output.len() - 1] == 47 { break; }
+        var ignored = output.pop#();
     }
-    if output.len() > 0 && output.asSlice()[output.len() - 1] == 47 {
-        var ignored = output.pop();
+    if output.len() > 0 && output.asSlice#()[output.len() - 1] == 47 {
+        var ignored = output.pop#();
     }
 }
 func removeDotSegments(path: str) !string {
@@ -219,7 +219,7 @@ func removeDotSegments(path: str) !string {
         if startsWithAt(input, i, "./") { i += 2; continue; }
         if startsWithAt(input, i, "/./") { i += 2; continue; }
         if i + 2 == input.len() && startsWithAt(input, i, "/.") {
-            output.push(47)!;
+            output.push#(47)!;
             i = input.len();
             continue;
         }
@@ -231,7 +231,7 @@ func removeDotSegments(path: str) !string {
         if i + 3 == input.len() && startsWithAt(input, i, "/..") {
             i = input.len();
             removeLastSegment(raw output);
-            output.push(47)!;
+            output.push#(47)!;
             continue;
         }
         if startsWithAt(input, i, ".") && i + 1 == input.len() { i++; continue; }
@@ -239,24 +239,24 @@ func removeDotSegments(path: str) !string {
         var start = i;
         if input[i] == 47 { i++; }
         while i < input.len() && input[i] != 47 { i++; }
-        for j := start; j < i; j++ { output.push(input[j])!; }
+        for j := start; j < i; j++ { output.push#(input[j])!; }
     }
     text.fromBytes(output.asConstSlice())
 }
 func mergePaths(basePath: str, relative: str, hasAuthority: bool) !string {
     var builder = text.StringBuilder();
     if hasAuthority && basePath.byteLen() == 0 {
-        builder.append("/")!;
+        builder.append#("/")!;
     } else {
         var data = basePath.asBytes();
         var slash: ?usize = null;
         for i := usize(0); i < data.len(); i++ { if data[i] == 47 { slash = some(i); } }
         switch slash {
-            some(position) => { var prefix = text.fromBytes(data[0..position + 1])!; builder.append(prefix)!; },
+            some(position) => { var prefix = text.fromBytes(data[0..position + 1])!; builder.append#(prefix)!; },
             null => {},
         }
     }
-    builder.append(relative)!;
+    builder.append#(relative)!;
     builder.build()
 }
 
@@ -332,7 +332,7 @@ pub class Url {
                 null => {},
             }
             result.hasAuthority = true;
-            result.parseAuthority(main[2..authorityEnd])!;
+            result.parseAuthority#(main[2..authorityEnd])!;
             pathBytes = main[authorityEnd..main.len()];
         }
         if result.hasAuthority && pathBytes.len() != 0 && pathBytes[0] != 47 {
@@ -386,7 +386,7 @@ pub class Url {
         target.hasFragment = ref.hasFragment;
         target.fragmentValue = ref.fragmentValue;
         if ref.hasAuthority {
-            target.copyAuthority(ref);
+            target.copyAuthority#(ref);
             target.pathValue = removeDotSegments(ref.pathValue)!;
             target.hasQuery = ref.hasQuery;
             target.queryValue = ref.queryValue;
@@ -455,33 +455,33 @@ pub class Url {
     pub method toString() !string {
         var output = text.StringBuilder();
         if hasScheme {
-            output.append(schemeValue)!;
-            output.append(":")!;
+            output.append#(schemeValue)!;
+            output.append#(":")!;
         }
         if hasAuthority {
-            output.append("//")!;
+            output.append#("//")!;
             if hasUserInfo {
-                output.append(userInfoValue)!;
-                output.append("@")!;
+                output.append#(userInfoValue)!;
+                output.append#("@")!;
             }
             if hasHost {
-                if hostLiteral { output.append("[")!; }
-                output.append(hostValue)!;
-                if hostLiteral { output.append("]")!; }
+                if hostLiteral { output.append#("[")!; }
+                output.append#(hostValue)!;
+                if hostLiteral { output.append#("]")!; }
             }
             if hasPort {
-                output.append(":")!;
+                output.append#(":")!;
                 if !portEmpty { appendU16(raw output, portValue)!; }
             }
         }
-        output.append(pathValue)!;
+        output.append#(pathValue)!;
         if hasQuery {
-            output.append("?")!;
-            output.append(queryValue)!;
+            output.append#("?")!;
+            output.append#(queryValue)!;
         }
         if hasFragment {
-            output.append("#")!;
-            output.append(fragmentValue)!;
+            output.append#("#")!;
+            output.append#(fragmentValue)!;
         }
         output.build()
     }
@@ -630,23 +630,23 @@ pub class UrlBuilder {
     }
     pub method# build() !Url {
         var output = text.StringBuilder();
-        if hasScheme { output.append(schemeValue)!; output.append(":")!; }
+        if hasScheme { output.append#(schemeValue)!; output.append#(":")!; }
         if hasHost || hasUserInfo || hasPort {
-            output.append("//")!;
-            if hasUserInfo { output.append(userInfoValue)!; output.append("@")!; }
+            output.append#("//")!;
+            if hasUserInfo { output.append#(userInfoValue)!; output.append#("@")!; }
             if hasHost {
                 if containsByte(hostValue.asBytes(), 58) &&
                     (hostValue.byteLen() == 0 || hostValue.asBytes()[0] != 91) {
-                    output.append("[")!;
-                    output.append(hostValue)!;
-                    output.append("]")!;
-                } else { output.append(hostValue)!; }
+                    output.append#("[")!;
+                    output.append#(hostValue)!;
+                    output.append#("]")!;
+                } else { output.append#(hostValue)!; }
             }
-            if hasPort { output.append(":")!; appendU16(raw output, portValue)!; }
+            if hasPort { output.append#(":")!; appendU16(raw output, portValue)!; }
         }
-        output.append(pathValue)!;
-        if hasQuery { output.append("?")!; output.append(queryValue)!; }
-        if hasFragment { output.append("#")!; output.append(fragmentValue)!; }
+        output.append#(pathValue)!;
+        if hasQuery { output.append#("?")!; output.append#(queryValue)!; }
+        if hasFragment { output.append#("#")!; output.append#(fragmentValue)!; }
         var value = output.build()!;
         Url.parse(value)
     }

@@ -10,55 +10,55 @@ class Transport {
     pub init(socket: move StreamSocket) : stream(move(socket)) {}
     pub method# read(dst: []u8) !usize {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.read(dst),
-            StreamSocket.Secure(ref# secure) => secure.read(dst),
-            StreamSocket.AsyncClear(ref# raw) => raw.read(dst),
-            StreamSocket.AsyncSecure(ref# secure) => secure.read(dst),
+            StreamSocket.Clear(ref# raw) => raw.read#(dst),
+            StreamSocket.Secure(ref# secure) => secure.read#(dst),
+            StreamSocket.AsyncClear(ref# raw) => raw.read#(dst),
+            StreamSocket.AsyncSecure(ref# secure) => secure.read#(dst),
         }
     }
     pub method# write(src: []const u8) !usize {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.write(src),
-            StreamSocket.Secure(ref# secure) => secure.write(src),
-            StreamSocket.AsyncClear(ref# raw) => raw.write(src),
-            StreamSocket.AsyncSecure(ref# secure) => secure.write(src),
+            StreamSocket.Clear(ref# raw) => raw.write#(src),
+            StreamSocket.Secure(ref# secure) => secure.write#(src),
+            StreamSocket.AsyncClear(ref# raw) => raw.write#(src),
+            StreamSocket.AsyncSecure(ref# secure) => secure.write#(src),
         }
     }
     pub method# flush() !void {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.flush(),
-            StreamSocket.Secure(ref# secure) => secure.flush(),
-            StreamSocket.AsyncClear(ref# raw) => raw.flush(),
-            StreamSocket.AsyncSecure(ref# secure) => secure.flush(),
+            StreamSocket.Clear(ref# raw) => raw.flush#(),
+            StreamSocket.Secure(ref# secure) => secure.flush#(),
+            StreamSocket.AsyncClear(ref# raw) => raw.flush#(),
+            StreamSocket.AsyncSecure(ref# secure) => secure.flush#(),
         }
     }
     pub method# close() !void {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.close(),
-            StreamSocket.Secure(ref# secure) => secure.close(),
-            StreamSocket.AsyncClear(ref# raw) => raw.close(),
-            StreamSocket.AsyncSecure(ref# secure) => secure.close(),
+            StreamSocket.Clear(ref# raw) => raw.close#(),
+            StreamSocket.Secure(ref# secure) => secure.close#(),
+            StreamSocket.AsyncClear(ref# raw) => raw.close#(),
+            StreamSocket.AsyncSecure(ref# secure) => secure.close#(),
         }
     }
     pub method# setTimeout(timeout: time.Duration) !void {
         switch stream {
             StreamSocket.Clear(ref# raw) => {
-                raw.setReadTimeout(some(timeout))!;
-                raw.setWriteTimeout(some(timeout))!;
+                raw.setReadTimeout#(some(timeout))!;
+                raw.setWriteTimeout#(some(timeout))!;
             },
             StreamSocket.Secure(ref# secure) => {
-                secure.setReadTimeout(some(timeout))!;
-                secure.setWriteTimeout(some(timeout))!;
+                secure.setReadTimeout#(some(timeout))!;
+                secure.setWriteTimeout#(some(timeout))!;
             },
             StreamSocket.AsyncClear(ref# raw) => {
                 var deadline = some(time.Deadline.after(timeout)!);
-                raw.setReadDeadline(deadline);
-                raw.setWriteDeadline(deadline);
+                raw.setReadDeadline#(deadline);
+                raw.setWriteDeadline#(deadline);
             },
             StreamSocket.AsyncSecure(ref# secure) => {
                 var deadline = some(time.Deadline.after(timeout)!);
-                secure.setReadDeadline(deadline);
-                secure.setWriteDeadline(deadline);
+                secure.setReadDeadline#(deadline);
+                secure.setWriteDeadline#(deadline);
             },
         };
     }
@@ -72,13 +72,13 @@ class Transport {
     pub method# tryRead(dst: []u8) !(usize, ?reactor.Interest) {
         switch stream {
             StreamSocket.AsyncClear(ref# raw) => {
-                var count = raw.tryRead(dst) catch (reason) {
+                var count = raw.tryRead#(dst) catch (reason) {
                     if io.isWouldBlock(reason) { return (usize(0), some(reactor.Interest.read())); }
                     return reason;
                 };
                 return (count, null);
             },
-            StreamSocket.AsyncSecure(ref# secure) => { return secure.tryRead(dst); },
+            StreamSocket.AsyncSecure(ref# secure) => { return secure.tryRead#(dst); },
             _ => { return io.IoError.Unsupported; },
         }
     }
@@ -110,8 +110,8 @@ func connectTcp(host: str, port: u16, duration: time.Duration) !net.TcpStream {
             unsuccessful = reason;
             continue;
         };
-        socket.setReadTimeout(some(duration))!;
-        socket.setWriteTimeout(some(duration))!;
+        socket.setReadTimeout#(some(duration))!;
+        socket.setWriteTimeout#(some(duration))!;
         return move(socket);
     }
     unsuccessful
@@ -128,21 +128,21 @@ pub func dial(endpoint: str, options: DialOptions) !ClientConn {
     var port = target.port() ?? portDefault;
     var authority = text.StringBuilder();
     var ipv6 = bytes.find(host.asBytes(), 58) != null;
-    if ipv6 { authority.append("[")!; }
-    authority.append(host)!;
-    if ipv6 { authority.append("]")!; }
+    if ipv6 { authority.append#("[")!; }
+    authority.append#(host)!;
+    if ipv6 { authority.append#("]")!; }
     if target.port() != null {
         var digits = fmt.formatUint(port, 10)!;
-        authority.append(":")!;
-        authority.append(digits)!;
+        authority.append#(":")!;
+        authority.append#(digits)!;
     }
     var name = authority.build()!;
     var socket = connectTcp(host, port, options.timeout)!;
     if secure {
         var config = tls.TlsConfig();
         config.requireProtocol = true;
-        config.addProtocol("h2".asBytes())!;
-        if options.trustedRoots != null { config.setRootFile(options.trustedRoots.unwrap())!; }
+        config.addProtocol#("h2".asBytes())!;
+        if options.trustedRoots != null { config.setRootFile#(options.trustedRoots.unwrap())!; }
         var tlsStream = tls.TlsStream.connect(move(socket), host, raw config)!;
         var h2 = http2.openTls(http2.Role.Client, raw tlsStream, http2.Settings())!;
         return ClientConn(Transport(StreamSocket.Secure(move(tlsStream))), move(h2), move(name), true, options);

@@ -33,7 +33,7 @@ func formatMagnitude(value: u128, radix: u8, negative: bool, uppercase: bool) !s
     }
     if negative { buffer[length] = 45u8; length++; }
     var output = coll.Vec<u8>();
-    for index := length; index > 0; index-- { output.push(buffer[index - 1])!; }
+    for index := length; index > 0; index-- { output.push#(buffer[index - 1])!; }
     text.fromBytes(output.asConstSlice())
 }
 

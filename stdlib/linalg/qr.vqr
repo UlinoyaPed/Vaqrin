@@ -13,7 +13,7 @@ func applyReflector<T: Copyable + Movable>(matrix: mut Matrix<T>, reflectors: in
             var correction = projection * reflectors.at(i, column);
             var value = matrix.at(i, j) - correction - correction;
             if !math.isFinite<T>(value) { return LinalgError.NonFinite; }
-            matrix.set(i, j, value);
+            matrix.set#(i, j, value);
         }
     }
 }
@@ -45,21 +45,21 @@ pub class QR<T: Copyable + Movable> {
             for i in k..rows {
                 var component = factors.at(i, k) / norm;
                 if i == k { component += sign; }
-                reflectors.set(i, k, component);
+                reflectors.set#(i, k, component);
                 length = math.hypot<T>(length, component);
             }
             for i in k..rows {
-                reflectors.set(i, k, reflectors.at(i, k) / length);
+                reflectors.set#(i, k, reflectors.at(i, k) / length);
             }
-            factors.set(k, k, -sign * norm);
+            factors.set#(k, k, -sign * norm);
             applyReflector<T>(mut factors, reflectors, k, k + 1)!;
         }
 
         var q = Matrix<T>.zeros(rows, cols)!;
         var r = Matrix<T>.zeros(cols, cols)!;
         for i in usize(0)..cols {
-            q.set(i, i, T(1));
-            for j in i..cols { r.set(i, j, factors.at(i, j)); }
+            q.set#(i, i, T(1));
+            for j in i..cols { r.set#(i, j, factors.at(i, j)); }
         }
         var k = cols;
         while k != 0 {
@@ -83,7 +83,7 @@ pub class QR<T: Copyable + Movable> {
             if !math.isFinite<T>(value) { return LinalgError.NonFinite; }
         }
         var output = Vector<T>.zeros(cols)!;
-        var values = output.asMutSlice();
+        var values = output.asMutSlice#();
         var largest = T(0);
         for j in usize(0)..cols {
             var diagonal = math.abs<T>(triangular.at(j, j));

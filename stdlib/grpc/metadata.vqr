@@ -34,15 +34,15 @@ pub class Metadata {
         for byte in value.asBytes() {
             if byte < 32 || byte > 126 { return RpcError.InvalidMetadata; }
         }
-        add(name, value.asBytes())
+        add#(name, value.asBytes())
     }
     pub method# addBinary(name: str, value: []const u8) !void {
         if !metadataKey(name) || !binaryKey(name) { return RpcError.InvalidMetadata; }
-        add(name, value)
+        add#(name, value)
     }
     pub method cloneOwned() !Self {
         var owned = Metadata();
-        for field in entries.iterRef() { owned.add(field.name, field.value.asConstSlice())!; }
+        for field in entries.iterRef() { owned.add#(field.name, field.value.asConstSlice())!; }
         move(owned)
     }
     pub method items() []const MetadataField { entries.asConstSlice() }
@@ -56,9 +56,9 @@ pub class Metadata {
         for field in entries.iterRef() {
             if binaryKey(field.name) {
                 var encoded = encoding.base64Encode(field.value.asConstSlice(), base64Options())!;
-                headers.addBytes(field.name, encoded.asBytes(), true)!;
+                headers.addBytes#(field.name, encoded.asBytes(), true)!;
             } else {
-                headers.addBytes(field.name, field.value.asConstSlice(), true)!;
+                headers.addBytes#(field.name, field.value.asConstSlice(), true)!;
             }
         }
     }
@@ -70,20 +70,20 @@ pub class Metadata {
             var start: usize = 0;
             for index in usize(0)..value.len() {
                 if value[index] == 44 {
-                    addEncoded(name, value[start..index])!;
+                    addEncoded#(name, value[start..index])!;
                     start = index + 1;
                 }
             }
-            addEncoded(name, value[start..value.len()])!;
+            addEncoded#(name, value[start..value.len()])!;
         } else {
             var decoded = text.fromBytes(value)!;
-            addText(name, decoded)!;
+            addText#(name, decoded)!;
         }
     }
     method# add(name: str, value: []const u8) !void {
         var key = text.fromBytes(name.asBytes())!;
         var data = coll.Vec<u8>.fromSlice(value)!;
-        entries.push(MetadataField(move(key), move(data)))
+        entries.push#(MetadataField(move(key), move(data)))
     }
     method# addEncoded(name: str, value: []const u8) !void {
         var first: usize = 0;
@@ -92,20 +92,20 @@ pub class Metadata {
         while last > first && (value[last - 1] == 32 || value[last - 1] == 9) { last--; }
         var encoded = text.fromBytes(value[first..last])!;
         var data = decodeBinary(encoded)!;
-        addBinary(name, data.asConstSlice())
+        addBinary#(name, data.asConstSlice())
     }
 }
 
 func encodeStatus(headers: *http2.HeaderBlock, value: *const Status) !void {
     var number = fmt.formatUint(statusNumber(value.code), 10)!;
-    headers.add("grpc-status", number)!;
+    headers.add#("grpc-status", number)!;
     if value.message.byteLen() != 0 {
         var encoded = encoding.percentEncode(value.message.asBytes(), "".asBytes())!;
-        headers.add("grpc-message", encoded)!;
+        headers.add#("grpc-message", encoded)!;
     }
     if value.details.len() != 0 {
         var encoded = encoding.base64Encode(value.details.asConstSlice(), base64Options())!;
-        headers.addBytes("grpc-status-details-bin", encoded.asBytes(), true)!;
+        headers.addBytes#("grpc-status-details-bin", encoded.asBytes(), true)!;
     }
 }
 

@@ -47,7 +47,7 @@ pub class Register<T: Copyable + Movable> {
         unsafe {
             var value = read();
             var updated: !T = T(value | mask);
-            write(updated catch panic("register value exceeds its width"));
+            write#(updated catch panic("register value exceeds its width"));
         }
     }
 
@@ -55,7 +55,7 @@ pub class Register<T: Copyable + Movable> {
         unsafe {
             var value = read();
             var updated: !T = T(value & ~mask);
-            write(updated catch panic("register value exceeds its width"));
+            write#(updated catch panic("register value exceeds its width"));
         }
     }
 }

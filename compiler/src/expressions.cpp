@@ -196,7 +196,8 @@ Type *Body::hint(const Ast &n) {
         Definition method{};
         for (auto def : p.methods(receiver, callee->text, false)) {
           auto *candidate = def.decl;
-          if (candidate->params.size() + 1 != n->children.size() || !canHint(*candidate) || (!candidate->readOnly && !writable) ||
+          if (candidate->params.size() + 1 != n->children.size() || !canHint(*candidate) ||
+              (!candidate->readOnly && !writable) || candidate->readOnly == (n->text == "#") ||
               ((!candidate->visible || !def.publicPath) && owner != receiver))
             continue;
           if (!method.decl || (!candidate->readOnly && method.decl->readOnly))
@@ -219,7 +220,8 @@ Type *Body::hint(const Ast &n) {
           Type *result = nullptr;
           for (auto def : methods) {
             auto &method = *def.decl;
-            if (method.params.size() + 1 != n->children.size() || !canHint(method))
+            if (method.params.size() + 1 != n->children.size() || !canHint(method) ||
+                method.readOnly == (n->text == "#"))
               continue;
             auto *actual = def.declaringType ? def.declaringType : owner;
             auto *type = returnType(def, actual);
@@ -1182,6 +1184,12 @@ static void rejectWritableMarker(const Ast &n) {
   if (n->text == "#") fail(n->span, "'#' requires a writable receiver", "E230");
 }
 
+[[noreturn]] static void requireWritableMarker(const Ast &n) {
+  const auto &callee = n->children.front();
+  const auto insertion = callee->kind == NodeKind::Generic ? callee->span : n->span;
+  fail(insertion, "writable receiver call must be marked '#'", "E230");
+}
+
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
                      bool typeOnly) {
@@ -1194,7 +1202,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   };
   std::vector<Candidate> candidates;
   const bool markedReceiver = n->text == "#";
+  // Intrinsic calls for indexing, iteration and allocation have no source callee.
+  const bool sourceReceiver = receiver && n->kind == NodeKind::Call &&
+                              !n->children.empty() && n->children.front();
   bool receiverMismatch = false;
+  bool missingReceiverMarker = false;
   if (markedReceiver && (!receiver || !receiver->writable)) {
     if (typeOnly) return {};
     rejectWritableMarker(n);
@@ -1234,6 +1246,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       continue;
     }
     if (args.size() > d.generics.size()) continue;
+    if (sourceReceiver && !markedReceiver && !d.readOnly && d.name != "init") {
+      missingReceiverMarker = true;
+      continue;
+    }
     auto *declaring = def.declaringType ? def.declaringType : classType;
     Types subst = declaring ? p.classTypes(declaring) : Types{};
     Constants constants = declaring ? declaring->comptimeArguments : Constants{};
@@ -1555,6 +1571,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   if (!best) {
     if (receiverMismatch) rejectWritableMarker(n);
+    if (missingReceiverMarker) requireWritableMarker(n);
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
     std::string message = "no accessible overload matches the argument types and receiver";
     for (const auto &definition : defs) {
@@ -2416,7 +2433,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto member = callee->text;
     if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
         v.type->kind != Kind::Generator && v.type->kind != Kind::Reference &&
-        (v.type->kind != Kind::Pointer || v.type->ir->isPointerTy()))
+        v.type->kind != Kind::Pointer)
       rejectWritableMarker(n);
     if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1) {
       auto *inner = v.type->parts[0];
@@ -2461,6 +2478,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
                         v.temporaryBorrow, viewOrigin(v, v.type == p.textTy)}, n->span);
     if (v.type->kind == Kind::Pointer && member == "offset" && n->children.size() == 2) {
+      rejectWritableMarker(n);
       if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");
       if (!v.type->ir->isPointerTy()) fail(n->span, "interface views do not support pointer arithmetic");
       auto *address = read(v, n->span);
@@ -2514,9 +2532,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (field != owner->fields.end()) contract = callableReceiverContract(*owner->def.decl, field->decl->type);
   }
   const auto callableReceiver = contract != ParameterMode::Value ? contract : target.type->callableReceiver;
+  const bool consumingCall = callee->kind == NodeKind::Move;
   if (contract == ParameterMode::Mut && n->text != "#")
     fail(n->span, "a writable callable constraint requires '#'", "E230");
-  if (n->text == "#" && (callableReceiver != ParameterMode::Mut || !target.writable))
+  if (callableReceiver == ParameterMode::Mut && !consumingCall && n->text != "#")
+    requireWritableMarker(n);
+  if (n->text == "#" && (consumingCall || callableReceiver != ParameterMode::Mut || !target.writable))
     rejectWritableMarker(n);
   if (closureCall && target.type->callableReceiver == ParameterMode::Move && callee->kind != NodeKind::Move)
     fail(n->span, "this closure must be consumed with move", "E230");

@@ -58,7 +58,7 @@ pub class CondVar {
 }
 
 pub func waitUntil<T, F: Copyable>(condition: *const CondVar, guard: move MutexGuard<T>, pred: F) !MutexGuard<T> {
-    while !pred(guard.get()) { guard = condition.wait<T>(move(guard))!; }
+    while !pred(guard.get#()) { guard = condition.wait<T>(move(guard))!; }
     move(guard)
 }
 
@@ -75,7 +75,7 @@ pub class Once {
             callback#()!;
             true
         };
-        var published = cell.getOrTryInit(move(initialize))!;
+        var published = cell.getOrTryInit#(move(initialize))!;
     }
 
     pub method isDone() bool {

@@ -14,8 +14,8 @@ pub class Rational<T: Copyable + Movable> {
         var reducedNumerator = numerator.div(divisor)!;
         var reducedDenominator = denominator.div(divisor)!;
         if reducedDenominator.isNegative() {
-            reducedNumerator = reducedNumerator.negate()!;
-            reducedDenominator = reducedDenominator.negate()!;
+            reducedNumerator = reducedNumerator.negate#()!;
+            reducedDenominator = reducedDenominator.negate#()!;
         }
         Rational<T>(reducedNumerator.toInteger<T>()!, reducedDenominator.toInteger<T>()!)
     }

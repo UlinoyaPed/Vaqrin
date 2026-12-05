@@ -31,33 +31,33 @@ pub class AsyncPool {
 
     pub method# close() void {
         closed = true;
-        entries.clear();
+        entries.clear#();
     }
 
     pub method# request(address: str, method: Method, body: move Body) !Response {
         var target = parseUrl(address)!;
         var path = pathTarget(raw target)!;
         var request = Request.new(method, path)!;
-        request.setBody(move(body));
-        send(address, raw request)
+        request.setBody#(move(body));
+        send#(address, raw request)
     }
 
-    pub method# get(address: str) !Response { request(address, Method.GET, Body()) }
+    pub method# get(address: str) !Response { request#(address, Method.GET, Body()) }
 
     pub method# send(address: str, request: *Request) !Response {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
-        secure, authority, connection := acquire(address, deadline)!;
-        var response = connection.sendUntil(request, deadline)!;
-        recycle(secure, move(authority), move(connection));
+        secure, authority, connection := acquire#(address, deadline)!;
+        var response = connection.sendUntil#(request, deadline)!;
+        recycle#(secure, move(authority), move(connection));
         move(response)
     }
 
     pub method# sendStreaming(address: str, request: *Request, source: ?*io.Reader,
                        consumer: *ResponseConsumer) !void {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
-        secure, authority, connection := acquire(address, deadline)!;
+        secure, authority, connection := acquire#(address, deadline)!;
         connection.sendStreamUntil(request, source, consumer, deadline)!;
-        recycle(secure, move(authority), move(connection));
+        recycle#(secure, move(authority), move(connection));
     }
 
     method# acquire(address: str, deadline: ?time.Deadline) !(bool, string, AsyncConnection) {
@@ -71,11 +71,11 @@ pub class AsyncPool {
         while index < entries.len() {
             var idle = entries.at(index);
             if idle.expires.expired()! {
-                var expired = entries.remove(index);
+                var expired = entries.remove#(index);
                 continue;
             }
             if idle.secure == secure && sameName(idle.authority, authority) {
-                var taken = entries.remove(index).unwrap();
+                var taken = entries.remove#(index).unwrap();
                 var connection = core.Exchange<AsyncConnection>.replace(mut taken.connection,
                     AsyncConnection(null, null, "", client.limits));
                 return (secure, move(authority), move(connection));
@@ -89,7 +89,7 @@ pub class AsyncPool {
     method# recycle(secure: bool, authority: string, connection: move AsyncConnection) void {
         if capacity == 0 || idleTimeout.isZero() || !connection.isOpen() { return; }
         var expiry = time.Deadline.after(idleTimeout) catch { return; };
-        if entries.len() == capacity { var evicted = entries.remove(0); }
-        entries.push(IdleConnection(secure, move(authority), move(connection), expiry)) catch {};
+        if entries.len() == capacity { var evicted = entries.remove#(0); }
+        entries.push#(IdleConnection(secure, move(authority), move(connection), expiry)) catch {};
     }
 }

@@ -61,7 +61,7 @@ pub class Reactor {
     var watches: coll.Vec<Watch>;
     var generation: u64;
     init(fd: i32) : epoll(fd), watches(coll.Vec<Watch>()), generation(0) {}
-    deinit() { close(); }
+    deinit() { close#(); }
     pub static func open() !Self {
         var reason: i32 = 0;
         var fd = unsafe { __vqr_io_reactor_open(raw reason) };
@@ -81,7 +81,7 @@ pub class Reactor {
         var reason: i32 = 0;
         var watched = unsafe { __vqr_io_reactor_add(epoll, descriptor, generation, mask, raw reason) };
         if watched < 0 { return io.systemError(reason); }
-        watches.push(Watch(generation, watched)) catch (failure) {
+        watches.push#(Watch(generation, watched)) catch (failure) {
             unsafe {
                 __vqr_io_reactor_remove(epoll, watched);
                 __vqr_io_reactor_close(watched);
@@ -104,7 +104,7 @@ pub class Reactor {
         var descriptor = watches[index].descriptor;
         var reason = unsafe { __vqr_io_reactor_remove(epoll, descriptor) };
         if reason != 0 { return io.systemError(reason); }
-        watches.swapRemove(index);
+        watches.swapRemove#(index);
         unsafe { __vqr_io_reactor_close(descriptor); }
     }
     pub method# wait(timeout: ?time.Duration) core.ResultOptional<Event> {
@@ -140,7 +140,7 @@ pub class Reactor {
         for watch in watches.asConstSlice() {
             unsafe { __vqr_io_reactor_close(watch.descriptor); }
         }
-        watches.clear();
+        watches.clear#();
     }
     method locate(watch: WatchId) ?usize {
         for index in usize(0)..watches.len() {

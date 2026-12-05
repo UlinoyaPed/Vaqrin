@@ -11,12 +11,12 @@ class Twice {
             return TestError.Unexpected;
         }
         var reader = protobuf.Reader.open(request.body.asConstSlice(), protobuf.DecodeLimits())!;
-        var field = reader.next()!.unwrap();
+        var field = reader.next#()!.unwrap();
         var writer = protobuf.Writer(128);
-        writer.writeInt32(1, field.asInt32()! * 2)!;
-        var reply = grpc.response(writer.takeBytes());
-        reply.initial.addText("x-initial", "open")!;
-        reply.trailing.addBinary("proof-bin", "tail\u{0}".asBytes())!;
+        writer.writeInt32#(1, field.asInt32()! * 2)!;
+        var reply = grpc.response(writer.takeBytes#());
+        reply.initial.addText#("x-initial", "open")!;
+        reply.trailing.addBinary#("proof-bin", "tail\u{0}".asBytes())!;
         move(reply)
     }
 }
@@ -25,9 +25,9 @@ class Missing {
     #implements: grpc.UnaryHandler
     pub method# call(request: move grpc.UnaryRequest) !grpc.UnaryResponse {
         var status = grpc.status(grpc.StatusCode.NotFound, "缺失 % field");
-        for byte in "details".asBytes() { status.details.push(byte)!; }
+        for byte in "details".asBytes() { status.details.push#(byte)!; }
         var reply = grpc.reply(move(status));
-        reply.trailing.addText("x-error", "details")!;
+        reply.trailing.addText#("x-error", "details")!;
         move(reply)
     }
 }
@@ -44,7 +44,7 @@ func main() !void {
     var certificate = env.get("VAQRIN_RPC_CERT")!.unwrap();
     var key = env.get("VAQRIN_RPC_KEY")!.unwrap();
     var config = tls.TlsConfig();
-    config.addProtocol("h2".asBytes())!;
+    config.addProtocol#("h2".asBytes())!;
     config.requireProtocol = true;
     var tlsAcceptor = tls.TlsAcceptor.fromPem(certificate, key, move(config))!;
     var listener = net.listenTcp(net.parseSocketAddr("127.0.0.1:0")!)!;
@@ -55,12 +55,12 @@ func main() !void {
     var handler = Twice();
     var missing = Missing();
     var wait = Sleep();
-    server.register("/interop.Echo/Double", raw handler)!;
-    server.register("/interop.Echo/Missing", raw missing)!;
-    server.register("/interop.Echo/Wait", raw wait)!;
+    server.register#("/interop.Echo/Double", raw handler)!;
+    server.register#("/interop.Echo/Missing", raw missing)!;
+    server.register#("/interop.Echo/Wait", raw wait)!;
     var options = grpc.ServeOptions();
     options.timeout = time.Duration.fromSeconds(5);
-    server.acceptTls(raw listener, raw tlsAcceptor, options) catch (reason) {
+    server.acceptTls#(raw listener, raw tlsAcceptor, options) catch (reason) {
         if reason == tls.TlsError.UnexpectedEof || reason == grpc.RpcError.ConnectionClosed { return; }
         return reason;
     }

@@ -83,7 +83,7 @@ pub class Connection {
     var handle: usize;
     var broken: bool;
     init(handle: usize) : handle(handle), broken(false) {}
-    deinit() { close(); }
+    deinit() { close#(); }
     pub static func open(role: Role, settings: Settings) !Self {
         var server = if role == Role.Server { 1 } else { 0 };
         var reason: i32 = 0;
@@ -113,7 +113,7 @@ pub class Connection {
         mem.zeroBytes(data);
         var count = io.read(reader, data)!;
         if count == 0 { broken = true; return false; }
-        ingest(data[0..count])!;
+        ingest#(data[0..count])!;
         true
     }
     pub method# flush(writer: *io.Writer) !void {
@@ -130,7 +130,7 @@ pub class Connection {
                 return reason;
             };
         }
-        writer.flush() catch (reason) {
+        writer.flush#() catch (reason) {
             broken = true;
             return reason;
         }
@@ -146,8 +146,8 @@ pub class Connection {
             broken = true;
             return reason;
         };
-        for index in usize(0)..size { payload.push(0)!; }
-        source.copyTo(payload.asSlice());
+        for index in usize(0)..size { payload.push#(0)!; }
+        source.copyTo(payload.asSlice#());
         some(Event(eventKind(info[0])!, i32(info[1])!, info[2], move(payload)))
     }
     pub method# consume(stream: i32, count: usize) !void {
@@ -166,10 +166,10 @@ pub class Connection {
         if stream <= 0 { return Http2Error.InvalidArgument; }
         checkStatus(unsafe { __vqr_http2_consume_stream(handle, stream, count) })
     }
-    pub method# request(headers: in HeaderBlock, end: bool) !i32 { sendHeaders(-1, headers, end) }
+    pub method# request(headers: in HeaderBlock, end: bool) !i32 { sendHeaders#(-1, headers, end) }
     pub method# respond(stream: i32, headers: in HeaderBlock, end: bool) !void {
         if stream <= 0 { return Http2Error.InvalidArgument; }
-        sendHeaders(stream, headers, end)!;
+        sendHeaders#(stream, headers, end)!;
     }
     // The native queue copies bytes synchronously before this call returns.
     pub method# sendData(stream: i32, data: in []const u8, end: bool) !void {

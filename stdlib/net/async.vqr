@@ -24,7 +24,7 @@ pub class AsyncTcpStream {
         AsyncTcpStream(move(tcp))
     }
     pub static func fromTcp(socket: move TcpStream) !Self {
-        socket.setNonblocking(true)!;
+        socket.setNonblocking#(true)!;
         AsyncTcpStream(move(socket))
     }
     pub static func intoTcp(value: move Self) TcpStream {
@@ -35,13 +35,13 @@ pub class AsyncTcpStream {
     pub method peerAddr() !SocketAddr { stream.peerAddr() }
     pub method# setReadDeadline(value: ?time.Deadline) void { readDeadline = value; }
     pub method# setWriteDeadline(value: ?time.Deadline) void { writeDeadline = value; }
-    pub method# tryRead(dst: []u8) !usize { stream.read(dst) }
+    pub method# tryRead(dst: []u8) !usize { stream.read#(dst) }
     pub method# read(dst: []u8) !usize {
         var fd = systemDescriptor()!;
         if dst.len() == 0 { return 0; }
         for {
             checkWait(readDeadline)!;
-            var result = stream.read(dst) catch (reason) {
+            var result = stream.read#(dst) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), readDeadline)!;
                 continue;
@@ -54,7 +54,7 @@ pub class AsyncTcpStream {
         if src.len() == 0 { return 0; }
         for {
             checkWait(writeDeadline)!;
-            var result = stream.write(src) catch (reason) {
+            var result = stream.write#(src) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), writeDeadline)!;
                 continue;
@@ -63,9 +63,9 @@ pub class AsyncTcpStream {
         }
     }
     pub method# shutdownRead() !void { stream.shutdownRead() }
-    pub method# shutdownWrite() !void { stream.shutdownWrite() }
-    pub method# flush() !void { stream.flush() }
-    pub method# close() !void { stream.close() }
+    pub method# shutdownWrite() !void { stream.shutdownWrite#() }
+    pub method# flush() !void { stream.flush#() }
+    pub method# close() !void { stream.close#() }
 }
 
 pub class AsyncTcpListener {
@@ -74,7 +74,7 @@ pub class AsyncTcpListener {
     init(value: move TcpListener) : listener(move(value)) {}
     pub static func bind(address: SocketAddr) !Self {
         var listener = TcpListener.bind(address)!;
-        listener.setNonblocking(true)!;
+        listener.setNonblocking#(true)!;
         AsyncTcpListener(move(listener))
     }
     pub method localAddr() !SocketAddr { listener.localAddr() }
@@ -82,7 +82,7 @@ pub class AsyncTcpListener {
         var fd = listener.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var accepted = listener.accept() catch (reason) {
+            var accepted = listener.accept#() catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;
@@ -133,7 +133,7 @@ pub class AsyncUdpSocket {
     init(value: move UdpSocket) : socket(move(value)) {}
     pub static func bind(address: SocketAddr) !Self { AsyncUdpSocket.fromUdp(UdpSocket.bind(address)!) }
     pub static func fromUdp(value: move UdpSocket) !Self {
-        value.setNonblocking(true)!;
+        value.setNonblocking#(true)!;
         AsyncUdpSocket(move(value))
     }
     pub method localAddr() !SocketAddr { socket.localAddr() }
@@ -142,7 +142,7 @@ pub class AsyncUdpSocket {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var count = socket.sendTo(src, address) catch (reason) {
+            var count = socket.sendTo#(src, address) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), deadline)!;
                 continue;
@@ -154,7 +154,7 @@ pub class AsyncUdpSocket {
         var fd = socket.systemDescriptor()!;
         for {
             checkWait(deadline)!;
-            var datagram = socket.recvFrom(dst) catch (reason) {
+            var datagram = socket.recvFrom#(dst) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;

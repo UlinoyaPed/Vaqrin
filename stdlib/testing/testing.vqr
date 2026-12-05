@@ -20,13 +20,13 @@ pub class T {
     pub method# log(message: str) void { io.eprintln(message) catch {}; }
     pub method# skip(reason: str) void {
         skipped = true;
-        log(reason);
+        log#(reason);
     }
     pub method# expect(condition: bool, message: str) void {
-        if !condition { fail(message); }
+        if !condition { fail#(message); }
     }
     pub method# tempDir() !fs.TempDir { fs.TempDir.inDir(".") }
-    pub method# cleanup(callback: CleanupFunction) !void { cleanups.push(callback) }
+    pub method# cleanup(callback: CleanupFunction) !void { cleanups.push#(callback) }
     pub method# run(name: str, test: TestFunction) !bool {
         var child = T(name)!;
         test(raw child) catch { child.fail("test returned an error"); };
@@ -39,11 +39,11 @@ pub class T {
     }
     pub method# runCleanups() void {
         for {
-            var callback = cleanups.pop() ?? { return; };
-            callback() catch { fail("cleanup returned an error"); };
+            var callback = cleanups.pop#() ?? { return; };
+            callback() catch { fail#("cleanup returned an error"); };
         }
     }
-    deinit() { runCleanups(); }
+    deinit() { runCleanups#(); }
 }
 
 pub type TestFunction = func(*T) !void;
@@ -68,27 +68,27 @@ pub class Runner {
     pub init() : cases(coll.Vec<TestCase>()), pattern(""), benchmarks(coll.Vec<BenchmarkCase>()) {}
     pub method# filter(value: str) !void { pattern = text.fromBytes(value.asBytes())!; }
     method matches(name: str) bool { pattern.byteLen() == 0 || bytes.contains(name.asBytes(), pattern.asBytes()) }
-    pub method# addBenchmark(benchmark: BenchmarkCase) !void { benchmarks.push(benchmark) }
+    pub method# addBenchmark(benchmark: BenchmarkCase) !void { benchmarks.push#(benchmark) }
     pub method runBenchmarks() !coll.Vec<BenchmarkResult> {
         var results = coll.Vec<BenchmarkResult>.withCapacity(benchmarks.len())!;
         for entry in benchmarks.iter() {
             if !matches(entry.name) { continue; }
             var check = B(entry.iterations);
             var execute = entry.execute;
-            check.startTimer()!;
+            check.startTimer#()!;
             execute(raw check)!;
-            check.stopTimer()!;
-            results.push(BenchmarkResult{name: entry.name, iterations: entry.iterations,
+            check.stopTimer#()!;
+            results.push#(BenchmarkResult{name: entry.name, iterations: entry.iterations,
                 elapsed: check.elapsed(), bytesPerIteration: check.bytesPerIteration()})!;
         }
         move(results)
     }
-    pub method# add(test: TestCase) !void { cases.push(test) }
+    pub method# add(test: TestCase) !void { cases.push#(test) }
     pub method run() !coll.Vec<TestResult> {
         var results = coll.Vec<TestResult>.withCapacity(cases.len())!;
         for item in cases.iter() {
             if !matches(item.name) { continue; }
-            results.push(executeCase(item)!)!;
+            results.push#(executeCase(item)!)!;
         }
         move(results)
     }
@@ -113,7 +113,7 @@ pub class Runner {
         var selected = coll.Vec<IsolatedCase>();
         for index in usize(0)..cases.len() {
             var item = cases[index];
-            if matches(item.name) { selected.push(IsolatedCase{test: item, ordinal: index})!; }
+            if matches(item.name) { selected.push#(IsolatedCase{test: item, ordinal: index})!; }
         }
         runIsolatedBatch(selected.asConstSlice(), program, directory, options)
     }
@@ -123,9 +123,9 @@ func executeCase(item: TestCase) !TestResult {
     var check = T(item.name)!;
     var started = time.Instant.now()!;
     var execute = item.execute;
-    execute(raw check) catch { check.fail("test returned an error"); };
+    execute(raw check) catch { check.fail#("test returned an error"); };
     var elapsed = started.elapsed()!;
-    check.runCleanups();
+    check.runCleanups#();
     var status = if check.failed() { Status.Failed } else if check.isSkipped() { Status.Skipped } else { Status.Passed };
     TestResult{name: item.name, status: status, elapsed: elapsed}
 }
@@ -182,7 +182,7 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
         : generate(generate), predicate(predicate), initialSeed(0) {}
     pub method# seed(value: u64) void { initialSeed = value; }
     pub method# check(iterations: usize) !void {
-        var failure = findFailure(iterations)!;
+        var failure = findFailure#(iterations)!;
         if failure != null { return TestError.PropertyFailed; }
     }
     pub method# findFailure(iterations: usize) core.ResultOptional<Counterexample<T>> {
@@ -200,7 +200,7 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
     // value. After accepting a candidate, restart its enumeration at zero.
     pub method# findFailureShrunk<S>(iterations: usize, attempts: usize,
                                   shrink: mut S) core.ResultOptional<Counterexample<T>> {
-        var example = findFailure(iterations)! ?? { return null; };
+        var example = findFailure#(iterations)! ?? { return null; };
         var index = usize(0);
         for trial in usize(0)..attempts {
             var candidate: T = shrink(raw example.value, index)! ?? { break; };

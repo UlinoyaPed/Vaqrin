@@ -96,14 +96,14 @@ class RuleParser {
     }
 
     pub method# name() !void {
-        var quoted = take(60);
+        var quoted = take#(60);
         var start = index;
         for {
             var byte = peek();
             if !asciiLetter(byte) && !(quoted && (asciiDigit(byte) || byte == 43 || byte == 45)) { break; }
             index++;
         }
-        if index - start < 3 || (quoted && !take(62)) { return TimeError.InvalidZone; }
+        if index - start < 3 || (quoted && !take#(62)) { return TimeError.InvalidZone; }
     }
 
     method# number(limit: i64) !i64 {
@@ -118,13 +118,13 @@ class RuleParser {
     }
 
     pub method# clockTime(maxHours: i64) !i64 {
-        var negative = take(45);
-        if !negative { take(43); }
-        var hours = number(maxHours)!;
+        var negative = take#(45);
+        if !negative { take#(43); }
+        var hours = number#(maxHours)!;
         var result = hours * 3600;
-        if take(58) {
-            result += number(59)! * 60;
-            if take(58) { result += number(59)!; }
+        if take#(58) {
+            result += number#(59)! * 60;
+            if take#(58) { result += number#(59)!; }
         }
         if negative { return -result; }
         result
@@ -135,25 +135,25 @@ class RuleParser {
         var month = u8(1);
         var week = u8(1);
         var day = 0i64;
-        if take(77) {
+        if take#(77) {
             kind = RuleKind.Calendar;
-            month = u8(number(12)!)!;
-            if month == 0 || !take(46) { return TimeError.InvalidZone; }
-            week = u8(number(5)!)!;
-            if week == 0 || !take(46) { return TimeError.InvalidZone; }
-            day = number(6)!;
-        } else if take(74) {
+            month = u8(number#(12)!)!;
+            if month == 0 || !take#(46) { return TimeError.InvalidZone; }
+            week = u8(number#(5)!)!;
+            if week == 0 || !take#(46) { return TimeError.InvalidZone; }
+            day = number#(6)!;
+        } else if take#(74) {
             kind = RuleKind.Julian;
-            day = number(365)!;
+            day = number#(365)!;
             if day == 0 { return TimeError.InvalidZone; }
-        } else { day = number(365)!; }
+        } else { day = number#(365)!; }
         var seconds = 7200i64;
         var clock = RuleClock.Wall;
-        if take(47) {
-            seconds = clockTime(167)!;
-            if take(115) { clock = RuleClock.Standard; }
-            else if take(117) || take(103) || take(122) { clock = RuleClock.Utc; }
-            else { take(119); }
+        if take#(47) {
+            seconds = clockTime#(167)!;
+            if take#(115) { clock = RuleClock.Standard; }
+            else if take#(117) || take#(103) || take#(122) { clock = RuleClock.Utc; }
+            else { take#(119); }
         }
         ZoneRule(kind, day, month, week, seconds, clock)
     }
@@ -161,18 +161,18 @@ class RuleParser {
 
 func parseRecurring(source: []const u8) !RecurringZone {
     var parser = RuleParser(source);
-    parser.name()!;
-    var standard = i32(-parser.clockTime(24)!)!;
+    parser.name#()!;
+    var standard = i32(-parser.clockTime#(24)!)!;
     if parser.finished() { return RecurringZone(standard, standard, null, null); }
-    parser.name()!;
+    parser.name#()!;
     var daylight = standard + 3600;
-    if !parser.take(44) {
-        daylight = i32(-parser.clockTime(24)!)!;
-        if !parser.take(44) { return TimeError.InvalidZone; }
+    if !parser.take#(44) {
+        daylight = i32(-parser.clockTime#(24)!)!;
+        if !parser.take#(44) { return TimeError.InvalidZone; }
     }
-    var start = parser.rule()!;
-    if !parser.take(44) { return TimeError.InvalidZone; }
-    var end = parser.rule()!;
+    var start = parser.rule#()!;
+    if !parser.take#(44) { return TimeError.InvalidZone; }
+    var end = parser.rule#()!;
     if !parser.finished() { return TimeError.InvalidZone; }
     RecurringZone(standard, daylight, some(start), some(end))
 }

@@ -40,9 +40,9 @@ func cString(value: []const u8) !coll.Vec<u8> {
     var output = coll.Vec<u8>.withCapacity(value.len() + 1)!;
     for byte in value {
         if byte == 0 { return IoError.InvalidArgument; }
-        output.push(byte)!;
+        output.push#(byte)!;
     }
-    output.push(0)!;
+    output.push#(0)!;
     move(output)
 }
 
@@ -266,7 +266,7 @@ pub class HostFile {
         }
     }
 
-    pub deinit() { close() catch {}; }
+    pub deinit() { close#() catch {}; }
 }
 
 pub class HostDirEntry {
@@ -374,7 +374,7 @@ pub class HostDirectory {
         }
     }
 
-    pub deinit() { close() catch {}; }
+    pub deinit() { close#() catch {}; }
 }
 pub func hostStat(path: []const u8, follow: bool) !HostMetadata {
     var name = cString(path)!;

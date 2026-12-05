@@ -42,7 +42,7 @@ pub class MemoryWriter {
     var buffer: bytes.Buffer;
     pub init() : buffer(bytes.Buffer()) {}
 
-    pub method# write(data: []const u8) !usize { buffer.write(data) }
+    pub method# write(data: []const u8) !usize { buffer.write#(data) }
     pub method# flush() !void {}
     pub method asSlice() []const u8 { buffer.asSlice() }
     pub static func intoBytes(value: move Self) coll.Vec<u8> {

@@ -43,17 +43,17 @@ pub class AsyncHandler {
             var reader = move(rx);
             var failure: ?ErrorId = null;
             for {
-                var item = reader.recv()! ?? { break; };
+                var item = reader.recv#()! ?? { break; };
                 switch move(item) {
                     Delivery.Write(record) => {
                         if handler.enabled(record.contents.level()) {
-                            handler.handle(raw record.contents) catch (reason) {
+                            handler.handle#(raw record.contents) catch (reason) {
                                 if failure == null { failure = some(reason); }
                             };
                         }
                     },
                     Delivery.Flush(reply) => {
-                        handler.flush() catch (reason) {
+                        handler.flush#() catch (reason) {
                             if failure == null { failure = some(reason); }
                         };
                         reply.send(failure) catch {};
@@ -61,11 +61,11 @@ pub class AsyncHandler {
                     },
                 }
             }
-            var final = handler.flush();
+            var final = handler.flush#();
             if failure != null { return failure.unwrap(); }
             final
         };
-        var worker = group.spawnOwned<void>(move(run))!;
+        var worker = group.spawnOwned#<void>(move(run))!;
         AsyncHandler(move(tx), move(worker), move(group))
     }
 
@@ -89,7 +89,7 @@ pub class AsyncHandler {
         if closed { return channel.ChannelError.Closed; }
         tx, rx := channel.bounded<?ErrorId>(1)!;
         sender.send(Delivery.Flush(move(tx)))!;
-        var result = rx.recv()! ?? { return channel.ChannelError.Closed; };
+        var result = rx.recv#()! ?? { return channel.ChannelError.Closed; };
         if result != null { return result.unwrap(); }
     }
 
@@ -97,10 +97,10 @@ pub class AsyncHandler {
         if closed { return; }
         closed = true;
         sender.close();
-        var joined = worker.join();
-        group.close()!;
+        var joined = worker.join#();
+        group.close#()!;
         joined
     }
 
-    pub deinit() { close() catch {}; }
+    pub deinit() { close#() catch {}; }
 }

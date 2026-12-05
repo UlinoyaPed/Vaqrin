@@ -8,7 +8,7 @@ pub class Cell<T: Copyable + Movable> {
     pub method get() T { slot.unwrap() }
     pub method# set(value: T) void { slot = some(move(value)); }
     pub method# replace(value: T) T { opt.Storage<T>.replace(mut slot, move(value)).unwrap() }
-    pub method# update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set(transform#(get())); }
+    pub method# update<F: func#(value: T) T + Movable + Copyable>(transform: F) void { set#(transform#(get())); }
     pub static func intoInner(value: Self) T { opt.take<T>(mut value.slot).unwrap() }
 }
 
@@ -69,7 +69,7 @@ pub class OnceCell<T: Movable> {
     }
 
     pub method# getOrTryInit<F: func#() !T + Movable + Copyable>(factory: F) !*const T {
-        switch prepareTryInit()! {
+        switch prepareTryInit#()! {
             some(ptr) => ptr,
             null => {
                 var value = factory#() catch (reason) {
@@ -77,14 +77,14 @@ pub class OnceCell<T: Movable> {
                     return reason;
                 };
                 slot = some(move(value));
-                finishTryInit()
+                finishTryInit#()
             },
         }
     }
 
     // The factory stays with the caller and is only invoked for a new attempt.
     pub method# getOrTryInitMut<F: func#() !T>(factory: mut F) !*const T {
-        switch prepareTryInit()! {
+        switch prepareTryInit#()! {
             some(ptr) => ptr,
             null => {
                 var value = factory#() catch (reason) {
@@ -92,7 +92,7 @@ pub class OnceCell<T: Movable> {
                     return reason;
                 };
                 slot = some(move(value));
-                finishTryInit()
+                finishTryInit#()
             },
         }
     }

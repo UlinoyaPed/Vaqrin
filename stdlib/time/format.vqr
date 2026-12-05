@@ -2,11 +2,11 @@ package time
 import (fmt, text)
 
 func appendNumber(output: *text.StringBuilder, value: i64, width: usize) !void {
-    if value < 0 { output.append("-")!; }
+    if value < 0 { output.append#("-")!; }
     var magnitude = if value < 0 { -value } else { value };
     var raw = fmt.formatInt(magnitude, 10)!;
-    for i in raw.byteLen()..width { output.append("0")!; }
-    output.append(raw)
+    for i in raw.byteLen()..width { output.append#("0")!; }
+    output.append#(raw)
 }
 
 func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) !string {
@@ -17,12 +17,12 @@ func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) 
     while index < source.len() {
         if source[index] != 37 { index++; continue; }
         var literal = text.fromBytes(source[begin..index])!;
-        output.append(literal)!;
+        output.append#(literal)!;
         index++;
         if index == source.len() { return TimeError.InvalidFormat; }
         var directive = source[index];
         switch directive {
-            37 => { output.append("%")!; },
+            37 => { output.append#("%")!; },
             89 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).year()), 4)!; },
             109 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).month()), 2)!; },
             100 => { appendNumber(raw output, i64((date ?? { return TimeError.InvalidFormat; }).day()), 2)!; },
@@ -33,7 +33,7 @@ func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) 
             102 => { appendNumber(raw output, i64((clock ?? { return TimeError.InvalidFormat; }).nanosecond()), 9)!; },
             122 => {
                 var zone = offset ?? { return TimeError.InvalidFormat; };
-                output.append(if zone < 0 { "-" } else { "+" })!;
+                output.append#(if zone < 0 { "-" } else { "+" })!;
                 if zone < 0 { zone = -zone; }
                 appendNumber(raw output, zone / 3600, 2)!;
                 appendNumber(raw output, (zone / 60) % 60, 2)!;
@@ -45,7 +45,7 @@ func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) 
         begin = index;
     }
     var tail = text.fromBytes(source[begin..source.len()])!;
-    output.append(tail)!;
+    output.append#(tail)!;
     output.build()
 }
 

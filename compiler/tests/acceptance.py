@@ -256,7 +256,7 @@ class Acceptance(CompilerCase):
                 io.println(observe(reader, mut first))!;
                 io.println(second)!;
                 var counter = Counter();
-                counter.update(mut counter.value);
+                counter.update#(mut counter.value);
                 io.println(counter.value)!;
             }
         """)
@@ -323,7 +323,7 @@ class Acceptance(CompilerCase):
             """, "writable argument must be marked 'mut'"),
             "missing_method": ("""
                 class Counter { pub method# update(x: mut i32) void { x++; } }
-                func f() void { var counter = Counter(); var x = 1; counter.update(x); }
+                func f() void { var counter = Counter(); var x = 1; counter.update#(x); }
             """, "writable argument must be marked 'mut'"),
             "missing_generic_callback_argument": ("""
                 func apply<F: func(mut i32) void>(f: in F, x: mut i32) void { f(x); }
@@ -495,7 +495,7 @@ class Acceptance(CompilerCase):
                 report((counted(mut calls, null)? + counted(mut calls, some(1))?) ?? 50);
                 report(calls);
                 var stream = produce(null);
-                report(stream.next().unwrap());
+                report(stream.next#().unwrap());
                 deferred(null);
                 report(cleanup(null));
                 report(cleanup(some(2)));
@@ -1516,9 +1516,9 @@ class Acceptance(CompilerCase):
                         count += by * scale;
                         count
                     };
-                    io.println(increment(3))!;
+                    io.println(increment#(3))!;
                     var transferred = move(increment);
-                    io.println(transferred(2))!;
+                    io.println(transferred#(2))!;
                 }
                 count++;
                 io.println(count)!;
@@ -1547,16 +1547,16 @@ class Acceptance(CompilerCase):
                     var anotherReader = [ref b]() i32 => b;
                     io.println(record.shared + anotherReader())!;
                     record.spare++;
-                    io.println(callback())!;
+                    io.println(callback#())!;
                     var transferred = move(callback);
-                    io.println(transferred())!;
+                    io.println(transferred#())!;
                 }
                 io.println(record.exclusive + record.spare)!;
                 var x = 2;
                 var y = 6;
                 {
                     var callback = [ref# x, ref# y]() void => { x++; y *= 2; };
-                    callback();
+                    callback#();
                 }
                 io.println(x + y)!;
             }
@@ -1921,7 +1921,7 @@ class Acceptance(CompilerCase):
                 {
                     var base = 20;
                     var callback = [base] (amount: i32) void => { base += amount; record(base); };
-                    defer callback(2);
+                    defer callback#(2);
                     base = 99;
                     record(21);
                 }
@@ -1942,7 +1942,7 @@ class Acceptance(CompilerCase):
             func main() void {
                 var number = 1;
                 var callback = [number] () void => { number++; };
-                defer callback();
+                defer callback#();
                 var moved = move(callback);
             }
         """)
@@ -1951,8 +1951,8 @@ class Acceptance(CompilerCase):
             func main() void {
                 var number = 1;
                 var callback = [number] () void => { number++; };
-                defer { callback(); }
-                callback();
+                defer { callback#(); }
+                callback#();
             }
         """)
         self.assertIn(b"conflicts with active borrow", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
@@ -1976,14 +1976,14 @@ class Acceptance(CompilerCase):
                     var exclusive = [ref a, ref# b]() void => { b += a; log(b); };
                     defer shared(1);
                     defer shared(2);
-                    defer { exclusive(); }
+                    defer { exclusive#(); }
                     record.spare++;
                     log(record.spare);
                 }
                 log(record.right);
                 {
                     var direct = [ref# record]() void => { record.right++; log(record.right); };
-                    defer direct();
+                    defer direct#();
                 }
                 {
                     var separately = 20;
@@ -2001,15 +2001,15 @@ class Acceptance(CompilerCase):
         prelude = "import (io); func log(value: i32) void { io.println(value) catch {}; }\n"
         cases = {
             "repeat_exclusive": ("var n = 1; var f = [ref# n]() void => { n++; }; "
-                                 "defer f(); defer f();", "active borrow of 'f'"),
+                                 "defer f#(); defer f#();", "active borrow of 'f'"),
             "call_exclusive_before_cleanup": ("var n = 1; var f = [ref# n]() void => { n++; }; "
-                                              "defer f(); f();", "active borrow of 'f'"),
+                                              "defer f#(); f#();", "active borrow of 'f'"),
             "call_after_deferred_block": ("var n = 1; var f = [ref# n]() void => { n++; }; "
-                                          "defer { f(); } f();", "active borrow of 'f'"),
+                                          "defer { f#(); } f#();", "active borrow of 'f'"),
             "move_shared": ("var n = 1; var f = [ref n]() void => log(n); "
                             "defer f(); var g = move(f);", "active borrow of 'f'"),
             "overlapping_argument": ("var n = 1; var f = [ref# n](x: mut i32) void => { n++; x++; }; "
-                                     "defer f(mut n);", "active borrow of 'n'"),
+                                     "defer f#(mut n);", "active borrow of 'n'"),
             "expired_capture": ("defer ({ var n = 1; [ref n]() void => log(n) })();", "outlive"),
         }
         for name, (body, diagnostic) in cases.items():
@@ -2035,9 +2035,9 @@ class Acceptance(CompilerCase):
                         record(*view.number + counter);
                     };
                     var second = first;
-                    first();
-                    defer first();
-                    defer { second(); }
+                    first#();
+                    defer first#();
+                    defer { second#(); }
                 }
                 referent++;
                 record(referent);
@@ -2054,8 +2054,8 @@ class Acceptance(CompilerCase):
                 var view = View{number: ref referent};
                 var counter = 0;
                 var update = [view, counter]() void => { counter += *view.number; };
-                defer update();
-                update();
+                defer update#();
+                update#();
             }
         """)
         self.assertIn(b"active borrow of 'update'", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
@@ -2188,14 +2188,14 @@ class Acceptance(CompilerCase):
             }
             func main() !void {
                 var counter = Counter();
-                io.println(selectCounter(mut counter).add(step(1), step(2)))!;
-                io.println(counter.add(counter.read(), if order == 3 { counter.read() } else { 0 }))!;
+                io.println(selectCounter(mut counter).add#(step(1), step(2)))!;
+                io.println(counter.add#(counter.read(), if order == 3 { counter.read() } else { 0 }))!;
                 var reader: ref Reader = counter;
                 io.println(reader.readMore(reader.readMore(1)))!;
                 var data = coll.Vec<usize>();
-                data.push(999)!;
-                data.push(data.len())!;
-                data.push(data[1] + 2)!;
+                data.push#(999)!;
+                data.push#(data.len())!;
+                data.push#(data[1] + 2)!;
                 io.println(data.len())!;
                 io.println(*data.get(2).unwrap())!;
             }
@@ -2222,7 +2222,7 @@ class Acceptance(CompilerCase):
         cases = {
             "replace_owner": "var box = new Item(1)!; (*box).read({ box = new Item(2)!; 0 });",
             "move_owner": "var box = new Item(1)!; (*box).read(consume(move(box)));",
-            "overlapping_arg": "var item = Item(1); item.write(item.tag);",
+            "overlapping_arg": "var item = Item(1); item.write#(item.tag);",
         }
         for name, body in cases.items():
             with self.subTest(case=name):
@@ -2278,7 +2278,7 @@ class Acceptance(CompilerCase):
             import (bufio, bytes, coll)
             func makeToken() !bufio.ByteToken {
                 var data = coll.Vec<u8>();
-                data.push(97)!;
+                data.push#(97)!;
                 bufio.ByteToken(move(data), 0, 1)
             }
         """
@@ -2305,15 +2305,15 @@ class Acceptance(CompilerCase):
         """, "")
 
     def test_v020_peek_buffered_borrows_reader(self):
-        for peek in ("reader.peekBuffered(2)", "reader.peek(2)!"):
+        for peek in ("reader.peekBuffered(2)", "reader.peek#(2)!"):
             with self.subTest(peek=peek):
                 source = self.source("reader.vqr", f"""
                     import (bufio, io)
                     func f(source: *io.Reader) !void {{
                         var reader = bufio.BufferedReader(source, 4)!;
-                        reader.preparePeek(2)!;
+                        reader.preparePeek#(2)!;
                         var view = {peek};
-                        reader.discard(1)!;
+                        reader.discard#(1)!;
                     }}
                 """)
                 error = self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr
@@ -2325,12 +2325,12 @@ class Acceptance(CompilerCase):
                 var reader = bufio.BufferedReader(raw input, 4)!;
                 if reader.peekBuffered(2) != null { panic("unexpected buffered bytes"); }
                 {
-                    var view = reader.peek(2)!;
+                    var view = reader.peek#(2)!;
                     if !bytes.equal(view, "ab".asBytes()) { panic("incorrect peek"); }
                 }
-                if reader.discard(1)! != 1 { panic("incorrect discard"); }
+                if reader.discard#(1)! != 1 { panic("incorrect discard"); }
                 if reader.peekBuffered(1).unwrap()[0] != 98 { panic("peek consumed input"); }
-                reader.peek(5) catch (reason) {
+                reader.peek#(5) catch (reason) {
                     if reason != bufio.BufferError.BufferFull { return reason; }
                     return;
                 };
@@ -2360,12 +2360,12 @@ class Acceptance(CompilerCase):
                             var b = owner.implicitView();
                             io.println(a[0] + b[1] + *owner.first())!;
                         }
-                        owner.setFirst(8);
+                        owner.setFirst#(8);
                         io.println(owner.explicitView()[0])!;
                     }
                 """, "7\n8\n", level)
         for index, (code, diagnostic) in enumerate((
-            ("var owner = Owner(); var liveView = owner.explicitView(); owner.setFirst(4);",
+            ("var owner = Owner(); var liveView = owner.explicitView(); owner.setFirst#(4);",
              "active borrow"),
             ("var owner = Owner(); var pointer = raw owner; var v = unsafe { (*pointer).view() };",
              "proven owner"),
@@ -2748,7 +2748,7 @@ class Acceptance(CompilerCase):
             import (bufio, io)
             func main() !i32 {
                 var scan = bufio.newScanner(io.stdin())!;
-                io.println(scan.readInt<i32>()!)!;
+                io.println(scan.readInt#<i32>()!)!;
                 7
             }
         ''')
@@ -3469,7 +3469,7 @@ class Acceptance(CompilerCase):
                 io.println(sq(5))!;
                 x := 1;
                 f := [ref# x](n: i32) i32 => { x += n; x };
-                io.println(f(8))!;
+                io.println(f#(8))!;
                 a := new Probe()!;
                 io.println(a.asPtr().get())!;
                 ptr := Box.intoRaw(move(a));
@@ -3521,7 +3521,7 @@ class Acceptance(CompilerCase):
 
             func main() !void {
                 var values = seq.Vec<i32>();
-                for i in 0..5 { values.push(i)!; }
+                for i in 0..5 { values.push#(i)!; }
                 values[0] = 9;
                 var copy = values.clone()!;
                 copy[0] = 0;
@@ -3544,9 +3544,9 @@ class Acceptance(CompilerCase):
                 io.println(text.byteLen("中é🙂"))!;
                 io.println(text.scalarCount("中é🙂"))!;
                 var it = text.chars("中é🙂");
-                io.println(it.next().unwrap() == '中')!;
-                io.println(it.next().unwrap() == 'é')!;
-                io.println(it.next().unwrap() == '🙂')!;
+                io.println(it.next#().unwrap() == '中')!;
+                io.println(it.next#().unwrap() == 'é')!;
+                io.println(it.next#().unwrap() == '🙂')!;
                 var optional: ?i32 = 41;
                 var result: !i32 = 42;
                 io.println(core.isSome(optional))!;
@@ -3640,24 +3640,24 @@ class Acceptance(CompilerCase):
             func sequenceLen(v: *seq.Vec<?i32>) usize { v.len() }
             func main() !void {
                 var v = coll.Vec<?i32>();
-                v.push(null)!;
+                v.push#(null)!;
                 io.println(sequenceLen(raw v))!;
                 var cursor = v.iter();
-                io.println(tag(cursor.next()))!;
-                io.println(tag(cursor.next()))!;
-                io.println(tag(v.pop()))!;
-                io.println(tag(v.pop()))!;
+                io.println(tag(cursor.next#()))!;
+                io.println(tag(cursor.next#()))!;
+                io.println(tag(v.pop#()))!;
+                io.println(tag(v.pop#()))!;
                 var nested = opt.map<i32, ?i32>(7, missing);
                 io.println(tag(nested))!;
                 io.println(opt.flatten(nested) ?? 9)!;
                 io.println(opt.andThen<i32, i32>(7, missing) ?? 8)!;
                 var data = [_]i32{0, 3};
                 var mapped = iter.map<iter.SliceIter<i32>, i32, ?i32>(iter.iter(data[:]), positive);
-                io.println(tag(mapped.next()))!;
-                io.println(tag(mapped.next()))!;
+                io.println(tag(mapped.next#()))!;
+                io.println(tag(mapped.next#()))!;
                 var kept = iter.filterMap<iter.SliceIter<i32>, i32, i32>(iter.iter(data[:]), positive);
-                io.println(kept.next() ?? -1)!;
-                io.println(kept.next() ?? -1)!;
+                io.println(kept.next#() ?? -1)!;
+                io.println(kept.next#() ?? -1)!;
             }
         ''', "1\n1\n0\n1\n0\n1\n9\n8\n1\n2\n3\n-1\n")
 
@@ -3672,13 +3672,13 @@ class Acceptance(CompilerCase):
                 io.println(scalars)!;
                 io.println(exact)!;
                 var builder = text.StringBuilder();
-                builder.append("中")!;
-                builder.append("🙂")!;
+                builder.append#("中")!;
+                builder.append#("🙂")!;
                 var built = builder.build()!;
                 var sibling = built;
                 built = "replacement";
-                builder.clear();
-                builder.append("latest")!;
+                builder.clear#();
+                builder.append#("latest")!;
                 io.println(sibling)!;
                 io.println(sibling == "中🙂")!;
                 io.println(sibling.byteLen())!;
@@ -3704,14 +3704,14 @@ class Acceptance(CompilerCase):
             }
             func main() !void {
                 var items = coll.Vec<Probe>();
-                for n in 0..9 { items.push(Probe(n))!; }
+                for n in 0..9 { items.push#(Probe(n))!; }
                 io.println(items.len())!;
-                items.reserve(~usize(0)) catch { io.println(items.len())!; };
-                var previous = items.replace(0, Probe(20)).unwrap();
+                items.reserve#(~usize(0)) catch { io.println(items.len())!; };
+                var previous = items.replace#(0, Probe(20)).unwrap();
                 io.println(previous.get())!;
-                var last = items.pop().unwrap();
+                var last = items.pop#().unwrap();
                 io.println(last.get())!;
-                items.clear();
+                items.clear#();
             }
         ''', "9\n9\n0\n8\n107\n106\n105\n104\n103\n102\n101\n120\n108\n100\n", "-O2")
 
@@ -3728,13 +3728,13 @@ class Acceptance(CompilerCase):
             }
             func check() !i32 {
                 var vec = coll.Vec<Probe>();
-                for id in 1..=4 { vec.push(Probe(id))!; }
+                for id in 1..=4 { vec.push#(Probe(id))!; }
                 unsafe { fail_next(); }
-                var push = vec.push(Probe(99));
+                var push = vec.push#(Probe(99));
                 if core.isOk(push) || vec.len() != 4 { return 1; }
 
                 var builder = text.StringBuilder();
-                builder.append("持久")!;
+                builder.append#("持久")!;
                 unsafe { fail_next(); }
                 var failed = builder.build();
                 if core.isOk(failed) { return 2; }
@@ -3805,7 +3805,7 @@ class Acceptance(CompilerCase):
             import (coll, mem)
             export "C" func allocate_default() c_int {
                 var v = coll.Vec<u8>();
-                v.push(1) catch (reason) {
+                v.push#(1) catch (reason) {
                     if reason == mem.AllocationError.AllocatorUnavailable { return 37; }
                     return 4;
                 };
@@ -3815,8 +3815,8 @@ class Acceptance(CompilerCase):
                 var backing = mem.zeroedBytes<64>();
                 var allocator = mem.FixedBufferAllocator(backing[:]);
                 var v = coll.Vec<u8>.withAllocator(unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
-                v.push(19) catch { return 3; };
-                v.push(10) catch { return 4; };
+                v.push#(19) catch { return 3; };
+                v.push#(10) catch { return 4; };
                 i32(v[0]) + i32(v[1])
             }
         """)
@@ -4703,7 +4703,7 @@ func main() !void {
                 }
                 io.println(counter)!;
                 var map = coll.i32Map<i32>();
-                map.insert(5, 30)!;
+                map.insert#(5, 30)!;
                 {
                     var r = map.get(5) ?? { return Lookup.Missing; };
                     io.println(r)!;
@@ -4908,13 +4908,13 @@ func main() !void {
                 pub var id: i32;
                 deinit() { io.println(id) catch {}; }
             }
-            func apply<F>(callback: mut F, n: i32) i32 { callback(n) }
+            func apply<F>(callback: mut F, n: i32) i32 { callback#(n) }
             func forward<F>(callback: mut F, n: i32) i32 {
                 var direct = apply(mut callback, n);
                 var indirect: func(mut F, i32) i32 = (f: mut F, m: i32) i32 => apply(mut f, m);
                 var viaPointer = indirect(mut callback, n);
                 var extra = 0;
-                var lambda = [extra](f: mut F, m: i32) i32 => f(m) + extra;
+                var lambda = [extra](f: mut F, m: i32) i32 => f#(m) + extra;
                 direct + viaPointer + lambda(mut callback, n)
             }
             func main() !void {
@@ -4931,7 +4931,7 @@ func main() !void {
                     };
                     var callback = move(initial);
                     io.println(forward(mut callback, readOnly - 8))!;
-                    io.println(callback(1))!;
+                    io.println(callback#(1))!;
                 }
                 io.println(value)!;
                 io.println(readOnly)!;
@@ -4946,7 +4946,7 @@ func main() !void {
         """
         scopes = {
             "duplicate": ("", "two(mut callback, mut callback);", "active borrow"),
-            "later_call": ("", "read(mut callback, { callback(); 0 });", "active borrow"),
+            "later_call": ("", "read(mut callback, { callback#(); 0 });", "active borrow"),
             "unbound_environment": ("", "use(mut { callback });", "name its whole local environment"),
             "deferred_argument": ("", "defer use(mut callback);", "cannot be saved for a deferred call"),
             "deferred_block_argument": (
@@ -4954,7 +4954,7 @@ func main() !void {
             "deferred_indirect_argument": (
                 """
                 func outer<F>(f: mut F) void {
-                    var apply: func(mut F) void = (callback: mut F) void => { callback(); };
+                    var apply: func(mut F) void = (callback: mut F) void => { callback#(); };
                     defer apply(f);
                 }
                 """, "outer(mut callback);", "cannot be saved for a deferred call"),
@@ -5465,7 +5465,7 @@ func main() !void {
             ("func get(x: in i32) ref i32 { x } func f() void { var r = get(7); }", "temporary"),
             ("func f() !void { var b = new i32(7)!; var r: ref i32 = ref *b; var next = move(b); }",
              "active borrow"),
-            ("func f() !void { var v = coll.Vec<i32>(); v.push(7)!; var r = v.get(0); v.push(8)!; }",
+            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.get(0); v.push#(8)!; }",
              "active borrow"),
             ("func f() !void { var b = new i32(7)!; var b2 = b; }", "cannot copy"),
             ("func f() void { var r: in i32; }", "only permitted in parameter"),
@@ -5479,7 +5479,7 @@ func main() !void {
              "legacy indirect pattern"),
             ("func f(r: in i32) void {} func g() void { var n = 0; var p = raw n; var pp = raw p; f(pp); }",
              "no accessible overload"),
-            ("func f() !void { var v = coll.Vec<i32>(); v.push(7)!; var opt = v.getMut(0);"
+            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.getMut#(0);"
              " switch opt { some(value) => { value++; }, null => {}, } }", "cannot copy"),
             ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
              " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "cannot prove the lifetime"),
@@ -5787,21 +5787,21 @@ func main() !void {
                 var nested: ?!i32 = some(ok(11));
                 io.println(opt.transpose(nested)!.unwrap())!;
                 var items = opt.Collection<i32>.toVec(o)!;
-                items.push(9)!; items.push(10)!;
+                items.push#(9)!; items.push#(10)!;
                 for index in 0..items.len() {
-                    var item = items.getMut(index).unwrap();
+                    var item = items.getMut#(index).unwrap();
                     item += i32(index)!;
                 }
                 var cursor = items.iterRef();
-                io.println(*cursor.nextBack().unwrap())!;
+                io.println(*cursor.nextBack#().unwrap())!;
                 io.println(cursor.remaining())!;
-                io.println(*cursor.next().unwrap())!;
+                io.println(*cursor.next#().unwrap())!;
                 var once = opt.Collection<i32>.intoIter(opt.take(mut o));
-                io.println(once.next().unwrap())!;
-                var exhausted = once.next(); io.println(opt.isNone(exhausted))!;
+                io.println(once.next#().unwrap())!;
+                var exhausted = once.next#(); io.println(opt.isNone(exhausted))!;
                 var listed = iter.iter(items.asConstSlice());
                 io.println(listed.sizeHint().lower)!;
-                for index, pointer in iter.enumerate<iter.SliceIterMut<i32>, *i32>(items.iterMut()) {
+                for index, pointer in iter.enumerate<iter.SliceIterMut<i32>, *i32>(items.iterMut#()) {
                     (*pointer) += i32(index)!;
                 }
                 io.println(*items.last().unwrap())!;
@@ -5826,15 +5826,15 @@ func main() !void {
                 var drops = 0;
                 var number = 3;
                 var copy = iter.OnceIter<i32>(number);
-                if copy.next().unwrap() != 3 || number != 3 || copy.next() != null { return 1; }
+                if copy.next#().unwrap() != 3 || number != 3 || copy.next#() != null { return 1; }
                 var original: ?i32 = some(4);
                 var copied = opt.Collection<i32>.toVec(original)!;
                 if copied[0] != 4 || original.unwrap() != 4 { return 2; }
                 {
                     var owner = Owner(raw drops, 11);
                     var single = iter.OnceIter<Owner>(move(owner));
-                    var lifted = single.next().unwrap();
-                    if lifted.value() != 11 || single.next() != null || drops != 0 { return 3; }
+                    var lifted = single.next#().unwrap();
+                    if lifted.value() != 11 || single.next#() != null || drops != 0 { return 3; }
                 }
                 {
                     var source: ?Owner = some(Owner(raw drops, 22));
@@ -5969,7 +5969,7 @@ func main() !void {
                 io.println(copied.message.unwrap())!;
 
                 var bytes = coll.Vec<i32>();
-                bytes.push(37)!;
+                bytes.push#(37)!;
                 var owned = grpc.typedResponseOwned(move(bytes));
                 switch owned.message {
                     some(ref numbers) => { io.println(numbers[0])!; },
@@ -6062,21 +6062,21 @@ func main() !void {
                 var input = [_]i32{1, 2, 3};
                 io.println(meta.arrayLen(raw input))!;
                 var v = coll.Vec<i32>.fromSlice(input[:])!;
-                v.reserveAdditional(5)!;
-                v.insert(1, 9)!;
-                v.insert(v.len(), 8)!;
-                io.println(v.remove(1).unwrap())!;
-                io.println(v.swapRemove(0).unwrap())!;
-                v.reverse();
+                v.reserveAdditional#(5)!;
+                v.insert#(1, 9)!;
+                v.insert#(v.len(), 8)!;
+                io.println(v.remove#(1).unwrap())!;
+                io.println(v.swapRemove#(0).unwrap())!;
+                v.reverse#();
                 io.println(v[0])!;
                 io.println(v[2])!;
-                v.truncate(2);
-                v.shrinkToFit()!;
+                v.truncate#(2);
+                v.shrinkToFit#()!;
                 io.println(v.capacity())!;
-                v.clear();
-                v.shrinkToFit()!;
+                v.clear#();
+                v.shrinkToFit#()!;
                 io.println(v.capacity())!;
-                v.push(15)!;
+                v.push#(15)!;
                 io.println(v[0])!;
                 var source = iter.iter(input[:]);
                 var copy = coll.Vec<i32>.fromIter(move(source))!;
@@ -6142,23 +6142,23 @@ func main() !void {
                 io.println(bits.alignDown(17, 16))!;
                 var data = [_]u8{0, 0};
                 var writer = bits.BitWriter(data[:], bits.BitOrder.MsbFirst);
-                writer.writeBits(5, 3)!;
-                var failed = writer.writeBits(0, 14);
+                writer.writeBits#(5, 3)!;
+                var failed = writer.writeBits#(0, 14);
                 io.println(core.isErr(failed))!;
-                writer.alignByte(true)!;
-                writer.writeBits(1, 8)!;
+                writer.alignByte#(true)!;
+                writer.writeBits#(1, 8)!;
                 io.println(writer.writtenBytes())!;
                 io.println(data[0])!;
                 var reader = bits.BitReader(data[:], bits.BitOrder.MsbFirst);
                 io.println(reader.peekBits(3)!.unwrap())!;
                 io.println(reader.position())!;
-                io.println(reader.readBits(3)!.unwrap())!;
-                reader.alignByte();
-                io.println(reader.readBits(8)!.unwrap())!;
-                var eof = reader.readBits(1)!;
+                io.println(reader.readBits#(3)!.unwrap())!;
+                reader.alignByte#();
+                io.println(reader.readBits#(8)!.unwrap())!;
+                var eof = reader.readBits#(1)!;
                 io.println(core.isNone(eof))!;
                 var little = bits.BitReader(data[:], bits.BitOrder.LsbFirst);
-                io.println(little.readBits(3)!.unwrap())!;
+                io.println(little.readBits#(3)!.unwrap())!;
             }
         """, "11\n15\n64\n3\n7\n6\n5649426\n13330\n64\n7\n7\ntrue\n0\n128\ntrue\n16777215\n2\n0\n498\n4\n8\n22\n32\n16\ntrue\n2\n191\n5\n0\n5\n1\ntrue\n7\n")
 
@@ -6244,35 +6244,35 @@ func main() !void {
             func main() !void {
                 var value = atomic.Atomic<i32>.new(1);
                 io.println(supported)!;
-                io.println(value.fetchAdd(2, atomic.Order.AcqRel))!;
+                io.println(value.fetchAdd#(2, atomic.Order.AcqRel))!;
                 io.println(value.load(atomic.Order.Acquire))!;
-                var exchanged = value.compareExchange(3, 7, atomic.Order.AcqRel, atomic.Order.Acquire);
+                var exchanged = value.compareExchange#(3, 7, atomic.Order.AcqRel, atomic.Order.Acquire);
                 io.println(exchanged.old)!; io.println(exchanged.exchanged)!;
-                var rejected = value.compareExchange(3, 8);
+                var rejected = value.compareExchange#(3, 8);
                 io.println(rejected.old)!; io.println(rejected.exchanged)!;
-                var weakRejected = value.compareExchangeWeak(3, 8);
+                var weakRejected = value.compareExchangeWeak#(3, 8);
                 io.println(weakRejected.old)!; io.println(weakRejected.exchanged)!;
-                io.println(value.fetchSub(1))!;
-                io.println(value.fetchOr(8))!;
-                io.println(value.fetchAnd(11))!;
-                io.println(value.fetchXor(1))!;
-                io.println(value.fetchMax(-5))!;
-                io.println(value.fetchMin(-4))!;
+                io.println(value.fetchSub#(1))!;
+                io.println(value.fetchOr#(8))!;
+                io.println(value.fetchAnd#(11))!;
+                io.println(value.fetchXor#(1))!;
+                io.println(value.fetchMax#(-5))!;
+                io.println(value.fetchMin#(-4))!;
                 io.println(value.load())!;
                 io.println(atomic.Atomic<i32>.intoInner(move(value)))!;
                 var flag = atomic.AtomicFlag(false);
-                io.println(flag.testAndSet())!;
+                io.println(flag.testAndSet#())!;
                 io.println(flag.test())!;
-                flag.clear(atomic.Order.Release);
+                flag.clear#(atomic.Order.Release);
                 io.println(flag.test(atomic.Order.Acquire))!;
                 n := 19;
                 var slot = atomic.AtomicPtr<i32>.new(null);
-                var empty = slot.swap(raw n);
+                var empty = slot.swap#(raw n);
                 io.println(core.isNone(empty))!;
                 io.println(*slot.load().unwrap())!;
-                var removed = slot.compareExchange(raw n, null);
+                var removed = slot.compareExchange#(raw n, null);
                 io.println(*removed.old.unwrap())!; io.println(removed.exchanged)!;
-                var stillEmpty = slot.compareExchange(raw n, raw n);
+                var stillEmpty = slot.compareExchange#(raw n, raw n);
                 io.println(stillEmpty.old == null)!; io.println(stillEmpty.exchanged)!;
                 atomic.compilerFence(atomic.Order.Acquire);
                 atomic.fence(atomic.Order.SeqCst);
@@ -6285,7 +6285,7 @@ func main() !void {
         bare = self.source("bare.vqr", """
             import (atomic)
             export "C" func update(p: *atomic.Atomic<u32>) u32 {
-                p.fetchAdd(1, atomic.Order.SeqCst)
+                p.fetchAdd#(1, atomic.Order.SeqCst)
             }
         """)
         flags = ("--target", "thumbv7m-none-eabi", "--cpu", "cortex-m3", "--profile", "freestanding")
@@ -6334,8 +6334,8 @@ func main() !void {
             func main() !void {
                 var owner = Owner(1);
                 var slot = atomic.AtomicPtr<Owner>.new(null);
-                slot.store(raw owner);
-                var result = slot.compareExchange(raw owner, null);
+                slot.store#(raw owner);
+                var result = slot.compareExchange#(raw owner, null);
                 io.println(result.exchanged && result.old != null && slot.load() == null)!;
             }
         """, "true\n")
@@ -6346,31 +6346,31 @@ func main() !void {
             func main() !void {
                 var bytes = [32]u8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
                 var writer = binary.Writer(bytes[:], binary.Endian.Big);
-                writer.writeU16(258)!;
-                writer.writeI32(-6)!;
-                writer.writeF64(-0.5)!;
-                writer.writeVarUint(300)!;
-                writer.writeVarInt(-3)!;
-                writer.writeU8(3)!;
+                writer.writeU16#(258)!;
+                writer.writeI32#(-6)!;
+                writer.writeF64#(-0.5)!;
+                writer.writeVarUint#(300)!;
+                writer.writeVarInt#(-3)!;
+                writer.writeU8#(3)!;
                 var payload = [_]u8{31, 32, 33};
-                writer.writeBytes(payload[:])!;
+                writer.writeBytes#(payload[:])!;
                 io.println(writer.position())!;
                 var reader = binary.Reader(writer.written(), binary.Endian.Big);
                 io.println(bytes[0])!; io.println(bytes[1])!;
-                io.println(reader.readU16()!)!;
-                io.println(reader.readI32()!)!;
-                io.println(reader.readF64()!)!;
-                io.println(reader.readVarUint()!)!;
-                io.println(reader.readVarInt()!)!;
-                var rejected = reader.readLengthPrefixed(2);
+                io.println(reader.readU16#()!)!;
+                io.println(reader.readI32#()!)!;
+                io.println(reader.readF64#()!)!;
+                io.println(reader.readVarUint#()!)!;
+                io.println(reader.readVarInt#()!)!;
+                var rejected = reader.readLengthPrefixed#(2);
                 io.println(core.isErr(rejected))!;
                 io.println(reader.position())!;
-                var payloadRead = reader.readLengthPrefixed(3)!;
+                var payloadRead = reader.readLengthPrefixed#(3)!;
                 io.println(payloadRead[2])!;
-                var end = reader.readU8();
+                var end = reader.readU8#();
                 io.println(core.isErr(end))!;
-                reader.seek(0)!;
-                io.println(reader.readI8()!)!;
+                reader.seek#(0)!;
+                io.println(reader.readI8#()!)!;
                 var small = [_]u8{8};
                 var failedWrite = binary.writeVarUint(300, small[:]);
                 io.println(core.isErr(failedWrite))!;
@@ -6450,16 +6450,16 @@ func main() !void {
                     Attempt.Failed
                 };
                 const fallback: i32 = 0;
-                once.getOrTryInitOwned(move(rejected)) catch (reason) {
+                once.getOrTryInitOwned#(move(rejected)) catch (reason) {
                     if reason != Attempt.Failed { panic("unexpected error"); }
                     raw fallback
                 };
                 var second = Item{id: 2};
                 var accepted = [move second]() i32 => second.id + 20;
-                io.println(unsafe { *once.getOrInitOwned(move(accepted)) })!;
+                io.println(unsafe { *once.getOrInitOwned#(move(accepted)) })!;
                 var third = Item{id: 3};
                 var unused = [move third]() i32 => third.id + 30;
-                io.println(unsafe { *once.getOrInitOwned(move(unused)) })!;
+                io.println(unsafe { *once.getOrInitOwned#(move(unused)) })!;
             }
         """, "11\n1\n2\n22\n3\n22\n", "-O2")
 
@@ -6474,17 +6474,17 @@ func main() !void {
                 var first = Item{id: 1};
                 var second = Item{id: 2};
                 var once = cell.OnceCell<Item>.new();
-                if once.set(move(first)) != null { panic("initial value rejected"); }
-                var rejected = once.set(move(second)).unwrap();
+                if once.set#(move(first)) != null { panic("initial value rejected"); }
+                var rejected = once.set#(move(second)).unwrap();
                 io.println(rejected.id)!;
-                var taken = once.take().unwrap();
+                var taken = once.take#().unwrap();
                 io.println(taken.id)!;
                 var locked = cell.OnceLock<Item>.new();
-                if locked.set(move(taken)) != null { panic("lock value rejected"); }
-                var unused = locked.set(move(rejected)).unwrap();
+                if locked.set#(move(taken)) != null { panic("lock value rejected"); }
+                var unused = locked.set#(move(rejected)).unwrap();
                 io.println(unused.id)!;
                 var slot = cell.UnsafeCell<Item>.new(move(unused));
-                io.println(unsafe { (*slot.get()).id })!;
+                io.println(unsafe { (*slot.get#()).id })!;
             }
         """, "2\n1\n2\n2\n", "-O2")
 
@@ -6503,8 +6503,8 @@ func main() !void {
                 var item = Item{id: 7};
                 var callback = [move item]() void => { io.println(item.id + 10) catch {}; };
                 var cleanup = guard(move(callback));
-                cleanup.runNow();
-                cleanup.runNow();
+                cleanup.runNow#();
+                cleanup.runNow#();
             }
         """, "17\n7\n", "-O2")
 
@@ -6525,36 +6525,36 @@ func main() !void {
                 io.println(meta.sizeOf<mem.MaybeUninit<[5]u32>>() == meta.sizeOf<[5]u32>())!;
                 io.println(meta.alignOf<mem.MaybeUninit<u64>>() == meta.alignOf<u64>())!;
                 var empty = coll.FixedVec<i32, 0>();
-                switch empty.tryPush(3) {
+                switch empty.tryPush#(3) {
                     coll.PushResult.Full(value) => io.println(value)!,
                     _ => panic("zero capacity"),
                 }
                 var numbers = coll.FixedVec<i32, 4>();
-                numbers.push(1); numbers.push(2); numbers.push(4);
-                numbers.insert(2, 6);
-                numbers.retain(even);
+                numbers.push#(1); numbers.push#(2); numbers.push#(4);
+                numbers.insert#(2, 6);
+                numbers.retain#(even);
                 io.println(numbers.len())!;
                 io.println(numbers.asConstSlice()[1])!;
-                var alias = numbers.getMut(2).unwrap();
+                var alias = numbers.getMut#(2).unwrap();
                 *alias = 8;
                 var cursor = coll.FixedVec<i32, 4>.intoIter(move(numbers));
-                io.println(cursor.nextBack().unwrap())!;
-                io.println(cursor.next().unwrap())!;
-                io.println(cursor.next().unwrap())!;
-                var end = cursor.next();
+                io.println(cursor.nextBack#().unwrap())!;
+                io.println(cursor.next#().unwrap())!;
+                io.println(cursor.next#().unwrap())!;
+                var end = cursor.next#();
                 io.println(core.isNone(end))!;
                 {
                     var probes = coll.FixedVec<Probe, 2>();
-                    probes.push(Probe(11)); probes.push(Probe(12));
-                    switch probes.push(Probe(13)) {
+                    probes.push#(Probe(11)); probes.push#(Probe(12));
+                    switch probes.push#(Probe(13)) {
                         coll.PushResult.Full(value) => io.println(value.id())!,
                         _ => panic("capacity"),
                     }
-                    var first = probes.remove(0).unwrap();
+                    var first = probes.remove#(0).unwrap();
                     io.println(first.id())!;
                 }
                 var slot = mem.MaybeUninit<Probe>.uninit();
-                unsafe { slot.write(Probe(21)); slot.assumeInitDrop(); }
+                unsafe { slot.write#(Probe(21)); slot.assumeInitDrop#(); }
                 var manually = mem.ManuallyDrop<Probe>.new(Probe(22));
                 core.drop<Probe>(mem.ManuallyDrop<Probe>.intoInner(move(manually)));
                 {
@@ -6562,8 +6562,8 @@ func main() !void {
                     var callback = [ran]() void => { io.println(ran + 1) catch {}; };
                     var guard = cleanup(move(callback));
                     io.println(guard.isArmed())!;
-                    guard.runNow();
-                    guard.dismiss();
+                    guard.runNow#();
+                    guard.dismiss#();
                 }
             }
         """, "true\ntrue\n3\n3\n6\n8\n2\n6\ntrue\n13\n13\n11\n11\n12\n21\n22\ntrue\n1\n")
@@ -6606,13 +6606,13 @@ func main() !void {
                 var lhs = mmio.MmioRegion.new(mmio.addressOf(raw word), 4);
                 unsafe {
                     var reg = lhs.registerAt<u32>(0)!;
-                    reg.setBits(4);
-                    reg.clearBits(2);
+                    reg.setBits#(4);
+                    reg.clearBits#(2);
                     io.println(reg.read())!;
                     var invalid = lhs.registerAt<u32>(1);
                     io.println(core.isErr(invalid))!;
                     var flag = mmio.Volatile<u32>.new(raw word);
-                    flag.store(9);
+                    flag.store#(9);
                     io.println(flag.load())!;
                 }
             }
@@ -6731,7 +6731,7 @@ func main() !void {
                 pub embed cell: Cell;
                 pub init(n: i32) : cell(Cell(n)) {}
                 pub method read() i32 { cell.read() + 1 }
-                pub method# write(flag: bool) void { cell.write(if flag { 1 } else { 0 }); }
+                pub method# write(flag: bool) void { cell.write#(if flag { 1 } else { 0 }); }
             }
             class Outer {
                 #implements: Readable<i32>
@@ -6749,14 +6749,14 @@ func main() !void {
                 var call = [target]() i32 => target.read();
                 if target == restored { call() } else { 0 }
             }
-            func mutate(target: *Writable) void { target.write(88); }
+            func mutate(target: *Writable) void { target.write#(88); }
             func main() !void {
                 var wrapper = Wrapper(11);
                 io.println(statically(raw wrapper))!;
                 io.println(dynamically(raw wrapper))!;
-                wrapper.write(44);
+                wrapper.write#(44);
                 io.println(wrapper.cell.read())!;
-                wrapper.write(false);
+                wrapper.write#(false);
                 io.println(wrapper.read())!;
                 mutate(raw wrapper);
                 io.println(wrapper.read())!;
@@ -6803,7 +6803,7 @@ func main() !void {
                 {
                     var holder = unsafe { mem.AllocatorRef.fromRaw(raw allocator) };
                     var values = coll.Vec<i32>.withAllocator(holder);
-                    values.push(17)!;
+                    values.push#(17)!;
                     if values[0] != 17 { return 1; }
                 }
                 0
@@ -6876,11 +6876,11 @@ func main() !void {
                 pub init() : defaultAllocator(mem.GlobalAllocator()), releases(0), refuse(false) {}
                 pub method# alloc(layout: mem.Layout) core.ResultOptional<*u8> {
                     if refuse { return Trouble.Refused; }
-                    defaultAllocator.alloc(layout)
+                    defaultAllocator.alloc#(layout)
                 }
                 pub unsafe method# free(ptr: *u8, layout: mem.Layout) void {
                     releases++;
-                    unsafe { defaultAllocator.free(ptr, layout); }
+                    unsafe { defaultAllocator.free#(ptr, layout); }
                 }
             }
             class Guarded {
@@ -7015,7 +7015,7 @@ func main() !void {
             import (bytes)
             func main() !void {
                 var writer = io.MemoryWriter();
-                writer.write("owned".asBytes())!;
+                writer.write#("owned".asBytes())!;
                 var data = io.MemoryWriter.intoBytes(move(writer));
                 writer = io.MemoryWriter();
                 io.println(bytes.equal(data.asConstSlice(), "owned".asBytes()) &&
@@ -7024,8 +7024,8 @@ func main() !void {
                 io.println(empty.isEmpty())!;
 
                 var buffer = bytes.Buffer();
-                buffer.write("prefix".asBytes())!;
-                buffer.advance(2)!;
+                buffer.write#("prefix".asBytes())!;
+                buffer.advance#(2)!;
                 var all = bytes.Buffer.intoVec(move(buffer));
                 io.println(bytes.equal(all.asConstSlice(), "prefix".asBytes()))!;
             }
@@ -7078,12 +7078,12 @@ func main() !void {
                 var source = [_]u8{2, 4, 6, 9};
                 var scratch = [_]u8{0, 0, 0, 0};
                 var reader = io.MemoryReader(source[:]);
-                io.println(reader.seek(-2, io.SeekOrigin.End)!)!;
+                io.println(reader.seek#(-2, io.SeekOrigin.End)!)!;
                 var progress = io.readExactProgress(raw reader, scratch[:])!;
                 io.println(progress.processed)!;
                 io.println(progress.status == io.ReadStatus.Eof)!;
                 io.println(scratch[1])!;
-                reader.seek(0, io.SeekOrigin.Start)!;
+                reader.seek#(0, io.SeekOrigin.Start)!;
                 var limited = io.limit(raw reader, 3);
                 var counted = io.CountingReader(raw limited);
                 io.println(io.readAtLeast(raw counted, scratch[:], 2)!)!;
@@ -7251,25 +7251,25 @@ func main() !void {
                 var replaced = bytes.replace(repeated.asConstSlice(), "i".asBytes(), "o".asBytes())!;
                 io.println(text.fromBytes(replaced.asConstSlice())!)!;
                 var buffer = bytes.Buffer.withCapacity(2)!;
-                buffer.write("AB".asBytes())!;
-                buffer.write(buffer.asSlice())!;
-                io.println(buffer.readByte().unwrap())!;
-                io.println(buffer.discard(1))!;
-                buffer.compact();
+                buffer.write#("AB".asBytes())!;
+                buffer.write#(buffer.asSlice())!;
+                io.println(buffer.readByte#().unwrap())!;
+                io.println(buffer.discard#(1))!;
+                buffer.compact#();
                 io.println(buffer.len())!;
                 io.println(text.fromBytes(buffer.asSlice())!)!;
-                buffer.writeByte(67)!;
+                buffer.writeByte#(67)!;
                 var first = buffer.peek(2);
                 io.println(first[1])!;
                 var copy = bytes.Buffer.intoVec(move(buffer));
                 var read = bytes.ByteReader(copy.asConstSlice());
-                io.println(read.readByte().unwrap())!;
+                io.println(read.readByte#().unwrap())!;
                 var short = [_]u8{0, 0};
                 var out = bytes.ByteWriter(short[:]);
-                io.println(out.write(read.peek(5)))!;
-                io.println(out.writeByte(90))!;
-                out.reset();
-                io.println(out.writeByte(92))!;
+                io.println(out.write#(read.peek(5)))!;
+                io.println(out.writeByte#(90))!;
+                out.reset#();
+                io.println(out.writeByte#(92))!;
                 io.println(out.written()[0])!;
                 io.println(bytes.isAscii("é".asBytes()))!;
             }
@@ -7328,19 +7328,19 @@ func main() !void {
                 var streaming = encoding.Utf8Decoder();
                 var leading = [_]u8{0xe4};
                 var suffix = [_]u8{0xb8, 0xad};
-                streaming.push(leading[:])!;
+                streaming.push#(leading[:])!;
                 var unfinished = streaming.finish();
                 io.println(core.isErr(unfinished))!;
-                streaming.push(suffix[:])!;
+                streaming.push#(suffix[:])!;
                 streaming.finish()!;
                 io.println(streaming.offset())!;
-                streaming.reset();
+                streaming.reset#();
                 io.println(streaming.offset())!;
                 var decoder = encoding.Utf16Decoder(meta.Endian.Little);
                 for i in usize(0)..utf16.len() {
-                    decoder.feed(utf16.asConstSlice()[i..i+1])!;
+                    decoder.feed#(utf16.asConstSlice()[i..i+1])!;
                 }
-                io.println(decoder.finish()!)!;
+                io.println(decoder.finish#()!)!;
                 opts.alphabet = encoding.Base64Alphabet.Standard;
                 opts.padding = true; opts.lineWidth = 4; opts.ignoreWhitespace = true;
                 var wrapped = encoding.base64Encode("foobar".asBytes(), opts)!;
@@ -7380,13 +7380,13 @@ func main() !void {
                 io.println(parse.parseBool("true")!)!;
                 io.println(convert.fromChar(parse.parseChar("𐐷")!))!;
                 var cursor = parse.Cursor("\u2003中𝄞+abc");
-                cursor.skipWhitespace();
+                cursor.skipWhitespace#();
                 io.println(cursor.offset())!;
                 var mark = cursor.mark();
-                io.println(cursor.consumeString("中𝄞"))!;
+                io.println(cursor.consumeString#("中𝄞"))!;
                 io.println(cursor.remaining())!;
-                cursor.reset(mark);
-                io.println(convert.fromChar(cursor.next().unwrap()))!;
+                cursor.reset#(mark);
+                io.println(convert.fromChar(cursor.next#().unwrap()))!;
                 io.println(cursor.offset())!;
                 for field in parse.splitFields("  α\u00a0 β \t中 ") { io.println(field)!; }
             }
@@ -7408,14 +7408,14 @@ func main() !void {
             func main() !void {
                 var first = new i32(7)!;
                 var storage = cell.RefCell<^i32>.new(move(first));
-                var old = storage.replace(new i32(8)!)!;
+                var old = storage.replace#(new i32(8)!)!;
                 io.println(*old)!;
                 var final = cell.RefCell<^i32>.intoInner(move(storage));
                 io.println(*final)!;
             }
         """, "7\n8\n")
         for line in ("cell.RefCell<^i32>.new(owner);",
-                     "storage.replace(owner)!;",
+                     "storage.replace#(owner)!;",
                      "cell.RefCell<^i32>.intoInner(storage);"):
             with self.subTest(line=line):
                 source = self.source("implicit_ref_cell_move.vqr", """
@@ -7445,40 +7445,40 @@ func main() !void {
             func main() !void {
                 var small = cell.Cell<i32>.new(2);
                 var triple = (value: i32) i32 => value * 3;
-                small.update(triple);
-                io.println(small.replace(4))!;
+                small.update#(triple);
+                io.println(small.replace#(4))!;
                 io.println(cell.Cell<i32>.intoInner(move(small)))!;
                 var storage = cell.RefCell<Pair>.new(Pair{number: 7, marker: 9});
                 {
-                    var borrowed = storage.borrow()!;
+                    var borrowed = storage.borrow#()!;
                     var leaf = borrowed.map<i32>(view);
                     io.println(*leaf.get())!;
-                    var conflict = storage.borrowMut();
+                    var conflict = storage.borrowMut#();
                     io.println(core.isErr(conflict))!;
                 }
                 {
-                    var borrowed = storage.borrowMut()!;
+                    var borrowed = storage.borrowMut#()!;
                     var leaf = cell.BorrowMut<Pair>.map<i32>(move(borrowed), edit);
-                    var x = leaf.get();
+                    var x = leaf.get#();
                     *x = 20;
-                    var conflict = storage.tryBorrow();
+                    var conflict = storage.tryBorrow#();
                     io.println(core.isNone(conflict))!;
                 }
                 var pair = cell.RefCell<Pair>.intoInner(move(storage));
                 io.println(pair.number)!;
                 var once = cell.OnceCell<i32>.new();
-                io.println(*once.getOrInit(twelve))!;
-                io.println(once.set(17).unwrap())!;
-                io.println(once.take().unwrap())!;
+                io.println(*once.getOrInit#(twelve))!;
+                io.println(once.set#(17).unwrap())!;
+                io.println(once.take#().unwrap())!;
                 var tried = 0;
                 {
                     var fail = [ref# tried]() !i32 => { tried++; Failure.Once };
-                    var failed = once.getOrTryInitMut(mut fail);
+                    var failed = once.getOrTryInitMut#(mut fail);
                     io.println(core.isErr(failed))!;
                 }
                 {
                     var succeed = [ref# tried]() !i32 => { tried++; 21 };
-                    io.println(*once.getOrTryInitMut(mut succeed)!)!;
+                    io.println(*once.getOrTryInitMut#(mut succeed)!)!;
                 }
                 if tried != 2 { panic("once retry did not call the factory"); }
                 var callback = [tried]() !i32 => {
@@ -7487,20 +7487,20 @@ func main() !void {
                     21
                 };
                 var lazy = makeLazy(move(callback));
-                io.println(*lazy.force()!)!;
-                io.println(*lazy.force()!)!;
+                io.println(*lazy.force#()!)!;
+                io.println(*lazy.force#()!)!;
                 io.println(tried + 1)!;
                 var locked = cell.OnceLock<i32>.new();
                 var callbackFail = () !i32 => Failure.Once;
-                var lockFailure = locked.getOrTryInit(callbackFail);
+                var lockFailure = locked.getOrTryInit#(callbackFail);
                 io.println(core.isErr(lockFailure))!;
-                io.println(*locked.getOrInit(twelve))!;
-                io.println(locked.set(4).unwrap())!;
+                io.println(*locked.getOrInit#(twelve))!;
+                io.println(locked.set#(4).unwrap())!;
                 io.println(*locked.get().unwrap())!;
                 io.println(meta.isShareable<cell.OnceLock<i32>>())!;
                 io.println(meta.isShareable<cell.RefCell<i32>>())!;
                 var raw = cell.UnsafeCell<i32>.new(5);
-                unsafe { *raw.get() = 11; io.println(*raw.get())!; }
+                unsafe { *raw.get#() = 11; io.println(*raw.get#())!; }
             }
         """,
                     "6\n4\n7\ntrue\ntrue\n20\n12\n17\n12\ntrue\n21\n21\n21\n3\ntrue\n12\n4\n12\ntrue\nfalse\n11\n")
@@ -7527,12 +7527,12 @@ func main() !void {
                         if calls == 1 { return Failure.Retry; }
                         41
                     };
-                    var failed = storage.getOrTryInitMut(mut make);
+                    var failed = storage.getOrTryInitMut#(mut make);
                     if result.errorOf(failed).unwrap() != Failure.Retry || storage.get() != null {
                         panic("failed initializer was published");
                     }
-                    var first = storage.getOrTryInitMut(mut make)!;
-                    var again = storage.getOrTryInitMut(mut make)!;
+                    var first = storage.getOrTryInitMut#(mut make)!;
+                    var again = storage.getOrTryInitMut#(mut make)!;
                     if first != again || unsafe { *again } != 41 {
                         panic("the initialized value changed");
                     }
@@ -7540,10 +7540,10 @@ func main() !void {
                 io.println(calls)!;
 
                 var legacy = cell.OnceCell<i32>.new();
-                var legacyFailure = legacy.getOrTryInit(reject);
+                var legacyFailure = legacy.getOrTryInit#(reject);
                 if result.errorOf(legacyFailure).unwrap() != Failure.Retry { panic("legacy retry"); }
-                var legacyFirst = legacy.getOrTryInit(accept)!;
-                if legacy.getOrTryInit(reject)! != legacyFirst || unsafe { *legacyFirst } != 27 {
+                var legacyFirst = legacy.getOrTryInit#(accept)!;
+                if legacy.getOrTryInit#(reject)! != legacyFirst || unsafe { *legacyFirst } != 27 {
                     panic("legacy factory should not run when ready");
                 }
 
@@ -7553,23 +7553,23 @@ func main() !void {
                     // Deliberately re-enter this local cell through a raw alias.
                     // The inner callback must never run while initialization is active.
                     var forbidden = () !i32 => { panic("ran a recursive initializer"); };
-                    var rejected = unsafe { (*address).getOrTryInitMut(mut forbidden) };
+                    var rejected = unsafe { (*address).getOrTryInitMut#(mut forbidden) };
                     if result.errorOf(rejected).unwrap() != cell.CellError.RecursiveInitialization {
                         panic("missed recursive initialization");
                     }
-                    if unsafe { (*address).set(7) }.unwrap() != 7 ||
-                       unsafe { (*address).take() } != null {
+                    if unsafe { (*address).set#(7) }.unwrap() != 7 ||
+                       unsafe { (*address).take#() } != null {
                         panic("an operation bypassed the initialization guard");
                     }
                     23
                 };
-                var published = reentrant.getOrTryInitMut(mut make)!;
+                var published = reentrant.getOrTryInitMut#(mut make)!;
                 io.println(unsafe { *published })!;
 
                 {
                     var owned = cell.OnceCell<Resource>.new();
                     var make = () !Resource => Resource{label: 17};
-                    var published = owned.getOrTryInitMut(mut make)!;
+                    var published = owned.getOrTryInitMut#(mut make)!;
                     if unsafe { (*published).label } != 17 { panic("lost the published owner"); }
                 }
             }
@@ -7580,7 +7580,7 @@ func main() !void {
                 var seen = 0;
                 var stored = cell.OnceCell<i32>.new();
                 var make = [ref# seen]() !i32 => { seen++; seen };
-                stored.getOrTryInitMut(mut move(make))!;
+                stored.getOrTryInitMut#(mut move(make))!;
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
@@ -7600,10 +7600,10 @@ func main() !void {
             }
             export "C" func read_state(state: *State) c_int {
                 var initializer = [state]() i32 => {
-                    state.hits.fetchAdd(1);
+                    state.hits.fetchAdd#(1);
                     97
                 };
-                *state.once.getOrInit(move(initializer))
+                *state.once.getOrInit#(move(initializer))
             }
             export "C" func init_count(state: *State) c_int { state.hits.load() }
             export "C" func free_state(state: *State) void {
@@ -7664,23 +7664,23 @@ func main() !void {
                 io.println(job.id().value != mainId)!;
                 io.println(job.isFinished())!;
                 job.requestStop();
-                io.println(job.join()!)!;
-                io.println(job.join() catch i32(-2))!;
+                io.println(job.join#()!)!;
+                io.println(job.join#() catch i32(-2))!;
                 var transfer = Record{value: 17};
                 var owner = [move transfer]() Record => move(transfer);
                 var ownership = thread.Thread<Record>.spawnOwned(move(owner))!;
-                var result = ownership.join()!;
+                var result = ownership.join#()!;
                 io.println(result.value)!;
                 var fail = () !i32 => WorkError.Rejected;
                 var failure = thread.Thread<i32>.spawn(fail)!;
-                io.println(failure.join() catch (reason) {
+                io.println(failure.join#() catch (reason) {
                     if reason == WorkError.Rejected { i32(-3) } else { i32(-4) }
                 })!;
                 const noResult: func() void = () void => {};
                 var finished = thread.spawn<void, func() void>(noResult)!;
-                finished.join()!;
+                finished.join#()!;
                 var abandoned = thread.Thread<void>.spawn(noResult)!;
-                abandoned.detach();
+                abandoned.detach#();
                 io.println(thread.cpuCount() > 0)!;
                 io.println(meta.isSendable<thread.Thread<Record>>())!;
                 io.println(thread.stopRequested())!;
@@ -7733,7 +7733,7 @@ func main() !void {
                     if reason == thread.ThreadError.StartFailed { return 1; }
                     return 2;
                 };
-                threadHandle.detach();
+                threadHandle.detach#();
                 0
             }
         ''')
@@ -7786,7 +7786,7 @@ func main() !void {
                 unsafe { await_cleanup(); }
                 var premature = worker.isFinished();
                 unsafe { allow_cleanup(); }
-                var result = worker.join() catch { return 2; };
+                var result = worker.join#() catch { return 2; };
                 if premature || result != 23 { 3 } else { 0 }
             }
         ''')
@@ -7834,7 +7834,7 @@ func main() !void {
                     {
                         var acquired = lock.lock()!;
                         held, timedOut := signal.waitTimeout(move(acquired), time.Duration.fromMillis(5))!;
-                        if !timedOut || lock.tryLock() != null || unsafe { (*held.get()).id } != 1 {
+                        if !timedOut || lock.tryLock() != null || unsafe { (*held.get#()).id } != 1 {
                             panic("timed wait did not return exactly one locked guard");
                         }
                     }
@@ -7888,9 +7888,9 @@ func main() !void {
                     var unavailable = lock.tryLock();
                     io.println(core.isNone(unavailable))!;
                     var entry = sync.MutexGuard<Pair>.map<i32>(move(first), choose);
-                    var number = entry.get();
+                    var number = entry.get#();
                     *number *= 4;
-                    entry.unlock();
+                    entry.unlock#();
                 }
                 var observe = (pair: *Pair) !void => io.println(pair.other);
                 sync.withLock(raw lock, observe)!;
@@ -7900,11 +7900,11 @@ func main() !void {
                 io.println(meta.isSendable<sync.MutexGuard<Pair>>())!;
                 var once = sync.Once.new();
                 var fail = () !void => { io.println(1)!; Failure.Retry };
-                once.callOnce(fail) catch {};
+                once.callOnce#(fail) catch {};
                 io.println(once.isDone())!;
                 var finish = () !void => io.println(2);
-                once.callOnce(finish)!;
-                once.callOnce(finish)!;
+                once.callOnce#(finish)!;
+                once.callOnce#(finish)!;
                 io.println(once.isDone())!;
             }
         ''', 'true\n8\n13\ntrue\nfalse\n1\nfalse\n2\ntrue\n')
@@ -7931,7 +7931,7 @@ func main() !void {
             export "C" func worker(state: *const State) void {
                 for index in 0..2000 {
                     var guard = state.counter.lock() catch { panic("lock failed"); };
-                    var value = guard.get();
+                    var value = guard.get#();
                     value.value++;
                 }
                 state.pending.done();
@@ -7939,19 +7939,19 @@ func main() !void {
             }
             export "C" func monitor(state: *const State) void {
                 var guard = state.counter.lock() catch { panic("lock failed"); };
-                guard.get().waiting = true;
+                guard.get#().waiting = true;
                 var threshold = (value: *Counter) bool => value.value == 12000;
                 var final = sync.waitUntil(raw state.condition, move(guard), threshold)
                             catch { panic("condition failed"); };
             }
             export "C" func is_waiting(state: *const State) c_int {
                 var guard = state.counter.lock() catch { panic("lock failed"); };
-                if guard.get().waiting { 1 } else { 0 }
+                if guard.get#().waiting { 1 } else { 0 }
             }
             export "C" func finish(state: *State) u32 {
                 state.pending.wait() catch { panic("wait failed"); };
                 var guard = state.counter.lock() catch { panic("lock failed"); };
-                guard.get().value
+                guard.get#().value
             }
             export "C" func free_state(state: *State) void {
                 var owned = unsafe { Box<State>.fromRaw(state) };
@@ -8010,7 +8010,7 @@ func main() !void {
                     if elapsed { break; }
                 }
                 io.println(start.elapsed()!.compare(delay) != cmp.Ordering.Less)!;
-                io.println(*guard.get())!;
+                io.println(*guard.get#())!;
             }
         ''', "true\n23\n")
 
@@ -8138,10 +8138,10 @@ func main() !void {
             }
             func main() !void {
                 var original = mem.Shared<Probe>.new(Probe{number: 1})!;
-                var unique = original.getMut().unwrap();
+                var unique = original.getMut#().unwrap();
                 unique.number = 7;
                 var observer = original.downgrade();
-                var aliased = original.getMut();
+                var aliased = original.getMut#();
                 io.println(core.isNone<*Probe>(aliased))!;
                 {
                     var duplicate = original;
@@ -8168,14 +8168,14 @@ func main() !void {
                     var clone = weak.upgrade();
                     var owned = (move clone).unwrap();
                     var guard = owned.asPtr().lock()!;
-                    var value = guard.get();
+                    var value = guard.get#();
                     *value += 9;
                     *value
                 };
                 var handle = thread.Thread<u32>.spawn(move(job))!;
-                io.println(handle.join()!)!;
+                io.println(handle.join#()!)!;
                 var guard = common.asPtr().lock()!;
-                io.println(*guard.get())!;
+                io.println(*guard.get#())!;
                 io.println(common.strongCount())!;
                 io.println(common.weakCount())!;
                 io.println(meta.isShareable<mem.Shared<sync.Mutex<cell.Cell<i32>>>>())!;
@@ -8243,14 +8243,14 @@ func main() !void {
                 io.println(limit.expired()!)!;
                 io.println(limit.remaining()!.isZero())!;
                 var timer = time.Timer.after(time.Duration.zero())!;
-                timer.cancel();
-                var cancelled = timer.wait();
+                timer.cancel#();
+                var cancelled = timer.wait#();
                 io.println(core.isErr<void>(cancelled))!;
-                timer.reset(time.Duration.zero())!;
-                timer.wait()!;
+                timer.reset#(time.Duration.zero())!;
+                timer.wait#()!;
                 var ticker = time.Ticker.every(time.Duration.fromMillis(1))!;
-                var first = ticker.next()!;
-                var second = ticker.next()!;
+                var first = ticker.next#()!;
+                var second = ticker.next#()!;
                 io.println(second.durationSince(first)!.toNanos()!)!;
             }
         ''', '-1\n-501000000\ntrue\n1501\n2251500000\ntrue\ntrue\n9223372036854775807\n0\ntrue\n'
@@ -8292,7 +8292,7 @@ func main() !void {
                         _ => panic("full channel should time out"),
                     }
                     {
-                        var item = rx.recv()!.unwrap();
+                        var item = rx.recv#()!.unwrap();
                         io.println(item.id)!;
                     }
                     tx.close();
@@ -8326,7 +8326,7 @@ func main() !void {
                         _ => panic("full channel should time out"),
                     }
                     {
-                        var item = rx.recv()!.unwrap();
+                        var item = rx.recv#()!.unwrap();
                         if item.id != 2 { panic("channel lost its buffered owner"); }
                     }
                     tx.close();
@@ -8368,32 +8368,32 @@ func main() !void {
                     channel.TrySendResult.Full(recovered) => { io.println(recovered.marker)!; },
                     _ => { panic("expected a full channel"); },
                 }
-                rx.close();
+                rx.close#();
                 switch tx.sendPreserving(Probe{marker: 4}) {
                     channel.SendResult.Closed(recovered) => { io.println(recovered.marker)!; },
                     _ => { panic("expected a closed channel"); },
                 }
-                for item in rx.drain() { io.println(item.marker)!; }
-                var empty = rx.recv()!;
+                for item in rx.drain#() { io.println(item.marker)!; }
+                var empty = rx.recv#()!;
                 io.println(core.isNone<Probe>(empty))!;
 
                 inner, outer := channel.Channel<?i32>.bounded(1)!;
                 inner.send(null)!;
                 inner.close();
-                var nested = outer.recv()!;
+                var nested = outer.recv#()!;
                 var payload = nested.unwrap();
                 io.println(core.isSome<?i32>(nested))!;
                 io.println(core.isNone<i32>(payload))!;
-                var terminal = outer.recv()!;
+                var terminal = outer.recv#()!;
                 io.println(core.isNone<?i32>(terminal))!;
 
                 fast, slow := channel.unbounded<i32>()!;
                 for n in 0..4 { fast.send(n)!; }
-                for n in 0..2 { if slow.recv()!.unwrap() != n { panic("initial order"); } }
+                for n in 0..2 { if slow.recv#()!.unwrap() != n { panic("initial order"); } }
                 for n in 4..100 { fast.send(n)!; }
                 { var released = move(fast); }
-                for n in 2..100 { if slow.recv()!.unwrap() != n { panic("growing queue order"); } }
-                var end = slow.recv()!;
+                for n in 2..100 { if slow.recv#()!.unwrap() != n { panic("growing queue order"); } }
+                var end = slow.recv#()!;
                 io.println(core.isNone<i32>(end))!;
                 io.println(meta.isSendable<channel.Receiver<i32>>())!;
                 io.println(meta.isShareable<channel.Receiver<i32>>())!;
@@ -8407,27 +8407,27 @@ func main() !void {
                 tx, rx := channel.bounded<i32>(2)!;
                 tx.send(10)!;
                 tx.send(20)!;
-                for n in rx.drain() {
+                for n in rx.drain#() {
                     io.println(n)!;
                     break;
                 }
-                io.println(rx.recv()!.unwrap())!;
+                io.println(rx.recv#()!.unwrap())!;
                 tx.send(30)!;
                 {
-                    var drain = rx.drain();
+                    var drain = rx.drain#();
                     io.println(drain.next().unwrap())!;
                 }
-                rx.close();
+                rx.close#();
             }
         """
         for optimization in ("-O0", "-O2"):
             with self.subTest(optimization=optimization):
                 self.hosted(program, "10\n20\n30\n", optimization)
         cases = {
-            "loop-mutation": "for item in rx.drain() { rx.close(); }",
-            "loop-move": "for item in rx.drain() { var moved = move(rx); }",
-            "saved-handle": "var drain = rx.drain(); rx.close(); var item = drain.next();",
-            "second-drain": "var drain = rx.drain(); var second = rx.drain();",
+            "loop-mutation": "for item in rx.drain#() { rx.close#(); }",
+            "loop-move": "for item in rx.drain#() { var moved = move(rx); }",
+            "saved-handle": "var drain = rx.drain#(); rx.close#(); var item = drain.next();",
+            "second-drain": "var drain = rx.drain#(); var second = rx.drain#();",
         }
         for name, body in cases.items():
             with self.subTest(name=name):
@@ -8444,7 +8444,7 @@ func main() !void {
             import (channel)
             func bad(other: in channel.Receiver<i32>) !channel.Drain<i32> from other {
                 tx, rx := channel.bounded<i32>(2)!;
-                rx.drain()
+                rx.drain#()
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
@@ -8454,7 +8454,7 @@ func main() !void {
             import (channel)
             func main() !void {
                 tx, rx := channel.bounded<i32>(2)!;
-                var drain = rx.drain();
+                var drain = rx.drain#();
                 var pointer = raw drain;
             }
         """)
@@ -8466,7 +8466,7 @@ func main() !void {
             import (channel, core, thread)
             func receiveReady(receiver: *channel.Receiver<i32>) i32 {
                 for {
-                    switch receiver.tryRecv() {
+                    switch receiver.tryRecv#() {
                         channel.TryRecv.Value(item) => return item,
                         channel.TryRecv.Empty => { thread.yieldNow(); },
                         channel.TryRecv.Closed => { panic("channel closed before rendezvous"); },
@@ -8482,14 +8482,14 @@ func main() !void {
                 var producer = [move tx]() !i32 => { tx.send(15)!; 17 };
                 var worker = thread.Thread<i32>.spawn(move(producer))!;
                 io.println(receiveReady(raw rx))!;
-                io.println(worker.join()!)!;
-                var finished = rx.recv()!;
+                io.println(worker.join#()!)!;
+                var finished = rx.recv#()!;
                 io.println(core.isNone<i32>(finished))!;
 
                 out, incoming := channel.bounded<i32>(0)!;
                 var consumer = [move incoming]() !i32 => {
                     var reader = move(incoming);
-                    reader.recv()!.unwrap()
+                    reader.recv#()!.unwrap()
                 };
                 var partner = thread.Thread<i32>.spawnOwned(move(consumer))!;
                 var sent = false;
@@ -8500,7 +8500,7 @@ func main() !void {
                         _ => { panic("channel closed during pairing"); },
                     }
                 }
-                io.println(partner.join()!)!;
+                io.println(partner.join#()!)!;
 
                 source, sink := channel.bounded<i32>(8)!;
                 var another = source;
@@ -8515,7 +8515,7 @@ func main() !void {
                 var low = 0;
                 var high = 1000;
                 for {
-                    switch sink.recv()! {
+                    switch sink.recv#()! {
                         some(item) => {
                             if item < 1000 {
                                 if item != low { panic("first sender reordered"); }
@@ -8528,8 +8528,8 @@ func main() !void {
                         null => break,
                     }
                 }
-                first.join()!;
-                second.join()!;
+                first.join#()!;
+                second.join#()!;
                 io.println(low)!;
                 io.println(high)!;
             }
@@ -8547,11 +8547,11 @@ func main() !void {
                     _ => { panic("unpaired send must time out"); },
                 }
                 io.println(start.elapsed()!.compare(delay) != cmp.Ordering.Less)!;
-                switch last.tryRecv() {
+                switch last.tryRecv#() {
                     channel.TryRecv.Empty => {},
                     _ => { panic("timed out offer was retained"); },
                 }
-                var expired = last.recvTimeout(delay) catch (reason) {
+                var expired = last.recvTimeout#(delay) catch (reason) {
                     if reason != channel.ChannelError.Timeout { return reason; }
                     io.println(1)!;
                     null
@@ -8564,15 +8564,15 @@ func main() !void {
                     }
                 };
                 var handle = thread.Thread<i32>.spawn(move(startSend))!;
-                last.close();
-                io.println(handle.join()!)!;
+                last.close#();
+                io.println(handle.join#()!)!;
 
                 var mutex = sync.Mutex<i32>.new(9);
                 var cv = sync.CondVar.new();
                 var guard = mutex.lock()!;
                 acquired, elapsed := cv.waitTimeout<i32>(move(guard), delay)!;
                 io.println(elapsed)!;
-                io.println(*acquired.get())!;
+                io.println(*acquired.get#())!;
             }
         ''', '57\ntrue\n1\n76\ntrue\n9\n', '-O2')
 
@@ -8596,11 +8596,11 @@ func main() !void {
                     channel.TrySendResult.OutOfMemory(item) => move(item),
                     _ => { return 2; },
                 };
-                switch rx.tryRecv() { channel.TryRecv.Empty => {}, _ => { return 3; }, }
+                switch rx.tryRecv#() { channel.TryRecv.Empty => {}, _ => { return 3; }, }
                 tx.send(move(recovered))!;
                 tx.send(move(fromTrySend))!;
-                var first = rx.recv()!.unwrap();
-                var second = rx.recv()!.unwrap();
+                var first = rx.recv#()!.unwrap();
+                var second = rx.recv#()!.unwrap();
                 if first.marker == 29 && second.marker == 31 { 0 } else { 4 }
             }
             export "C" func exercise() c_int { run() catch 5 }
@@ -8645,8 +8645,8 @@ func main() !void {
                         item := recvB.recv() => item.unwrap(),
                     })!;
                     count += selected;
-                    if selected == 1 { var unused = recvB.recv()!; }
-                    else { var unused = recvA.recv()!; }
+                    if selected == 1 { var unused = recvB.recv#()!; }
+                    else { var unused = recvA.recv#()!; }
                 }
                 io.println(count == 12)!;
                 var immediate = (select {
@@ -8673,13 +8673,13 @@ func main() !void {
                     io.println(lost == 102)!;
                 }
                 {
-                    var first = rx.recv()!.unwrap();
+                    var first = rx.recv#()!.unwrap();
                     io.println(first.value == 101)!;
                 }
                 {
                     var outgoing = Owned{value: 103};
                     (select { tx.send(move(outgoing)) => {} })!;
-                    var received = rx.recv()!.unwrap();
+                    var received = rx.recv#()!.unwrap();
                     io.println(received.value == 103)!;
                 }
             }
@@ -8703,26 +8703,26 @@ func main() !void {
                     var reader = move(rx);
                     (select { item := reader.recv() => item.unwrap() })!
                 };
-                var a = group.spawn<i32>(move(sending))!;
-                var b = group.spawnOwned<i32>(move(listening))!;
-                io.println(a.join()! + b.join()!)!;
+                var a = group.spawn#<i32>(move(sending))!;
+                var b = group.spawnOwned#<i32>(move(listening))!;
+                io.println(a.join#()! + b.join#()!)!;
 
                 ordinaryTx, selectedRx := channel.bounded<i32>(0)!;
                 var received = [move selectedRx]() !i32 => {
                     var reader = move(selectedRx);
                     (select { item := reader.recv() => item.unwrap() })!
                 };
-                var observe = group.spawnOwned<i32>(move(received))!;
+                var observe = group.spawnOwned#<i32>(move(received))!;
                 ordinaryTx.send(52)!;
-                io.println(observe.join()!)!;
+                io.println(observe.join#()!)!;
 
                 selectedTx, ordinaryRx := channel.bounded<i32>(0)!;
                 var output = [move selectedTx]() !void => {
                     (select { selectedTx.send(63) => {} })!;
                 };
-                var sendingJob = group.spawn<void>(move(output))!;
-                io.println(ordinaryRx.recv()!.unwrap())!;
-                sendingJob.join()!;
+                var sendingJob = group.spawn#<void>(move(output))!;
+                io.println(ordinaryRx.recv#()!.unwrap())!;
+                sendingJob.join#()!;
 
                 waitingTx, waitingRx := channel.bounded<i32>(0)!;
                 var both = [move waitingTx, move waitingRx]() !i32 => {
@@ -8733,12 +8733,12 @@ func main() !void {
                         got := reader.recv() => 3,
                     })!
                 };
-                var waiting = group.spawnOwned<i32>(move(both))!;
+                var waiting = group.spawnOwned#<i32>(move(both))!;
                 var checkpoint = () !void => {};
-                var fence = group.spawn<void>(move(checkpoint))!;
-                fence.join()!;
+                var fence = group.spawn#<void>(move(checkpoint))!;
+                fence.join#()!;
                 waiting.cancel();
-                var outcome = waiting.join();
+                var outcome = waiting.join#();
                 io.println(result.errorOf(outcome).unwrap() == channel.ChannelError.Cancelled)!;
             }
         """, "48\n52\n63\ntrue\n")
@@ -8785,21 +8785,21 @@ func main() !void {
                 };
                 var get = [move rx]() !i32 => {
                     var reader = move(rx);
-                    var first = reader.recv()!.unwrap();
-                    var next = reader.recv()!.unwrap();
-                    if reader.recv()! != null { panic("receiver did not close"); }
+                    var first = reader.recv#()!.unwrap();
+                    var next = reader.recv#()!.unwrap();
+                    if reader.recv#()! != null { panic("receiver did not close"); }
                     first + next
                 };
                 if receiveFirst {
-                    var reader = group.spawnOwned<i32>(move(get))!;
-                    var writer = group.spawn<void>(move(put))!;
-                    io.println(reader.join()!)!;
-                    writer.join()!;
+                    var reader = group.spawnOwned#<i32>(move(get))!;
+                    var writer = group.spawn#<void>(move(put))!;
+                    io.println(reader.join#()!)!;
+                    writer.join#()!;
                 } else {
-                    var writer = group.spawn<void>(move(put))!;
-                    var reader = group.spawnOwned<i32>(move(get))!;
-                    io.println(reader.join()!)!;
-                    writer.join()!;
+                    var writer = group.spawn#<void>(move(put))!;
+                    var reader = group.spawnOwned#<i32>(move(get))!;
+                    io.println(reader.join#()!)!;
+                    writer.join#()!;
                 }
             }
             func main() !void {
@@ -8812,15 +8812,15 @@ func main() !void {
                 tx, rx := channel.bounded<i32>(0)!;
                 var waitReceiver = [move rx]() !bool => {
                     var reader = move(rx);
-                    reader.recv() catch (reason) { return reason == channel.ChannelError.Cancelled; };
+                    reader.recv#() catch (reason) { return reason == channel.ChannelError.Cancelled; };
                     false
                 };
-                var receiver = group.spawnOwned<bool>(move(waitReceiver))!;
+                var receiver = group.spawnOwned#<bool>(move(waitReceiver))!;
                 var marker = () bool => true;
-                var parked = group.spawn<bool>(marker)!;
-                if !parked.join()! { panic("worker did not make progress"); }
+                var parked = group.spawn#<bool>(marker)!;
+                if !parked.join#()! { panic("worker did not make progress"); }
                 receiver.cancel();
-                io.println(receiver.join()!)!;
+                io.println(receiver.join#()!)!;
 
                 delayed, sink := channel.bounded<i32>(0)!;
                 var waitSender = [move delayed]() !i32 => {
@@ -8829,12 +8829,12 @@ func main() !void {
                         _ => -1,
                     }
                 };
-                var sender = group.spawn<i32>(move(waitSender))!;
-                var checkpoint = group.spawn<bool>(marker)!;
-                if !checkpoint.join()! { panic("worker did not make progress"); }
+                var sender = group.spawn#<i32>(move(waitSender))!;
+                var checkpoint = group.spawn#<bool>(marker)!;
+                if !checkpoint.join#()! { panic("worker did not make progress"); }
                 sender.cancel();
-                io.println(sender.join()!)!;
-                switch sink.tryRecv() {
+                io.println(sender.join#()!)!;
+                switch sink.tryRecv#() {
                     channel.TryRecv.Closed => {},
                     _ => panic("cancelled offer is still present"),
                 }
@@ -8842,13 +8842,13 @@ func main() !void {
                 timeoutTx, timeoutRx := channel.bounded<i32>(0)!;
                 var timeout = [move timeoutRx]() !bool => {
                     var reader = move(timeoutRx);
-                    reader.recvTimeout(time.Duration.fromMillis(5)) catch (reason) {
+                    reader.recvTimeout#(time.Duration.fromMillis(5)) catch (reason) {
                         return reason == channel.ChannelError.Timeout;
                     };
                     false
                 };
-                var timer = group.spawnOwned<bool>(move(timeout))!;
-                io.println(timer.join()!)!;
+                var timer = group.spawnOwned#<bool>(move(timeout))!;
+                io.println(timer.join#()!)!;
 
                 timedTx, timedRx := channel.bounded<i32>(1)!;
                 timedTx.send(7)!;
@@ -8858,9 +8858,9 @@ func main() !void {
                         _ => -1,
                     }
                 };
-                var expired = group.spawn<i32>(move(sendWithDeadline))!;
-                io.println(expired.join()!)!;
-                io.println(timedRx.recv()!.unwrap())!;
+                var expired = group.spawn#<i32>(move(sendWithDeadline))!;
+                io.println(expired.join#()!)!;
+                io.println(timedRx.recv#()!.unwrap())!;
             }
         """, "83\n" * 4 + "true\n73\ntrue\n11\n7\n", "-O2")
 
@@ -8910,28 +8910,28 @@ func main() !void {
             func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
                 var ordinary = task.spawn<i32, func() i32>(mut group, typed)!;
-                io.println(ordinary.join()!)!;
+                io.println(ordinary.join#()!)!;
                 {
                     var seed = Counted{id: 3};
                     var callback = [seed]() i32 => seed.id;
                     io.println(8)!;
-                    var copied = group.spawn<i32>(callback)!;
-                    io.println(copied.join()!)!;
+                    var copied = group.spawn#<i32>(callback)!;
+                    io.println(copied.join#()!)!;
                     var forwarded = task.spawn<i32>(mut group, callback)!;
-                    io.println(forwarded.join()!)!;
+                    io.println(forwarded.join#()!)!;
                     io.println(callback())!;
                 }
                 {
                     var owned = Owned{id: 31};
                     var callback = [move owned]() i32 => owned.id;
-                    var submitted = group.spawnOwned<i32>(move(callback))!;
-                    io.println(submitted.join()!)!;
+                    var submitted = group.spawnOwned#<i32>(move(callback))!;
+                    io.println(submitted.join#()!)!;
                 }
                 {
                     var owned = Owned{id: 32};
                     var callback = [move owned]() i32 => owned.id;
-                    var submitted = group.spawnOwned<i32>({ move(callback) })!;
-                    io.println(submitted.join()!)!;
+                    var submitted = group.spawnOwned#<i32>({ move(callback) })!;
+                    io.println(submitted.join#()!)!;
                 }
                 {
                     var owned = Owned{id: 33};
@@ -8939,17 +8939,17 @@ func main() !void {
                         task.sleep(time.Duration.fromSeconds(30))!;
                         owned.id
                     };
-                    var sleeper = group.spawnOwned<i32>(move(callback))!;
+                    var sleeper = group.spawnOwned#<i32>(move(callback))!;
                     sleeper.cancel();
-                    io.println(sleeper.join() catch (reason) {
+                    io.println(sleeper.join#() catch (reason) {
                         if reason != task.TaskError.Cancelled { return reason; }
                         34
                     })!;
                 }
-                group.close()!;
+                group.close#()!;
                 var owned = Owned{id: 41};
                 var callback = [move owned]() void => { io.println(999) catch {}; };
-                group.spawnOwned<void>(move(callback)) catch (reason) {
+                group.spawnOwned#<void>(move(callback)) catch (reason) {
                     if reason != task.TaskError.GroupClosed { return reason; }
                     io.println(51)!;
                     return;
@@ -8958,9 +8958,9 @@ func main() !void {
             }
         """, "5\n103\n8\n103\n203\n3\n103\n203\n3\n3\n203\n203\n31\n31\n32\n32\n33\n34\n41\n51\n", "-O2")
         for name, body, expected in (
-            ("named_owner", "group.spawnOwned<i32>(callback);", b"move parameter requires 'move object'"),
-            ("value_owner", "group.spawn<i32>(move(callback));", b"no accessible overload"),
-            ("value_as_move", "group.spawnOwned<i32>(plain);", b"requires an owning, movable, non-Copyable type"),
+            ("named_owner", "group.spawnOwned#<i32>(callback);", b"move parameter requires 'move object'"),
+            ("value_owner", "group.spawn#<i32>(move(callback));", b"no accessible overload"),
+            ("value_as_move", "group.spawnOwned#<i32>(plain);", b"requires an owning, movable, non-Copyable type"),
         ):
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", """
@@ -8996,38 +8996,38 @@ func main() !void {
                     while other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
                     44
                 };
-                var first = group.spawn<i32>(move(waitForOther))!;
+                var first = group.spawn#<i32>(move(waitForOther))!;
                 var source = [move definite]() !void => {
                     var moved = move(definite);
                     var flag = moved.asPtr();
                     // This fixture has a unique writer and the cell operations are atomic.
-                    unsafe { constCast<*atomic.Atomic<u8>>(flag).store(1, atomic.Order.Release); }
+                    unsafe { constCast<*atomic.Atomic<u8>>(flag).store#(1, atomic.Order.Release); }
                 };
-                var signal = group.spawn<void>(move(source))!;
-                io.println(first.join()!)!;
-                signal.join()!;
-                io.println(first.join() catch (reason) {
+                var signal = group.spawn#<void>(move(source))!;
+                io.println(first.join#()!)!;
+                signal.join#()!;
+                io.println(first.join#() catch (reason) {
                     if reason == task.TaskError.AlreadyJoined { 1 } else { -1 }
                 })!;
 
                 var waiting = () !i32 => { task.sleep(time.Duration.fromSeconds(30))!; 0 };
-                var sleeper = group.spawn<i32>(waiting)!;
-                var available = sleeper.tryJoin()!;
+                var sleeper = group.spawn#<i32>(waiting)!;
+                var available = sleeper.tryJoin#()!;
                 io.println(core.isNone<i32>(available))!;
                 sleeper.cancel();
-                io.println(sleeper.join() catch (reason) {
+                io.println(sleeper.join#() catch (reason) {
                     if reason == task.TaskError.Cancelled { 2 } else { -2 }
                 })!;
                 var timer = () !i32 => { task.sleep(time.Duration.fromMillis(3))!; 8 };
-                var tick = group.spawn<i32>(timer)!;
-                io.println(tick.join()!)!;
+                var tick = group.spawn#<i32>(timer)!;
+                io.println(tick.join#()!)!;
                 var carried = Resource{code: 71};
                 var make = [move carried]() Resource => move(carried);
-                var unclaimed = group.spawnOwned<Resource>(move(make))!;
-                group.joinAll()!;
+                var unclaimed = group.spawnOwned#<Resource>(move(make))!;
+                group.joinAll#()!;
                 io.println(group.activeCount())!;
-                group.close()!;
-                var ignored = unclaimed.join() catch (reason) {
+                group.close#()!;
+                var ignored = unclaimed.join#() catch (reason) {
                     if reason == task.TaskError.GroupClosed { io.println(3)!; }
                     return;
                 };

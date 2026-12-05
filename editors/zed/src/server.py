@@ -163,7 +163,7 @@ def call_tokens(code, start=0):
         if offset < skip:
             continue
         if token[0] == "<":
-            if not re.search(r"\w\s*$", code[max(start, offset - 64):offset]):
+            if not re.search(r"\w#?\s*$", code[max(start, offset - 64):offset]):
                 continue
             depth = 1
             for part in re.finditer(r"[<>()[\]{};=]", code[offset + 1:]):
@@ -559,7 +559,7 @@ class Server:
                 origin = choices[0]
                 return self.type_after_postfix(self.type_of(source, origin, seen), bare[2], origin)
             return ""
-        call = re.match(rf"({IDENT}(?:\.{IDENT})*)(?:\s*<([^()]*)>)?\s*[({{]", value)
+        call = re.match(rf"({IDENT}(?:\.{IDENT})*)#?(?:\s*<([^()]*)>)?\s*[({{]", value)
         if call:
             expression = masked(value)
             opening = call.end() - 1
@@ -778,6 +778,8 @@ class Server:
             if mode == "hover":
                 target = targets[0]
                 tail = token.end() + len(model.code[token.end():]) - len(model.code[token.end():].lstrip())
+                if model.code[tail:tail + 1] == "#":
+                    tail += 1
                 if target.kind in CALLABLES and model.code[tail:tail + 1] == "<":
                     end = matching_delimiter(model.code, tail, "<", ">")
                     if end < len(model.code) and model.code[end + 1:].lstrip().startswith("("):

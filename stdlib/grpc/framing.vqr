@@ -8,10 +8,10 @@ pub func frame(message: []const u8, limit: usize) !coll.Vec<u8> {
 func frameWire(message: []const u8, limit: usize, flag: u8) !coll.Vec<u8> {
     if message.len() > limit || message.len() > 0x7fffffff { return RpcError.MessageTooLarge; }
     var encoded = coll.Vec<u8>.withCapacity(message.len() + 5)!;
-    encoded.push(flag)!;
+    encoded.push#(flag)!;
     var length = binary.u32ToBytes(u32(message.len())!, binary.Endian.Big);
-    for byte in length[:] { encoded.push(byte)!; }
-    for byte in message { encoded.push(byte)!; }
+    for byte in length[:] { encoded.push#(byte)!; }
+    for byte in message { encoded.push#(byte)!; }
     move(encoded)
 }
 
@@ -46,16 +46,16 @@ pub class MessageReader {
         if unread > capacity || fragment.len() > capacity - unread { return RpcError.MessageTooLarge; }
         if offset != 0 {
             for index in usize(0)..unread { data[index] = data[offset + index]; }
-            data.truncate(unread);
+            data.truncate#(unread);
             offset = 0;
         }
         var needed = unread + fragment.len();
         if needed > data.capacity() {
             var target = data.capacity() * 2;
             if target > capacity { target = capacity; }
-            data.reserve(if needed > target { needed } else { target })!;
+            data.reserve#(if needed > target { needed } else { target })!;
         }
-        for byte in fragment { data.push(byte)!; }
+        for byte in fragment { data.push#(byte)!; }
     }
     pub method# next() core.ResultOptional<coll.Vec<u8>> {
         var available = data.len() - offset;

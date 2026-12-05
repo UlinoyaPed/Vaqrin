@@ -17,16 +17,16 @@ class IoV2Acceptance(CompilerCase):
             func main() !void {
                 var source = io.MemoryReader("true 42 1.5 done".asBytes());
                 var scanner = bufio.newScanner(raw source)!;
-                io.println(parse.parseBool(scanner.next()!.unwrap().text())!)!;
-                io.println(scanner.readInt<i32>()!)!;
-                io.println(scanner.readFloat<f64>()! == 1.5)!;
-                io.println(scanner.nextString()!.unwrap())!;
+                io.println(parse.parseBool(scanner.next#()!.unwrap().text())!)!;
+                io.println(scanner.readInt#<i32>()!)!;
+                io.println(scanner.readFloat#<f64>()! == 1.5)!;
+                io.println(scanner.nextString#()!.unwrap())!;
             }
         """, "true\n42\ntrue\ndone\n")
         prelude = "package main; import (bufio, io);"
         cases = {
             "temporary": ("func main() !void { var scanner = bufio.newScanner(io.stdin())!; "
-                          "var view = scanner.next()!.unwrap().text(); }", "borrow from a temporary"),
+                          "var view = scanner.next#()!.unwrap().text(); }", "borrow from a temporary"),
             "moved": ('func main() void { var item = bufio.Token("word", 0, 4); '
                       "var view = item.text(); var moved = move(item); }", "active borrow"),
             "replaced": ('func main() void { var item = bufio.Token("word", 0, 4); '
@@ -101,9 +101,9 @@ class IoV2Acceptance(CompilerCase):
                 pub method# write(src: []const u8) !usize {
                     calls++;
                     switch calls {
-                        1 => sink.write(src[0..2]),
+                        1 => sink.write#(src[0..2]),
                         2 => io.IoError.WouldBlock,
-                        _ => sink.write(src),
+                        _ => sink.write#(src),
                     }
                 }
                 pub method# flush() !void {}
@@ -115,54 +115,54 @@ class IoV2Acceptance(CompilerCase):
                 pub method# read(dst: []u8) !usize {
                     calls++;
                     switch calls {
-                        1 => source.read(dst[0..2]),
+                        1 => source.read#(dst[0..2]),
                         2 => io.IoError.WouldBlock,
-                        _ => source.read(dst),
+                        _ => source.read#(dst),
                     }
                 }
             }
             func main() !void {
                 var writer = SplitWriter{sink: io.MemoryWriter(), calls: 0};
                 var body = http.Body.fromBytes("payload".asBytes())!;
-                var interrupted = body.writeTo(raw writer);
+                var interrupted = body.writeTo#(raw writer);
                 io.println(result.errorOf(interrupted).unwrap() == io.IoError.WouldBlock)!;
-                io.println(body.len() == 5 && body.writeTo(raw writer)! == 5 && body.isComplete())!;
+                io.println(body.len() == 5 && body.writeTo#(raw writer)! == 5 && body.isComplete())!;
                 io.println(bytes.equal(writer.sink.asSlice(), "payload".asBytes()))!;
 
                 var input = SplitReader{source: io.MemoryReader(" payload rest".asBytes()), calls: 0};
                 var scanner = bufio.Scanner(raw input)!;
-                var partial = scanner.next();
+                var partial = scanner.next#();
                 io.println(result.errorOf(partial).unwrap() == io.IoError.WouldBlock)!;
-                var token = scanner.next()!.unwrap();
+                var token = scanner.next#()!.unwrap();
                 io.println(token.text() == "payload" && token.start() == 1 && token.end() == 8)!;
-                io.println(scanner.next()!.unwrap().text() == "rest")!;
+                io.println(scanner.next#()!.unwrap().text() == "rest")!;
 
                 var lines = SplitReader{source: io.MemoryReader("payload\nsecond".asBytes()), calls: 0};
                 var buffered = bufio.BufferedReader(raw lines, 4)!;
-                var interruptedLine = buffered.readLine(7);
+                var interruptedLine = buffered.readLine#(7);
                 io.println(result.errorOf(interruptedLine).unwrap() == io.IoError.WouldBlock)!;
-                io.println(buffered.readLine(7)!.unwrap() == "payload")!;
-                io.println(buffered.readLine(7)!.unwrap() == "second")!;
+                io.println(buffered.readLine#(7)!.unwrap() == "payload")!;
+                io.println(buffered.readLine#(7)!.unwrap() == "second")!;
 
                 var first = io.MemoryWriter();
                 var second = SplitWriter{sink: io.MemoryWriter(), calls: 0};
                 var targets = [2]*io.Writer{raw first, raw second};
                 var fanout = io.MultiWriter(targets[:]);
                 var payload = "payload".asBytes();
-                var interruptedWrite = fanout.write(payload);
+                var interruptedWrite = fanout.write#(payload);
                 io.println(result.errorOf(interruptedWrite).unwrap() == io.IoError.WouldBlock)!;
-                var wrong = fanout.write("changed".asBytes());
+                var wrong = fanout.write#("changed".asBytes());
                 io.println(result.errorOf(wrong).unwrap() == io.IoError.InvalidArgument)!;
-                io.println(fanout.write(payload)! == 7)!;
+                io.println(fanout.write#(payload)! == 7)!;
                 io.println(bytes.equal(first.asSlice(), payload) && bytes.equal(second.sink.asSlice(), payload))!;
 
                 var teeInput = io.MemoryReader(payload);
                 var mirror = SplitWriter{sink: io.MemoryWriter(), calls: 0};
                 var tee = io.tee(raw teeInput, raw mirror);
                 var dst = [7]u8{0, 0, 0, 0, 0, 0, 0};
-                var interruptedRead = tee.read(dst[:]);
+                var interruptedRead = tee.read#(dst[:]);
                 io.println(result.errorOf(interruptedRead).unwrap() == io.IoError.WouldBlock)!;
-                io.println(tee.read(dst[0..1])! == 1 && tee.read(dst[1..7])! == 6)!;
+                io.println(tee.read#(dst[0..1])! == 1 && tee.read#(dst[1..7])! == 6)!;
                 io.println(bytes.equal(dst[:], payload) && bytes.equal(mirror.sink.asSlice(), payload))!;
             }
         """, "true\n" * 16)
@@ -197,13 +197,13 @@ class IoV2Acceptance(CompilerCase):
                 pub method# write(src: []const u8) !usize {
                     calls++;
                     switch calls {
-                        1 => sink.write(src[0..2]),
+                        1 => sink.write#(src[0..2]),
                         2 => io.IoError.WouldBlock,
                         3 => io.IoError.Interrupted,
                         4 => io.IoError.Cancelled,
                         5 => io.IoError.DeadlineExceeded,
                         6 => io.systemError(28),
-                        _ => sink.write(src),
+                        _ => sink.write#(src),
                     }
                 }
                 pub method# flush() !void {}
@@ -215,9 +215,9 @@ class IoV2Acceptance(CompilerCase):
                 pub var calls: i32;
                 pub method# read(dst: []u8) !usize {
                     calls++;
-                    if calls == 1 { return source.read(dst[0..2]); }
+                    if calls == 1 { return source.read#(dst[0..2]); }
                     if calls == 2 { return io.IoError.Cancelled; }
-                    source.read(dst)
+                    source.read#(dst)
                 }
             }
 
@@ -318,9 +318,9 @@ class IoV2Acceptance(CompilerCase):
                 pub var attempts: i32;
                 pub method# write(data: []const u8) !usize {
                     attempts++;
-                    if attempts == 1 { return output.write(data[0..2]); }
+                    if attempts == 1 { return output.write#(data[0..2]); }
                     if attempts == 2 { return io.IoError.Cancelled; }
-                    output.write(data)
+                    output.write#(data)
                 }
                 pub method# flush() !void {}
             }
@@ -331,10 +331,10 @@ class IoV2Acceptance(CompilerCase):
                 var writer = Sink{output: io.MemoryWriter(), attempts: 0};
                 var scratch = [5]u8{0, 0, 0, 0, 0};
                 var cursor = io.CopyCursor();
-                var stopped = cursor.transfer(raw reader, raw writer, 9, scratch[:]);
+                var stopped = cursor.transfer#(raw reader, raw writer, 9, scratch[:]);
                 io.println(result.errorOf(stopped).unwrap() == io.IoError.Cancelled)!;
                 io.println(cursor.copied() == 2 && cursor.pending() == 3 && reader.remaining() == 4)!;
-                var total = cursor.transfer(raw reader, raw writer, 9, scratch[:])!;
+                var total = cursor.transfer#(raw reader, raw writer, 9, scratch[:])!;
                 io.println(total == 9 && bytes.equal(writer.output.asSlice(), data))!;
             }
         """, "true\n" * 3)
@@ -350,9 +350,9 @@ class IoV2Acceptance(CompilerCase):
                 pub var flushes: i32;
                 pub method# write(src: []const u8) !usize {
                     writes++;
-                    if writes == 1 { return memory.write(src[0..2]); }
+                    if writes == 1 { return memory.write#(src[0..2]); }
                     if writes == 2 { return io.IoError.WouldBlock; }
-                    memory.write(src)
+                    memory.write#(src)
                 }
                 pub method# flush() !void {
                     flushes++;
@@ -364,19 +364,19 @@ class IoV2Acceptance(CompilerCase):
                 var target = Sink{memory: io.MemoryWriter(), writes: 0, flushes: 0};
                 var writer = bufio.BufferedWriter(raw target, 8)!;
                 io.writeString(raw writer, "payload")!;
-                var buffered = writer.finish();
+                var buffered = writer.finish#();
                 io.println(writer.buffered() == 5 && result.errorOf(buffered).unwrap() == io.IoError.WouldBlock)!;
-                var failed = writer.finish();
+                var failed = writer.finish#();
                 io.println(writer.buffered() == 0 && result.errorOf(failed).unwrap() == io.IoError.WriteFailed)!;
-                writer.finish()!;
-                writer.finish()!;
+                writer.finish#()!;
+                writer.finish#()!;
                 io.println(target.flushes == 2 && bytes.equal(target.memory.asSlice(), "payload".asBytes()))!;
-                var closed = writer.write("!".asBytes());
+                var closed = writer.write#("!".asBytes());
                 io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
                 var replacement = io.MemoryWriter();
-                writer.reset(raw replacement)!;
+                writer.reset#(raw replacement)!;
                 io.writeString(raw writer, "next")!;
-                writer.finish()!;
+                writer.finish#()!;
                 io.println(bytes.equal(replacement.asSlice(), "next".asBytes()))!;
             }
         """, "true\n" * 5)
@@ -392,31 +392,31 @@ class IoV2Acceptance(CompilerCase):
                 extern "C" func write(fd: i32, data: *const u8, length: usize) isize;
                 func main() !void {{
                     var r = reactor.Reactor.open()!;
-                    var old = r.register({first_read}, reactor.Interest.read())!;
+                    var old = r.register#({first_read}, reactor.Interest.read())!;
                     io.println(unsafe {{ dup2({next_read}, {first_read}) }} == {first_read})!;
-                    var replacement = r.register({first_read}, reactor.Interest.read())!;
-                    var event = r.wait(some(time.Duration.zero()))!.unwrap();
+                    var replacement = r.register#({first_read}, reactor.Interest.read())!;
+                    var event = r.wait#(some(time.Duration.zero()))!.unwrap();
                     io.println(event.watch.value == old.value && event.readable)!;
-                    r.remove(old)!;
-                    var missing = r.update(old, reactor.Interest.read());
+                    r.remove#(old)!;
+                    var missing = r.update#(old, reactor.Interest.read());
                     io.println(result.errorOf(missing).unwrap() == reactor.ReactorError.UnknownWatch)!;
-                    io.println(r.wait(some(time.Duration.fromMillis(10)))! == null)!;
-                    var writer = r.register({next_write}, reactor.Interest.write())!;
-                    var ready = r.wait(some(time.Duration.zero()))!.unwrap();
+                    io.println(r.wait#(some(time.Duration.fromMillis(10)))! == null)!;
+                    var writer = r.register#({next_write}, reactor.Interest.write())!;
+                    var ready = r.wait#(some(time.Duration.zero()))!.unwrap();
                     io.println(ready.watch.value == writer.value && ready.writable)!;
-                    r.update(writer, reactor.Interest.read())!;
+                    r.update#(writer, reactor.Interest.read())!;
                     var byte: u8 = 65;
                     io.println(unsafe {{ write({next_write}, raw byte, 1) }} == 1)!;
-                    var next = r.wait(some(time.Duration.fromMillis(50)))!.unwrap();
+                    var next = r.wait#(some(time.Duration.fromMillis(50)))!.unwrap();
                     io.println(next.watch.value == replacement.value && next.readable)!;
-                    r.close();
-                    r.close();
-                    var closed = r.wait(null);
+                    r.close#();
+                    r.close#();
+                    var closed = r.wait#(null);
                     io.println(result.errorOf(closed).unwrap() == io.IoError.Closed)!;
 
                     for iteration in 0..256 {{
                         var cleanup = reactor.Reactor.open()!;
-                        cleanup.register({next_read}, reactor.Interest.read())!;
+                        cleanup.register#({next_read}, reactor.Interest.read())!;
                     }}
                 }}
             """)
@@ -444,46 +444,46 @@ class IoV2Acceptance(CompilerCase):
                     var receiver = move(receiver);
                     var scratch = [3]u8{0, 0, 0};
                     var deadline = some(time.Deadline.after(time.Duration.fromSeconds(2))!);
-                    var packet = receiver.recvFrom(scratch[:], deadline)!;
+                    var packet = receiver.recvFrom#(scratch[:], deadline)!;
                     packet.len == 3 && packet.truncated && bytes.equal(scratch[:], "abc".asBytes())
                 };
                 var deliver = [local, address]() !void => {
                     var sender = net.AsyncUdpSocket.bind(local)!;
-                    var count = sender.sendTo("abcdef".asBytes(), address, null)!;
+                    var count = sender.sendTo#("abcdef".asBytes(), address, null)!;
                     if count != 6 { panic("UDP datagram was split"); }
                 };
-                var recv = group.spawnOwned<bool>(move(collect))!;
-                var send = group.spawn<void>(move(deliver))!;
-                io.println(recv.join()!)!;
-                send.join()!;
+                var recv = group.spawnOwned#<bool>(move(collect))!;
+                var send = group.spawn#<void>(move(deliver))!;
+                io.println(recv.join#()!)!;
+                send.join#()!;
 
                 var echo = () !bool => {
                     var command = process.Command.new(path.fromString("/bin/cat")!);
-                    command.stdin(process.Stdio.Piped);
-                    command.stdout(process.Stdio.Piped);
+                    command.stdin#(process.Stdio.Piped);
+                    command.stdout#(process.Stdio.Piped);
                     var child = command.spawn()!;
                     var deadline = some(time.Deadline.after(time.Duration.fromSeconds(2))!);
                     {
-                        var input = child.stdin().unwrap();
-                        if input.writeAsync("abc".asBytes(), deadline)! != 3 { return false; }
-                        input.close()!;
+                        var input = child.stdin#().unwrap();
+                        if input.writeAsync#("abc".asBytes(), deadline)! != 3 { return false; }
+                        input.close#()!;
                     }
                     var dst = [3]u8{0, 0, 0};
                     {
-                        var output = child.stdout().unwrap();
+                        var output = child.stdout#().unwrap();
                         var count: usize = 0;
                         while count < dst.len() {
-                            var n = output.readAsync(dst[count..dst.len()], deadline)!;
+                            var n = output.readAsync#(dst[count..dst.len()], deadline)!;
                             if n == 0 { return false; }
                             count += n;
                         }
                         var eof = [1]u8{0};
-                        if output.readAsync(eof[:], deadline)! != 0 { return false; }
+                        if output.readAsync#(eof[:], deadline)! != 0 { return false; }
                     }
-                    child.wait()!.success() && bytes.equal(dst[:], "abc".asBytes())
+                    child.wait#()!.success() && bytes.equal(dst[:], "abc".asBytes())
                 };
-                var child = group.spawn<bool>(move(echo))!;
-                io.println(child.join()!)!;
+                var child = group.spawn#<bool>(move(echo))!;
+                io.println(child.join#()!)!;
             }
         """, "true\n" * 2)
 
@@ -546,51 +546,51 @@ class IoV2Acceptance(CompilerCase):
                     var count: i32 = 0;
                     for index in 0..32 {
                         var deadline = time.Deadline.after(time.Duration.fromSeconds(4))!;
-                        socket, _ := listener.accept(some(deadline))!;
-                        socket.setReadDeadline(some(deadline));
+                        socket, _ := listener.accept#(some(deadline))!;
+                        socket.setReadDeadline#(some(deadline));
                         var data = [4]u8{0, 0, 0, 0};
                         io.readExact(raw socket, data[:])!;
                         if bytes.equal(data[:], "ping".asBytes()) { count++; }
                         io.writeString(raw socket, "pong")!;
-                        socket.shutdownWrite()!;
+                        socket.shutdownWrite#()!;
                     }
                     count
                 };
-                var server = group.spawnOwned<i32>(move(serve))!;
+                var server = group.spawnOwned#<i32>(move(serve))!;
                 var calls = coll.Vec<task.Task<bool>>();
                 for index in 0..32 {
                     var call = [address] () !bool => {
                         var deadline = time.Deadline.after(time.Duration.fromSeconds(4))!;
                         var socket = net.AsyncTcpStream.connect(address, some(deadline))!;
-                        socket.setReadDeadline(some(deadline));
-                        socket.setWriteDeadline(some(deadline));
+                        socket.setReadDeadline#(some(deadline));
+                        socket.setWriteDeadline#(some(deadline));
                         io.writeString(raw socket, "ping")!;
                         var result = [4]u8{0, 0, 0, 0};
                         io.readExact(raw socket, result[:])!;
                         if !bytes.equal(result[:], "pong".asBytes()) { return false; }
-                        socket.read(result[:])! == 0
+                        socket.read#(result[:])! == 0
                     };
-                    calls.push(group.spawn<bool>(move(call))!)!;
+                    calls.push#(group.spawn#<bool>(move(call))!)!;
                 }
                 var count: i32 = 0;
                 while calls.len() != 0 {
-                    var current = calls.pop().unwrap();
-                    if current.join()! { count++; }
+                    var current = calls.pop#().unwrap();
+                    if current.join#()! { count++; }
                 }
-                io.println(count == 32 && server.join()! == 32)!;
+                io.println(count == 32 && server.join#()! == 32)!;
 
                 var waiting = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 var timeout = [move waiting] () !bool => {
                     var deadline = time.Deadline.after(time.Duration.fromMillis(40))!;
-                    var expired = waiting.accept(some(deadline));
+                    var expired = waiting.accept#(some(deadline));
                     result.errorOf(expired).unwrap() == io.IoError.DeadlineExceeded
                 };
-                var timer = group.spawnOwned<bool>(move(timeout))!;
-                io.println(timer.join()!)!;
+                var timer = group.spawnOwned#<bool>(move(timeout))!;
+                io.println(timer.join#()!)!;
 
                 var outside = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
                 var deadline = time.Deadline.after(time.Duration.fromMillis(10))!;
-                var expired = outside.accept(some(deadline));
+                var expired = outside.accept#(some(deadline));
                 io.println(result.errorOf(expired).unwrap() == io.IoError.DeadlineExceeded)!;
             }
         """, "true\n" * 3)
@@ -607,39 +607,39 @@ class IoV2Acceptance(CompilerCase):
                     var peers = coll.Vec<net.AsyncTcpStream>();
                     for index in 0..64 {
                         var deadline = time.Deadline.after(time.Duration.fromSeconds(5))!;
-                        peer, _ := listener.accept(some(deadline))!;
+                        peer, _ := listener.accept#(some(deadline))!;
                         var marker = [1]u8{0};
-                        peer.setReadDeadline(some(deadline));
+                        peer.setReadDeadline#(some(deadline));
                         io.readExact(raw peer, marker[:])!;
-                        peers.push(move(peer))!;
+                        peers.push#(move(peer))!;
                     }
                     io.println("ready")!;
                     task.sleep(time.Duration.fromSeconds(20)) catch (reason) {
                         if reason != task.TaskError.Cancelled { return reason; }
                     };
                 };
-                var server = group.spawnOwned<void>(move(accept))!;
+                var server = group.spawnOwned#<void>(move(accept))!;
                 var clients = coll.Vec<task.Task<bool>>();
                 for index in 0..64 {
                     var wait = [address] () !bool => {
                         var socket = net.AsyncTcpStream.connect(address, null)!;
                         io.writeString(raw socket, "a")!;
                         var data = [1]u8{0};
-                        var cancelled = socket.read(data[:]);
+                        var cancelled = socket.read#(data[:]);
                         result.errorOf(cancelled).unwrap() == io.IoError.Cancelled
                     };
-                    clients.push(group.spawn<bool>(move(wait))!)!;
+                    clients.push#(group.spawn#<bool>(move(wait))!)!;
                 }
                 var input = io.stdin();
                 var signal = [1]u8{0};
                 io.readExact(raw input, signal[:])!;
-                group.cancel();
+                group.cancel#();
                 var count: i32 = 0;
                 while clients.len() != 0 {
-                    var client = clients.pop().unwrap();
-                    if client.join()! { count++; }
+                    var client = clients.pop#().unwrap();
+                    if client.join#()! { count++; }
                 }
-                server.join()!;
+                server.join#()!;
                 count
             }
 
@@ -778,19 +778,19 @@ class IoV2Acceptance(CompilerCase):
                 var source = io.MemoryReader("abc世界\r\n\nlast".asBytes());
                 var reader = bufio.BufferedReader(raw source, 4)!;
                 var unicode = bufio.readLine(raw reader, 10)!.unwrap();
-                var empty = reader.readLine(0)!.unwrap();
-                var line = reader.readLine(4)!.unwrap();
+                var empty = reader.readLine#(0)!.unwrap();
+                var line = reader.readLine#(4)!.unwrap();
                 io.println(unicode == "abc世界" && empty == "" && line == "last")!;
-                io.println(reader.readLine(4)! == null)!;
+                io.println(reader.readLine#(4)! == null)!;
 
                 var wire = [6]u8{255, 0, 44, 44, 65, 66};
                 var input = io.MemoryReader(wire[:]);
                 var scanner = bufio.Scanner(raw input)!;
-                scanner.setSplitMode(bufio.SplitMode.Delimiter(44));
-                var first = scanner.nextBytes()!.unwrap();
+                scanner.setSplitMode#(bufio.SplitMode.Delimiter(44));
+                var first = scanner.nextBytes#()!.unwrap();
                 io.println(first.start == 0 && first.end == 2 && bytes.equal(first.bytes(), wire[0..2]))!;
-                scanner.setMaxToken(1);
-                var tooLong = scanner.nextBytes();
+                scanner.setMaxToken#(1);
+                var tooLong = scanner.nextBytes#();
                 io.println(result.errorOf(tooLong).unwrap() == bufio.BufferError.TokenTooLong)!;
             }
         """, "true\n" * 7)

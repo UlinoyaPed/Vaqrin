@@ -60,7 +60,7 @@ func assertEnd(regex: *const Regex, input: str, position: usize) bool {
 func appendHistory(history: *coll.Vec<CaptureHistory>, previous: i32,
                    slot: usize, offset: usize) !i32 {
     if history.len() >= 4 * 1024 * 1024 { return RegexError.StepLimitExceeded; }
-    history.push(CaptureHistory(previous, slot, offset))!;
+    history.push#(CaptureHistory(previous, slot, offset))!;
     i32(history.len() - 1)!
 }
 
@@ -69,11 +69,11 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
                     seen: *coll.Vec<usize>, generation: usize, stack: *coll.Vec<Thread>,
                     input: str, position: usize, captureOutput: bool, budget: *usize) !void {
     for seed in seeds {
-        stack.clear();
-        stack.push(seed)!;
+        stack.clear#();
+        stack.push#(seed)!;
         var draining = true;
         while draining {
-            var popped = stack.pop();
+            var popped = stack.pop#();
             switch popped {
                 null => { draining = false; },
                 some(thread) => {
@@ -83,8 +83,8 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
                     if *budget == 0 { return RegexError.StepLimitExceeded; }
                     (*budget) -= 1;
                     var index = usize(thread.state)!;
-                    if seen.asSlice()[index] == generation { continue; }
-                    seen.asSlice()[index] = generation;
+                    if seen.asSlice#()[index] == generation { continue; }
+                    seen.asSlice#()[index] = generation;
                     var state = regex.stateAt(index);
 
                     switch state.op {
@@ -92,17 +92,17 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
                             if state.alternate >= 0 {
                                 var alternate = thread;
                                 alternate.state = state.alternate;
-                                stack.push(alternate)!;
+                                stack.push#(alternate)!;
                             }
                             if state.out >= 0 {
                                 thread.state = state.out;
-                                stack.push(thread)!;
+                                stack.push#(thread)!;
                             }
                         },
                         Op.Jump => {
                             if state.out >= 0 {
                                 thread.state = state.out;
-                                stack.push(thread)!;
+                                stack.push#(thread)!;
                             }
                         },
                         Op.Save => {
@@ -115,22 +115,22 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
                             }
                             if state.out >= 0 {
                                 thread.state = state.out;
-                                stack.push(thread)!;
+                                stack.push#(thread)!;
                             }
                         },
                         Op.AssertStart => {
                             if assertStart(regex, input, position) && state.out >= 0 {
                                 thread.state = state.out;
-                                stack.push(thread)!;
+                                stack.push#(thread)!;
                             }
                         },
                         Op.AssertEnd => {
                             if assertEnd(regex, input, position) && state.out >= 0 {
                                 thread.state = state.out;
-                                stack.push(thread)!;
+                                stack.push#(thread)!;
                             }
                         },
-                        _ => output.push(thread)!
+                        _ => output.push#(thread)!
                     }
                 }
             }
@@ -239,7 +239,7 @@ func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
             if captureOutput {
                 var slotCount = (captureCount + 1) * 2;
                 var slots = coll.Vec<?usize>();
-                for i in usize(0)..slotCount { slots.push(null)!; }
+                for i in usize(0)..slotCount { slots.push#(null)!; }
                 slots[0] = some(thread.startByte);
                 slots[1] = some(endByte);
                 var head = thread.history;
@@ -257,12 +257,12 @@ func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
                     switch start {
                         some(a) => switch finish {
                             some(b) => {
-                                if a <= b { groups.push(some((a, b)))!; }
-                                else { groups.push(null)!; }
+                                if a <= b { groups.push#(some((a, b)))!; }
+                                else { groups.push#(null)!; }
                             },
-                            null => groups.push(null)!
+                            null => groups.push#(null)!
                         },
-                        null => groups.push(null)!
+                        null => groups.push#(null)!
                     }
                 }
                 captures = some(Captures(input, move(groups)));
@@ -285,7 +285,7 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
     var nextSeeds = coll.Vec<Thread>();
     var history = coll.Vec<CaptureHistory>();
     var seen = coll.Vec<usize>();
-    for i in usize(0)..regex.stateCount() { seen.push(0)!; }
+    for i in usize(0)..regex.stateCount() { seen.push#(0)!; }
     var generation: usize = 0;
     var stack = coll.Vec<Thread>();
     var candidate: ?Thread = null;
@@ -294,14 +294,14 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
     var budget = regex.workLimit();
 
     while position <= input.byteLen() {
-        seeds.clear();
-        for thread in current.asSlice() { seeds.push(thread)!; }
+        seeds.clear#();
+        for thread in current.asSlice#() { seeds.push#(thread)!; }
 
         if candidate == null {
-            seeds.push(Thread(regex.entryState(), position, -1))!;
+            seeds.push#(Thread(regex.entryState(), position, -1))!;
         }
 
-        active.clear();
+        active.clear#();
         generation++;
         epsilonClosure(regex, seeds.asConstSlice(), raw active, raw history,
                        raw seen, generation, raw stack, input, position, captureOutput, raw budget)!;
@@ -317,7 +317,7 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
             some(index) => {
                 candidate = some(active[index]);
                 candidateEnd = position;
-                active.truncate(index);
+                active.truncate#(index);
             },
             null => {}
         }
@@ -335,15 +335,15 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
         var cp = convert.fromChar(decoded.0);
         if active.isEmpty() {
             position += decoded.1;
-            current.clear();
+            current.clear#();
             continue;
         }
-        nextSeeds.clear();
-        for thread in active.asSlice() {
+        nextSeeds.clear#();
+        for thread in active.asSlice#() {
             var state = regex.stateAt(usize(thread.state)!);
             if accepts(regex, state, cp) {
                 if state.out < 0 { return RegexError.InvalidCapture; }
-                nextSeeds.push(Thread(state.out, thread.startByte, thread.history))!;
+                nextSeeds.push#(Thread(state.out, thread.startByte, thread.history))!;
                 if budget == 0 { return RegexError.StepLimitExceeded; }
                 budget--;
             }
@@ -353,12 +353,12 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
                 return buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput);
             }
             position += decoded.1;
-            current.clear();
+            current.clear#();
             continue;
         }
 
-        current.clear();
-        for thread in nextSeeds.asSlice() { current.push(thread)!; }
+        current.clear#();
+        for thread in nextSeeds.asSlice#() { current.push#(thread)!; }
         position += decoded.1;
     }
     buildSearchResult(candidate, candidateEnd, input, raw history, regex.captureGroupCount(), captureOutput)

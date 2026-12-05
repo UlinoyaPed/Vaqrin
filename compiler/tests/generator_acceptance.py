@@ -52,24 +52,24 @@ class Generators(CompilerCase):
                 { var g = gen(make(), Resource(1)); var moved = move(g); }
                 {
                     var g = gen(make(), Resource(2));
-                    out(g.next().unwrap());
+                    out(g.next#().unwrap());
                     var moved = move(g);
-                    out(moved.next().unwrap());
-                    moved.close();
-                    moved.close();
+                    out(moved.next#().unwrap());
+                    moved.close#();
+                    moved.close#();
                     var completed = move(moved);
-                    if completed.next() == null && completed.next() == null { out(0); }
+                    if completed.next#() == null && completed.next#() == null { out(0); }
                 }
                 {
                     var g = gen(7, Resource(3));
-                    out(g.next().unwrap());
-                    out(g.next().unwrap());
-                    if g.next() == null && g.next() == null { out(0); }
+                    out(g.next#().unwrap());
+                    out(g.next#().unwrap());
+                    if g.next#() == null && g.next#() == null { out(0); }
                 }
                 var a = empty();
-                if a.next() == null && a.next() == null { out(0); }
+                if a.next#() == null && a.next#() == null { out(0); }
                 var b = stops();
-                if b.next() == null && b.next() == null { out(0); }
+                if b.next#() == null && b.next#() == null { out(0); }
             }
         """, "501\n101\n1\n501\n102\n9\n105\n11\n40\n22\n90\n5\n2\n0\n"
              "103\n7\n105\n11\n40\n22\n60\n90\n5\n3\n0\n80\n0\n70\n0\n")
@@ -128,15 +128,15 @@ class Generators(CompilerCase):
             }
             func main() void {
                 var p = partial();
-                switch p.next() {
+                switch p.next#() {
                     null => { out(0); },
                     some(_) => { panic("partial tuple escaped"); },
                 }
                 for first, _ in owned() { out(first.id + 200); }
                 {
                     var g = mixed();
-                    var item = g.next().unwrap();
-                    g.close();
+                    var item = g.next#().unwrap();
+                    g.close#();
                     out(item.0);
                     out(item.1.id + 200);
                 }
@@ -154,9 +154,9 @@ class Generators(CompilerCase):
             generator aliased() ErrorItem { yield Problem.Failed; yield 5; }
             func main() void {
                 var g = maybes();
-                if g.next().unwrap() == null { out(1); }
-                out(g.next().unwrap().unwrap());
-                if g.next() == null { out(0); }
+                if g.next#().unwrap() == null { out(1); }
+                out(g.next#().unwrap().unwrap());
+                if g.next#() == null { out(0); }
                 for a,b in pair() { if a == null && b == null { out(2); } }
                 for item in direct() { out(item catch 9); }
                 for item in aliased() { out(item catch 8); }
@@ -223,15 +223,15 @@ class Generators(CompilerCase):
             func main() void {
                 {
                     var before = downstream();
-                    out(before.next().unwrap());
+                    out(before.next#().unwrap());
                     var after = move(before);
-                    after.close();
+                    after.close#();
                 }
                 for value in downstream() { out(value); break; }
                 returnEarly();
-                { var g = branch(false); g.next(); }
-                { var g = branch(true); g.next(); }
-                { var g = reused(); g.next(); }
+                { var g = branch(false); g.next#(); }
+                { var g = branch(true); g.next#(); }
+                { var g = reused(); g.next#(); }
             }
         """, "110\n111\n55\n11\n88\n211\n42\n11\n210\n10\n" * 3 +
              "120\n20\n131\n132\n32\n89\n31\n")
@@ -240,7 +240,7 @@ class Generators(CompilerCase):
         self.both(PRINTER + """
             func sum(n: i64) i64 {
                 var g = recursive(n);
-                g.next().unwrap()
+                g.next#().unwrap()
             }
             generator recursive(n: i64) i64 {
                 var result = n;
@@ -253,14 +253,14 @@ class Generators(CompilerCase):
             generator direct(n: i64) i64 {
                 if n > 0 {
                     var temporary = direct(n - 1);
-                    out(temporary.next().unwrap());
+                    out(temporary.next#().unwrap());
                 }
                 yield n;
             }
             func main() void {
                 out(sum(4));
                 var g = direct(2);
-                out(g.next().unwrap());
+                out(g.next#().unwrap());
             }
         """, "10\n0\n1\n2\n")
 
@@ -279,10 +279,10 @@ class Generators(CompilerCase):
             }
             func main() void {
                 var g = repeated();
-                out(g.next().unwrap());
+                out(g.next#().unwrap());
                 var moved = move(g);
-                out(moved.next().unwrap());
-                moved.close();
+                out(moved.next#().unwrap());
+                moved.close#();
             }
         """, "150\n500\n0\n300\n51\n151\n500\n1\n301\n52\n")
 
@@ -295,9 +295,9 @@ class Generators(CompilerCase):
             }
             func main() void {
                 var g = matched();
-                out(g.next().unwrap());
+                out(g.next#().unwrap());
                 var relocated = move(g);
-                relocated.close();
+                relocated.close#();
             }
         """, "101\n102\n301\n1\n2\n")
 
@@ -329,8 +329,8 @@ class Generators(CompilerCase):
             export "C" func start(operation: i32) void {
                 var g = running(operation >= 2);
                 unsafe { remember(ptrCast<*u8>(raw g), operation); }
-                g.next();
-                if operation >= 2 { g.close(); }
+                g.next#();
+                if operation >= 2 { g.close#(); }
             }
         """)
         harness = self.source("harness.c", """
@@ -376,18 +376,18 @@ class Generators(CompilerCase):
             func main() i32 {
                 var g = fibonacci();
                 var last: i64 = 0;
-                for i in 0..92 { last = g.next().unwrap(); }
+                for i in 0..92 { last = g.next#().unwrap(); }
                 if last != 4660046610375530309 { return 3; }
                 %s
                 return 0;
             }
         """
         for opt in ("-O0", "-O2"):
-            for statement in ("g.close();", "g.next();"):
+            for statement in ("g.close#();", "g.next#();"):
                 entry = self.source("fib.vqr", code % statement)
                 self.process(VAQC, entry, opt, "-o", "fib")
-                result = self.process("./fib", good=statement == "g.close();")
-                if statement == "g.next();":
+                result = self.process("./fib", good=statement == "g.close#();")
+                if statement == "g.next#();":
                     if os.name == "posix":
                         self.assertIn(result.returncode, {-signal.SIGILL, -signal.SIGTRAP})
 
@@ -407,8 +407,8 @@ class Generators(CompilerCase):
                 {
                     var m = iter.mapOwned<(i64, i64), i64>(pairs(), add);
                     var t = iter.takeOwned<i64>(move(m), 1);
-                    out(t.next().unwrap());
-                    if t.next() == null { out(12); }
+                    out(t.next#().unwrap());
+                    if t.next#() == null { out(12); }
                     out(13);
                 }
                 var e = iter.enumerateOwned<(i64, i64)>(pairs());
@@ -417,7 +417,7 @@ class Generators(CompilerCase):
                 out(i64(v.len())!);
                 var m = iter.mapOwned<(Resource, Resource), i64>(owners(), total);
                 var values = coll.Vec<i64>();
-                values.extendOwned(move(m))!;
+                values.extendOwned#(move(m))!;
                 out(i64(values.len())!);
             }
         """, "11\n12\n13\n90\n90\n90\n2\n107\n108\n8\n7\n1\n", "io, iter, coll")
@@ -438,7 +438,7 @@ class Generators(CompilerCase):
                 var resource = Resource(7);
                 var callback = [move resource](value: i64) i64 => value + resource.id;
                 var mapped = iter.mapWithOwnedCallback<i64, i64>(source(), move(callback));
-                out(mapped.next().unwrap());
+                out(mapped.next#().unwrap());
                 {
                     var filtered = iter.filterOwned<i64>(source(), odd);
                     var transformed = iter.filterMapOwned<i64, i64>(move(filtered), double);
@@ -466,13 +466,13 @@ class Generators(CompilerCase):
                 var fused = iter.fuseOwned<i64>(move(joined));
                 for item in move(fused) { out(item); }
                 var mapped = iter.tryMapOwned<i64, i64>(source(), checked);
-                out((mapped.next() catch { panic("unexpected error"); }).unwrap());
-                var failure = mapped.next() catch { out(99); var empty: ?i64 = null; empty };
+                out((mapped.next#() catch { panic("unexpected error"); }).unwrap());
+                var failure = mapped.next#() catch { out(99); var empty: ?i64 = null; empty };
                 if failure == null { out(0); }
-                out((mapped.next() catch { panic("unexpected error"); }).unwrap());
+                out((mapped.next#() catch { panic("unexpected error"); }).unwrap());
                 var filtered = iter.tryFilterOwned<i64>(source(), accepted);
-                var result = filtered.next() catch { out(77); var empty: ?i64 = null; empty };
-                out((filtered.next() catch { panic("unexpected error"); }).unwrap());
+                var result = filtered.next#() catch { out(77); var empty: ?i64 = null; empty };
+                out((filtered.next#() catch { panic("unexpected error"); }).unwrap());
             }
         """, "3\n8\n10\n99\n0\n30\n77\n3\n", "io, iter")
 
@@ -555,8 +555,8 @@ class Generators(CompilerCase):
                 var reversed = iter.revOwned<i64>(Backwards());
                 for item in move(reversed) { out(item); }
                 var mapped = iter.mapWhileOwned<i64, i64>(values(), stop);
-                out(mapped.next().unwrap());
-                if mapped.next() == null && mapped.next() == null { out(0); }
+                out(mapped.next#().unwrap());
+                if mapped.next#() == null && mapped.next#() == null { out(0); }
             }
         """, "107\n2\n1\n7\n1\n0\n", "io, iter")
 
@@ -624,9 +624,9 @@ class Generators(CompilerCase):
             "function_value": ("generator g() i64 {} func f() void { var a=g; }", "must be called directly"),
             "explicit_type": ("generator g() i64 {} func f() void { var a:g=g(); }", "infer its concrete type"),
             "bare_iteration": ("generator g() i64 {} func f() void { var a=g(); for x in a {} }", "use move(g)"),
-            "recursive": ("generator g() i64 { var a=g(); yield 1; a.close(); }", "recursive by-value layout"),
-            "indirect_recursive": ("generator a() i64 { var b1=b(); yield 1; b1.close(); } "
-                                   "generator b() i64 { var a1=a(); yield 2; a1.close(); }",
+            "recursive": ("generator g() i64 { var a=g(); yield 1; a.close#(); }", "recursive by-value layout"),
+            "indirect_recursive": ("generator a() i64 { var b1=b(); yield 1; b1.close#(); } "
+                                   "generator b() i64 { var a1=a(); yield 2; a1.close#(); }",
                                    "recursive by-value layout"),
         }
         for name, (code, message) in cases.items():
@@ -645,7 +645,7 @@ class Generators(CompilerCase):
             import (cached)
             func main() i32 {
                 var g = cached.pairs();
-                var pair = g.next().unwrap();
+                var pair = g.next#().unwrap();
                 if pair.0 == 1 && pair.1 == 2 { return 0; }
                 1
             }

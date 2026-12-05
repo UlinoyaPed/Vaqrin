@@ -5,20 +5,20 @@ pub func load<T: Copyable + Movable, comptime N: usize>(src: []const T) !Simd<T,
     if src.len() < N { return LaneError.OutOfRange; }
     var array = mem.MaybeUninit<[N]T>.uninit();
     unsafe {
-        var data = array.asPtr();
+        var data = array.asPtr#();
         for i in usize(0)..N { __vqr_slot_write<T>(raw (*data)[i], src[i]); }
-        Simd<T, N>.fromArray(array.assumeInit())
+        Simd<T, N>.fromArray(array.assumeInit#())
     }
 }
 
 pub unsafe func loadUnaligned<T: Copyable + Movable, comptime N: usize>(ptr: *const T) Simd<T, N> {
     var array = mem.MaybeUninit<[N]T>.uninit();
     unsafe {
-        var data = array.asPtr();
+        var data = array.asPtr#();
         for i in usize(0)..N {
             __vqr_slot_write<T>(raw (*data)[i], __vqr_unaligned_load(ptr.offset(i)));
         }
-        Simd<T, N>.fromArray(array.assumeInit())
+        Simd<T, N>.fromArray(array.assumeInit#())
     }
 }
 
@@ -66,9 +66,9 @@ pub func gather<T: Copyable + Movable, comptime N: usize>(src: []const T, indice
     }
     var array = mem.MaybeUninit<[N]T>.uninit();
     unsafe {
-        var data = array.asPtr();
+        var data = array.asPtr#();
         for i in usize(0)..N { __vqr_slot_write<T>(raw (*data)[i], src[indices[i]]); }
-        Simd<T, N>.fromArray(array.assumeInit())
+        Simd<T, N>.fromArray(array.assumeInit#())
     }
 }
 

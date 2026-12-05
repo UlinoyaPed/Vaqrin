@@ -175,7 +175,7 @@ def main() -> int:
 
     check("method# allocationLayout(capacity: usize) !mem.Layout" in vec,
           "Vec lacks checked allocation layout helper", errors)
-    check("owner.free(bytes, layout)" in vec and "freeBuffer(previous, reserved)" in vec,
+    check("owner.free(bytes, layout)" in vec and "freeBuffer#(previous, reserved)" in vec,
           "Vec allocation/free paths do not share the same allocator layout", errors)
     check("method# reserveAdditional(extra: usize) !void" in vec,
           "Vec lacks checked additional-capacity reservation", errors)
@@ -196,9 +196,9 @@ def main() -> int:
 
     check("ownerIndex: usize" in linked and "nodes: Vec<^ListNode<T>>" in linked,
           "LinkedList lacks explicit Box ownership tracking", errors)
-    check("(*nodes.getMutPtr(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex" in linked,
+    check("(*nodes.getMutPtr#(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex" in linked,
           "LinkedList swap-removal does not repair the moved node index", errors)
-    check("nodes.append(mut other.nodes)!" in linked,
+    check("nodes.append#(mut other.nodes)!" in linked,
           "LinkedList append does not transfer Box ownership", errors)
 
     check("var less: func(*const T, *const T) bool" in adapters,
@@ -231,7 +231,7 @@ def main() -> int:
     check("method# splitChild(" in btree and "method# mergeChildren(" in btree and
           "method# borrowFromPrevious(" in btree and "method# borrowFromNext(" in btree,
           "B-tree split/merge/borrow operations are incomplete", errors)
-    check("contractRoot();" in btree and "method lowerBound(" in btree and
+    check("contractRoot#();" in btree and "method lowerBound(" in btree and
           "method upperBound(" in btree,
           "B-tree root contraction or bound lookup is missing", errors)
     check("compareTotal" not in btree and "cmp." not in btree,

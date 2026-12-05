@@ -124,7 +124,7 @@ pub class ChildInput {
         var fd = nonblockingPipe(handle, 0)!;
         for {
             checkPipeDeadline(deadline)!;
-            var count = write(source) catch (reason) {
+            var count = write#(source) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.write(), deadline)!;
                 continue;
@@ -160,7 +160,7 @@ pub class ChildOutput {
         var fd = nonblockingPipe(handle, stream)!;
         for {
             checkPipeDeadline(deadline)!;
-            var count = read(destination) catch (reason) {
+            var count = read#(destination) catch (reason) {
                 if !io.isWouldBlock(reason) { return reason; }
                 task.waitDescriptor(fd, reactor.Interest.read(), deadline)!;
                 continue;
@@ -219,14 +219,14 @@ pub class Child {
     pub method# waitWithOutput(limit: usize) !Output {
         var reason: i32 = 0;
         var captured = unsafe { __vqr_process_child_output(handle, limit, raw reason) };
-        finishCapture(captured, reason)
+        finishCapture#(captured, reason)
     }
     pub method# waitWithOutputBefore(limit: usize, deadline: time.Deadline) !Output {
         var instant = deadline.instant();
         seconds, nanos := unsafe { instant.monotonicParts() };
         var reason: i32 = 0;
         var captured = unsafe { __vqr_process_child_output_before(handle, limit, seconds, nanos, raw reason) };
-        finishCapture(captured, reason)
+        finishCapture#(captured, reason)
     }
     method# finishCapture(captured: usize, reason: i32) !Output {
         if reason == -1 { return ProcessError.OutputLimit; }
@@ -236,7 +236,7 @@ pub class Child {
         result.toOutput()
     }
     pub method# terminate() !void { sendSignal(0) }
-    pub method# kill() !void { sendSignal(1) }
+    pub method# kill() !void { sendSignal#(1) }
     pub method# closeHandles() void {
         unsafe {
             __vqr_process_child_close(handle, 0);
@@ -259,8 +259,8 @@ func containsNul(value: str) bool {
 }
 
 func appendCString(output: mut coll.Vec<u8>, value: str) !void {
-    for byte in value.asBytes() { output.push(byte)!; }
-    output.push(0)!
+    for byte in value.asBytes() { output.push#(byte)!; }
+    output.push#(0)!
 }
 
 func validateEnvironmentKey(key: str) !void {
@@ -288,17 +288,17 @@ pub class Command {
     pub static func new(program: path.Path) Self { Command(move(program)) }
     pub method# arg(value: str) !void {
         if containsNul(value) { return ProcessError.InvalidArgument; }
-        arguments.push(text.fromBytes(value.asBytes())!)!
+        arguments.push#(text.fromBytes(value.asBytes())!)!
     }
     pub method# args(values: []const str) !void {
         var pending = coll.Vec<string>.withCapacity(values.len())!;
         for value in values {
             if containsNul(value) { return ProcessError.InvalidArgument; }
-            pending.push(text.fromBytes(value.asBytes())!)!;
+            pending.push#(text.fromBytes(value.asBytes())!)!;
         }
-        arguments.reserveAdditional(pending.len())!;
+        arguments.reserveAdditional#(pending.len())!;
         for value in coll.Vec<string>.intoIter(move(pending)) {
-            arguments.push(move(value))!;
+            arguments.push#(move(value))!;
         }
     }
     pub method# cwd(value: path.Path) !void {
@@ -318,18 +318,18 @@ pub class Command {
         validateEnvironmentKey(key)!;
         if containsNul(value) { return env.EnvError.InvalidValue; }
         var entry = text.StringBuilder();
-        entry.append(key)!;
-        entry.append("=")!;
-        entry.append(value)!;
-        environment.push(entry.build()!)!
+        entry.append#(key)!;
+        entry.append#("=")!;
+        entry.append#(value)!;
+        environment.push#(entry.build()!)!
     }
     pub method# envRemove(key: str) !void {
         validateEnvironmentKey(key)!;
-        environment.push(text.fromBytes(key.asBytes())!)!
+        environment.push#(text.fromBytes(key.asBytes())!)!
     }
     pub method# envClear() void {
         inheritEnvironment = false;
-        environment.clear();
+        environment.clear#();
     }
 
     pub method spawn() !Child {
@@ -342,18 +342,18 @@ pub class Command {
     }
     pub method output(limit: usize) !Output {
         var child = Child(ChildHandle(start(nullStream, pipedStream)!));
-        child.waitWithOutput(limit)
+        child.waitWithOutput#(limit)
     }
     pub method outputBefore(limit: usize, deadline: time.Deadline) !Output {
         var child = Child(ChildHandle(start(nullStream, pipedStream)!));
-        child.waitWithOutputBefore(limit, deadline)
+        child.waitWithOutputBefore#(limit, deadline)
     }
     method start(defaultInput: i32, defaultOutput: i32) !usize {
         var argv = argumentBlock()!;
         var cwd = directoryBlock()!;
         var overrides = coll.Vec<u8>();
         for index in usize(0)..environment.len() { appendCString(mut overrides, environment[index])!; }
-        overrides.push(0)!;
+        overrides.push#(0)!;
         var modes = [3]i32{mode(inputMode, defaultInput)!,
                            mode(outputMode, defaultOutput)!, mode(errorMode, defaultOutput)!};
         var reason: i32 = 0;
@@ -383,13 +383,13 @@ pub func spawn(command: in Command) !Child { command.spawn() }
 
 pub func run(program: path.Path, args: []const str) !ExitStatus {
     var command = Command.new(move(program));
-    command.args(args)!;
+    command.args#(args)!;
     command.status()
 }
 
 pub func output(program: path.Path, args: []const str, limit: usize) !Output {
     var command = Command.new(move(program));
-    command.args(args)!;
+    command.args#(args)!;
     command.output(limit)
 }
 

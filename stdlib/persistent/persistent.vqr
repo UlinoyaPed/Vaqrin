@@ -112,7 +112,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
             var bucket = hashBucket(raw indexRoot, hash) ?? { return null; };
             var indices = bucket.iterRef();
             for {
-                var position = indices.next() ?? { return null; };
+                var position = indices.next#() ?? { return null; };
                 var index = unsafe { *position };
                 if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
             }
@@ -198,7 +198,7 @@ pub class SetIter<T: Copyable + Movable> {
     var entries: VecIter<(T, bool)>;
     pub init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
     pub method# next() ?*const T {
-        var entry = entries.next() ?? { return null; };
+        var entry = entries.next#() ?? { return null; };
         some(raw entry.0)
     }
 }

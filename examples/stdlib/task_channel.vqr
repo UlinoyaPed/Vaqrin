@@ -17,12 +17,12 @@ func main() !void {
             tx.send(Work.Number(n))!;
         }
     };
-    var producer = group.spawn<void>(move produce)!;
+    var producer = group.spawn#<void>(move produce)!;
 
     var consume = [move rx]() !void => {
         var reader = move rx;
         for {
-            var msg = reader.recv()!;
+            var msg = reader.recv#()!;
             switch msg {
                 null => break,
                 some(Work.Number(n)) => io.println(calculate(n))!,
@@ -30,8 +30,8 @@ func main() !void {
             }
         }
     };
-    var consumer = group.spawnOwned<void>(move consume)!;
+    var consumer = group.spawnOwned#<void>(move consume)!;
 
-    producer.join()!;
-    consumer.join()!;
+    producer.join#()!;
+    consumer.join#()!;
 }

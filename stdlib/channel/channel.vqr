@@ -34,7 +34,7 @@ class Mailbox<T: Movable + Sendable> {
             offer = if offer == Offer.Pending { Offer.Claimed } else { Offer.Empty };
             return TryRecv<T>.Value((move item).unwrap());
         }
-        switch queue.pop() {
+        switch queue.pop#() {
             some(item) => TryRecv<T>.Value(move(item)),
             null => if closed { TryRecv<T>.Closed } else { TryRecv<T>.Empty },
         }
@@ -57,14 +57,14 @@ class Mailbox<T: Movable + Sendable> {
     }
 
     pub method# receive() TryRecv<T> {
-        var outcome = receiveQueue();
+        var outcome = receiveQueue#();
         if choices == null { return move(outcome); }
         switch move(outcome) {
             TryRecv.Value(item) => TryRecv<T>.Value(move(item)),
             TryRecv.Closed => TryRecv<T>.Closed,
             TryRecv.Empty => {
                 var guard = ChoiceLock();
-                var sender = findChoice(true, null) ?? { return TryRecv<T>.Empty; };
+                var sender = findChoice#(true, null) ?? { return TryRecv<T>.Empty; };
                 var item = takeOffered<T>(sender);
                 sender.choice.index = sender.index;
                 TryRecv<T>.Value(move(item))
@@ -75,7 +75,7 @@ class Mailbox<T: Movable + Sendable> {
     pub method# deliverToChoice(value: mut ?T) bool {
         if choices == null { return false; }
         var guard = ChoiceLock();
-        var receiver = findChoice(false, null) ?? { return false; };
+        var receiver = findChoice#(false, null) ?? { return false; };
         receiver.value = opt.take<T>(mut value);
         receiver.choice.index = receiver.index;
         true
@@ -127,7 +127,7 @@ class State<T: Movable + Sendable> {
 
     pub method tryReceive() TryRecv<T> {
         var guard = lock();
-        var outcome = guard.get().receive();
+        var outcome = guard.get#().receive#();
         switch outcome {
             TryRecv.Value(ref item) => { notifyAll(); },
             _ => {},
@@ -137,7 +137,7 @@ class State<T: Movable + Sendable> {
 
     pub method close() void {
         var guard = lock();
-        guard.get().closed = true;
+        guard.get#().closed = true;
         notifyAll();
     }
 }
@@ -162,7 +162,7 @@ pub class Sender<T: Movable + Sendable> {
     pub copy() Self {
         var state = shared.asPtr();
         var guard = state.lock();
-        var data = guard.get();
+        var data = guard.get#();
         if data.senders == ~usize(0) { panic("channel sender count overflow"); }
         data.senders++;
         Sender<T>(shared.clone())
@@ -223,18 +223,18 @@ pub class Sender<T: Movable + Sendable> {
     method trySendPending(pending: mut ?T) TrySendResult<T> {
         var state = shared.asPtr();
         var guard = state.lock();
-        var data = guard.get();
+        var data = guard.get#();
         if data.closed { return TrySendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
         if data.queue.isRendezvous() {
             if data.offer != Offer.Empty { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
-            if data.readyReceiver() { data.deliver(mut pending, Offer.Committed, null); }
+            if data.readyReceiver() { data.deliver#(mut pending, Offer.Committed, null); }
             else {
-                if !data.deliverToChoice(mut pending) { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
+                if !data.deliverToChoice#(mut pending) { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
             }
         } else {
             if data.queue.isFull() { return TrySendResult<T>.Full(opt.take<T>(mut pending).unwrap()); }
-            data.queue.prepare() catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
-            data.queue.push(mut pending);
+            data.queue.prepare#() catch { return TrySendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+            data.queue.push#(mut pending);
         }
         state.notifyAll();
         TrySendResult<T>.Sent
@@ -248,17 +248,17 @@ pub class Sender<T: Movable + Sendable> {
     method sendBefore(pending: mut ?T, deadline: ?time.Deadline) SendResult<T> {
         var state = shared.asPtr();
         var guard = state.lock();
-        var initial = guard.get();
+        var initial = guard.get#();
         if initial.queue.isRendezvous() {
             return sendRendezvous(state, move(guard), mut pending, deadline);
         }
         for {
-            var data = guard.get();
+            var data = guard.get#();
             if data.closed { return SendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
             if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             if !data.queue.isFull() {
-                data.queue.prepare() catch { return SendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
-                data.queue.push(mut pending);
+                data.queue.prepare#() catch { return SendResult<T>.OutOfMemory(opt.take<T>(mut pending).unwrap()); };
+                data.queue.push#(mut pending);
                 state.notifyAll();
                 return SendResult<T>.Sent;
             }
@@ -284,7 +284,7 @@ pub class Sender<T: Movable + Sendable> {
     pub deinit() {
         var state = shared.asPtr();
         var guard = state.lock();
-        var data = guard.get();
+        var data = guard.get#();
         data.senders--;
         if data.senders == 0 {
             data.closed = true;
@@ -295,21 +295,21 @@ pub class Sender<T: Movable + Sendable> {
                              deadline: ?time.Deadline)
         SendResult<T> {
         for {
-            var data = guard.get();
+            var data = guard.get#();
             if data.closed { return SendResult<T>.Closed(opt.take<T>(mut pending).unwrap()); }
             if __vqr_task_channel_cancelled() { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
             if data.offer == Offer.Empty {
                 if data.readyReceiver() {
-                    data.deliver(mut pending, Offer.Committed, null);
+                    data.deliver#(mut pending, Offer.Committed, null);
                     state.notifyAll();
                     return SendResult<T>.Sent;
                 }
                 if hasExpired(deadline) { return SendResult<T>.Cancelled(opt.take<T>(mut pending).unwrap()); }
-                if data.deliverToChoice(mut pending) {
+                if data.deliverToChoice#(mut pending) {
                     state.notifyAll();
                     return SendResult<T>.Sent;
                 }
-                data.deliver(mut pending, Offer.Pending, deadline);
+                data.deliver#(mut pending, Offer.Pending, deadline);
                 state.notifyAll();
                 return waitForClaim(state, move(guard), deadline);
             }
@@ -321,7 +321,7 @@ pub class Sender<T: Movable + Sendable> {
     method waitForClaim(state: *const State<T>, guard: move sync.MutexGuard<Mailbox<T>>,
                            deadline: ?time.Deadline) SendResult<T> {
         for {
-            var data = guard.get();
+            var data = guard.get#();
             if data.offer == Offer.Claimed {
                 data.offer = Offer.Empty;
                 state.notifyAll();
@@ -350,16 +350,16 @@ pub class Receiver<T: Movable + Sendable> {
         Ticket<T>(shared.clone(), choice, index, null)
     }
 
-    pub method# recv() core.ResultOptional<T> { recvBefore(null) }
-    pub method# recvTimeout(timeout: time.Duration) core.ResultOptional<T> { recvBefore(some(time.Deadline.after(timeout)!)) }
+    pub method# recv() core.ResultOptional<T> { recvBefore#(null) }
+    pub method# recvTimeout(timeout: time.Duration) core.ResultOptional<T> { recvBefore#(some(time.Deadline.after(timeout)!)) }
 
     method# recvBefore(deadline: ?time.Deadline) core.ResultOptional<T> {
         var state = shared.asPtr();
         var guard = state.lock();
         for {
-            var data = guard.get();
+            var data = guard.get#();
             data.receiverWaiting = false;
-            switch data.receive() {
+            switch data.receive#() {
                 TryRecv.Value(item) => { state.notifyAll(); return some(move(item)); },
                 TryRecv.Closed => return null,
                 TryRecv.Empty => {},
@@ -392,9 +392,9 @@ pub class Receiver<T: Movable + Sendable> {
     pub deinit() {
         var state = shared.asPtr();
         var guard = state.lock();
-        var data = guard.get();
+        var data = guard.get#();
         data.closed = true;
-        var unread = data.queue.takeBuffer();
+        var unread = data.queue.takeBuffer#();
         var completed: ?T = null;
         if data.offer == Offer.Committed {
             // The closing receiver still holds the exclusive mailbox lock.
@@ -402,7 +402,7 @@ pub class Receiver<T: Movable + Sendable> {
             data.offer = Offer.Empty;
         }
         state.notifyAll();
-        guard.unlock();
+        guard.unlock#();
     }
 }
 
@@ -426,6 +426,6 @@ pub class Drain<T: Movable + Sendable> {
 pub func bounded<T: Movable + Sendable>(capacity: usize) !(Sender<T>, Receiver<T>) { Channel<T>.bounded(capacity) }
 pub func unbounded<T: Movable + Sendable>() !(Sender<T>, Receiver<T>) { Channel<T>.unbounded() }
 pub func send<T: Copyable + Movable + Sendable>(tx: in Sender<T>, value: T) !void { tx.send(move(value)) }
-pub func recv<T: Movable + Sendable>(rx: mut Receiver<T>) core.ResultOptional<T> { rx.recv() }
+pub func recv<T: Movable + Sendable>(rx: mut Receiver<T>) core.ResultOptional<T> { rx.recv#() }
 pub func trySend<T: Copyable + Movable + Sendable>(tx: in Sender<T>, value: T) TrySendResult<T> { tx.trySend(move(value)) }
-pub func tryRecv<T: Movable + Sendable>(rx: mut Receiver<T>) TryRecv<T> { rx.tryRecv() }
+pub func tryRecv<T: Movable + Sendable>(rx: mut Receiver<T>) TryRecv<T> { rx.tryRecv#() }

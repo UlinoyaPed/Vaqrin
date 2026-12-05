@@ -21,50 +21,50 @@ pub class Encoder {
         : frames(coll.Vec<Frame>()), output(coll.Vec<u8>()), root(false), limits(limits), items(0) {}
     pub method# serializer() *serde.Serializer { self }
 
-    pub method# writeNull() !void { value()!; byte(246) }
-    pub method# writeBool(content: bool) !void { value()!; byte(if content { 245 } else { 244 }) }
-    pub method# writeU64(content: u64) !void { value()!; argument(0, content) }
+    pub method# writeNull() !void { value#()!; byte#(246) }
+    pub method# writeBool(content: bool) !void { value#()!; byte#(if content { 245 } else { 244 }) }
+    pub method# writeU64(content: u64) !void { value#()!; argument#(0, content) }
     pub method# writeI64(content: i64) !void {
-        value()!;
-        if content < 0 { return argument(1, u64(-(content + 1))!); }
-        argument(0, u64(content)!)
+        value#()!;
+        if content < 0 { return argument#(1, u64(-(content + 1))!); }
+        argument#(0, u64(content)!)
     }
     pub method# writeF64(content: f64) !void {
-        value()!;
-        byte(251)!;
+        value#()!;
+        byte#(251)!;
         var encoded = binary.u64ToBytes(bitCast<u64>(content), binary.Endian.Big);
-        bytes(encoded[:])
+        bytes#(encoded[:])
     }
     pub method# writeNumber(content: str) !void {
         var floating = false;
         for ch in content.asBytes() {
             if ch == 46 || ch == 69 || ch == 101 { floating = true; break; }
         }
-        if floating { return writeF64(parse.parseFloat<f64>(content)!); }
+        if floating { return writeF64#(parse.parseFloat<f64>(content)!); }
         if content.byteLen() == 0 { return serde.SerdeError.InvalidValue; }
         if content.asBytes()[0] == 45 {
             var negative = parse.parseInt<i128>(content)!;
-            if negative == 0 { return writeU64(0); }
+            if negative == 0 { return writeU64#(0); }
             var magnitude = u64(-(negative + 1)) catch { return serde.SerdeError.IntegerOutOfRange; };
-            value()!;
-            return argument(1, magnitude);
+            value#()!;
+            return argument#(1, magnitude);
         }
         var unsigned = parse.parseUint<u64>(content)!;
-        writeU64(unsigned)
+        writeU64#(unsigned)
     }
-    pub method# writeString(content: str) !void { value()!; writeText(content) }
-    pub method# beginSeq(length: ?usize) !void { begin(4, length) }
-    pub method# endSeq() !void { end(4) }
-    pub method# beginMap(length: ?usize) !void { begin(5, length) }
-    pub method# endMap() !void { end(5) }
+    pub method# writeString(content: str) !void { value#()!; writeText#(content) }
+    pub method# beginSeq(length: ?usize) !void { begin#(4, length) }
+    pub method# endSeq() !void { end#(4) }
+    pub method# beginMap(length: ?usize) !void { begin#(5, length) }
+    pub method# endMap() !void { end#(5) }
 
     pub method# writeKey(content: str) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
-        var parent = frames.atMut(frames.len() - 1);
+        var parent = frames.atMut#(frames.len() - 1);
         if parent.major != 5 || !parent.key || (parent.remaining != null && parent.remaining.unwrap() == 0) {
             return serde.SerdeError.InvalidState;
         }
-        writeText(content)!;
+        writeText#(content)!;
         parent.key = false;
     }
 
@@ -76,36 +76,36 @@ pub class Encoder {
     }
     method# byte(value: u8) !void {
         if output.len() == limits.maxBytes { return serde.SerdeError.ByteLimit; }
-        output.push(value)
+        output.push#(value)
     }
     method# bytes(data: []const u8) !void {
         if data.len() > limits.maxBytes - output.len() { return serde.SerdeError.ByteLimit; }
-        for item in data { output.push(item)!; }
+        for item in data { output.push#(item)!; }
     }
     method# argument(major: u8, value: u64) !void {
         var prefix = usize(major) * 32;
-        if value < 24 { return byte(u8(prefix + usize(u8(value)!))!); }
+        if value < 24 { return byte#(u8(prefix + usize(u8(value)!))!); }
         if value <= 255 {
-            byte(u8(prefix + 24)!)!;
-            return byte(u8(value)!);
+            byte#(u8(prefix + 24)!)!;
+            return byte#(u8(value)!);
         }
         if value <= 65535 {
-            byte(u8(prefix + 25)!)!;
+            byte#(u8(prefix + 25)!)!;
             var encoded = binary.u16ToBytes(u16(value)!, binary.Endian.Big);
-            return bytes(encoded[:]);
+            return bytes#(encoded[:]);
         }
         if value <= 4294967295 {
-            byte(u8(prefix + 26)!)!;
+            byte#(u8(prefix + 26)!)!;
             var encoded = binary.u32ToBytes(u32(value)!, binary.Endian.Big);
-            return bytes(encoded[:]);
+            return bytes#(encoded[:]);
         }
-        byte(u8(prefix + 27)!)!;
+        byte#(u8(prefix + 27)!)!;
         var encoded = binary.u64ToBytes(value, binary.Endian.Big);
-        bytes(encoded[:])
+        bytes#(encoded[:])
     }
     method# writeText(content: str) !void {
-        argument(3, u64(content.byteLen()))!;
-        bytes(content.asBytes())
+        argument#(3, u64(content.byteLen()))!;
+        bytes#(content.asBytes())
     }
     method# value() !void {
         if items == limits.maxElements { return serde.SerdeError.ElementLimit; }
@@ -113,7 +113,7 @@ pub class Encoder {
             if root { return serde.SerdeError.InvalidState; }
             root = true;
         } else {
-            var parent = frames.atMut(frames.len() - 1);
+            var parent = frames.atMut#(frames.len() - 1);
             if parent.major == 5 && parent.key { return serde.SerdeError.InvalidState; }
             if parent.remaining != null {
                 var left = parent.remaining.unwrap();
@@ -126,18 +126,18 @@ pub class Encoder {
     }
     method# begin(major: u8, count: ?usize) !void {
         if frames.len() == limits.maxDepth { return serde.SerdeError.DepthLimit; }
-        value()!;
-        if count != null { argument(major, u64(count.unwrap()))!; }
-        else { byte(u8(usize(major) * 32 + 31)!)!; }
-        frames.push(Frame(major, count))
+        value#()!;
+        if count != null { argument#(major, u64(count.unwrap()))!; }
+        else { byte#(u8(usize(major) * 32 + 31)!)!; }
+        frames.push#(Frame(major, count))
     }
     method# end(major: u8) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
         var parent = frames.at(frames.len() - 1);
         if parent.major != major || (major == 5 && !parent.key) { return serde.SerdeError.InvalidState; }
-        if parent.remaining == null { byte(255)!; }
+        if parent.remaining == null { byte#(255)!; }
         else if parent.remaining.unwrap() != 0 { return serde.SerdeError.InvalidLength; }
-        frames.pop();
+        frames.pop#();
     }
 }
 
@@ -158,9 +158,9 @@ pub class Decoder {
 
     pub method# load(data: []const u8) !void {
         var checked = serde.DecodeBudget(limits);
-        checked.consumeBytes(data.len())!;
+        checked.consumeBytes#(data.len())!;
         input = coll.Vec<u8>.fromSlice(data)!;
-        frames.clear();
+        frames.clear#();
         position = 0;
         ready = true;
         budget = move(checked);
@@ -189,56 +189,56 @@ pub class Decoder {
         }
     }
     pub method# readNull() !void {
-        require(serde.DataKind.Null)!;
+        require#(serde.DataKind.Null)!;
         position++;
     }
     pub method# readBool() !bool {
-        require(serde.DataKind.Bool)!;
-        readByte()! == 245
+        require#(serde.DataKind.Bool)!;
+        readByte#()! == 245
     }
     pub method# readI64() !i64 {
-        var number = integer()!;
+        var number = integer#()!;
         i64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
     }
     pub method# readU64() !u64 {
-        var number = integer()!;
+        var number = integer#()!;
         u64(number) catch { return serde.SerdeError.IntegerOutOfRange; }
     }
     pub method# readF64() !f64 {
-        if kind()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
+        if kind#()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
         var head = peek()!;
         if head < 64 {
-            var number = integer()!;
+            var number = integer#()!;
             return convert.narrow<f64>(number);
         }
-        require(serde.DataKind.Number)!;
+        require#(serde.DataKind.Number)!;
         position++;
-        floatValue(head)
+        floatValue#(head)
     }
     pub method# readNumber() !string {
-        if kind()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
+        if kind#()! != serde.DataKind.Number { return serde.SerdeError.TypeMismatch; }
         if peek()! < 64 {
-            var number = integer()!;
+            var number = integer#()!;
             return fmt.formatInt(number, 10);
         }
-        fmt.formatShortestScientific(readF64()!)
+        fmt.formatShortestScientific(readF64#()!)
     }
     pub method# readString() !string {
-        require(serde.DataKind.String)!;
-        readText()
+        require#(serde.DataKind.String)!;
+        readText#()
     }
-    pub method# beginSeq() core.ResultOptional<usize> { begin(4, serde.DataKind.Sequence) }
-    pub method# beginMap() core.ResultOptional<usize> { begin(5, serde.DataKind.Map) }
-    pub method# endSeq() !void { end(4) }
-    pub method# endMap() !void { end(5) }
+    pub method# beginSeq() core.ResultOptional<usize> { begin#(4, serde.DataKind.Sequence) }
+    pub method# beginMap() core.ResultOptional<usize> { begin#(5, serde.DataKind.Map) }
+    pub method# endSeq() !void { end#(4) }
+    pub method# endMap() !void { end#(5) }
     pub method# nextElement() !bool {
-        if !available(4)! { return false; }
+        if !available#(4)! { return false; }
         ready = true;
         true
     }
     pub method# nextKey() core.ResultOptional<string> {
-        if !available(5)! { return null; }
-        var key = readText()!;
+        if !available#(5)! { return null; }
+        var key = readText#()!;
         ready = true;
         some(move(key))
     }
@@ -262,35 +262,35 @@ pub class Decoder {
         var argument = head & 31;
         if argument < 24 { return u64(argument); }
         switch argument {
-            24 => u64(readByte()!),
-            25 => u64(binary.readU16(readBytes(2)!, binary.Endian.Big)!),
-            26 => u64(binary.readU32(readBytes(4)!, binary.Endian.Big)!),
-            27 => binary.readU64(readBytes(8)!, binary.Endian.Big),
+            24 => u64(readByte#()!),
+            25 => u64(binary.readU16(readBytes#(2)!, binary.Endian.Big)!),
+            26 => u64(binary.readU32(readBytes#(4)!, binary.Endian.Big)!),
+            27 => binary.readU64(readBytes#(8)!, binary.Endian.Big),
             _ => { return serde.SerdeError.Unsupported; },
         }
     }
     method# require(expected: serde.DataKind) !void {
-        if kind()! != expected { return serde.SerdeError.TypeMismatch; }
-        budget.consumeElement()!;
+        if kind#()! != expected { return serde.SerdeError.TypeMismatch; }
+        budget.consumeElement#()!;
         ready = false;
     }
     method# integer() !i128 {
         var head = peek()!;
         if head >= 64 { return serde.SerdeError.TypeMismatch; }
-        require(serde.DataKind.Number)!;
+        require#(serde.DataKind.Number)!;
         position++;
-        var value = i128(argument(head)!);
+        var value = i128(argument#(head)!);
         if head >= 32 { return -1i128 - value; }
         value
     }
     method# floatValue(head: u8) !f64 {
-        if head == 251 { return bitCast<f64>(binary.readU64(readBytes(8)!, binary.Endian.Big)!); }
+        if head == 251 { return bitCast<f64>(binary.readU64(readBytes#(8)!, binary.Endian.Big)!); }
         if head == 250 {
-            var bits = binary.readU32(readBytes(4)!, binary.Endian.Big)!;
+            var bits = binary.readU32(readBytes#(4)!, binary.Endian.Big)!;
             var single: f32 = bitCast<f32>(bits);
             return convert.widen<f64>(single);
         }
-        var bits = binary.readU16(readBytes(2)!, binary.Endian.Big)!;
+        var bits = binary.readU16(readBytes#(2)!, binary.Endian.Big)!;
         var sign = (u64(bits) & 0x8000u64) << 48;
         var exponent = (u64(bits) >> 10) & 31u64;
         var fraction = u64(bits) & 1023u64;
@@ -304,29 +304,29 @@ pub class Decoder {
         bitCast<f64>(sign | (biased << 52) | (fraction << 42))
     }
     method# readText() !string {
-        var head = readByte()!;
+        var head = readByte#()!;
         if head >> 5 != 3 { return serde.SerdeError.TypeMismatch; }
-        var rawLength = argument(head)!;
+        var rawLength = argument#(head)!;
         var length = convert.narrow<usize>(rawLength) catch { return serde.SerdeError.ByteLimit; };
-        text.fromBytes(readBytes(length)!)
+        text.fromBytes(readBytes#(length)!)
     }
     method# begin(major: u8, expected: serde.DataKind) core.ResultOptional<usize> {
-        require(expected)!;
-        budget.enter()!;
-        var head = readByte()!;
+        require#(expected)!;
+        budget.enter#()!;
+        var head = readByte#()!;
         var count: ?usize = null;
         if (head & 31) != 31 {
-            var rawLength = argument(head)!;
+            var rawLength = argument#(head)!;
             var length = convert.narrow<usize>(rawLength) catch { return serde.SerdeError.ElementLimit; };
             if length > limits.maxElements - budget.elementCount() { return serde.SerdeError.ElementLimit; }
             count = some(length);
         }
-        frames.push(Frame(major, count))!;
+        frames.push#(Frame(major, count))!;
         count
     }
     method# available(major: u8) !bool {
         if frames.len() == 0 || ready { return serde.SerdeError.InvalidState; }
-        var frame = frames.atMut(frames.len() - 1);
+        var frame = frames.atMut#(frames.len() - 1);
         if frame.major != major { return serde.SerdeError.InvalidState; }
         if frame.remaining == null { return peek()! != 255; }
         var count = frame.remaining.unwrap();
@@ -344,8 +344,8 @@ pub class Decoder {
         } else if frame.remaining.unwrap() != 0 {
             return serde.SerdeError.InvalidLength;
         }
-        frames.pop();
-        budget.leave();
+        frames.pop#();
+        budget.leave#();
     }
 }
 

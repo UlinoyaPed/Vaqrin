@@ -20,7 +20,7 @@ class State<T: Movable + Sendable> {
 }
 
 func release<T: Movable + Sendable>(state: *State<T>) void {
-    if unsafe { (*state).references.fetchSub(1, atomic.Order.AcqRel) } == 1 {
+    if unsafe { (*state).references.fetchSub#(1, atomic.Order.AcqRel) } == 1 {
         var owned = unsafe { Box<State<T>>.fromRaw(state) };
     }
 }
@@ -41,7 +41,7 @@ class Work<T: Movable + Sendable, F: Movable + Sendable> {
             unsafe { (*shared).result = some(move(outcome)); }
         }
         __vqr_thread_clear_stop();
-        unsafe { (*shared).finished.store(1, atomic.Order.Release); }
+        unsafe { (*shared).finished.store#(1, atomic.Order.Release); }
         release<T>(shared);
     }
 }
@@ -90,7 +90,7 @@ pub class Thread<T: Movable + Sendable> {
 
     pub method requestStop() void {
         switch state {
-            some(ptr) => unsafe { (*ptr).stop.store(1, atomic.Order.Release); },
+            some(ptr) => unsafe { (*ptr).stop.store#(1, atomic.Order.Release); },
             null => {},
         }
     }
@@ -117,7 +117,7 @@ pub class Thread<T: Movable + Sendable> {
         }
     }
 
-    pub deinit() { detach(); }
+    pub deinit() { detach#(); }
 }
 
 pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Thread<T> {

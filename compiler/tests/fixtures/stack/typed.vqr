@@ -45,27 +45,27 @@ class Handler {
         grpc.typedResponseOwned<interop.Msg_Child>(move(result))
     }
     pub method# rpc_Broadcast(stream: *types.Stream_Echo_Broadcast) !grpc.Status {
-        var request = stream.recv()! ?? { return TestError.Unexpected; };
+        var request = stream.recv#()! ?? { return TestError.Unexpected; };
         var value = interop.Msg_Child();
         value.f_left = request.f_count ?? 0;
-        stream.send(raw value)!;
+        stream.send#(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
     pub method# rpc_Sum(stream: *types.Stream_Echo_Sum) !grpc.Status {
         var value = interop.Msg_Child();
         for {
-            var request = stream.recv()! ?? { break; };
+            var request = stream.recv#()! ?? { break; };
             value.f_left += request.f_count ?? 0;
         }
-        stream.send(raw value)!;
+        stream.send#(raw value)!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
     pub method# rpc_Mirror(stream: *types.Stream_Echo_Mirror) !grpc.Status {
         for {
-            var request = stream.recv()! ?? { break; };
+            var request = stream.recv#()! ?? { break; };
             var value = interop.Msg_Child();
             value.f_left = request.f_count ?? 0;
-            stream.send(raw value)!;
+            stream.send#(raw value)!;
         }
         grpc.status(grpc.StatusCode.Ok, "")
     }
@@ -76,7 +76,7 @@ func server() !void {
     var key = env.get("VAQRIN_RPC_KEY")!.unwrap();
     var config = tls.TlsConfig();
     config.requireProtocol = true;
-    config.addProtocol("h2".asBytes())!;
+    config.addProtocol#("h2".asBytes())!;
     var acceptor = tls.TlsAcceptor.fromPem(cert, key, move(config))!;
     var listener = net.listenTcp(net.parseSocketAddr("127.0.0.1:0")!)!;
     var port = fmt.formatUint(listener.localAddr()!.port(), 10)!;
@@ -85,10 +85,10 @@ func server() !void {
     var handler = Handler();
     var adapter = types.EchoServer(raw handler);
     var host = grpc.Server();
-    adapter.register(raw host)!;
+    adapter.register#(raw host)!;
     var options = grpc.ServeOptions();
     options.timeout = time.Duration.fromSeconds(5);
-    host.acceptTls(raw listener, raw acceptor, options)
+    host.acceptTls#(raw listener, raw acceptor, options)
 }
 
 func client() !void {
@@ -103,41 +103,41 @@ func client() !void {
     var options = grpc.CallOptions();
     var message = types.Msg_Input();
     message.f_count = some(16);
-    var reply = stub.rpc_Double(raw message, raw options)!;
-    require(reply.status.isOk())!;
+    var reply = stub.rpc_Double#(raw message, raw options)!;
+    require(reply.status.isOk#())!;
     switch reply.message {
         some(ref answer) => { require(answer.f_left == 32)!; },
         null => { return TestError.Unexpected; },
     };
 
-    var broadcast = stub.rpc_Broadcast(raw message, raw options)!;
-    var part = broadcast.recv()! ?? { return TestError.Unexpected; };
-    require(part.f_left == 16 && broadcast.recv()! == null)!;
-    var broadcastStatus = broadcast.complete()!;
-    require(broadcastStatus.status.isOk())!;
+    var broadcast = stub.rpc_Broadcast#(raw message, raw options)!;
+    var part = broadcast.recv#()! ?? { return TestError.Unexpected; };
+    require(part.f_left == 16 && broadcast.recv#()! == null)!;
+    var broadcastStatus = broadcast.complete#()!;
+    require(broadcastStatus.status.isOk#())!;
 
-    var sum = stub.rpc_Sum(raw options)!;
-    sum.send(raw message)!;
-    sum.send(raw message)!;
-    sum.finishSend()!;
-    var total = sum.recv()! ?? { return TestError.Unexpected; };
-    require(total.f_left == 32 && sum.recv()! == null)!;
-    var sumStatus = sum.complete()!;
-    require(sumStatus.status.isOk())!;
+    var sum = stub.rpc_Sum#(raw options)!;
+    sum.send#(raw message)!;
+    sum.send#(raw message)!;
+    sum.finishSend#()!;
+    var total = sum.recv#()! ?? { return TestError.Unexpected; };
+    require(total.f_left == 32 && sum.recv#()! == null)!;
+    var sumStatus = sum.complete#()!;
+    require(sumStatus.status.isOk#())!;
 
-    var mirror = stub.rpc_Mirror(raw options)!;
-    mirror.send(raw message)!;
-    var first = mirror.recv()! ?? { return TestError.Unexpected; };
+    var mirror = stub.rpc_Mirror#(raw options)!;
+    mirror.send#(raw message)!;
+    var first = mirror.recv#()! ?? { return TestError.Unexpected; };
     require(first.f_left == 16)!;
     message.f_count = some(19);
-    mirror.send(raw message)!;
-    var second = mirror.recv()! ?? { return TestError.Unexpected; };
+    mirror.send#(raw message)!;
+    var second = mirror.recv#()! ?? { return TestError.Unexpected; };
     require(second.f_left == 19)!;
-    mirror.finishSend()!;
-    require(mirror.recv()! == null)!;
-    var mirrorStatus = mirror.complete()!;
-    require(mirrorStatus.status.isOk())!;
-    connection.close()
+    mirror.finishSend#()!;
+    require(mirror.recv#()! == null)!;
+    var mirrorStatus = mirror.complete#()!;
+    require(mirrorStatus.status.isOk#())!;
+    connection.close#()
 }
 
 func main() !void {

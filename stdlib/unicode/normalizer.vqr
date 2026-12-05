@@ -12,14 +12,14 @@ pub class Normalizer {
         var compatibility = form == NormalForm.NFKC || form == NormalForm.NFKD;
         var expanded = coll.Vec<u32>();
         decomposeScalar(cp, compatibility, raw expanded, 0)!;
-        for scalar in expanded.asSlice() { insertOrdered(raw pending, scalar)!; }
+        for scalar in expanded.asSlice#() { insertOrdered(raw pending, scalar)!; }
     }
 
     pub method# finish() !string {
         var compose = form == NormalForm.NFC || form == NormalForm.NFKC;
         var scalars = if compose { composeSegment(pending.asConstSlice())! } else { pending.clone()! };
         var output = coll.Vec<u8>();
-        for cp in scalars.asSlice() { appendNormalizedScalarUtf8(cp, raw output)!; }
+        for cp in scalars.asSlice#() { appendNormalizedScalarUtf8(cp, raw output)!; }
         text.fromBytes(output.asConstSlice())
     }
 
@@ -35,14 +35,14 @@ pub class Normalizer {
 
 func insertOrdered(pending: *coll.Vec<u32>, cp: u32) !void {
     var cls = combiningClass(__vqr_char(cp));
-    if cls == 0 { pending.push(cp)!; return; }
+    if cls == 0 { pending.push#(cp)!; return; }
     var at = pending.len();
     while at > 0 {
         var previous = combiningClass(__vqr_char(pending.asConstSlice()[at - 1]));
         if previous == 0 || previous <= cls { break; }
         at--;
     }
-    pending.insert(at, cp)!;
+    pending.insert#(at, cp)!;
 }
 
 func decomposeScalar(cp: u32, compatibility: bool, out: *coll.Vec<u32>, depth: usize) !void {
@@ -53,8 +53,8 @@ func decomposeScalar(cp: u32, compatibility: bool, out: *coll.Vec<u32>, depth: u
         var l = 0x1100 + s / 588;
         var v = 0x1161 + (s % 588) / 28;
         var t = s % 28;
-        out.push(l)!; out.push(v)!;
-        if t != 0 { out.push(0x11a7 + t)!; }
+        out.push#(l)!; out.push#(v)!;
+        if t != 0 { out.push#(0x11a7 + t)!; }
         return;
     }
     var lo: usize = 0;
@@ -68,7 +68,7 @@ func decomposeScalar(cp: u32, compatibility: bool, out: *coll.Vec<u32>, depth: u
             var offset = __vqr_parse_bits<usize>(u128(decompositionIndex[mid * 3 + 1]));
             var flags = decompositionIndex[mid * 3 + 2];
             var compat = (flags & 0x100) != 0;
-            if compat && !compatibility { out.push(cp)!; return; }
+            if compat && !compatibility { out.push#(cp)!; return; }
             var count = __vqr_parse_bits<usize>(u128(flags & 0xff));
             for i in usize(0)..count {
                 decomposeScalar(decompositionScalars[offset + i], compatibility, out, depth + 1)!;
@@ -76,7 +76,7 @@ func decomposeScalar(cp: u32, compatibility: bool, out: *coll.Vec<u32>, depth: u
             return;
         }
     }
-    out.push(cp)!
+    out.push#(cp)!
 }
 
 func composeSegment(segment: []const u32) !coll.Vec<u32> {
@@ -93,7 +93,7 @@ func composeSegment(segment: []const u32) !coll.Vec<u32> {
             out[starterIndex.unwrap()] = combined.unwrap();
         } else {
             if cls == 0 { starterIndex = some(out.len()); }
-            out.push(cp)!;
+            out.push#(cp)!;
             lastClass = cls;
         }
     }
@@ -124,19 +124,19 @@ func composePair(a: u32, b: u32) ?u32 {
 
 func appendNormalizedScalarUtf8(cp: u32, output: *coll.Vec<u8>) !void {
     if cp < 0x80 {
-        output.push(u8(cp)!)!;
+        output.push#(u8(cp)!)!;
     } else if cp < 0x800 {
-        output.push(u8(0xc0 | (cp >> 6))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xc0 | (cp >> 6))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     } else if cp < 0x10000 {
-        output.push(u8(0xe0 | (cp >> 12))!)!;
-        output.push(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xe0 | (cp >> 12))!)!;
+        output.push#(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     } else {
-        output.push(u8(0xf0 | (cp >> 18))!)!;
-        output.push(u8(0x80 | ((cp >> 12) & 0x3f))!)!;
-        output.push(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xf0 | (cp >> 18))!)!;
+        output.push#(u8(0x80 | ((cp >> 12) & 0x3f))!)!;
+        output.push#(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     }
 }
 

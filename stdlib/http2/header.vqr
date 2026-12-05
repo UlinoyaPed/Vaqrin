@@ -30,10 +30,10 @@ pub class HeaderReader {
     pub init(value: []const u8) : reader(binary.Reader(value, binary.Endian.Big)) {}
     pub method# next() core.ResultOptional<Header> {
         if reader.remaining() == 0 { return null; }
-        var label = reader.readU32()!;
-        var size = reader.readU32()!;
-        var name = text.fromBytes(reader.readBytes(usize(label & 0x7fffffffu32))!)!;
-        var value = reader.readBytes(usize(size))!;
+        var label = reader.readU32#()!;
+        var size = reader.readU32#()!;
+        var name = text.fromBytes(reader.readBytes#(usize(label & 0x7fffffffu32))!)!;
+        var value = reader.readBytes#(usize(size))!;
         some(Header{name: move(name), value: value, sensitive: (label & 0x80000000u32) != 0})
     }
 }
@@ -43,7 +43,7 @@ pub class HeaderBlock {
     var data: coll.Vec<u8>;
     var cost: usize;
     pub init() : data(coll.Vec<u8>()), cost(0) {}
-    pub method# add(name: str, value: str) !void { addBytes(name, value.asBytes(), false) }
+    pub method# add(name: str, value: str) !void { addBytes#(name, value.asBytes(), false) }
     pub method# addBytes(name: str, value: []const u8, sensitive: bool) !void {
         var key = name.asBytes();
         var limit: usize = 262144 - cost;
@@ -54,16 +54,16 @@ pub class HeaderBlock {
         var needed = data.len() + 8 + key.len() + value.len();
         if needed > data.capacity() {
             var growth = data.capacity() * 2;
-            data.reserve(if needed > growth { needed } else { growth })!;
+            data.reserve#(if needed > growth { needed } else { growth })!;
         }
         var size = u32(key.len())!;
         if sensitive { size |= 0x80000000u32; }
         var a = binary.u32ToBytes(size, binary.Endian.Big);
         var b = binary.u32ToBytes(u32(value.len())!, binary.Endian.Big);
-        for byte in a[:] { data.push(byte)!; }
-        for byte in b[:] { data.push(byte)!; }
-        for byte in key { data.push(byte)!; }
-        for byte in value { data.push(byte)!; }
+        for byte in a[:] { data.push#(byte)!; }
+        for byte in b[:] { data.push#(byte)!; }
+        for byte in key { data.push#(byte)!; }
+        for byte in value { data.push#(byte)!; }
         cost += key.len() + value.len() + 32;
     }
     pub method encoded() []const u8 from self { data.borrowSlice() }

@@ -61,10 +61,10 @@ func writeIsolationReport(request: IsolationRequest, status: Status) !void {
         Status.Skipped => "S".asBytes(),
     };
     var options = fs.OpenOptions();
-    options.write(true);
-    var file = options.open(path.fromString(request.report)!)!;
+    options.write#(true);
+    var file = options.open#(path.fromString(request.report)!)!;
     io.writeAll(raw file, bytes)!;
-    file.close()
+    file.close#()
 }
 
 func readIsolatedStatus(completion: *fs.TempFile) !IsolatedStatus {
@@ -88,9 +88,9 @@ func runIsolatedCase(item: TestCase, index: usize, program: path.Path, directory
     var command = process.Command.new(program);
     var ordinal: u64 = u64(index);
     var argument = fmt.formatUint(ordinal, 10u8)!;
-    command.env(caseVariable, argument)!;
-    command.env(reportVariable, location.asString())!;
-    command.newProcessGroup();
+    command.env#(caseVariable, argument)!;
+    command.env#(reportVariable, location.asString())!;
+    command.newProcessGroup#();
     var started = time.Instant.now()!;
     var deadline = time.Deadline.at(started.checkedAdd(options.timeout)!);
     var output = command.outputBefore(options.outputLimit, deadline) catch (reason) {
@@ -113,8 +113,8 @@ type IsolatedOutcome = !IsolatedResult;
 func waitIsolatedWorkers(workers: *coll.Vec<thread.Thread<void>>) !void {
     var failure: ?ErrorId = null;
     for {
-        var worker = workers.pop() ?? { break; };
-        worker.join() catch (reason) {
+        var worker = workers.pop#() ?? { break; };
+        worker.join#() catch (reason) {
             while !worker.isFinished() { thread.yieldNow(); }
             if failure == null { failure = some(reason); }
         };
@@ -127,25 +127,25 @@ func runIsolatedBatch(selected: []const IsolatedCase, program: path.Path, direct
     var reports = coll.Vec<IsolatedResult>.withCapacity(selected.len())!;
     if selected.len() <= 1 || options.maximumWorkers == 1 {
         for item in selected {
-            reports.push(runIsolatedCase(item.test, item.ordinal, program, directory, options)!)!;
+            reports.push#(runIsolatedCase(item.test, item.ordinal, program, directory, options)!)!;
         }
         return move(reports);
     }
 
     var count = if selected.len() < options.maximumWorkers { selected.len() } else { options.maximumWorkers };
     var slots = coll.Vec<?IsolatedOutcome>.withCapacity(selected.len())!;
-    for index in usize(0)..selected.len() { slots.push(null)!; }
+    for index in usize(0)..selected.len() { slots.push#(null)!; }
     var cursor = atomic.Atomic<usize>(0);
     var cursorAddress = __vqr_pointer_address(raw cursor);
     var jobAddress = __vqr_pointer_address(raw selected[0]);
-    var resultAddress = __vqr_pointer_address(slots.getMutPtr(0).unwrap());
+    var resultAddress = __vqr_pointer_address(slots.getMutPtr#(0).unwrap());
     var length = selected.len();
     var run = [cursorAddress, jobAddress, resultAddress, length, program, directory, options]() void => {
         var next = unsafe { ptrFromInt<*atomic.Atomic<usize>>(cursorAddress) };
         var jobs = unsafe { ptrFromInt<*const IsolatedCase>(jobAddress) };
         var results = unsafe { ptrFromInt<*?IsolatedOutcome>(resultAddress) };
         for {
-            var index = next.fetchAdd(1, atomic.Order.Relaxed);
+            var index = next.fetchAdd#(1, atomic.Order.Relaxed);
             if index >= length { break; }
             var item = unsafe { *jobs.offset(index) };
             var outcome = runIsolatedCase(item.test, item.ordinal, program, directory, options);
@@ -163,12 +163,12 @@ func runIsolatedBatch(selected: []const IsolatedCase, program: path.Path, direct
             break;
         };
         // The preallocated vector has room for every worker.
-        workers.push(move(worker))!;
+        workers.push#(move(worker))!;
     }
     waitIsolatedWorkers(raw workers)!;
     if launchError != null { return launchError.unwrap(); }
     for slot in coll.Vec<?IsolatedOutcome>.intoIter(move(slots)) {
-        reports.push((move slot).unwrap()!)!;
+        reports.push#((move slot).unwrap()!)!;
     }
     move(reports)
 }

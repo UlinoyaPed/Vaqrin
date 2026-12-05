@@ -16,9 +16,9 @@ pub class Parser {
 
     pub method# parse() !Value {
         if data.len() > options.maxBytes { return JsonError.SizeLimit; }
-        skipWhitespace();
-        var value = parseValue()!;
-        skipWhitespace();
+        skipWhitespace#();
+        var value = parseValue#()!;
+        skipWhitespace#();
         if position != data.len() { return JsonError.TrailingInput; }
         move(value)
     }
@@ -40,25 +40,25 @@ pub class Parser {
     }
 
     method# parseValue() !Value {
-        skipWhitespace();
+        skipWhitespace#();
         if position >= data.len() { return JsonError.UnexpectedEnd; }
         var byte = data[position];
-        if byte == 110 { parseNull()!; return Value.Null; }
-        if byte == 116 { parseTrue()!; return Value.Bool(true); }
-        if byte == 102 { parseFalse()!; return Value.Bool(false); }
-        if byte == 34 { return Value.String(parseString()!); }
-        if byte == 91 { return parseArray(); }
-        if byte == 123 { return parseObject(); }
+        if byte == 110 { parseNull#()!; return Value.Null; }
+        if byte == 116 { parseTrue#()!; return Value.Bool(true); }
+        if byte == 102 { parseFalse#()!; return Value.Bool(false); }
+        if byte == 34 { return Value.String(parseString#()!); }
+        if byte == 91 { return parseArray#(); }
+        if byte == 123 { return parseObject#(); }
         if byte == 45 || (48 <= byte && byte <= 57) {
-            var number = parseNumber()!;
+            var number = parseNumber#()!;
             return Value.Number(move(number));
         }
         JsonError.InvalidSyntax
     }
 
-    method# parseNull() !void { consumeLiteral("null") }
-    method# parseTrue() !void { consumeLiteral("true") }
-    method# parseFalse() !void { consumeLiteral("false") }
+    method# parseNull() !void { consumeLiteral#("null") }
+    method# parseTrue() !void { consumeLiteral#("true") }
+    method# parseFalse() !void { consumeLiteral#("false") }
 
     method# consumeLiteral(value: str) !void {
         var bytes = value.asBytes();
@@ -120,22 +120,22 @@ pub class Parser {
             }
             if byte < 0x20 { return JsonError.ControlCharacter; }
             if byte != 92 {
-                output.push(byte)!;
+                output.push#(byte)!;
                 continue;
             }
             if position >= data.len() { return JsonError.UnexpectedEnd; }
             var escape = data[position];
             position++;
             switch escape {
-                34 => output.push(34)!,
-                92 => output.push(92)!,
-                47 => output.push(47)!,
-                98 => output.push(8)!,
-                102 => output.push(12)!,
-                110 => output.push(10)!,
-                114 => output.push(13)!,
-                116 => output.push(9)!,
-                117 => appendUnicodeEscape(mut output)!,
+                34 => output.push#(34)!,
+                92 => output.push#(92)!,
+                47 => output.push#(47)!,
+                98 => output.push#(8)!,
+                102 => output.push#(12)!,
+                110 => output.push#(10)!,
+                114 => output.push#(13)!,
+                116 => output.push#(9)!,
+                117 => appendUnicodeEscape#(mut output)!,
                 _ => return JsonError.InvalidEscape,
             }
         }
@@ -156,7 +156,7 @@ pub class Parser {
     }
 
     method# appendUnicodeEscape(output: mut coll.Vec<u8>) !void {
-        var first = readHex4()!;
+        var first = readHex4#()!;
         var scalar = first;
         if 0xd800 <= first && first <= 0xdbff {
             if position > data.len() || data.len() - position < 6 ||
@@ -164,7 +164,7 @@ pub class Parser {
                 return JsonError.InvalidUnicode;
             }
             position += 2;
-            var second = readHex4()!;
+            var second = readHex4#()!;
             if second < 0xdc00 || second > 0xdfff { return JsonError.InvalidUnicode; }
             scalar = 0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00);
         } else if 0xdc00 <= first && first <= 0xdfff {
@@ -178,17 +178,17 @@ pub class Parser {
         depth++;
         position++;
         var output = JsonArray();
-        skipWhitespace();
+        skipWhitespace#();
         if position < data.len() && data[position] == 93 {
             position++;
             depth--;
             return Value.Array(move(output));
         }
         for {
-            countElement()!;
-            var item = parseValue()!;
-            output.push(move(item))!;
-            skipWhitespace();
+            countElement#()!;
+            var item = parseValue#()!;
+            output.push#(move(item))!;
+            skipWhitespace#();
             if position >= data.len() { return JsonError.UnexpectedEnd; }
             if data[position] == 93 {
                 position++;
@@ -197,7 +197,7 @@ pub class Parser {
             }
             if data[position] != 44 { return JsonError.InvalidSyntax; }
             position++;
-            skipWhitespace();
+            skipWhitespace#();
         }
     }
 
@@ -206,7 +206,7 @@ pub class Parser {
         depth++;
         position++;
         var output = JsonObject();
-        skipWhitespace();
+        skipWhitespace#();
         if position < data.len() && data[position] == 125 {
             position++;
             depth--;
@@ -214,12 +214,12 @@ pub class Parser {
         }
         for {
             if position >= data.len() || data[position] != 34 { return JsonError.InvalidSyntax; }
-            var key = parseString()!;
-            skipWhitespace();
+            var key = parseString#()!;
+            skipWhitespace#();
             if position >= data.len() || data[position] != 58 { return JsonError.InvalidSyntax; }
             position++;
-            var value = parseValue()!;
-            countElement()!;
+            var value = parseValue#()!;
+            countElement#()!;
             if output.containsKey(key) {
                 switch options.duplicateKeys {
                     DuplicateKeyPolicy.Reject => return JsonError.DuplicateKey,
@@ -227,13 +227,13 @@ pub class Parser {
                     DuplicateKeyPolicy.KeepLast => {
                         // Insert on an existing key replaces its value in place
                         // and returns the previous owner for normal cleanup.
-                        var previous = output.insert(move(key), move(value))!;
+                        var previous = output.insert#(move(key), move(value))!;
                     },
                 }
             } else {
-                output.insert(move(key), move(value))!;
+                output.insert#(move(key), move(value))!;
             }
-            skipWhitespace();
+            skipWhitespace#();
             if position >= data.len() { return JsonError.UnexpectedEnd; }
             if data[position] == 125 {
                 position++;
@@ -242,7 +242,7 @@ pub class Parser {
             }
             if data[position] != 44 { return JsonError.InvalidSyntax; }
             position++;
-            skipWhitespace();
+            skipWhitespace#();
         }
     }
 }
@@ -259,25 +259,25 @@ func appendScalar(output: mut coll.Vec<u8>, scalar: u32) !void {
         return JsonError.InvalidUnicode;
     }
     if scalar < 0x80 {
-        output.push(u8(scalar)!)!;
+        output.push#(u8(scalar)!)!;
     } else if scalar < 0x800 {
-        output.push(u8(0xc0 | (scalar >> 6))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xc0 | (scalar >> 6))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     } else if scalar < 0x10000 {
-        output.push(u8(0xe0 | (scalar >> 12))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xe0 | (scalar >> 12))!)!;
+        output.push#(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     } else {
-        output.push(u8(0xf0 | (scalar >> 18))!)!;
-        output.push(u8(0x80 | ((scalar >> 12) & 0x3f))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xf0 | (scalar >> 18))!)!;
+        output.push#(u8(0x80 | ((scalar >> 12) & 0x3f))!)!;
+        output.push#(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     }
 }
 
 pub func parseWithOptions(value: str, options: ParseOptions) !Value {
     var parser = Parser(value, options);
-    parser.parse()
+    parser.parse#()
 }
 
 pub func parse(value: str) !Value { parseWithOptions(value, ParseOptions()) }

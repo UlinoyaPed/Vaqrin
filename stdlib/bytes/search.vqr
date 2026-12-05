@@ -137,12 +137,12 @@ pub class BytePattern {
     pub static func compile(pattern: []const u8) !Self {
         var needle = coll.Vec<u8>.fromSlice(pattern)!;
         var prefixes = coll.Vec<usize>.withCapacity(pattern.len())!;
-        if pattern.len() != 0 { prefixes.push(0)!; }
+        if pattern.len() != 0 { prefixes.push#(0)!; }
         var matched: usize = 0;
         for index in usize(1)..pattern.len() {
             while matched > 0 && pattern[index] != pattern[matched] { matched = prefixes[matched - 1]; }
             if pattern[index] == pattern[matched] { matched++; }
-            prefixes.push(matched)!;
+            prefixes.push#(matched)!;
         }
         BytePattern(move(needle), move(prefixes))
     }

@@ -10,12 +10,12 @@ class SharedState<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub init(value: T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
                                  payload(MaybeUninit<T>.uninit()) {
-            unsafe { payload.write(move(value)); }
+            unsafe { payload.write#(move(value)); }
         }
     } else {
         pub init(value: move T) : strong(atomic.Atomic<usize>(1)), weak(atomic.Atomic<usize>(1)),
                                       payload(MaybeUninit<T>.uninit()) {
-            unsafe { payload.write(move(value)); }
+            unsafe { payload.write#(move(value)); }
         }
     }
 }
@@ -32,7 +32,7 @@ func countReference(counter: *atomic.Atomic<usize>) bool {
             continue;
         }
         if current == uniqueLock - 1 { panic("shared ownership count overflow"); }
-        var attempt = counter.compareExchangeWeak(current, current + 1, atomic.Order.Acquire,
+        var attempt = counter.compareExchangeWeak#(current, current + 1, atomic.Order.Acquire,
                                                    atomic.Order.Relaxed);
         if attempt.exchanged { return true; }
         current = attempt.old;
@@ -45,7 +45,7 @@ func weakTotal(counter: *const atomic.Atomic<usize>) usize {
 }
 
 func releaseWeak<T: Movable>(state: *SharedState<T>) void {
-    if state.weak.fetchSub(1, atomic.Order.AcqRel) == 1 {
+    if state.weak.fetchSub#(1, atomic.Order.AcqRel) == 1 {
         var owned = unsafe { Box<SharedState<T>>.fromRaw(state) };
     }
 }
@@ -91,20 +91,20 @@ pub class Shared<T: Movable> {
 
     pub method# getMut() ?*T {
         var state = owner.unwrap();
-        var locked = state.weak.compareExchange(1, uniqueLock, atomic.Order.Acquire,
+        var locked = state.weak.compareExchange#(1, uniqueLock, atomic.Order.Acquire,
                                                atomic.Order.Relaxed);
         if !locked.exchanged { return null; }
         var exclusive = state.strong.load(atomic.Order.Acquire) == 1;
-        state.weak.store(1, atomic.Order.Release);
-        if exclusive { some(state.payload.asPtr()) } else { null }
+        state.weak.store#(1, atomic.Order.Release);
+        if exclusive { some(state.payload.asPtr#()) } else { null }
     }
 
     pub static func tryUnwrap(value: Self) !T {
         var state = value.owner.unwrap();
-        var unique = state.strong.compareExchange(1, 0, atomic.Order.AcqRel, atomic.Order.Relaxed);
+        var unique = state.strong.compareExchange#(1, 0, atomic.Order.AcqRel, atomic.Order.Relaxed);
         if !unique.exchanged { return SharedError.NotUnique; }
         value.owner = null;
-        var item = unsafe { state.payload.assumeInit() };
+        var item = unsafe { state.payload.assumeInit#() };
         releaseWeak<T>(state);
         move(item)
     }
@@ -112,8 +112,8 @@ pub class Shared<T: Movable> {
     pub deinit() {
         switch owner {
             some(state) => {
-                if state.strong.fetchSub(1, atomic.Order.AcqRel) == 1 {
-                    unsafe { state.payload.assumeInitDrop(); }
+                if state.strong.fetchSub#(1, atomic.Order.AcqRel) == 1 {
+                    unsafe { state.payload.assumeInitDrop#(); }
                     releaseWeak<T>(state);
                 }
             },

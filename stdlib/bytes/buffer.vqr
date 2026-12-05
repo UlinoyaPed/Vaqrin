@@ -8,7 +8,7 @@ pub class Buffer {
 
     pub static func withCapacity(n: usize) !Self {
         var result = Buffer();
-        result.reserve(n)!;
+        result.reserve#(n)!;
         move(result)
     }
 
@@ -18,7 +18,7 @@ pub class Buffer {
     pub method asSlice() []const u8 { contents.asConstSlice() }
     pub method# asMutSlice() []u8 { contents.asSlice() }
     pub method unread() []const u8 { contents.asConstSlice()[cursor..contents.len()] }
-    pub method# reserve(n: usize) !void { contents.reserve(n) }
+    pub method# reserve(n: usize) !void { contents.reserve#(n) }
 
     pub method# write(data: []const u8) !usize {
         var count = data.len();
@@ -31,16 +31,16 @@ pub class Buffer {
             var address = __vqr_pointer_address(raw data[0]);
             if address >= base && address - base < original { offset = address - base; }
         }
-        contents.reserveAdditional(count)!;
+        contents.reserveAdditional#(count)!;
         switch offset {
             null => {},
             some(index) => { data = contents.asConstSlice()[index..index + count]; },
         }
-        for byte in data { contents.push(byte)!; }
+        for byte in data { contents.push#(byte)!; }
         count
     }
 
-    pub method# writeByte(value: u8) !void { contents.push(value) }
+    pub method# writeByte(value: u8) !void { contents.push#(value) }
 
     pub method# read(dst: []u8) !usize {
         var data = peek(dst.len());
@@ -75,9 +75,9 @@ pub class Buffer {
     pub method# compact() void {
         var count = len() - cursor;
         if cursor == 0 { return; }
-        var view = contents.asSlice();
+        var view = contents.asSlice#();
         mem.moveBytes(view[cursor..view.len()], view[0..count]) catch { panic("byte buffer invariant"); };
-        contents.truncate(count);
+        contents.truncate#(count);
         cursor = 0;
     }
 

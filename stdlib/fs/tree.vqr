@@ -61,7 +61,7 @@ pub interface WalkVisitor { method# visit(entry: DirectoryEntry, depth: usize) !
 func walkChildren(directory: *io.HostDirectory, root: path.Path, visitor: *WalkVisitor,
                   maxDepth: usize, depth: usize, remaining: *usize) !void {
     for {
-        var entry = directory.next()! ?? { return; };
+        var entry = directory.next#()! ?? { return; };
         if depth > maxDepth || *remaining == 0 { return FsError.WalkLimit; };
         *remaining -= 1;
         var label = entry.name();
@@ -69,10 +69,10 @@ func walkChildren(directory: *io.HostDirectory, root: path.Path, visitor: *WalkV
         if isDir {
             var childPath = path.join(root, path.fromString(label)!)!;
             var child = directory.openChild(label)!;
-            visitor.visit(DirectoryEntry(move(entry), root), depth)!;
+            visitor.visit#(DirectoryEntry(move(entry), root), depth)!;
             walkChildren(raw child, childPath, visitor, maxDepth, depth + 1, remaining)!;
         } else {
-            visitor.visit(DirectoryEntry(move(entry), root), depth)!;
+            visitor.visit#(DirectoryEntry(move(entry), root), depth)!;
         }
     }
 }

@@ -98,9 +98,9 @@ pub class Pcg64 {
     var increment: u128;
 
     init(seedValue: u128, streamValue: u128) : state(0), increment((streamValue <<% 1) | 1) {
-        nextU64();
+        nextU64#();
         state +%= seedValue;
-        nextU64();
+        nextU64#();
     }
 
     pub static func seed(value: u64) Self {
@@ -122,7 +122,7 @@ pub class Pcg64 {
         (value >> rotation) | (value <<% ((u64(0) -% u64(rotation)) & 63))
     }
 
-    pub method# nextU32() u32 { __vqr_parse_bits<u32>(u128(nextU64() >> 32)) }
+    pub method# nextU32() u32 { __vqr_parse_bits<u32>(u128(nextU64#() >> 32)) }
 
     pub method# fill(dst: []u8) void {
         var index: usize = 0;
@@ -241,7 +241,7 @@ pub class Xoshiro256 {
                 if (word & (u64(1) << bit)) != 0 {
                     a ^= s0; b ^= s1; c ^= s2; d ^= s3;
                 }
-                nextU64();
+                nextU64#();
             }
         }
         s0 = a; s1 = b; s2 = c; s3 = d;
@@ -256,7 +256,7 @@ func indexFromU64(value: u64) usize {
     (__vqr_parse_bits<usize>(u128(value)))
 }
 
-pub func randomU64<R: Rng>(rng: *R) u64 { rng.nextU64() }
+pub func randomU64<R: Rng>(rng: *R) u64 { rng.nextU64#() }
 pub func randomU32<R: Rng>(rng: *R) u32 { __vqr_parse_bits<u32>(u128(rng.nextU64() >> 32)) }
 pub func randomBool<R: Rng>(rng: *R) bool { (rng.nextU64() & 1) != 0 }
 pub func fill<R: Rng>(rng: *R, dst: []u8) void { rng.fill(dst); }
@@ -266,7 +266,7 @@ pub func rangeInt<R: Rng>(rng: *R, low: u64, highExclusive: u64) !u64 {
     var width = highExclusive - low;
     var threshold = (u64(0) -% width) % width;
     for {
-        var value = rng.nextU64();
+        var value = rng.nextU64#();
         if value >= threshold { return low + value % width; }
     }
 }
@@ -282,7 +282,7 @@ pub func rangeInt<R: Rng>(rng: *R, low: i64, highExclusive: i64) !i64 {
 pub func rangeFloat<R: Rng>(rng: *R, low: f64, high: f64) !f64 {
     if !math.isFinite(low) || !math.isFinite(high) || low > high { return RandomError.EmptyRange; }
     if low == high { return low; }
-    var unit = f64(rng.nextU64() >> 11) * 1.1102230246251565e-16;
+    var unit = f64(rng.nextU64#() >> 11) * 1.1102230246251565e-16;
     var result = if (low <= 0.0 && high >= 0.0) {
         low * (1.0 - unit) + high * unit
     } else {
@@ -296,7 +296,7 @@ pub func rangeFloat<R: Rng>(rng: *R, low: f64, high: f64) !f64 {
 pub func rangeFloat<R: Rng>(rng: *R, low: f32, high: f32) !f32 {
     if !math.isFinite(low) || !math.isFinite(high) || low > high { return RandomError.EmptyRange; }
     if low == high { return low; }
-    var unit = f32(rng.nextU64() >> 40) * 5.9604644775390625e-8f32;
+    var unit = f32(rng.nextU64#() >> 40) * 5.9604644775390625e-8f32;
     var result = if (low <= 0.0f32 && high >= 0.0f32) {
         low * (1.0f32 - unit) + high * unit
     } else {

@@ -18,7 +18,7 @@ pub class OnceIter<T: Movable> {
     } else {
         pub init(value: move T) : source(OnceOptional<T>(some(move(value)))) {}
     }
-    pub method# next() ?T { source.next() }
+    pub method# next() ?T { source.next#() }
 }
 
 pub class EmptyIter<T> {

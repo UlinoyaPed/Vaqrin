@@ -17,38 +17,38 @@ class BTreeNode<K: Movable, V: Movable> {
     pub method childCount() usize { children.len() }
 
     pub method entryAt(index: usize) *const (K, V) { entries.get(index).unwrap() }
-    pub method# entryAtMut(index: usize) *(K, V) { entries.getMut(index).unwrap() }
+    pub method# entryAtMut(index: usize) *(K, V) { entries.getMut#(index).unwrap() }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         pub method# insertEntry(index: usize, entry: (K, V)) void {
-            switch entries.insert(index, move(entry)) {
+            switch entries.insert#(index, move(entry)) {
                 PushResult.Stored => {},
                 _ => panic("BTree node entry capacity invariant"),
             }
         }
     } else {
         pub method# insertEntry(index: usize, entry: move (K, V)) void {
-            switch entries.insert(index, move(entry)) {
+            switch entries.insert#(index, move(entry)) {
                 PushResult.Stored => {},
                 _ => panic("BTree node entry capacity invariant"),
             }
         }
     }
 
-    pub method# removeEntry(index: usize) (K, V) { entries.remove(index).unwrap() }
+    pub method# removeEntry(index: usize) (K, V) { entries.remove#(index).unwrap() }
 
     pub method# childAt(index: usize) *BTreeNode<K, V> {
         *children.get(index).unwrap()
     }
 
     pub method# insertChild(index: usize, child: *BTreeNode<K, V>) void {
-        switch children.insert(index, child) {
+        switch children.insert#(index, child) {
             PushResult.Stored => {},
             _ => panic("BTree node child capacity invariant"),
         }
     }
 
-    pub method# removeChild(index: usize) *BTreeNode<K, V> { children.remove(index).unwrap() }
+    pub method# removeChild(index: usize) *BTreeNode<K, V> { children.remove#(index).unwrap() }
 }
 
 func allocateBTreeNode<K: Movable, V: Movable>(
@@ -62,7 +62,7 @@ func destroyBTreeNode<K: Movable, V: Movable>(
     node: *BTreeNode<K, V>
 ) void {
     while node.childCount() > 0 {
-        var child = node.removeChild(0);
+        var child = node.removeChild#(0);
         destroyBTreeNode<K, V>(child);
     }
     var owner = unsafe { Box<BTreeNode<K, V>>.fromRaw(node) };
@@ -87,14 +87,14 @@ class BTreeCursor<K: Movable, V: Movable> {
     pub init(root: ?*BTreeNode<K, V>, reverse: bool)
         : stack(FixedVec<(*BTreeNode<K, V>, usize), 32>()), reverse(reverse) {
         switch root {
-            some(node) => push(node),
+            some(node) => push#(node),
             null => {},
         }
     }
 
     pub method# push(node: *BTreeNode<K, V>) void {
         var eventCount = if node.isLeaf() { node.entryCount() } else { node.entryCount() * 2 + 1 };
-        switch stack.push((node, if reverse { eventCount } else { 0 })) {
+        switch stack.push#((node, if reverse { eventCount } else { 0 })) {
             PushResult.Stored => {},
             _ => panic("BTree cursor depth invariant"),
         }
@@ -102,7 +102,7 @@ class BTreeCursor<K: Movable, V: Movable> {
 
     pub method# seekLower(key: *const K, less: func(*const K, *const K) bool) void {
         while !stack.isEmpty() {
-            var frame = stack.lastMut().unwrap();
+            var frame = stack.lastMut#().unwrap();
             var node = frame.0;
             var index = btreeLowerIndex<K, V>(node, key, less);
             if node.isLeaf() {
@@ -110,26 +110,26 @@ class BTreeCursor<K: Movable, V: Movable> {
                 return;
             }
             frame.1 = index * 2 + 1;
-            push(node.childAt(index));
+            push#(node.childAt#(index));
         }
     }
 
     pub method# next() ?*(K, V) {
         while !stack.isEmpty() {
-            var frame = stack.lastMut().unwrap();
+            var frame = stack.lastMut#().unwrap();
             var node = frame.0;
             var leaf = node.isLeaf();
             var eventCount = if leaf { node.entryCount() } else { node.entryCount() * 2 + 1 };
             if (reverse && frame.1 == 0) || (!reverse && frame.1 == eventCount) {
-                var done = stack.pop();
+                var done = stack.pop#();
                 continue;
             }
             if reverse { frame.1--; }
             var event = frame.1;
             if !reverse { frame.1++; }
-            if leaf { return some(node.entryAtMut(event)); }
-            if event % 2 == 1 { return some(node.entryAtMut(event / 2)); }
-            push(node.childAt(event / 2));
+            if leaf { return some(node.entryAtMut#(event)); }
+            if event % 2 == 1 { return some(node.entryAtMut#(event / 2)); }
+            push#(node.childAt#(event / 2));
         }
         null
     }
@@ -144,7 +144,7 @@ class BTreeCursors<K: Movable, V: Movable> {
     pub method# next(reverse: bool) ?*(K, V) {
         if count == 0 { return null; }
         count--;
-        if reverse { back.next() } else { front.next() }
+        if reverse { back.next#() } else { front.next#() }
     }
     pub method remaining() usize { count }
 }
@@ -158,8 +158,8 @@ pub class BTreeIterRef<K: Movable, V: Movable> {
         : cursors(BTreeCursors<K, V>(root, count)), snapshot(null) {}
     pub init(items: move Vec<*const (K, V)>, count: usize)
         : cursors(BTreeCursors<K, V>(null, 0)), snapshot(some(IteratorSnapshot<*const (K, V)>(move(items), count))) {}
-    pub method# next() ?(*const K, *const V) { take(false) }
-    pub method# nextBack() ?(*const K, *const V) { take(true) }
+    pub method# next() ?(*const K, *const V) { take#(false) }
+    pub method# nextBack() ?(*const K, *const V) { take#(true) }
     pub method remaining() usize {
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => saved.remaining(),
@@ -169,8 +169,8 @@ pub class BTreeIterRef<K: Movable, V: Movable> {
     method# take(reverse: bool) ?(*const K, *const V) {
         var entry: *const (K, V);
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => { entry = saved.take(reverse) ?? { return null; }; },
-            null => { entry = cursors.next(reverse) ?? { return null; }; },
+            some(saved) => { entry = saved.take#(reverse) ?? { return null; }; },
+            null => { entry = cursors.next#(reverse) ?? { return null; }; },
         }
         some((raw entry.0, raw entry.1))
     }
@@ -183,8 +183,8 @@ pub class BTreeIterMut<K: Movable, V: Movable> {
         : cursors(BTreeCursors<K, V>(root, count)), snapshot(null) {}
     pub init(items: move Vec<*(K, V)>, count: usize)
         : cursors(BTreeCursors<K, V>(null, 0)), snapshot(some(IteratorSnapshot<*(K, V)>(move(items), count))) {}
-    pub method# next() ?(*const K, *V) { take(false) }
-    pub method# nextBack() ?(*const K, *V) { take(true) }
+    pub method# next() ?(*const K, *V) { take#(false) }
+    pub method# nextBack() ?(*const K, *V) { take#(true) }
     pub method remaining() usize {
         switch __vqr_optional_pointer(raw snapshot) {
             some(saved) => saved.remaining(),
@@ -194,8 +194,8 @@ pub class BTreeIterMut<K: Movable, V: Movable> {
     method# take(reverse: bool) ?(*const K, *V) {
         var entry: *(K, V);
         switch __vqr_optional_pointer(raw snapshot) {
-            some(saved) => { entry = saved.take(reverse) ?? { return null; }; },
-            null => { entry = cursors.next(reverse) ?? { return null; }; },
+            some(saved) => { entry = saved.take#(reverse) ?? { return null; }; },
+            null => { entry = cursors.next#(reverse) ?? { return null; }; },
         }
         some((raw entry.0, raw entry.1))
     }
@@ -209,14 +209,14 @@ pub class BTreeRangeRef<K: Movable, V: Movable> {
               less: func(*const K, *const K) bool, empty: bool)
         : cursor(BTreeCursor<K, V>(root, false)), endKey(endKey), done(empty) {
         switch lower {
-            some(key) => { if !empty { cursor.seekLower(key, less); } },
+            some(key) => { if !empty { cursor.seekLower#(key, less); } },
             null => {},
         }
     }
 
     pub method# next() ?(*const K, *const V) {
         if done { return null; }
-        var entry = cursor.next() ?? { done = true; return null; };
+        var entry = cursor.next#() ?? { done = true; return null; };
         switch endKey {
             some(key) => {
                 var address: *const K = raw entry.0;
@@ -232,13 +232,13 @@ pub class BTreeSetIterRef<T: Movable> {
     var source: BTreeIterRef<T, u8>;
     pub init(source: move BTreeIterRef<T, u8>) : source(move(source)) {}
     pub method# next() ?*const T {
-        switch source.next() {
+        switch source.next#() {
             null => null,
             some(entry) => some(entry.0),
         }
     }
     pub method# nextBack() ?*const T {
-        switch source.nextBack() {
+        switch source.nextBack#() {
             null => null,
             some(entry) => some(entry.0),
         }
@@ -250,7 +250,7 @@ pub class IntoBTreeIter<K: Movable, V: Movable> {
     var source: BTreeMap<K, V>;
     pub init(value: move BTreeMap<K, V>) : source(move(value)) {}
     pub method# next() ?(K, V) { source.popFirst() }
-    pub method# nextBack() ?(K, V) { source.popLast() }
+    pub method# nextBack() ?(K, V) { source.popLast#() }
     pub method remaining() usize { source.len() }
 }
 
@@ -270,105 +270,105 @@ pub class BTreeMap<K: Movable, V: Movable> {
     pub method isEmpty() bool { length == 0 }
 
     method# splitChild(parent: *BTreeNode<K, V>, index: usize) !void {
-        var left = parent.childAt(index);
+        var left = parent.childAt#(index);
         var right = allocateBTreeNode<K, V>(left.isLeaf())!;
 
         for i in usize(0)..3 {
-            var entry = left.removeEntry(4);
-            right.insertEntry(i, move(entry));
+            var entry = left.removeEntry#(4);
+            right.insertEntry#(i, move(entry));
         }
-        var median = left.removeEntry(3);
+        var median = left.removeEntry#(3);
 
         if !left.isLeaf() {
             for i in usize(0)..4 {
-                var child = left.removeChild(4);
-                right.insertChild(i, child);
+                var child = left.removeChild#(4);
+                right.insertChild#(i, child);
             }
         }
 
-        parent.insertEntry(index, move(median));
-        parent.insertChild(index + 1, right);
+        parent.insertEntry#(index, move(median));
+        parent.insertChild#(index + 1, right);
     }
 
     method# borrowFromPrevious(parent: *BTreeNode<K, V>, index: usize) void {
-        var child = parent.childAt(index);
-        var sibling = parent.childAt(index - 1);
+        var child = parent.childAt#(index);
+        var sibling = parent.childAt#(index - 1);
 
-        var separator = parent.removeEntry(index - 1);
-        var replacement = sibling.removeEntry(sibling.entryCount() - 1);
-        child.insertEntry(0, move(separator));
-        parent.insertEntry(index - 1, move(replacement));
+        var separator = parent.removeEntry#(index - 1);
+        var replacement = sibling.removeEntry#(sibling.entryCount() - 1);
+        child.insertEntry#(0, move(separator));
+        parent.insertEntry#(index - 1, move(replacement));
 
         if !sibling.isLeaf() {
-            var branch = sibling.removeChild(sibling.childCount() - 1);
-            child.insertChild(0, branch);
+            var branch = sibling.removeChild#(sibling.childCount() - 1);
+            child.insertChild#(0, branch);
         }
     }
 
     method# borrowFromNext(parent: *BTreeNode<K, V>, index: usize) void {
-        var child = parent.childAt(index);
-        var sibling = parent.childAt(index + 1);
+        var child = parent.childAt#(index);
+        var sibling = parent.childAt#(index + 1);
 
-        var separator = parent.removeEntry(index);
-        var replacement = sibling.removeEntry(0);
-        child.insertEntry(child.entryCount(), move(separator));
-        parent.insertEntry(index, move(replacement));
+        var separator = parent.removeEntry#(index);
+        var replacement = sibling.removeEntry#(0);
+        child.insertEntry#(child.entryCount(), move(separator));
+        parent.insertEntry#(index, move(replacement));
 
         if !sibling.isLeaf() {
-            var branch = sibling.removeChild(0);
-            child.insertChild(child.childCount(), branch);
+            var branch = sibling.removeChild#(0);
+            child.insertChild#(child.childCount(), branch);
         }
     }
 
     method# mergeChildren(parent: *BTreeNode<K, V>, index: usize) void {
-        var left = parent.childAt(index);
-        var right = parent.childAt(index + 1);
-        var separator = parent.removeEntry(index);
-        left.insertEntry(left.entryCount(), move(separator));
+        var left = parent.childAt#(index);
+        var right = parent.childAt#(index + 1);
+        var separator = parent.removeEntry#(index);
+        left.insertEntry#(left.entryCount(), move(separator));
 
         while right.entryCount() > 0 {
-            var entry = right.removeEntry(0);
-            left.insertEntry(left.entryCount(), move(entry));
+            var entry = right.removeEntry#(0);
+            left.insertEntry#(left.entryCount(), move(entry));
         }
 
         while right.childCount() > 0 {
-            var branch = right.removeChild(0);
-            left.insertChild(left.childCount(), branch);
+            var branch = right.removeChild#(0);
+            left.insertChild#(left.childCount(), branch);
         }
 
-        var detached = parent.removeChild(index + 1);
+        var detached = parent.removeChild#(index + 1);
         destroyBTreeNode<K, V>(detached);
     }
 
     method# repairUnderflow(parent: *BTreeNode<K, V>, index: usize) void {
-        if parent.childAt(index).entryCount() >= btreeMinimumDegree - 1 { return; }
+        if parent.childAt#(index).entryCount() >= btreeMinimumDegree - 1 { return; }
 
-        if index > 0 && parent.childAt(index - 1).entryCount() >= btreeMinimumDegree {
-            borrowFromPrevious(parent, index);
+        if index > 0 && parent.childAt#(index - 1).entryCount() >= btreeMinimumDegree {
+            borrowFromPrevious#(parent, index);
         } else if index < parent.entryCount() &&
-                  parent.childAt(index + 1).entryCount() >= btreeMinimumDegree {
-            borrowFromNext(parent, index);
+                  parent.childAt#(index + 1).entryCount() >= btreeMinimumDegree {
+            borrowFromNext#(parent, index);
         } else if index < parent.entryCount() {
-            mergeChildren(parent, index);
+            mergeChildren#(parent, index);
         } else {
-            mergeChildren(parent, index - 1);
+            mergeChildren#(parent, index - 1);
         }
     }
 
     method# removeMinimum(node: *BTreeNode<K, V>) (K, V) {
-        if node.isLeaf() { return node.removeEntry(0); }
+        if node.isLeaf() { return node.removeEntry#(0); }
 
-        var removed = removeMinimum(node.childAt(0));
-        repairUnderflow(node, 0);
+        var removed = removeMinimum#(node.childAt#(0));
+        repairUnderflow#(node, 0);
         move(removed)
     }
 
     method# removeMaximum(node: *BTreeNode<K, V>) (K, V) {
-        if node.isLeaf() { return node.removeEntry(node.entryCount() - 1); }
+        if node.isLeaf() { return node.removeEntry#(node.entryCount() - 1); }
 
         var index = node.childCount() - 1;
-        var removed = removeMaximum(node.childAt(index));
-        repairUnderflow(node, index);
+        var removed = removeMaximum#(node.childAt#(index));
+        repairUnderflow#(node, index);
         move(removed)
     }
 
@@ -381,20 +381,20 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
 
         if found {
-            if node.isLeaf() { return some(node.removeEntry(index)); }
+            if node.isLeaf() { return some(node.removeEntry#(index)); }
 
-            var predecessor = removeMaximum(node.childAt(index));
-            var removed = node.removeEntry(index);
-            node.insertEntry(index, move(predecessor));
-            repairUnderflow(node, index);
+            var predecessor = removeMaximum#(node.childAt#(index));
+            var removed = node.removeEntry#(index);
+            node.insertEntry#(index, move(predecessor));
+            repairUnderflow#(node, index);
             return some(move(removed));
         }
 
         if node.isLeaf() { return null; }
 
         // Complete all comparisons before rebalancing can move a borrowed key.
-        var removed = removeFrom(node.childAt(index), key);
-        if removed != null { repairUnderflow(node, index); }
+        var removed = removeFrom#(node.childAt#(index), key);
+        if removed != null { repairUnderflow#(node, index); }
         move(removed)
     }
 
@@ -407,7 +407,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                         root = null;
                         destroyBTreeNode<K, V>(node);
                     } else {
-                        var child = node.removeChild(0);
+                        var child = node.removeChild#(0);
                         root = some(child);
                         destroyBTreeNode<K, V>(node);
                     }
@@ -418,13 +418,13 @@ pub class BTreeMap<K: Movable, V: Movable> {
 
     method minimumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
-        while !current.isLeaf() { current = current.childAt(0); }
+        while !current.isLeaf() { current = current.childAt#(0); }
         current.entryAt(0)
     }
 
     method maximumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
-        while !current.isLeaf() { current = current.childAt(current.childCount() - 1); }
+        while !current.isLeaf() { current = current.childAt#(current.childCount() - 1); }
         current.entryAt(current.entryCount() - 1)
     }
 
@@ -438,9 +438,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
             some(currentRoot) => {
                 if currentRoot.entryCount() == btreeMaximumEntries {
                     var newRoot = allocateBTreeNode<K, V>(false)!;
-                    newRoot.insertChild(0, currentRoot);
-                    splitChild(newRoot, 0) catch (reason) {
-                        newRoot.removeChild(0);
+                    newRoot.insertChild#(0, currentRoot);
+                    splitChild#(newRoot, 0) catch (reason) {
+                        newRoot.removeChild#(0);
                         destroyBTreeNode<K, V>(newRoot);
                         return reason;
                     };
@@ -459,43 +459,43 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 }
             }
             if node.isLeaf() { return (node, index, false); }
-            var child = node.childAt(index);
+            var child = node.childAt#(index);
             if child.entryCount() == btreeMaximumEntries {
-                splitChild(node, index)!;
+                splitChild#(node, index)!;
                 var promoted = raw node.entryAt(index).0;
                 if !less(address, promoted) && !less(promoted, address) {
                     return (node, index, true);
                 }
                 if less(promoted, address) { index++; }
             }
-            node = node.childAt(index);
+            node = node.childAt#(index);
         }
     }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# insertPair(entry: (K, V)) core.ResultOptional<V> {
-            node, index, replacing := planInsertion(entry.0)!;
+            node, index, replacing := planInsertion#(entry.0)!;
             if replacing {
-                var previous = node.removeEntry(index);
+                var previous = node.removeEntry#(index);
                 oldKey, oldValue := move(previous);
-                node.insertEntry(index, move(entry));
+                node.insertEntry#(index, move(entry));
                 return some(move(oldValue));
             }
-            node.insertEntry(index, move(entry));
+            node.insertEntry#(index, move(entry));
             if root == null { root = some(node); }
             length++;
             null
         }
     } else {
         method# insertPair(entry: move (K, V)) core.ResultOptional<V> {
-            node, index, replacing := planInsertion(entry.0)!;
+            node, index, replacing := planInsertion#(entry.0)!;
             if replacing {
-                var previous = node.removeEntry(index);
+                var previous = node.removeEntry#(index);
                 oldKey, oldValue := move(previous);
-                node.insertEntry(index, move(entry));
+                node.insertEntry#(index, move(entry));
                 return some(move(oldValue));
             }
-            node.insertEntry(index, move(entry));
+            node.insertEntry#(index, move(entry));
             if root == null { root = some(node); }
             length++;
             null
@@ -505,21 +505,21 @@ pub class BTreeMap<K: Movable, V: Movable> {
     comptime if meta.isCopyable<K>() {
         comptime if meta.isCopyable<V>() {
             pub method# insert(key: K, value: V) core.ResultOptional<V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
         } else {
             pub method# insert(key: K, value: move V) core.ResultOptional<V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
         }
     } else {
         comptime if meta.isCopyable<V>() {
             pub method# insert(key: move K, value: V) core.ResultOptional<V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
         } else {
             pub method# insert(key: move K, value: move V) core.ResultOptional<V> {
-                insertPair((move(key), move(value)))
+                insertPair#((move(key), move(value)))
             }
         }
     }
@@ -536,7 +536,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 return unsafe { __vqr_borrow_from_self(raw node.entryAt(index).1) };
             }
             if node.isLeaf() { return null; }
-            current = some(node.childAt(index));
+            current = some(node.childAt#(index));
         }
         null
     }
@@ -553,7 +553,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 return unsafe { __vqr_borrow_from_self(raw node.entryAtMut(index).1) };
             }
             if node.isLeaf() { return null; }
-            current = some(node.childAt(index));
+            current = some(node.childAt#(index));
         }
         null
     }
@@ -564,16 +564,16 @@ pub class BTreeMap<K: Movable, V: Movable> {
         switch root {
             null => return null,
             some(node) => {
-                var removed = removeFrom(node, key.toRaw());
+                var removed = removeFrom#(node, key.toRaw());
                 if removed != null { length--; }
-                contractRoot();
+                contractRoot#();
                 move(removed)
             },
         }
     }
 
     pub method# remove(key: in K) ?V {
-        switch removeEntry(key) {
+        switch removeEntry#(key) {
             null => null,
             some(entry) => {
                 oldKey, oldValue := move(entry);
@@ -606,9 +606,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
         switch root {
             null => null,
             some(node) => {
-                var entry = removeMinimum(node);
+                var entry = removeMinimum#(node);
                 length--;
-                contractRoot();
+                contractRoot#();
                 some(move(entry))
             },
         }
@@ -618,9 +618,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
         switch root {
             null => null,
             some(node) => {
-                var entry = removeMaximum(node);
+                var entry = removeMaximum#(node);
                 length--;
-                contractRoot();
+                contractRoot#();
                 some(move(entry))
             },
         }
@@ -636,7 +636,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 candidate = some(raw node.entryAt(index).0);
             }
             if node.isLeaf() { break; }
-            current = some(node.childAt(index));
+            current = some(node.childAt#(index));
         }
         candidate
     }
@@ -656,7 +656,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
                 candidate = some(raw node.entryAt(index).0);
             }
             if node.isLeaf() { break; }
-            current = some(node.childAt(index));
+            current = some(node.childAt#(index));
         }
         candidate
     }
@@ -697,7 +697,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         length = 0;
     }
 
-    pub deinit() { clear(); }
+    pub deinit() { clear#(); }
 }
 
 pub class BTreeSet<T: Movable> {
@@ -716,14 +716,14 @@ pub class BTreeSet<T: Movable> {
 
     comptime if meta.isCopyable<T>() {
         pub method# insert(value: T) !bool {
-            switch values.insert(move(value), 0u8)! {
+            switch values.insert#(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
             }
         }
     } else {
         pub method# insert(value: move T) !bool {
-            switch values.insert(move(value), 0u8)! {
+            switch values.insert#(move(value), 0u8)! {
                 null => true,
                 some(_) => false,
             }
@@ -731,7 +731,7 @@ pub class BTreeSet<T: Movable> {
     }
 
     pub method# remove(value: in T) bool {
-        switch values.remove(value) {
+        switch values.remove#(value) {
             null => false,
             some(_) => true,
         }
@@ -787,5 +787,5 @@ pub class BTreeSet<T: Movable> {
         BTreeSetIterRef<T>(values.iterRef()!)
     }
     pub method# clear() void { values.clear(); }
-    pub deinit() { values.clear(); }
+    pub deinit() { values.clear#(); }
 }

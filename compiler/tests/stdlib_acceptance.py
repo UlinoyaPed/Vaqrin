@@ -53,9 +53,9 @@ class StandardLibraryAcceptance(CompilerCase):
     def test_added_standard_package_entry_points(self):
         self.hosted("""
             import (asyncstream, channel, compress, crypto, convert, debug, ffi, mem, result, parallel, persistent, random, testing, units)
-            func testCase(state: *testing.T) !void { state.expect(true, "passed"); }
-            func bench(state: *testing.B) !void { state.setBytes(7); }
-            func generate(rng: *random.Pcg64) !u64 { rng.nextU64() }
+            func testCase(state: *testing.T) !void { state.expect#(true, "passed"); }
+            func bench(state: *testing.B) !void { state.setBytes#(7); }
+            func generate(rng: *random.Pcg64) !u64 { rng.nextU64#() }
             func property(value: *const u64) !bool { unsafe { *value == *value } }
             func eq(a, b: *const i32) bool { unsafe { *a == *b } }
             func double(value: i32) !i32 { value * 2 }
@@ -86,14 +86,14 @@ class StandardLibraryAcceptance(CompilerCase):
                 var emptyView = unsafe { ffi.cStr(empty.asPtr(), 1)! };
                 debug.assert(emptyView.toBytes().len() == 0);
                 var suite = testing.Runner();
-                suite.add(testing.TestCase("case", testCase)!)!;
-                suite.filter("case")!;
-                suite.addBenchmark(testing.BenchmarkCase("case", 2, bench)!)!;
+                suite.add#(testing.TestCase("case", testCase)!)!;
+                suite.filter#("case")!;
+                suite.addBenchmark#(testing.BenchmarkCase("case", 2, bench)!)!;
                 var benchmark = suite.runBenchmarks()!;
                 debug.assert(benchmark[0].iterations == 2 && benchmark[0].bytesPerIteration == 7);
                 var sample = testing.Property<u64, func(*random.Pcg64) !u64, func(*const u64) !bool>(generate, property);
-                sample.seed(7);
-                sample.check(4)!;
+                sample.seed#(7);
+                sample.check#(4)!;
                 var report = suite.run()!;
                 debug.assert(report[0].status == testing.Status.Passed);
                 var input = "123456789".asBytes();
@@ -104,8 +104,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var output = io.MemoryWriter();
                 var writer = compress.Compressor(raw output, compress.Format.Zlib, compress.Level.Fast)!;
                 io.writeAll(raw writer, input)!;
-                writer.flush()!;
-                writer.finish()!;
+                writer.flush#()!;
+                writer.finish#()!;
                 var reader = io.MemoryReader(output.asSlice());
                 var decoder = compress.Decompressor(raw reader, compress.Format.Zlib, 9)!;
                 var decoded = io.readToEnd(raw decoder, 10)!;
@@ -123,12 +123,12 @@ class StandardLibraryAcceptance(CompilerCase):
                 crypto.hkdfSha256(keyBytes[:], "".asBytes(), "test".asBytes(), derived[:])!;
                 debug.assert(derived[0] != 0);
                 var mac = crypto.HmacSha256("key".asBytes())!;
-                mac.update("a".asBytes())!;
-                mac.update("bc".asBytes())!;
-                var incremental = mac.finish()!;
+                mac.update#("a".asBytes())!;
+                mac.update#("bc".asBytes())!;
+                var incremental = mac.finish#()!;
                 var single = crypto.hmacSha256("key".asBytes(), "abc".asBytes())!;
                 debug.assert(crypto.constantTimeEq(incremental[:], single[:]));
-                mac.reset()!;
+                mac.reset#()!;
                 var digest = crypto.sha256("abc".asBytes())!;
                 debug.assert(digest[0] == 0xba && digest[31] == 0xad);
                 var vector = persistent.PersistentVec<i32>.empty();
@@ -145,7 +145,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(withOne.containsKey(raw key) && !withoutFirst.containsKey(raw key));
                 var one = persistent.PersistentSet<i32>.withEquality(eq).insert(42)!;
                 var iterator = one.iterRef();
-                debug.assert(unsafe { *iterator.next().unwrap() } == 42);
+                debug.assert(unsafe { *iterator.next#().unwrap() } == 42);
                 parallel.parallelFor(0, 8, parallel.ParallelOptions(), work)!;
                 var numbers = [4]i32{8, 3, -7, 6};
                 var doubled = parallel.parallelMap<i32, i32>(numbers[:], parallel.ParallelOptions(), double)!;
@@ -157,7 +157,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var stream = asyncstream.fromChannel<i32>(move(rx));
                 var buffered = asyncstream.buffer<i32>(move(stream), 1)!;
                 var items = asyncstream.collect<i32>(mut buffered)!;
-                buffered.close()!;
+                buffered.close#()!;
                 debug.assert(items.len() == 2 && items[1] == 11);
                 txLeft, rxLeft := channel.bounded<i32>(1)!;
                 txRight, rxRight := channel.bounded<i32>(1)!;
@@ -237,7 +237,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     else { debug.assert(unsafe { *got.unwrap() } == 5 * key); }
                 }
                 var transient = edited.transient();
-                for key in usize(0)..80 { transient.remove(raw key)!; }
+                for key in usize(0)..80 { transient.remove#(raw key)!; }
                 debug.assert(transient.finish().len() == 0 && edited.len() == 53);
                 io.println("ok")!;
             }
@@ -256,18 +256,18 @@ class StandardLibraryAcceptance(CompilerCase):
             func first() !void { io.println("first") }
             func second() !void { io.println("second") }
             func testcase(t: *testing.T) !void {
-                t.cleanup(first)!;
-                t.cleanup(second)!;
-                t.skip("skip");
+                t.cleanup#(first)!;
+                t.cleanup#(second)!;
+                t.skip#("skip");
             }
             func main() !void {
                 var probe = testing.Property<u64, func(*random.Pcg64) !u64, func(*const u64) !bool>(generate, predicate);
-                probe.seed(7);
+                probe.seed#(7);
                 var step = shrink;
-                var failure = probe.findFailureShrunk(2, 20, mut step)!.unwrap();
+                var failure = probe.findFailureShrunk#(2, 20, mut step)!.unwrap();
                 debug.assert(failure.seed == 7 && failure.iteration == 0 && failure.value == 3);
                 var suite = testing.Runner();
-                suite.add(testing.TestCase("clean", testcase)!)!;
+                suite.add#(testing.TestCase("clean", testcase)!)!;
                 var report = suite.run()!;
                 debug.assert(report[0].status == testing.Status.Skipped);
                 io.println("ok")!;
@@ -282,8 +282,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var firstLength = joined.len();
                 var empty = compress.gzip("".asBytes())!;
                 var last = compress.gzip("second".asBytes())!;
-                joined.append(mut empty)!;
-                joined.append(mut last)!;
+                joined.append#(mut empty)!;
+                joined.append#(mut last)!;
                 var data = joined.asConstSlice();
                 var expanded = compress.gunzipMembers(data, 11)!;
                 debug.assert(expanded.len() == 11 && expanded[5] == 115);
@@ -337,25 +337,25 @@ class StandardLibraryAcceptance(CompilerCase):
                 var original = CopySource();
                 var copied = asyncstream.bufferCopy<i32>(original, 0)!;
                 var copyTimed = asyncstream.timeoutCopy<i32>(original, time.Duration.fromSeconds(1))!;
-                debug.assert(copied.next()!.unwrap() == 88 && original.next()!.unwrap() == 88);
-                debug.assert(copyTimed.next()!.unwrap() == 88);
-                copied.close()!;
-                copyTimed.close()!;
+                debug.assert(copied.next#()!.unwrap() == 88 && original.next#()!.unwrap() == 88);
+                debug.assert(copyTimed.next#()!.unwrap() == 88);
+                copied.close#()!;
+                copyTimed.close#()!;
                 slow, receiver := channel.bounded<i32>(1)!;
                 var input = asyncstream.fromChannel<i32>(move(receiver));
                 var timed = asyncstream.timeout<i32>(move(input), time.Duration.fromMillis(50))!;
-                var delayed = timed.next();
+                var delayed = timed.next#();
                 debug.assert(result.errorOf(delayed).unwrap() == channel.ChannelError.Timeout);
                 slow.send(42)!;
                 slow.close();
-                debug.assert(timed.next()!.unwrap() == 42 && timed.next()! == null);
-                timed.close()!;
+                debug.assert(timed.next#()!.unwrap() == 42 && timed.next#()! == null);
+                timed.close#()!;
 
                 var merged = asyncstream.mergeStreams<i32>(Source(true), Source(false), 1)!;
                 var items: i32 = 0;
                 var failed = false;
                 for {
-                    var item = merged.next() catch (reason) {
+                    var item = merged.next#() catch (reason) {
                         debug.assert(reason == SourceError.Broken && !failed);
                         failed = true;
                         continue;
@@ -364,7 +364,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     items += item.unwrap();
                 }
                 debug.assert(items == 14 && failed);
-                merged.close()!;
+                merged.close#()!;
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -447,8 +447,8 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var runner = testing.F(1234, 4);
                 var initial = [1]u8{42};
-                runner.addBytes(initial[:])!;
-                var oversized = runner.addInt(200);
+                runner.addBytes#(initial[:])!;
+                var oversized = runner.addInt#(200);
                 debug.assert(result.errorOf(oversized).unwrap() == testing.TestError.FuzzInputLimit);
                 var predicate = intact;
                 var first = runner.findFailure(2, mut predicate)!.unwrap();
@@ -503,20 +503,20 @@ class StandardLibraryAcceptance(CompilerCase):
                 options.schedule = parallel.Schedule.Dynamic;
                 var input = parallel.fromIterator<i32>(mut source, options)!;
                 data[0] = 9;
-                var mapped = input.map<i32>(twice)!;
+                var mapped = input.map#<i32>(twice)!;
                 var stale = input.collectVec();
                 debug.assert(result.errorOf(stale).unwrap() == parallel.ParallelError.IteratorMoved);
-                var pipeline = mapped.filter(large)!;
+                var pipeline = mapped.filter#(large)!;
                 var values = pipeline.collectVec()!;
                 debug.assert(values.len() == 3 && values[0] == 6 && values[1] == 10 && values[2] == 4);
                 debug.assert(pipeline.reduce(0, add)! == 20);
-                var owned = pipeline.map<Output>(boxed)!;
+                var owned = pipeline.map#<Output>(boxed)!;
                 owned.forEach(check)!;
                 var objects = owned.collectVec()!;
                 debug.assert(objects.len() == 3 && objects[2].value == 4);
                 data[0] = 3;
                 var bad = parallel.fromSlice<i32>(data[:], options)!;
-                var withError = bad.map<i32>(reject)!;
+                var withError = bad.map#<i32>(reject)!;
                 var failure = withError.collectVec();
                 debug.assert(result.errorOf(failure).unwrap() == StageError.Rejected);
                 io.println("ok")!;
@@ -528,15 +528,15 @@ class StandardLibraryAcceptance(CompilerCase):
             import (debug, path, process, result, time)
             func main() !void {
                 var command = process.Command.new(path.fromString("/bin/sleep")!);
-                command.arg("10")!;
-                command.stdout(process.Stdio.Null());
-                command.stderr(process.Stdio.Null());
-                command.newProcessGroup();
+                command.arg#("10")!;
+                command.stdout#(process.Stdio.Null());
+                command.stderr#(process.Stdio.Null());
+                command.newProcessGroup#();
                 var child = command.spawn()!;
                 var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
-                var failed = child.waitWithOutputBefore(64, deadline);
+                var failed = child.waitWithOutputBefore#(64, deadline);
                 debug.assert(result.errorOf(failed).unwrap() == process.ProcessError.DeadlineExceeded);
-                var status = child.tryWait()!.unwrap();
+                var status = child.tryWait#()!.unwrap();
                 debug.assert(status.signal().unwrap() == 9);
                 io.println("ok")!;
             }
@@ -557,19 +557,19 @@ class StandardLibraryAcceptance(CompilerCase):
                     return;
                 }
                 var command = process.Command.new(process.executable()!);
-                command.newProcessGroup();
-                command.stdout(process.Stdio.Piped());
-                command.env("VAQRIN_REGROUP_TEST", "1")!;
+                command.newProcessGroup#();
+                command.stdout#(process.Stdio.Piped());
+                command.env#("VAQRIN_REGROUP_TEST", "1")!;
                 var child = command.spawn()!;
                 {
-                    var pipe = child.stdout().unwrap();
+                    var pipe = child.stdout#().unwrap();
                     var marker = [1]u8{0};
-                    debug.assert(pipe.read(marker[:])! == 1 && marker[0] == 82);
+                    debug.assert(pipe.read#(marker[:])! == 1 && marker[0] == 82);
                 }
                 var deadline = time.Deadline.after(time.Duration.fromMillis(20))!;
-                var outcome = child.waitWithOutputBefore(64, deadline);
+                var outcome = child.waitWithOutputBefore#(64, deadline);
                 debug.assert(result.errorOf(outcome).unwrap() == process.ProcessError.DeadlineExceeded);
-                debug.assert(child.tryWait()!.unwrap().signal().unwrap() == 9);
+                debug.assert(child.tryWait#()!.unwrap().signal().unwrap() == 9);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -583,27 +583,27 @@ class StandardLibraryAcceptance(CompilerCase):
             func loud(state: *testing.T) !void {
                 for index in 0..100 { io.print("a verbose message")!; }
             }
-            func fail(state: *testing.T) !void { state.fail("failure details"); }
-            func skip(state: *testing.T) !void { state.skip("skip reason"); }
+            func fail(state: *testing.T) !void { state.fail#("failure details"); }
+            func skip(state: *testing.T) !void { state.skip#("skip reason"); }
             func incomplete(state: *testing.T) !void { unsafe { _exit(0); } }
             func cleanup() !void { io.println("cleanup") }
             func pass(state: *testing.T) !void {
-                state.cleanup(cleanup)!;
+                state.cleanup#(cleanup)!;
                 io.println("completed")!;
             }
             func ignore(state: *testing.T) !void { debug.trap(); }
             func main() !void {
                 var suite = testing.Runner();
-                suite.add(testing.TestCase("case/crash", crash)!)!;
-                suite.add(testing.TestCase("excluded", ignore)!)!;
-                suite.add(testing.TestCase("case/timeout", timeout)!)!;
-                suite.add(testing.TestCase("case/loud", loud)!)!;
-                suite.add(testing.TestCase("case/fail", fail)!)!;
-                suite.add(testing.TestCase("case/skip", skip)!)!;
-                suite.add(testing.TestCase("case/incomplete", incomplete)!)!;
-                suite.add(testing.TestCase("case/pass", pass)!)!;
+                suite.add#(testing.TestCase("case/crash", crash)!)!;
+                suite.add#(testing.TestCase("excluded", ignore)!)!;
+                suite.add#(testing.TestCase("case/timeout", timeout)!)!;
+                suite.add#(testing.TestCase("case/loud", loud)!)!;
+                suite.add#(testing.TestCase("case/fail", fail)!)!;
+                suite.add#(testing.TestCase("case/skip", skip)!)!;
+                suite.add#(testing.TestCase("case/incomplete", incomplete)!)!;
+                suite.add#(testing.TestCase("case/pass", pass)!)!;
                 if suite.dispatchIsolated()! { return; }
-                suite.filter("case/")!;
+                suite.filter#("case/")!;
                 var options = testing.IsolationOptions();
                 options.timeout = time.Duration.fromMillis(500);
                 options.outputLimit = 256;
@@ -648,8 +648,8 @@ class StandardLibraryAcceptance(CompilerCase):
             }
             func main() !void {
                 var suite = testing.Runner();
-                suite.add(testing.TestCase("first", first)!)!;
-                suite.add(testing.TestCase("second", second)!)!;
+                suite.add#(testing.TestCase("first", first)!)!;
+                suite.add#(testing.TestCase("second", second)!)!;
                 if suite.dispatchIsolated()! { return; }
                 var options = testing.IsolationOptions();
                 options.maximumWorkers = 2;
@@ -704,7 +704,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 context.checkTaskCancelled(inherited)!;
                 var request = [stop]() void => { stop.cancel(); };
                 var worker = thread.Thread<void>.spawn(request)!;
-                worker.join()!;
+                worker.join#()!;
                 var observed = inherited.child().checkCancelled();
                 io.println(result.errorOf(observed).unwrap() == context.ContextError.Cancelled)!;
                 io.println(stopInherited.isCancelled() && root.deadline() == null)!;
@@ -758,11 +758,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var tooManyBytes = serde.decodeFromBytes<Point>(wire[:], raw input, raw codec);
                 io.println(result.errorOf(tooManyBytes).unwrap() == serde.SerdeError.ByteLimit)!;
                 var sequence = cbor.Encoder();
-                sequence.beginSeq(null)!;
-                sequence.writeBool(true)!;
-                sequence.writeNull()!;
-                sequence.endSeq()!;
-                var items = sequence.takeBytes()!;
+                sequence.beginSeq#(null)!;
+                sequence.writeBool#(true)!;
+                sequence.writeNull#()!;
+                sequence.endSeq#()!;
+                var items = sequence.takeBytes#()!;
                 var expected = [4]u8{159, 245, 246, 255};
                 io.println(bytes.equal(items.asConstSlice(), expected[:]))!;
             }
@@ -823,8 +823,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var handler = log.AsyncHandler.newOwned(move(inner), 2)!;
                 var logger = log.Logger.new(raw handler)!;
                 var attrs: [0]log.Attr = [0]log.Attr{};
-                logger.log(log.Level.Info, "worker", attrs[:])!;
-                handler.close()!;
+                logger.log#(log.Level.Info, "worker", attrs[:])!;
+                handler.close#()!;
             }
         """, "42\n99\n")
 
@@ -845,15 +845,15 @@ class StandardLibraryAcceptance(CompilerCase):
                 var json = log.JsonHandler.new(raw out);
                 var first = log.Logger.new(raw json)!;
                 var attrs = [1]log.Attr{log.Attr.int("value", 7)!};
-                first.log(log.Level.Info, "first", attrs[:])!;
-                json.flush()!;
+                first.log#(log.Level.Info, "first", attrs[:])!;
+                json.flush#()!;
                 tx, rx := channel.bounded<i32>(1)!;
                 var handler = log.AsyncHandler.new(Counting(move(tx)), 4)!;
                 var second = log.Logger.new(raw handler)!;
-                second.log(log.Level.Info, "second", attrs[:])!;
-                handler.flush()!;
-                io.println(rx.recv()!.unwrap() == 42 && handler.dropped() == 0)!;
-                handler.close()!;
+                second.log#(log.Level.Info, "second", attrs[:])!;
+                handler.flush#()!;
+                io.println(rx.recv#()!.unwrap() == 42 && handler.dropped() == 0)!;
+                handler.close#()!;
             }
         """, '{"level":"INFO","message":"first","attrs":{"value":7}}\ntrue\n')
 
@@ -900,31 +900,31 @@ class StandardLibraryAcceptance(CompilerCase):
                 var allocator = mem.GlobalAllocator();
                 var arena = mem.Arena(unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
                 var tight = mem.Layout.fromSizeAlign(32, 32)!;
-                var memory = arena.alloc(tight)!.unwrap();
+                var memory = arena.alloc#(tight)!.unwrap();
                 io.println(mem.isAligned(memory, 32) && arena.used() == 32)!;
                 var mark = arena.mark();
                 var huge = mem.Layout.fromSizeAlign(5000, 64)!;
-                var other = arena.alloc(huge)!.unwrap();
+                var other = arena.alloc#(huge)!.unwrap();
                 io.println(mem.isAligned(other, 64) && arena.used() >= 5032)!;
-                unsafe { arena.rewind(mark); }
+                unsafe { arena.rewind#(mark); }
                 io.println(arena.used() == 32 && arena.capacity() == 4096)!;
-                unsafe { arena.reset(); }
+                unsafe { arena.reset#(); }
                 io.println(arena.used() == 0 && arena.capacity() == 0)!;
 
                 var pool = mem.Pool<i64>(unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
-                var first = pool.acquire()!.unwrap();
+                var first = pool.acquire#()!.unwrap();
                 unsafe { mem.write<i64>(first, 7); }
                 io.println(*first == 7 && pool.allocated() == 1 && pool.live() == 1)!;
-                unsafe { pool.release(first); }
-                var second = pool.acquire()!.unwrap();
+                unsafe { pool.release#(first); }
+                var second = pool.acquire#()!.unwrap();
                 io.println(first == second && pool.allocated() == 1)!;
-                unsafe { pool.release(second); }
-                pool.clear();
+                unsafe { pool.release#(second); }
+                pool.clear#();
 
                 var original = 41;
                 var value = unsafe { mem.Cow<i32>.borrow(raw original) };
                 io.println(value.isBorrowed() && *value.asRef() == 41)!;
-                var writable = value.toMut();
+                var writable = value.toMut#();
                 *writable += 1;
                 io.println(value.isOwned() && original == 41 && mem.Cow<i32>.intoOwned(move(value)) == 42)!;
             }
@@ -962,21 +962,21 @@ class StandardLibraryAcceptance(CompilerCase):
                 var dropped = 0;
                 {
                     var pool = mem.Pool<Counted>(backing);
-                    var slot = pool.acquire()!.unwrap();
+                    var slot = pool.acquire#()!.unwrap();
                     var original = Counted(raw copies, raw dropped, 11);
                     unsafe { mem.write(slot, original); }
                     if copies != 1 || dropped != 0 || original.id != 11 ||
                        unsafe { (*slot).id } != 11 { panic("placement write did not preserve exactly one copy"); }
                     unsafe {
                         mem.dropInPlace(slot);
-                        pool.release(slot);
+                        pool.release#(slot);
                     }
                     if dropped != 1 || pool.live() != 0 { panic("slot copy leaked or dropped twice"); }
                 }
                 if dropped != 2 { panic("caller copy was not retained"); }
                 {
                     var pool = mem.Pool<Owner>(backing);
-                    var slot = pool.acquire()!.unwrap();
+                    var slot = pool.acquire#()!.unwrap();
                     var owner = Owner(raw dropped, 21);
                     unsafe { mem.writeOwned(slot, move(owner)); }
                     var readBack = unsafe { mem.take(slot) };
@@ -987,7 +987,7 @@ class StandardLibraryAcceptance(CompilerCase):
                         mem.writeOwned(slot, Owner(raw dropped, 31));
                         if (*slot).id != 31 { panic("temporary was not placed"); }
                         mem.dropInPlace(slot);
-                        pool.release(slot);
+                        pool.release#(slot);
                     }
                     if dropped != 3 || pool.live() != 0 { panic("owner temporary was not dropped exactly once"); }
                 }
@@ -1018,13 +1018,13 @@ class StandardLibraryAcceptance(CompilerCase):
             import (hash, mem, random, bytes, coll)
             func feed(value: *const u16, state: *hash.Hasher) void {
                 var encoded = [2]u8{u8(*value & 255) catch { panic("byte conversion"); }, u8(*value >> 8) catch { panic("byte conversion"); }};
-                state.write(encoded[:]);
+                state.write#(encoded[:]);
             }
             func main() !void {
                 var rng = random.OsRng();
                 var one = mem.zeroedBytes<512>();
                 var two = mem.zeroedBytes<512>();
-                rng.fillSecure(one[:])!;
+                rng.fillSecure#(one[:])!;
                 random.fillSystem(two[:])!;
                 io.println(!bytes.equal(one[:], two[:]))!;
 
@@ -1032,14 +1032,14 @@ class StandardLibraryAcceptance(CompilerCase):
                 var sip = hash.SipHasher(seed);
                 io.println(sip.finish64() == 0x726fdb47dd0e0e31u64)!;
                 var input = [15]u8{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14};
-                sip.write(input[0..5]);
-                sip.write(input[5..15]);
+                sip.write#(input[0..5]);
+                sip.write#(input[5..15]);
                 io.println(sip.finish64() == 0xa129ca6149be45e5u64)!;
                 var first = hash.processSeed()!;
                 var second = hash.processSeed()!;
                 io.println(first.low == second.low && first.high == second.high)!;
                 var table = coll.HashMap<u16, i32>.withSecureHasher(feed, hash.eqU16)!;
-                var old = table.insert(200, 13)!;
+                var old = table.insert#(200, 13)!;
                 var key: u16 = 200;
                 io.println(*table.get(key).unwrap() == 13)!;
             }
@@ -1131,8 +1131,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var wire = json.marshal<Pair<S, U>>(raw pair, raw codec)!;
                 var decoded = json.unmarshal<Pair<S, U>>(wire, raw codec)!;
                 var values = coll.Vec<U>();
-                values.push(decoded.unsigned)!;
-                io.println(decoded.signed == first && values.pop().unwrap() == second)!;
+                values.push#(decoded.unsigned)!;
+                io.println(decoded.signed == first && values.pop#().unwrap() == second)!;
             }
 
             func main() !void { CALLS }
@@ -1307,8 +1307,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 little := [_]u8{0, 0, 255};
                 var negative = num.BigInt.fromTwosComplementBytes(little[:], meta.Endian.Little)!;
                 io.println(negative.toInteger<i64>()!)!;
-                var roundtrip = negative.toTwosComplementBytes(meta.Endian.Little)!;
-                var reversed = negative.toTwosComplementBytes(meta.Endian.Big)!;
+                var roundtrip = negative.toTwosComplementBytes#(meta.Endian.Little)!;
+                var reversed = negative.toTwosComplementBytes#(meta.Endian.Big)!;
                 for byte in roundtrip.asConstSlice() { io.println(byte)!; }
                 for byte in reversed.asConstSlice() { io.println(byte)!; }
 
@@ -1316,7 +1316,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var decoded = num.BigInt.fromTwosComplementBytes(big[:], meta.Endian.Big)!;
                 io.println(decoded.toInteger<i64>()!)!;
                 var positive = num.BigInt.fromInteger<i64>(128)!;
-                var positiveBytes = positive.toTwosComplementBytes(meta.Endian.Little)!;
+                var positiveBytes = positive.toTwosComplementBytes#(meta.Endian.Little)!;
                 for byte in positiveBytes.asConstSlice() { io.println(byte)!; }
             }
         """)
@@ -1439,7 +1439,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var half = FixedRng(0x8000000000000000u64);
                 var n32 = random.UniformFloat<f32>.new(-2.0f32, 6.0f32)!;
                 var n64 = random.UniformFloat<f64>.new(-2.0, 6.0)!;
-                io.println(n32.sample(raw half)! == 2.0f32 && n64.sample(raw half)! == 2.0)!;
+                io.println(n32.sample#(raw half)! == 2.0f32 && n64.sample#(raw half)! == 2.0)!;
                 io.println(random.rangeFloat(raw half, 10.0f32, 14.0f32)! == 12.0f32 &&
                            random.rangeFloat(raw half, 10.0f64, 14.0f64)! == 12.0)!;
                 io.println(half.calls == 4)!;
@@ -1447,17 +1447,17 @@ class StandardLibraryAcceptance(CompilerCase):
                 var highest = FixedRng(0xffffffffffffffffu64);
                 var unit32 = random.UniformFloat<f32>.new(0.0f32, 1.0f32)!;
                 var unit64 = random.UniformFloat<f64>.new(0.0, 1.0)!;
-                io.println(unit32.sample(raw highest)! == convert.bitCast<f32>(0x3f7fffffu32))!;
-                io.println(unit64.sample(raw highest)! == convert.bitCast<f64>(0x3fefffffffffffffu64))!;
+                io.println(unit32.sample#(raw highest)! == convert.bitCast<f32>(0x3f7fffffu32))!;
+                io.println(unit64.sample#(raw highest)! == convert.bitCast<f64>(0x3fefffffffffffffu64))!;
                 var adjacent32 = random.UniformFloat<f32>.new(1.0f32, convert.bitCast<f32>(0x3f800001u32))!;
                 var adjacent64 = random.UniformFloat<f64>.new(1.0, convert.bitCast<f64>(0x3ff0000000000001u64))!;
-                io.println(adjacent32.sample(raw highest)! == 1.0f32 && adjacent64.sample(raw highest)! == 1.0)!;
+                io.println(adjacent32.sample#(raw highest)! == 1.0f32 && adjacent64.sample#(raw highest)! == 1.0)!;
 
                 var lowest = FixedRng(0);
-                io.println(n32.sample(raw lowest)! == -2.0f32 && n64.sample(raw lowest)! == -2.0)!;
+                io.println(n32.sample#(raw lowest)! == -2.0f32 && n64.sample#(raw lowest)! == -2.0)!;
                 var point32 = random.UniformFloat<f32>.new(3.5f32, 3.5f32)!;
                 var point64 = random.UniformFloat<f64>.new(3.5, 3.5)!;
-                io.println(point32.sample(raw lowest)! == 3.5f32 && point64.sample(raw lowest)! == 3.5)!;
+                io.println(point32.sample#(raw lowest)! == 3.5f32 && point64.sample#(raw lowest)! == 3.5)!;
                 var reversed32 = random.UniformFloat<f32>.new(1.0f32, 0.0f32);
                 var reversed64 = random.UniformFloat<f64>.new(1.0, 0.0);
                 var infinite32 = random.UniformFloat<f32>.new(0.0f32, math.inf<f32>());
@@ -1482,11 +1482,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var pcg = random.Pcg64.seed(42u64);
                 var xoshiro = random.Xoshiro256.fromSeed([32]u8{SEED})!;
                 for i in 0..3 {
-                    io.println(pcg.nextU64())!;
-                    io.println(xoshiro.nextU64())!;
+                    io.println(pcg.nextU64#())!;
+                    io.println(xoshiro.nextU64#())!;
                 }
                 var hasher = hash.SipHasher(hash.HashSeed(1, 2));
-                hasher.write("DATA".asBytes());
+                hasher.write#("DATA".asBytes());
                 io.println(hasher.finish64())!;
             }
         '''.replace("SEED", seed).replace("DATA", data),
@@ -1526,9 +1526,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 };
                 var input = io.MemoryReader(" .5 -2.5e1 ".asBytes());
                 var scanner = bufio.newScanner(raw input)!;
-                io.println(scanner.readFloat<f32>()! == 0.5f32)!;
-                io.println(scanner.readFloat<f64>()! == -25.0)!;
-                io.println(scanner.nextFloat<f64>()! == null)!;
+                io.println(scanner.readFloat#<f32>()! == 0.5f32)!;
+                io.println(scanner.readFloat#<f64>()! == -25.0)!;
+                io.println(scanner.nextFloat#<f64>()! == null)!;
             }
         """, "true\n" * 14)
 
@@ -1544,25 +1544,25 @@ class StandardLibraryAcceptance(CompilerCase):
                     0.0
                 };
                 var jsonWriter = json.JsonDomSerializer();
-                jsonWriter.writeF64(-0.0)!;
-                var jsonValue = jsonWriter.takeValue()!;
+                jsonWriter.writeF64#(-0.0)!;
+                var jsonValue = jsonWriter.takeValue#()!;
                 var wire = json.stringify(jsonValue)!;
                 var jsonReader = json.JsonDomDeserializer(json.parse(wire)!);
-                var signedZero = jsonReader.readF64()!;
+                var signedZero = jsonReader.readF64#()!;
                 io.println(convert.bitCast<u64>(signedZero) == 0x8000000000000000u64)!;
-                jsonWriter.writeF64(math.inf<f64>()) catch (reason) {
+                jsonWriter.writeF64#(math.inf<f64>()) catch (reason) {
                     io.println(reason == json.JsonSerdeError.UnsupportedNumber)!;
                 };
 
                 var table = toml.parse("amount = 1_000.25\n")!;
                 io.println(toml.asF64(table.get("amount").unwrap())! == 1000.25)!;
                 var tomlWriter = toml.TomlDomSerializer();
-                tomlWriter.writeF64(5e-324)!;
-                var tomlReader = toml.TomlDomDeserializer(tomlWriter.takeValue()!);
-                var subnormal = tomlReader.readF64()!;
+                tomlWriter.writeF64#(5e-324)!;
+                var tomlReader = toml.TomlDomDeserializer(tomlWriter.takeValue#()!);
+                var subnormal = tomlReader.readF64#()!;
                 io.println(convert.bitCast<u64>(subnormal) == 1)!;
-                tomlWriter.writeF64(-math.inf<f64>())!;
-                var infinity = tomlWriter.takeValue()!;
+                tomlWriter.writeF64#(-math.inf<f64>())!;
+                var infinity = tomlWriter.takeValue#()!;
                 io.println(toml.asF64(raw infinity)! == -math.inf<f64>())!;
             }
         """, "true\n" * 7)
@@ -1584,10 +1584,10 @@ class StandardLibraryAcceptance(CompilerCase):
                 var snapshot = env.snapshot()!;
                 var previous = snapshot.get(key)!.unwrap();
                 io.println(text.equal(previous, "有=值"))!;
-                snapshot.set(key, "owned")!;
+                snapshot.set#(key, "owned")!;
                 var cloned = snapshot.clone()!;
                 var keys = snapshot.keys()!;
-                snapshot.remove(key)!;
+                snapshot.remove#(key)!;
                 io.println(!snapshot.contains(key))!;
                 var wasListed = false;
                 for index in usize(0)..keys.len() {
@@ -1614,10 +1614,10 @@ class StandardLibraryAcceptance(CompilerCase):
                 fs.mkdir("child-workdir")!;
                 env.set("VAQRIN_CHILD_MARKER", "works")!;
                 var command = process.Command.new(path.fromString("/bin/sh")!);
-                command.cwd(path.fromString("child-workdir")!)!;
+                command.cwd#(path.fromString("child-workdir")!)!;
                 var args = [2]str{"-c",
                     "test \"${PWD##*/}\" = child-workdir && printf %s \"$VAQRIN_CHILD_MARKER\"; printf stderr >&2; exit 37"};
-                command.args(args[:])!;
+                command.args#(args[:])!;
                 var captured = command.output(11)!;
                 io.println(captured.stdoutText()!)!;
                 io.println(captured.stderrText()!)!;
@@ -1684,23 +1684,23 @@ class StandardLibraryAcceptance(CompilerCase):
                 var command = process.Command.new(path.fromString("/bin/sh")!);
                 var args = [2]str{"-c",
                     "IFS= read -r word; printf '%s:%s' \"$word\" \"$VAQRIN_CHILD_TEST\"; test -z \"$VAQRIN_CHILD_REMOVE_TEST\""};
-                command.args(args[:])!;
-                command.env("VAQRIN_CHILD_TEST", "before")!;
-                command.env("VAQRIN_CHILD_TEST", "child")!;
-                command.envRemove("VAQRIN_CHILD_REMOVE_TEST")!;
-                command.stdin(process.Stdio.Piped);
-                command.stdout(process.Stdio.Piped);
-                command.stderr(process.Stdio.Null);
+                command.args#(args[:])!;
+                command.env#("VAQRIN_CHILD_TEST", "before")!;
+                command.env#("VAQRIN_CHILD_TEST", "child")!;
+                command.envRemove#("VAQRIN_CHILD_REMOVE_TEST")!;
+                command.stdin#(process.Stdio.Piped);
+                command.stdout#(process.Stdio.Piped);
+                command.stderr#(process.Stdio.Null);
                 var child = process.spawn(command)!;
-                io.println(child.tryWait()! == null)!;
+                io.println(child.tryWait#()! == null)!;
                 {
-                    var input = child.stdin().unwrap();
+                    var input = child.stdin#().unwrap();
                     io.writeAll(input.toRaw(), "hello\n".asBytes())!;
-                    input.close()!;
+                    input.close#()!;
                 }
-                var captured = child.waitWithOutput(20)!;
+                var captured = child.waitWithOutput#(20)!;
                 io.println(captured.stdoutText()!)!;
-                io.println(captured.status().success() && child.wait()!.success())!;
+                io.println(captured.status().success() && child.wait#()!.success())!;
                 io.println(env.contains("VAQRIN_CHILD_REMOVE_TEST")!)!;
 
                 var inherited = [2]str{"-c", "printf 'inherited\\n'"};
@@ -1708,40 +1708,40 @@ class StandardLibraryAcceptance(CompilerCase):
 
                 var producer = process.Command.new(path.fromString("/bin/sh")!);
                 var redirectedArgs = [2]str{"-c", "test -z \"$VAQRIN_CHILD_REMOVE_TEST\" && printf file"};
-                producer.args(redirectedArgs[:])!;
-                producer.envClear();
+                producer.args#(redirectedArgs[:])!;
+                producer.envClear#();
                 var destination = fs.create("redirected.txt")!;
                 var redirect = process.Stdio.File(move(destination));
-                producer.stdout(move(redirect));
+                producer.stdout#(move(redirect));
                 io.println(producer.status()!.success())!;
                 var file = fs.openRead(path.fromString("redirected.txt")!)!;
                 io.println(io.readToString(raw file)!)!;
 
                 var blocked = process.Command.new(path.fromString("/bin/cat")!);
-                blocked.stdin(process.Stdio.Piped);
+                blocked.stdin#(process.Stdio.Piped);
                 var running = blocked.spawn()!;
-                running.kill()!;
-                io.println(running.wait()!.signal().unwrap() == 9)!;
+                running.kill#()!;
+                io.println(running.wait#()!.signal().unwrap() == 9)!;
 
                 var closed = process.Command.new(path.fromString("/bin/sh")!);
                 var closedArgs = [2]str{"-c", "exec 0<&-; printf x"};
-                closed.args(closedArgs[:])!;
-                closed.stdin(process.Stdio.Piped);
-                closed.stdout(process.Stdio.Piped);
+                closed.args#(closedArgs[:])!;
+                closed.stdin#(process.Stdio.Piped);
+                closed.stdout#(process.Stdio.Piped);
                 var noInput = closed.spawn()!;
                 {
-                    var out = noInput.stdout().unwrap();
+                    var out = noInput.stdout#().unwrap();
                     var byte = [1]u8{0};
                     io.readExact(out.toRaw(), byte[:])!;
                 }
                 {
-                    var input = noInput.stdin().unwrap();
-                    input.write("x".asBytes()) catch (reason) {
+                    var input = noInput.stdin#().unwrap();
+                    input.write#("x".asBytes()) catch (reason) {
                         io.println(io.systemErrorCode(reason).unwrap() == BROKEN_PIPE_ERRNO)!;
                         usize(0)
                     };
                 }
-                io.println(noInput.wait()!.success())!;
+                io.println(noInput.wait#()!.success())!;
             }
         """.replace("BROKEN_PIPE_ERRNO", str(errno.EPIPE)),
                     "true\nhello:child\ntrue\ntrue\ninherited\ntrue\ntrue\nfile\ntrue\ntrue\ntrue\n")
@@ -1751,7 +1751,7 @@ class StandardLibraryAcceptance(CompilerCase):
             func f() !void {
                 var cmd = process.Command.new(path.fromString("/bin/cat")!);
                 var child = cmd.spawn()!;
-                var input = child.stdin();
+                var input = child.stdin#();
                 var moved = move(child);
             }
         """)
@@ -1777,40 +1777,40 @@ class StandardLibraryAcceptance(CompilerCase):
                 var listener = net.listenTcp(local)!;
                 var endpoint = listener.localAddr()!;
                 var client = net.TcpStream.connectTimeout(endpoint, time.Duration.fromSeconds(2))!;
-                var accepted = listener.accept()!;
+                var accepted = listener.accept#()!;
                 io.println(client.peerAddr()!.port() == endpoint.port())!;
                 io.println(accepted.1.port() == client.localAddr()!.port())!;
-                client.setNoDelay(true)!;
-                client.setWriteTimeout(some(time.Duration.fromSeconds(1)))!;
+                client.setNoDelay#(true)!;
+                client.setWriteTimeout#(some(time.Duration.fromSeconds(1)))!;
                 io.writeString(raw client, "ping")!;
-                client.shutdownWrite()!;
+                client.shutdownWrite#()!;
                 var clone = accepted.0.tryClone()!;
-                accepted.0.close()!;
+                accepted.0.close#()!;
                 io.println(io.readToString(raw clone, 8)!)!;
-                var broken = client.write("again".asBytes());
+                var broken = client.write#("again".asBytes());
                 io.println(io.systemErrorCode(result.errorOf(broken).unwrap()).unwrap() == BROKEN_PIPE_ERRNO)!;
 
-                listener.setNonblocking(true)!;
-                var pending = listener.accept();
+                listener.setNonblocking#(true)!;
+                var pending = listener.accept#();
                 io.println(io.isWouldBlock(result.errorOf(pending).unwrap()))!;
 
                 var receiver = net.bindUdp(local)!;
                 var sender = net.bindUdp(local)!;
                 var destination = receiver.localAddr()!;
-                io.println(sender.sendTo("datagram".asBytes(), destination)!)!;
+                io.println(sender.sendTo#("datagram".asBytes(), destination)!)!;
                 var buffer = [3]u8{0, 0, 0};
-                var datagram = receiver.recvFrom(buffer[:])!;
+                var datagram = receiver.recvFrom#(buffer[:])!;
                 io.println(datagram.truncated && datagram.len == 3)!;
                 io.println(datagram.source.port() == sender.localAddr()!.port())!;
-                sender.connect(destination)!;
-                io.println(sender.send("".asBytes())!)!;
-                var empty = receiver.recv(buffer[0..0])!;
+                sender.connect#(destination)!;
+                io.println(sender.send#("".asBytes())!)!;
+                var empty = receiver.recv#(buffer[0..0])!;
                 io.println(empty.len == 0 && !empty.truncated)!;
-                sender.send("one".asBytes())!;
-                var discarded = receiver.recv(buffer[0..0])!;
+                sender.send#("one".asBytes())!;
+                var discarded = receiver.recv#(buffer[0..0])!;
                 io.println(discarded.len == 0 && discarded.truncated)!;
-                sender.send("two".asBytes())!;
-                var exact = receiver.recv(buffer[:])!;
+                sender.send#("two".asBytes())!;
+                var exact = receiver.recv#(buffer[:])!;
                 io.println(exact.len == 3 && !exact.truncated)!;
             }
         """.replace("BROKEN_PIPE_ERRNO", str(errno.EPIPE)),
@@ -1873,26 +1873,26 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var vector = linalg.Vector<f64>.zeros(2)!;
                 {
-                    var slot: ref# f64 = vector.getMut(1).unwrap();
+                    var slot: ref# f64 = vector.getMut#(1).unwrap();
                     slot = 7.0;
                 }
                 {
                     var slot: ref f64 = vector.get(1).unwrap();
                     io.println(slot == 7.0)!;
                 }
-                vector.resize(3, 2.0)!;
+                vector.resize#(3, 2.0)!;
                 io.println(*vector.get(2).unwrap() == 2.0)!;
 
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                 {
-                    var slot: ref# f64 = matrix.getMut(1, 1).unwrap();
+                    var slot: ref# f64 = matrix.getMut#(1, 1).unwrap();
                     slot = 3.0;
                 }
                 {
                     var slot: ref f64 = matrix.get(1, 1).unwrap();
                     io.println(slot == 3.0)!;
                 }
-                matrix.set(0, 0, 5.0);
+                matrix.set#(0, 0, 5.0);
                 io.println(matrix.at(0, 0) == 5.0)!;
             }
         """, "true\n" * 4)
@@ -1900,13 +1900,13 @@ class StandardLibraryAcceptance(CompilerCase):
             ("resize", """
                 var vector = linalg.Vector<f64>.zeros(2)!;
                 var shared: ref f64 = vector.get(0).unwrap();
-                vector.resize(4, 1.0)!;
+                vector.resize#(4, 1.0)!;
                 io.println(shared)!;
             """),
             ("matrix_write", """
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                 var shared: ref f64 = matrix.get(1, 1).unwrap();
-                matrix.set(1, 1, 2.0);
+                matrix.set#(1, 1, 2.0);
                 io.println(shared)!;
             """),
         ):
@@ -1930,10 +1930,10 @@ class StandardLibraryAcceptance(CompilerCase):
         program = prelude + """
             func main() !void {
                 var matrix = linalg.Matrix<f64>.zeros(1, 2)!;
-                matrix.set(0, 0, 3.0);
-                matrix.set(0, 1, 4.0);
+                matrix.set#(0, 0, 3.0);
+                matrix.set#(0, 1, 4.0);
                 var vector = linalg.Vector<f64>.zeros(2)!;
-                *vector.getMut(1).unwrap() = 2.0;
+                *vector.getMut#(1).unwrap() = 2.0;
                 {
                     var flat = elements(matrix);
                     var data = vector.asSlice();
@@ -1941,8 +1941,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     io.println(linalg.norm2<f64>(flat) == 5.0)!;
                     io.println(linalg.outer<f64>(flat, data)!.at(1, 1) == 8.0)!;
                 }
-                matrix.set(0, 1, 2.0);
-                vector.resize(3, 1.0)!;
+                matrix.set#(0, 1, 2.0);
+                vector.resize#(3, 1.0)!;
                 io.println(matrix.at(0, 1) == 2.0 && vector.len() == 3)!;
             }
         """
@@ -1950,8 +1950,8 @@ class StandardLibraryAcceptance(CompilerCase):
             with self.subTest(level=level):
                 self.hosted(program, "true\n" * 4, level)
         for name, code, diagnostic in (
-            ("write", "var view = elements(matrix); matrix.set(0, 0, 1.0);", "active borrow"),
-            ("resize", "var view = vector.asSlice(); vector.resize(4, 1.0)!;", "active borrow"),
+            ("write", "var view = elements(matrix); matrix.set#(0, 0, 1.0);", "active borrow"),
+            ("resize", "var view = vector.asSlice(); vector.resize#(4, 1.0)!;", "active borrow"),
             ("move", "var view = matrix.asSlice(); var next = move(matrix);", "active borrow"),
             ("untracked", "untracked(matrix.asSlice());", "untracked"),
         ):
@@ -1976,13 +1976,13 @@ class StandardLibraryAcceptance(CompilerCase):
         good = prelude + """
             func main() !void {
                 var m = linalg.Matrix<f64>.zeros(2, 2)!;
-                m.set(0, 1, 2.0);
+                m.set#(0, 1, 2.0);
                 {
                     var row = m.row(0);
                     if let some(values) = row { io.println(values[1] == 2.0)!; }
                     io.println(m.row(2) == null)!;
                 }
-                m.set(0, 1, 4.0);
+                m.set#(0, 1, 4.0);
                 io.println(m.row(0).unwrap()[1] == 4.0)!;
                 var empty = linalg.Matrix<f64>.zeros(1, 0)!;
                 io.println(empty.row(0).unwrap().len() == 0)!;
@@ -1992,11 +1992,11 @@ class StandardLibraryAcceptance(CompilerCase):
             with self.subTest(level=level):
                 self.hosted(good, "true\n" * 4, level)
         for name, code, diagnostic in (
-            ("write", "var r = m.row(0); m.set(0, 0, 1.0); var _ = r.unwrap()[0];", "active borrow"),
+            ("write", "var r = m.row(0); m.set#(0, 0, 1.0); var _ = r.unwrap()[0];", "active borrow"),
             ("move", "var r = m.row(0); var next = move(m);", "active borrow"),
-            ("unwrap", "var r = m.row(0).unwrap(); m.set(0, 0, 1.0);", "active borrow"),
-            ("pattern", "if let some(r) = m.row(0) { m.set(0, 0, 1.0); }", "active borrow"),
-            ("indirect", "var f = rowOf; var r = f(m, 0); m.set(0, 0, 1.0);", "active borrow"),
+            ("unwrap", "var r = m.row(0).unwrap(); m.set#(0, 0, 1.0);", "active borrow"),
+            ("pattern", "if let some(r) = m.row(0) { m.set#(0, 0, 1.0); }", "active borrow"),
+            ("indirect", "var f = rowOf; var r = f(m, 0); m.set#(0, 0, 1.0);", "active borrow"),
             ("untracked", "untracked(m.row(0));", "untracked"),
             ("temporary", "var r = linalg.Matrix<f64>.zeros(2, 2)!.row(0);", "temporary"),
             ("ref_pattern", "if let some(ref r) = m.row(0) {}", "untracked"),
@@ -2089,7 +2089,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var next = http.parseRequest(raw input, limits)!;
                 io.println(next.target())!;
                 var response = http.Response.new(200)!;
-                response.setBody(http.Body.fromBytes("hello".asBytes())!);
+                response.setBody#(http.Body.fromBytes("hello".asBytes())!);
                 var writer = io.MemoryWriter();
                 http.writeResponse(raw writer, raw response)!;
                 var back = io.MemoryReader(writer.asSlice());
@@ -2206,15 +2206,15 @@ class StandardLibraryAcceptance(CompilerCase):
                     var head = http.head("https://127.0.0.1:{port}/")!;
                     io.println(head.bodyBytes().len())!;
                     var message = http.Request.new(http.Method.POST, "/custom")!;
-                    message.headers().set("X-Probe", "custom")!;
-                    message.setBody(http.Body.fromBytes("example".asBytes())!);
+                    message.headers#().set#("X-Probe", "custom")!;
+                    message.setBody#(http.Body.fromBytes("example".asBytes())!);
                     var sent = client.send("https://localhost:{port}/", raw message)!;
                     io.println(sent.status().value())!;
                     var truncated = client.get("https://localhost:{port}/");
                     io.println(result.errorOf(truncated).unwrap() == http.TlsError.Protocol)!;
                     var mismatch = client.get("https://127.0.0.1:{port}/");
                     io.println(result.errorOf(mismatch).unwrap() == http.TlsError.Certificate)!;
-                    client.setTimeout(time.Duration.fromMillis(250));
+                    client.setTimeout#(time.Duration.fromMillis(250));
                     var stalled = client.get("https://localhost:{port}/");
                     io.println(result.errorOf(stalled).unwrap() == io.systemError({errno.ETIMEDOUT}))!;
                 }}
@@ -2264,7 +2264,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 #implements: http.Handler
                 pub method# handle(request: move http.Request) !http.Response {
                     var response = http.Response.new(201)!;
-                    response.setBody(http.Body.fromBytes(request.bodyBytes())!);
+                    response.setBody#(http.Body.fromBytes(request.bodyBytes())!);
                     move(response)
                 }
             }
@@ -2278,7 +2278,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.print(digits)!;
                 io.print("\n")!;
                 var handler = Echo();
-                server.serveOne(raw handler)
+                server.serveOne#(raw handler)
             }
         """)
         executable = self.root / "http-server"
@@ -2327,7 +2327,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 switch move(parsed) {
                     json.Value.Object(object) => {
                         if object.len() != 1 { panic("duplicate produced an extra entry"); }
-                        printString(object.remove("a").unwrap())!;
+                        printString(object.remove#("a").unwrap())!;
                     },
                     _ => panic("expected a JSON object"),
                 }
@@ -2351,20 +2351,20 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var object = json.JsonObject();
                 var initial: string = "old";
-                if object.insert("key", json.Value.String(move(initial)))! != null {
+                if object.insert#("key", json.Value.String(move(initial)))! != null {
                     panic("initial insertion replaced an entry");
                 }
-                var previous = object.insert("key", json.Value.Bool(true))!.unwrap();
+                var previous = object.insert#("key", json.Value.Bool(true))!.unwrap();
                 switch move(previous) {
                     json.Value.String(value) => { io.println(value)!; },
                     _ => panic("replacement lost the old owned string"),
                 }
-                var removed = object.remove("key").unwrap();
+                var removed = object.remove#("key").unwrap();
                 switch move(removed) {
                     json.Value.Bool(value) => { io.println(value)!; },
                     _ => panic("removal did not return the new value"),
                 }
-                io.println(object.len() == 0 && object.remove("key") == null)!;
+                io.println(object.len() == 0 && object.remove#("key") == null)!;
             }
         """, "old\ntrue\ntrue\n")
 
@@ -2373,21 +2373,21 @@ class StandardLibraryAcceptance(CompilerCase):
             import (json)
             func main() !void {
                 var array = json.JsonArray();
-                array.push(json.Value.Bool(true))!;
+                array.push#(json.Value.Bool(true))!;
                 {
                     var child: ref json.Value = array.getRef(0).unwrap();
                     io.println(json.stringify(child)!)!;
                 }
-                array.push(json.Value.Null)!;
+                array.push#(json.Value.Null)!;
                 io.println(json.stringify(json.Value.Array(move(array)))!)!;
 
                 var object = json.JsonObject();
-                var previous = object.insert("key", json.Value.Bool(false))!;
+                var previous = object.insert#("key", json.Value.Bool(false))!;
                 {
                     var child: ref json.Value = object.valueRefAt(0).unwrap();
                     io.println(json.stringify(child)!)!;
                 }
-                var removed = object.remove("key").unwrap();
+                var removed = object.remove#("key").unwrap();
                 io.println(json.stringify(removed)!)!;
             }
         """, "true\n[true,null]\nfalse\nfalse\n")
@@ -2395,16 +2395,16 @@ class StandardLibraryAcceptance(CompilerCase):
         for case, program, diagnostic in (
             ("array_growth", """
                 var array = json.JsonArray();
-                array.push(json.Value.Null)!;
+                array.push#(json.Value.Null)!;
                 var child: ref json.Value = array.getRef(0).unwrap();
-                array.reserve(16)!;
+                array.reserve#(16)!;
                 io.println(json.stringify(child)!)!;
             """, b"access conflicts with active borrow"),
             ("object_removal", """
                 var object = json.JsonObject();
-                var previous = object.insert("key", json.Value.Null)!;
+                var previous = object.insert#("key", json.Value.Null)!;
                 var child: ref json.Value = object.valueRefAt(0).unwrap();
-                var removed = object.remove("key");
+                var removed = object.remove#("key");
                 io.println(json.stringify(child)!)!;
             """, b"access conflicts with active borrow"),
             ("raw_value", """
@@ -2428,7 +2428,7 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var input = json.Value.Bool(true);
                 var array = json.JsonArray();
-                array.push(move(input))!;
+                array.push#(move(input))!;
                 {
                     var element: ref json.Value = array.getRef(0).unwrap();
                     switch element {
@@ -2437,8 +2437,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     }
                 }
                 input = json.Value.Null;
-                array.insert(0, move(input))!;
-                var old = array.replace(0, json.Value.Bool(false)).unwrap();
+                array.insert#(0, move(input))!;
+                var old = array.replace#(0, json.Value.Bool(false)).unwrap();
                 switch old {
                     json.Value.Null => { io.println(true)!; },
                     _ => panic("replacement did not transfer the previous value"),
@@ -2448,35 +2448,35 @@ class StandardLibraryAcceptance(CompilerCase):
                 var updated = json.Value.Bool(true);
                 json.pointerSet(raw root, "/0", move(updated))!;
                 var reader = json.JsonDomDeserializer(move(root));
-                io.println(reader.beginSeq()!.unwrap() == 2)!;
-                if !reader.nextElement()! { panic("first element missing"); }
-                io.println(reader.readBool()!)!;
-                if !reader.nextElement()! { panic("second element missing"); }
-                io.println(reader.readBool()!)!;
-                reader.endSeq()!;
-                reader.finish()!;
+                io.println(reader.beginSeq#()!.unwrap() == 2)!;
+                if !reader.nextElement#()! { panic("first element missing"); }
+                io.println(reader.readBool#()!)!;
+                if !reader.nextElement#()! { panic("second element missing"); }
+                io.println(reader.readBool#()!)!;
+                reader.endSeq#()!;
+                reader.finish#()!;
 
                 var writer = json.JsonDomSerializer();
-                writer.beginMap(null)!;
-                writer.writeKey("seq")!;
-                writer.beginSeq(null)!;
-                writer.writeBool(true)!;
-                writer.endSeq()!;
-                writer.endMap()!;
-                var document = writer.takeValue()!;
+                writer.beginMap#(null)!;
+                writer.writeKey#("seq")!;
+                writer.beginSeq#(null)!;
+                writer.writeBool#(true)!;
+                writer.endSeq#()!;
+                writer.endMap#()!;
+                var document = writer.takeValue#()!;
                 var decoded = json.pointerGet(raw document, "/seq/0").unwrap();
                 io.println(json.asBool(decoded).unwrap())!;
             }
         """, "true\n" * 6)
 
         for case, action, diagnostic in (
-            ("push", "array.push(input)!;", b"move parameter requires 'move object'"),
-            ("insert", "array.insert(0, input)!;", b"move parameter requires 'move object'"),
-            ("replace", "var previous = array.replace(0, input);", b"move parameter requires 'move object'"),
-            ("object", 'var old = object.insert("name", input)!;', b"move parameter requires 'move object'"),
+            ("push", "array.push#(input)!;", b"move parameter requires 'move object'"),
+            ("insert", "array.insert#(0, input)!;", b"move parameter requires 'move object'"),
+            ("replace", "var previous = array.replace#(0, input);", b"move parameter requires 'move object'"),
+            ("object", 'var old = object.insert#("name", input)!;', b"move parameter requires 'move object'"),
             ("reader", "var reader = json.JsonDomDeserializer(input);", b"move parameter requires 'move object'"),
             ("pointer", 'json.pointerSet(raw target, "", input)!;', b"move parameter requires 'move object'"),
-            ("use_after_move", "array.push(move(input))!; var reused = move(input);", b"not initialized"),
+            ("use_after_move", "array.push#(move(input))!; var reused = move(input);", b"not initialized"),
         ):
             with self.subTest(case=case):
                 source = self.source(case + "/main.vqr", """
@@ -2525,8 +2525,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 options.indent = 2;
                 var pretty = io.MemoryWriter();
                 var encoder = json.Encoder(raw pretty, options);
-                encoder.encodeValue(value)!;
-                encoder.flush()!;
+                encoder.encodeValue#(value)!;
+                encoder.flush#()!;
                 io.println(text.fromBytes(pretty.asSlice())!)!;
                 io.println(json.stringify(value)!)!;
             }
@@ -2542,12 +2542,12 @@ class StandardLibraryAcceptance(CompilerCase):
                 var output = io.MemoryWriter();
                 var encoder = json.Encoder(raw output, options);
                 var nested = json.parse("[[]]")!;
-                encoder.encodeValue(nested) catch (reason) {
+                encoder.encodeValue#(nested) catch (reason) {
                     if reason != json.JsonError.DepthLimit { return reason; }
                     io.println("depth limit")!;
                 };
                 var shallow = json.parse("[]")!;
-                encoder.encodeValue(shallow)!;
+                encoder.encodeValue#(shallow)!;
                 io.println(text.fromBytes(output.asSlice())!)!;
             }
         ''', "depth limit\n[[]\n")
@@ -2676,18 +2676,18 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var document = toml.Document();
                 var title: string = "alpha\nquote: \"";
-                document.insertUnique("title", toml.Value.String(move(title)))!;
+                document.insertUnique#("title", toml.Value.String(move(title)))!;
 
                 var inline = toml.Document();
-                inline.insertUnique("escaped key", toml.Value.Bool(true))!;
+                inline.insertUnique#("escaped key", toml.Value.Bool(true))!;
                 var array = coll.Vec<toml.Value>();
-                array.push(toml.Value.Table(move(inline)))!;
-                array.push(toml.Value.Integer(-2))!;
-                document.insertUnique("items", toml.Value.Array(move(array)))!;
+                array.push#(toml.Value.Table(move(inline)))!;
+                array.push#(toml.Value.Integer(-2))!;
+                document.insertUnique#("items", toml.Value.Array(move(array)))!;
 
                 var child = toml.Document();
-                child.insertUnique("port", toml.Value.Integer(7))!;
-                document.insertUnique("server group", toml.Value.Table(move(child)))!;
+                child.insertUnique#("port", toml.Value.Integer(7))!;
+                document.insertUnique#("server group", toml.Value.Table(move(child)))!;
 
                 {
                     var first: ref toml.Value = document.getRef("title").unwrap();
@@ -2718,7 +2718,7 @@ class StandardLibraryAcceptance(CompilerCase):
             ("raw", "var rendered = toml.stringify(raw table)!;", b"no accessible overload"),
             ("owner", """
                 var selected: ref toml.Value = table.valueRefAt(0).unwrap();
-                table.insertUnique("other", toml.Value.Bool(false))!;
+                table.insertUnique#("other", toml.Value.Bool(false))!;
                 switch selected { _ => {} }
             """, b"access conflicts with active borrow"),
         ):
@@ -2728,7 +2728,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     import (toml)
                     func main() !void {
                         var table = toml.Document();
-                        table.insertUnique("item", toml.Value.Integer(1))!;
+                        table.insertUnique#("item", toml.Value.Integer(1))!;
                 """ + statement + "}")
                 audit = ("--audit-borrows",) if b"active borrow" in expected else ()
                 result = self.process(VAQC, "check", *audit, source, good=False)
@@ -2740,26 +2740,26 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var table = toml.Document();
                 var initial = toml.Value.Integer(11);
-                table.set("number", move(initial))!;
-                table.set("number", toml.Value.Integer(27))!;
+                table.set#("number", move(initial))!;
+                table.set#("number", toml.Value.Integer(27))!;
                 var inner = toml.Value.Bool(true);
-                table.setPath("nested.active", move(inner))!;
+                table.setPath#("nested.active", move(inner))!;
                 var root = toml.Value.Table(move(table));
                 var reader = toml.TomlDomDeserializer(move(root));
-                reader.beginMap()!;
-                io.println(reader.nextKey()!.unwrap())!;
-                io.println(reader.readI64()!)!;
-                io.println(reader.nextKey()!.unwrap())!;
-                reader.beginMap()!;
-                io.println(reader.nextKey()!.unwrap())!;
-                io.println(reader.readBool()!)!;
-                reader.endMap()!;
-                reader.endMap()!;
+                reader.beginMap#()!;
+                io.println(reader.nextKey#()!.unwrap())!;
+                io.println(reader.readI64#()!)!;
+                io.println(reader.nextKey#()!.unwrap())!;
+                reader.beginMap#()!;
+                io.println(reader.nextKey#()!.unwrap())!;
+                io.println(reader.readBool#()!)!;
+                reader.endMap#()!;
+                reader.endMap#()!;
             }
         """, "number\n27\nnested\nactive\ntrue\n")
 
-        for operation in ('table.set("key", value)!;', 'table.insertUnique("key", value)!;',
-                          'table.setPath("outer.key", value)!;', 'toml.TomlDomDeserializer(value);'):
+        for operation in ('table.set#("key", value)!;', 'table.insertUnique#("key", value)!;',
+                          'table.setPath#("outer.key", value)!;', 'toml.TomlDomDeserializer(value);'):
             with self.subTest(operation=operation):
                 source = self.source("named_toml_value.vqr", """
                     import (toml)
@@ -2785,17 +2785,17 @@ class StandardLibraryAcceptance(CompilerCase):
             import (coll, json, serde, toml)
             func main() !void {
                 var jsonReader = json.JsonDomDeserializer(json.parse("[]")!);
-                jsonReader.beginSeq()!;
-                io.println(jsonReader.nextElement()!)!;
-                jsonReader.readBool() catch (reason) {
+                jsonReader.beginSeq#()!;
+                io.println(jsonReader.nextElement#()!)!;
+                jsonReader.readBool#() catch (reason) {
                     io.println(reason == serde.SerdeError.InvalidState)!;
                     false
                 };
-                jsonReader.endSeq()!;
+                jsonReader.endSeq#()!;
                 var tomlReader = toml.TomlDomDeserializer(toml.Value.Array(coll.Vec<toml.Value>()));
-                tomlReader.beginSeq()!;
-                io.println(tomlReader.nextElement()!)!;
-                tomlReader.readString() catch (reason) {
+                tomlReader.beginSeq#()!;
+                io.println(tomlReader.nextElement#()!)!;
+                tomlReader.readString#() catch (reason) {
                     io.println(reason == serde.SerdeError.InvalidState)!;
                     return;
                 };
@@ -2821,11 +2821,11 @@ class StandardLibraryAcceptance(CompilerCase):
                 var invalidUtf8 = unicode.decodeUtf8(bytes[:]);
                 var invalidPattern = regex.compile("[a-");
                 var builder = regex.RegexBuilder("a{4}");
-                var shortBuilder = builder.maxStates(2);
-                var tooManyStates = shortBuilder.compile();
+                var shortBuilder = builder.maxStates#(2);
+                var tooManyStates = shortBuilder.compile#();
                 var anotherBuilder = regex.RegexBuilder("a");
-                var inputLimit = anotherBuilder.maxInputBytes(1);
-                var limited = inputLimit.compile()!;
+                var inputLimit = anotherBuilder.maxInputBytes#(1);
+                var limited = inputLimit.compile#()!;
                 var tooLong = limited.find("aa");
                 io.println(core.isErr(invalidUtf8) && core.isErr(invalidPattern) &&
                            core.isErr(tooManyStates) && core.isErr(tooLong))!;
@@ -2840,12 +2840,12 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var attrs = coll.Vec<log.Attr>();
                 var nested = [1]log.Attr{log.Attr.bool("ready", true)!};
-                attrs.push(log.Attr.group("stage", nested[:])!)!;
+                attrs.push#(log.Attr.group("stage", nested[:])!)!;
                 var record = log.Record.fromOwned(log.Level.Warn, "checkpoint", move(attrs))!;
                 var output = io.MemoryWriter();
                 var handler = log.JsonHandler.new(raw output);
-                handler.handle(raw record)!;
-                handler.flush()!;
+                handler.handle#(raw record)!;
+                handler.flush#()!;
                 var line = text.fromBytes(output.asSlice())!;
                 io.print(line)!;
 
@@ -2853,9 +2853,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 var cause = errors.Report.new("right")!;
                 var combined = first.join(move(cause))!;
                 var sink = errors.ErrorSink();
-                sink.push(move(combined))!;
-                var backlog = sink.drain();
-                var report = backlog.next().unwrap();
+                sink.push#(move(combined))!;
+                var backlog = sink.drain#();
+                var report = backlog.next#().unwrap();
                 var formatted = report.formatString()!;
                 io.print(formatted)!;
                 io.println(first.message())!;
@@ -2865,8 +2865,8 @@ class StandardLibraryAcceptance(CompilerCase):
 
         for case, call in (
             ("record", 'var record = log.Record.fromOwned(log.Level.Info, "", attrs)!;'),
-            ("cause", "first.addCause(second)!;"),
-            ("sink", "sink.push(first)!;"),
+            ("cause", "first.addCause#(second)!;"),
+            ("sink", "sink.push#(first)!;"),
             ("join", "var combined = errors.join(first, move(second))!;"),
         ):
             with self.subTest(case=case):
@@ -2898,10 +2898,10 @@ class StandardLibraryAcceptance(CompilerCase):
             func aggregate(attrs: []const log.Attr) !errors.Report {
                 var first = errors.fromError(Failure.First)!;
                 var location = errors.SourceLocation("client.vqr", 4, 2, 4, 6, "call")!;
-                first.addContextAt("request failed", move(location), attrs)!;
+                first.addContextAt#("request failed", move(location), attrs)!;
                 var next = errors.fromError(Failure.Second)!;
-                next.addContext("transport lost")!;
-                first.addCause(move(next))!;
+                next.addContext#("transport lost")!;
+                first.addCause#(move(next))!;
                 var entries = [1]errors.Report{move(first)};
                 errors.join(entries[:])
             }
@@ -2911,9 +2911,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 var handler = log.TextHandler.new(raw writer);
                 var root = log.Logger.new(raw handler)!;
                 var extra = [1]log.Attr{log.Attr.string("worker", "a")!};
-                var logger = root.with(extra[:])!;
+                var logger = root.with#(extra[:])!;
                 var attrs = [1]log.Attr{group()!};
-                logger.log(log.Level.Info, "ready", attrs[:])!;
+                logger.log#(log.Level.Info, "ready", attrs[:])!;
                 var rendered = text.fromBytes(writer.asSlice())!;
                 io.print(rendered)!;
 
@@ -2955,7 +2955,7 @@ class StandardLibraryAcceptance(CompilerCase):
             "/./g": "http://a/g", "/../g": "http://a/g", "g?y/../x": "http://a/b/c/g?y/../x",
             "/a//b": "http://a/a//b", "/a//../b": "http://a/a/b",
         }
-        checks = "\n".join(f"io.println(base.resolve({json.dumps(ref)})!.toString()!)!;" for ref in vectors)
+        checks = "\n".join(f"io.println(base.resolve#({json.dumps(ref)})!.toString()!)!;" for ref in vectors)
         program = self.source("references.vqr", f'''
             import (io, url)
             func main() !void {{

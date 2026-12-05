@@ -9,20 +9,20 @@ pub class AtomicPtr<T> {
     pub method load(order: Order) ?*T { __vqr_atomic_decode<T>(cell.load(order)) }
     pub method load() ?*T { load(Order.SeqCst) }
 
-    pub method# store(value: ?*T, order: Order) void { cell.store(__vqr_atomic_encode(value), order); }
-    pub method# store(value: ?*T) void { store(value, Order.SeqCst); }
+    pub method# store(value: ?*T, order: Order) void { cell.store#(__vqr_atomic_encode(value), order); }
+    pub method# store(value: ?*T) void { store#(value, Order.SeqCst); }
 
     pub method# swap(value: ?*T, order: Order) ?*T {
-        __vqr_atomic_decode<T>(cell.swap(__vqr_atomic_encode(value), order))
+        __vqr_atomic_decode<T>(cell.swap#(__vqr_atomic_encode(value), order))
     }
-    pub method# swap(value: ?*T) ?*T { swap(value, Order.SeqCst) }
+    pub method# swap(value: ?*T) ?*T { swap#(value, Order.SeqCst) }
 
     pub method# compareExchange(expected: ?*T, desired: ?*T, success: Order, failure: Order) CompareExchange<?*T> {
-        var result = cell.compareExchange(__vqr_atomic_encode(expected), __vqr_atomic_encode(desired),
+        var result = cell.compareExchange#(__vqr_atomic_encode(expected), __vqr_atomic_encode(desired),
                                           success, failure);
         CompareExchange<?*T>(__vqr_atomic_decode<T>(result.old), result.exchanged)
     }
     pub method# compareExchange(expected: ?*T, desired: ?*T) CompareExchange<?*T> {
-        compareExchange(expected, desired, Order.SeqCst, Order.SeqCst)
+        compareExchange#(expected, desired, Order.SeqCst, Order.SeqCst)
     }
 }

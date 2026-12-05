@@ -254,9 +254,9 @@ pub func getOrInsertWith<T: Copyable + Movable, F: func#() T + Copyable + Movabl
 pub class Collection<T: Movable> {
     static func collect(source: mut iterator.OnceOptional<T>) !coll.Vec<T> {
         var out = coll.Vec<T>();
-        switch source.next() {
+        switch source.next#() {
             null => {},
-            some(item) => { out.push(move(item))!; },
+            some(item) => { out.push#(move(item))!; },
         }
         move(out)
     }

@@ -10,7 +10,7 @@ pub func parallelScan<T: Copyable + Movable + Sendable, F: Copyable + Movable + 
     var length = output.len();
     if length < 2 { return move(output); }
     var count = chunkCount(length, options);
-    var base = __vqr_pointer_address(output.getMutPtr(0).unwrap());
+    var base = __vqr_pointer_address(output.getMutPtr#(0).unwrap());
     var scheduling = options;
     scheduling.minimumChunk = 1;
     var localScan = [base, length, count, operation](index: usize) !void => {
@@ -30,7 +30,7 @@ pub func parallelScan<T: Copyable + Movable + Sendable, F: Copyable + Movable + 
     var offsets = coll.Vec<T>.withCapacity(count - 1)!;
     var prefix = output[chunkStart(length, count, 1) - 1];
     for index in usize(1)..count {
-        offsets.push(prefix)!;
+        offsets.push#(prefix)!;
         if index + 1 < count {
             var end = chunkStart(length, count, index + 1);
             prefix = operation(prefix, output[end - 1])!;

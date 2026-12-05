@@ -18,51 +18,51 @@ pub class TomlDomSerializer {
     var root: ?Value;
     pub init() : frames(coll.Vec<TomlWriteFrame>()), root(null) {}
     pub method# writeNull() !void { return serde.SerdeError.Unsupported; }
-    pub method# writeBool(value: bool) !void { appendValue(Value.Bool(value)) }
-    pub method# writeI64(value: i64) !void { appendValue(Value.Integer(value)) }
+    pub method# writeBool(value: bool) !void { appendValue#(Value.Bool(value)) }
+    pub method# writeI64(value: i64) !void { appendValue#(Value.Integer(value)) }
     pub method# writeU64(value: u64) !void {
         if value > 9223372036854775807 { return serde.SerdeError.IntegerOutOfRange; }
         var narrowed = convert.narrow<i64>(value)!;
-        appendValue(Value.Integer(narrowed))
+        appendValue#(Value.Integer(narrowed))
     }
     pub method# writeF64(value: f64) !void {
-        if math.isNan(value) { return writeNumber(if math.signbit(value) { "-nan" } else { "nan" }); }
-        if math.isInfinite(value) { return writeNumber(if math.signbit(value) { "-inf" } else { "inf" }); }
+        if math.isNan(value) { return writeNumber#(if math.signbit(value) { "-nan" } else { "nan" }); }
+        if math.isInfinite(value) { return writeNumber#(if math.signbit(value) { "-inf" } else { "inf" }); }
         var raw = fmt.formatShortestScientific(value)!;
-        writeNumber(raw)
+        writeNumber#(raw)
     }
     pub method# writeNumber(value: str) !void {
         var options = TomlOptions();
         var parsed = parseValue(value, 0, options)!;
         switch move(parsed) {
-            Value.Integer(value) => appendValue(Value.Integer(value)),
-            Value.Float(value) => appendValue(Value.Float(move(value))),
+            Value.Integer(value) => appendValue#(Value.Integer(value)),
+            Value.Float(value) => appendValue#(Value.Float(move(value))),
             _ => TomlSerdeError.UnsupportedValue,
         }
     }
     pub method# writeString(value: str) !void {
         var owned = text.fromBytes(value.asBytes())!;
-        appendValue(Value.String(move(owned)))
+        appendValue#(Value.String(move(owned)))
     }
-    pub method# beginSeq(length: ?usize) !void { frames.push(TomlWriteFrame(false))!; }
+    pub method# beginSeq(length: ?usize) !void { frames.push#(TomlWriteFrame(false))!; }
     pub method# endSeq() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.pop().unwrap();
+        var frame = frames.pop#().unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
-        appendValue(Value.Array(core.Exchange<coll.Vec<Value>>.replace(mut frame.array, coll.Vec<Value>())))
+        appendValue#(Value.Array(core.Exchange<coll.Vec<Value>>.replace(mut frame.array, coll.Vec<Value>())))
     }
-    pub method# beginMap(length: ?usize) !void { frames.push(TomlWriteFrame(true))!; }
+    pub method# beginMap(length: ?usize) !void { frames.push#(TomlWriteFrame(true))!; }
     pub method# writeKey(value: str) !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr(frames.len() - 1).unwrap();
+        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
         if !frame.mapMode || frame.pendingKey != null { return TomlSerdeError.InvalidState; }
         frame.pendingKey = some(text.fromBytes(value.asBytes())!);
     }
     pub method# endMap() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.pop().unwrap();
+        var frame = frames.pop#().unwrap();
         if !frame.mapMode || frame.pendingKey != null { return TomlSerdeError.InvalidState; }
-        appendValue(Value.Table(core.Exchange<Document>.replace(mut frame.table, Document())))
+        appendValue#(Value.Table(core.Exchange<Document>.replace(mut frame.table, Document())))
     }
     pub method# takeValue() !Value {
         if !frames.isEmpty() { return TomlSerdeError.InvalidState; }
@@ -74,12 +74,12 @@ pub class TomlDomSerializer {
             root = some(move(value));
             return;
         }
-        var frame = frames.getMut(frames.len() - 1).unwrap();
+        var frame = frames.getMut#(frames.len() - 1).unwrap();
         if frame.mapMode {
             var key = opt.take<string>(mut frame.pendingKey) ?? { return TomlSerdeError.InvalidState; };
-            frame.table.insertUnique(move(key), move(value))!;
+            frame.table.insertUnique#(move(key), move(value))!;
         } else {
-            frame.array.push(move(value))!;
+            frame.array.push#(move(value))!;
         }
     }
 }
@@ -161,7 +161,7 @@ pub class TomlDomDeserializer {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Array(ref array) => {
-                frames.push(TomlReadFrame(false, parent))!;
+                frames.push#(TomlReadFrame(false, parent))!;
                 some(array.len())
             },
             _ => serde.SerdeError.TypeMismatch,
@@ -169,7 +169,7 @@ pub class TomlDomDeserializer {
     }
     pub method# nextElement() !bool {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr(frames.len() - 1).unwrap();
+        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
         var array = asArray(frame.parent).unwrap();
         if frame.index >= array.len() { current = null; return false; }
@@ -179,7 +179,7 @@ pub class TomlDomDeserializer {
     }
     pub method# endSeq() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.pop().unwrap();
+        var frame = frames.pop#().unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
         var array = asArray(frame.parent).unwrap();
         if frame.index != array.len() { return serde.SerdeError.InvalidLength; }
@@ -189,7 +189,7 @@ pub class TomlDomDeserializer {
         var parent = current ?? { return serde.SerdeError.InvalidState; };
         switch *parent {
             Value.Table(ref table) => {
-                frames.push(TomlReadFrame(true, parent))!;
+                frames.push#(TomlReadFrame(true, parent))!;
                 some(table.len())
             },
             _ => serde.SerdeError.TypeMismatch,
@@ -197,7 +197,7 @@ pub class TomlDomDeserializer {
     }
     pub method# nextKey() core.ResultOptional<string> {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr(frames.len() - 1).unwrap();
+        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
         if !frame.mapMode { return TomlSerdeError.InvalidState; }
         var table = asTable(frame.parent).unwrap();
         if frame.index >= table.len() { current = null; return null; }
@@ -208,7 +208,7 @@ pub class TomlDomDeserializer {
     }
     pub method# endMap() !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.pop().unwrap();
+        var frame = frames.pop#().unwrap();
         if !frame.mapMode { return TomlSerdeError.InvalidState; }
         var table = asTable(frame.parent).unwrap();
         if frame.index != table.len() { return serde.SerdeError.InvalidLength; }
@@ -231,20 +231,20 @@ func serdeIntegerText(value: i64) !string {
     var magnitude = if negative { 0u64 -% bits } else { bits };
     var digits = coll.Vec<u8>();
     for {
-        digits.push(u8(48 + (magnitude % 10))!)!;
+        digits.push#(u8(48 + (magnitude % 10))!)!;
         magnitude = magnitude / 10;
         if magnitude == 0 { break; }
     }
-    if negative { digits.push(45)!; }
+    if negative { digits.push#(45)!; }
     var output = coll.Vec<u8>();
-    for index := digits.len(); index > 0; index-- { output.push(digits[index - 1])!; }
+    for index := digits.len(); index > 0; index-- { output.push#(digits[index - 1])!; }
     text.fromBytes(output.asConstSlice())
 }
 
 pub func encode<T>(value: *const T, codec: *serde.Codec<T>) !string {
     var serializer = TomlDomSerializer();
     serde.encode<T>(value, raw serializer, codec)!;
-    var root = serializer.takeValue()!;
+    var root = serializer.takeValue#()!;
     switch move(root) {
         Value.Table(document) => stringify(document),
         _ => TomlError.TypeMismatch,
@@ -256,6 +256,6 @@ pub func decode<T>(value: str, codec: *serde.Codec<T>) !T {
     var root = Value.Table(move(document));
     var deserializer = TomlDomDeserializer(move(root));
     var result = serde.decode<T>(raw deserializer, codec)!;
-    deserializer.finish()!;
+    deserializer.finish#()!;
     move(result)
 }

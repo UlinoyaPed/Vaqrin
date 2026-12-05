@@ -69,12 +69,12 @@ pub class StringBuilder {
     var buffer: coll.Vec<u8>;
     pub init() : buffer(coll.Vec<u8>()) {}
     pub method byteLen() usize { buffer.len() }
-    pub method# clear() void { buffer.clear(); }
+    pub method# clear() void { buffer.clear#(); }
 
     pub method# append(value: str) !void {
         if value.byteLen() > ~usize(0) - buffer.len() { return coll.CapacityError.Overflow; }
-        buffer.reserve(buffer.len() + value.byteLen())!;
-        for byte in value.asBytes() { buffer.push(byte)!; }
+        buffer.reserve#(buffer.len() + value.byteLen())!;
+        for byte in value.asBytes() { buffer.push#(byte)!; }
     }
 
     pub method build() !string {

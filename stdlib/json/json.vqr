@@ -69,12 +69,12 @@ pub class JsonArray {
     pub method# reserve(count: usize) !void { values.reserve(count) }
     pub method get(index: usize) ?*const Value { values.getPtr(index) }
     pub method getRef(index: usize) ?ref Value from self { values.get(index) }
-    pub method# getMut(index: usize) ?*Value { values.getMutPtr(index) }
-    pub method# push(value: move Value) !void { values.push(move(value)) }
+    pub method# getMut(index: usize) ?*Value { values.getMutPtr#(index) }
+    pub method# push(value: move Value) !void { values.push#(move(value)) }
     pub method# pop() ?Value { values.pop() }
-    pub method# insert(index: usize, value: move Value) !void { values.insert(index, move(value)) }
+    pub method# insert(index: usize, value: move Value) !void { values.insert#(index, move(value)) }
     pub method# remove(index: usize) ?Value { values.remove(index) }
-    pub method# replace(index: usize, value: move Value) ?Value { values.replace(index, move(value)) }
+    pub method# replace(index: usize, value: move Value) ?Value { values.replace#(index, move(value)) }
     pub method asSlice() []const Value { values.asConstSlice() }
     pub method iterRef() iterator.SliceIterRef<Value> {
         iterator.SliceIterRef<Value>(values.asConstSlice())
@@ -108,26 +108,26 @@ pub class JsonObject {
     }
     pub method# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr(index).unwrap();
+            var entry = entries.getMutPtr#(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
         }
         null
     }
     pub method# insert(key: string, value: move Value) core.ResultOptional<Value> {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMut(index).unwrap();
+            var entry = entries.getMut#(index).unwrap();
             if entry.key == key {
                 var previous = core.Exchange<Value>.replace(mut entry.value, move(value));
                 return some(move(previous));
             }
         }
-        entries.push(JsonEntry(move(key), move(value)))!;
+        entries.push#(JsonEntry(move(key), move(value)))!;
         null
     }
     pub method# remove(key: str) ?Value {
         for index in usize(0)..entries.len() {
             if entries[index].key == key {
-                var removed = entries.remove(index);
+                var removed = entries.remove#(index);
                 switch move(removed) {
                     null => return null,
                     some(entry) => { return some(core.Exchange<Value>.replace(mut entry.value, Value.Null)); },

@@ -22,17 +22,17 @@ pub class Cursor {
 
     pub method peek() ?char {
         var scalars = text.chars(remaining());
-        scalars.next()
+        scalars.next#()
     }
 
     pub method# next() ?char {
         var value = peek();
-        if core.isSome(value) { advanceScalar(); }
+        if core.isSome(value) { advanceScalar#(); }
         value
     }
 
     pub method# skipWhitespace() void {
-        while !isEnd() && isWhitespace(peek().unwrap()) { advanceScalar(); }
+        while !isEnd() && isWhitespace(peek().unwrap()) { advanceScalar#(); }
     }
 
     pub method# consumeChar(ch: char) bool {
@@ -50,7 +50,7 @@ pub class Cursor {
 
     pub method# takeWhile<F: Copyable>(pred: F) str {
         var start = position;
-        while !isEnd() && pred(peek().unwrap()) { advanceScalar(); }
+        while !isEnd() && pred(peek().unwrap()) { advanceScalar#(); }
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[start..position]) }
     }
 
@@ -72,10 +72,10 @@ pub class Fields {
     var cursor: Cursor;
     pub init(value: str) : cursor(Cursor(value)) {}
     pub method# next() ?str {
-        cursor.skipWhitespace();
+        cursor.skipWhitespace#();
         if cursor.isEnd() { return null; }
         var isField = (ch: char) bool => !isWhitespace(ch);
-        some(cursor.takeWhile(isField))
+        some(cursor.takeWhile#(isField))
     }
 }
 

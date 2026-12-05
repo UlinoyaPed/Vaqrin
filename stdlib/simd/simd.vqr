@@ -9,9 +9,9 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
     pub static func splat(value: T) Self {
         var array = mem.MaybeUninit<[N]T>.uninit();
         unsafe {
-            var data = array.asPtr();
+            var data = array.asPtr#();
             for i in usize(0)..N { __vqr_slot_write<T>(raw (*data)[i], value); }
-            Simd<T, N>(array.assumeInit())
+            Simd<T, N>(array.assumeInit#())
         }
     }
 
@@ -91,7 +91,7 @@ pub class Simd<T: Copyable + Movable, comptime N: usize> {
 
     pub method compareLt(other: Self) Mask<N> {
         var out = Mask<N>.splat(false);
-        for i in usize(0)..N { out.set(i, lanes[i] < other.lanes[i]); }
+        for i in usize(0)..N { out.set#(i, lanes[i] < other.lanes[i]); }
         out
     }
 
@@ -139,25 +139,25 @@ pub class Mask<comptime N: usize> {
 
     pub method not() Self {
         var out = Mask<N>.splat(false);
-        for i in usize(0)..N { out.set(i, !test(i)); }
+        for i in usize(0)..N { out.set#(i, !test(i)); }
         out
     }
 
     pub method and(other: Self) Self {
         var out = Mask<N>.splat(false);
-        for i in usize(0)..N { out.set(i, test(i) && other.test(i)); }
+        for i in usize(0)..N { out.set#(i, test(i) && other.test(i)); }
         out
     }
 
     pub method or(other: Self) Self {
         var out = Mask<N>.splat(false);
-        for i in usize(0)..N { out.set(i, test(i) || other.test(i)); }
+        for i in usize(0)..N { out.set#(i, test(i) || other.test(i)); }
         out
     }
 
     pub method xor(other: Self) Self {
         var out = Mask<N>.splat(false);
-        for i in usize(0)..N { out.set(i, test(i) != other.test(i)); }
+        for i in usize(0)..N { out.set#(i, test(i) != other.test(i)); }
         out
     }
 }

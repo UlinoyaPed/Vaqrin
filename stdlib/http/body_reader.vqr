@@ -38,7 +38,7 @@ pub class BodyReader {
     pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         if failure != null { return failure.unwrap(); }
-        advance(dst) catch (reason) {
+        advance#(dst) catch (reason) {
             if !io.isWouldBlock(reason) && !io.isInterrupted(reason) { failure = some(reason); }
             return reason;
         }
@@ -82,22 +82,22 @@ pub class BodyReader {
                     phase = BodyPhase.ChunkSize;
                 },
                 BodyPhase.ChunkSize => {
-                    readMetadataLine()!;
+                    readMetadataLine#()!;
                     var size = chunkLength(line.asConstSlice())!;
-                    line.clear();
+                    line.clear#();
                     if size > allowance { return HttpError.BodyLimit; }
                     remaining = size;
                     phase = if size == 0 { BodyPhase.Trailer } else { BodyPhase.ChunkData };
                 },
                 BodyPhase.Trailer => {
-                    readMetadataLine()!;
+                    readMetadataLine#()!;
                     if line.isEmpty() {
                         phase = BodyPhase.End;
                     } else {
                         if trailers == maxHeaders { return HttpError.HeaderLimit; }
                         checkTrailer(line.asConstSlice())!;
                         trailers++;
-                        line.clear();
+                        line.clear#();
                     }
                 },
             }
@@ -117,7 +117,7 @@ pub class BodyReader {
             if byte == 13 { seenCr = true; continue; }
             if byte == 10 { return HttpError.InvalidFraming; }
             if line.len() == maxLineBytes { return HttpError.HeaderLimit; }
-            line.push(byte)!;
+            line.push#(byte)!;
         }
     }
 }

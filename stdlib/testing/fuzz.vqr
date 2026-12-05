@@ -13,13 +13,13 @@ pub class F {
     pub method seed() u64 { initialSeed }
     pub method# addBytes(value: []const u8) !void {
         if value.len() > limit { return TestError.FuzzInputLimit; }
-        corpus.push(coll.Vec<u8>.fromSlice(value)!)
+        corpus.push#(coll.Vec<u8>.fromSlice(value)!)
     }
 
     pub method# addInt(value: i64) !void {
         var encoded = [8]u8{0, 0, 0, 0, 0, 0, 0, 0};
         binary.writeU64(encoded[:], convert.bitCast<u64>(value), binary.Endian.Little)!;
-        addBytes(encoded[:])
+        addBytes#(encoded[:])
     }
 
     // Corpus entries are checked in insertion order. Each subsequent
@@ -33,7 +33,7 @@ pub class F {
             else {
                 // Keep exploring the last candidate. Occasionally start a
                 // new chain from a registered seed to cover other inputs.
-                if corpus.len() != 0 && (index == corpus.len() || (rng.nextU32() & 7) == 0) {
+                if corpus.len() != 0 && (index == corpus.len() || (rng.nextU32#() & 7) == 0) {
                     var entry = chooseIndex(raw rng, corpus.len());
                     input = corpus.getPtr(entry).unwrap().clone()!;
                 }
@@ -54,21 +54,21 @@ pub class F {
     method mutate(input: *coll.Vec<u8>, rng: *random.Pcg64) !void {
         if limit == 0 { return; }
         var count = input.len();
-        var kind = rng.nextU32() % 3;
+        var kind = rng.nextU32#() % 3;
         if count == 0 || (kind == 0 && count < limit) {
-            var value = u8(rng.nextU32() & 255)!;
-            input.insert(chooseIndex(rng, count + 1), value)!;
+            var value = u8(rng.nextU32#() & 255)!;
+            input.insert#(chooseIndex(rng, count + 1), value)!;
         } else {
             var index = chooseIndex(rng, count);
-            if kind == 1 { input.remove(index); }
+            if kind == 1 { input.remove#(index); }
             else {
-                var byte = input.atMut(index);
-                unsafe { *byte = *byte ^ (u8(1) << (rng.nextU32() & 7)); }
+                var byte = input.atMut#(index);
+                unsafe { *byte = *byte ^ (u8(1) << (rng.nextU32#() & 7)); }
             }
         }
     }
 }
 
 func chooseIndex(rng: *random.Pcg64, count: usize) usize {
-    convert.truncBits<usize, u128>(u128(rng.nextU64() % u64(count)))
+    convert.truncBits<usize, u128>(u128(rng.nextU64#() % u64(count)))
 }

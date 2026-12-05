@@ -25,7 +25,7 @@ pub func asF64(value: *const Value) !f64 {
                 if byte != 95 { continue; }
                 var cleaned = coll.Vec<u8>.withCapacity(source.len())!;
                 for digit in source {
-                    if digit != 95 { cleaned.push(digit)!; }
+                    if digit != 95 { cleaned.push#(digit)!; }
                 }
                 var raw = text.fromBytes(cleaned.asConstSlice())!;
                 return numberParser.parseFloat<f64>(raw);
@@ -70,7 +70,7 @@ pub class Document {
 
     pub method# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr(index).unwrap();
+            var entry = entries.getMutPtr#(index).unwrap();
             if entry.key == key { return some(raw entry.value); }
         }
         null
@@ -78,15 +78,15 @@ pub class Document {
 
     pub method# set(key: string, value: move Value) !void {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr(index).unwrap();
+            var entry = entries.getMutPtr#(index).unwrap();
             if entry.key == key { entry.value = move(value); return; }
         }
-        entries.push(Entry(move(key), move(value)))!
+        entries.push#(Entry(move(key), move(value)))!
     }
 
     pub method# insertUnique(key: string, value: move Value) !void {
         if getRef(key) != null { return TomlError.DuplicateKey; }
-        entries.push(Entry(move(key), move(value)))!
+        entries.push#(Entry(move(key), move(value)))!
     }
 
     pub method# remove(key: str) bool {
@@ -219,14 +219,14 @@ class QuoteState {
 
 // Collect one assignment or header, discarding comments outside strings.
 func nextStatement(data: []const u8, position: mut usize, output: mut coll.Vec<u8>) !void {
-    output.clear();
+    output.clear#();
     var quote = QuoteState();
     var square: usize = 0;
     var curly: usize = 0;
     while position < data.len() {
         var start = position;
-        if quote.skip(data, mut position) {
-            for byte in data[start..position] { output.push(byte)!; }
+        if quote.skip#(data, mut position) {
+            for byte in data[start..position] { output.push#(byte)!; }
             continue;
         }
         var byte = data[position];
@@ -259,7 +259,7 @@ func nextStatement(data: []const u8, position: mut usize, output: mut coll.Vec<u
             if curly == 0 { return TomlError.InvalidSyntax; }
             curly--;
         }
-        output.push(byte)!;
+        output.push#(byte)!;
     }
     if quote.open() { return TomlError.InvalidString; }
     if square != 0 || curly != 0 { return TomlError.InvalidSyntax; }
@@ -284,19 +284,19 @@ func appendScalar(output: mut coll.Vec<u8>, scalar: u32) !void {
         return TomlError.InvalidString;
     }
     if scalar < 0x80 {
-        output.push(u8(scalar)!)!;
+        output.push#(u8(scalar)!)!;
     } else if scalar < 0x800 {
-        output.push(u8(0xc0 | (scalar >> 6))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xc0 | (scalar >> 6))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     } else if scalar < 0x10000 {
-        output.push(u8(0xe0 | (scalar >> 12))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xe0 | (scalar >> 12))!)!;
+        output.push#(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     } else {
-        output.push(u8(0xf0 | (scalar >> 18))!)!;
-        output.push(u8(0x80 | ((scalar >> 12) & 0x3f))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
+        output.push#(u8(0xf0 | (scalar >> 18))!)!;
+        output.push#(u8(0x80 | ((scalar >> 12) & 0x3f))!)!;
+        output.push#(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (scalar & 0x3f))!)!;
     }
 }
 
@@ -312,7 +312,7 @@ func appendStringByte(data: []const u8, position: mut usize, stop: usize,
     var index = position;
     var byte = data[index];
     if byte == 13 && multiline && index + 1 < stop && data[index + 1] == 10 {
-        out.push(10)!;
+        out.push#(10)!;
         position += 2;
         return;
     }
@@ -322,7 +322,7 @@ func appendStringByte(data: []const u8, position: mut usize, stop: usize,
     if (byte < 0x20 && byte != 9 && !(multiline && byte == 10)) || byte == 0x7f {
         return TomlError.InvalidString;
     }
-    out.push(byte)!;
+    out.push#(byte)!;
     position += 1;
 }
 
@@ -356,13 +356,13 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
         var escape = data[index];
         index++;
         switch escape {
-            34 => output.push(34)!,
-            92 => output.push(92)!,
-            98 => output.push(8)!,
-            116 => output.push(9)!,
-            110 => output.push(10)!,
-            102 => output.push(12)!,
-            114 => output.push(13)!,
+            34 => output.push#(34)!,
+            92 => output.push#(92)!,
+            98 => output.push#(8)!,
+            116 => output.push#(9)!,
+            110 => output.push#(10)!,
+            102 => output.push#(12)!,
+            114 => output.push#(13)!,
             117, 85 => {
                 var digits = if escape == 117 { usize(4) } else { usize(8) };
                 if stop - index < digits { return TomlError.InvalidString; }
@@ -401,7 +401,7 @@ func splitTopLevel(value: str, delimiter: u8) !coll.Vec<string> {
     var square: usize = 0;
     var curly: usize = 0;
     while index < data.len() {
-        if quote.skip(data, mut index) { continue; }
+        if quote.skip#(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
         else if byte == 93 {
@@ -412,13 +412,13 @@ func splitTopLevel(value: str, delimiter: u8) !coll.Vec<string> {
             if curly == 0 { return TomlError.InvalidSyntax; }
             curly--;
         } else if byte == delimiter && square == 0 && curly == 0 {
-            output.push(text.fromBytes(data[start..index])!)!;
+            output.push#(text.fromBytes(data[start..index])!)!;
             start = index + 1;
         }
         index++;
     }
     if quote.open() || square != 0 || curly != 0 { return TomlError.InvalidSyntax; }
-    output.push(text.fromBytes(data[start..data.len()])!)!;
+    output.push#(text.fromBytes(data[start..data.len()])!)!;
     move(output)
 }
 
@@ -429,7 +429,7 @@ func findTopLevel(value: str, delimiter: u8) ?usize {
     var square: usize = 0;
     var curly: usize = 0;
     while index < data.len() {
-        if quote.skip(data, mut index) { continue; }
+        if quote.skip#(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
         else if byte == 93 && square != 0 { square--; }
@@ -460,7 +460,7 @@ func parseKeyPath(value: str) !coll.Vec<string> {
     var output = coll.Vec<string>();
     for part in parts {
         var key = parseKeySegment(part)!;
-        output.push(move(key))!;
+        output.push#(move(key))!;
     }
     move(output)
 }
@@ -488,17 +488,17 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
     var current = document;
     for index in usize(0)..(path.len() - 1) {
         var key = path[index];
-        var child = current.getMut(key);
+        var child = current.getMut#(key);
         if child == null {
-            current.set(text.fromBytes(key.asBytes())!, Value.Table(Document(TableKind.Dotted)))!;
-            child = current.getMut(key);
+            current.set#(text.fromBytes(key.asBytes())!, Value.Table(Document(TableKind.Dotted)))!;
+            child = current.getMut#(key);
         }
         switch *child.unwrap() {
             Value.Table(ref# table) => {
                 if rejectDuplicate {
                     var kind = table.tableKind();
                     if kind != TableKind.Implicit && kind != TableKind.Dotted { return TomlError.DuplicateTable; }
-                    table.setTableKind(TableKind.Dotted);
+                    table.setTableKind#(TableKind.Dotted);
                 }
                 current = table.toRaw();
             },
@@ -507,14 +507,14 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
     }
     var finalKey = text.fromBytes(path[path.len() - 1].asBytes())!;
     if rejectDuplicate {
-        current.insertUnique(move(finalKey), move(value))!;
+        current.insertUnique#(move(finalKey), move(value))!;
     } else {
-        current.set(move(finalKey), move(value))!;
+        current.set#(move(finalKey), move(value))!;
     }
 }
 
 func arrayTable(array: *coll.Vec<Value>) !*Document {
-    var tail = array.lastMut() ?? { return TomlError.TypeConflict; };
+    var tail = array.lastMut#() ?? { return TomlError.TypeConflict; };
     switch *tail {
         Value.Table(ref# table) => {
             if table.tableKind() != TableKind.ArrayElement { return TomlError.TypeConflict; }
@@ -529,10 +529,10 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
     var current = document;
     for i in usize(0)..(path.len() - 1) {
         var key = path[i];
-        var child = current.getMut(key);
+        var child = current.getMut#(key);
         if child == null {
-            current.set(text.fromBytes(key.asBytes())!, Value.Table(Document()))!;
-            child = current.getMut(key);
+            current.set#(text.fromBytes(key.asBytes())!, Value.Table(Document()))!;
+            child = current.getMut#(key);
         }
         switch *child.unwrap() {
             Value.Table(ref# table) => {
@@ -544,33 +544,33 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
         }
     }
     var key = path[path.len() - 1];
-    var child = current.getMut(key);
+    var child = current.getMut#(key);
     if child == null {
         if array {
             var tables = coll.Vec<Value>();
-            tables.push(Value.Table(Document(TableKind.ArrayElement)))!;
-            current.set(text.fromBytes(key.asBytes())!, Value.Array(move(tables)))!;
-            child = current.getMut(key);
+            tables.push#(Value.Table(Document(TableKind.ArrayElement)))!;
+            current.set#(text.fromBytes(key.asBytes())!, Value.Array(move(tables)))!;
+            child = current.getMut#(key);
             switch *child.unwrap() {
                 Value.Array(ref# list) => return arrayTable(list.toRaw()),
                 _ => panic("TOML array table invariant"),
             }
         }
-        current.set(text.fromBytes(key.asBytes())!, Value.Table(Document()))!;
-        child = current.getMut(key);
+        current.set#(text.fromBytes(key.asBytes())!, Value.Table(Document()))!;
+        child = current.getMut#(key);
     }
     switch *child.unwrap() {
         Value.Table(ref# table) => {
             if array { return TomlError.TypeConflict; }
             if table.tableKind() != TableKind.Implicit { return TomlError.DuplicateTable; }
-            table.setTableKind(TableKind.Explicit);
+            table.setTableKind#(TableKind.Explicit);
             var address: *Document = table.toRaw();
             return address;
         },
         Value.Array(ref# tables) => {
             if !array { return TomlError.TypeConflict; }
             var previous = arrayTable(tables.toRaw())!;
-            tables.push(Value.Table(Document(TableKind.ArrayElement)))!;
+            tables.push#(Value.Table(Document(TableKind.ArrayElement)))!;
             arrayTable(tables.toRaw())
         },
         _ => TomlError.TypeConflict,
@@ -618,7 +618,7 @@ func cleanInteger(value: str, radix: mut u8) !string {
     }
     if position >= data.len() { return TomlError.InvalidNumber; }
     var digits = coll.Vec<u8>();
-    if sign != 0 { digits.push(sign)!; }
+    if sign != 0 { digits.push#(sign)!; }
     var digitStart = position;
     var digitCount = parseDigitRun(data, mut position, radix)!;
     if position != data.len() { return TomlError.InvalidNumber; }
@@ -626,7 +626,7 @@ func cleanInteger(value: str, radix: mut u8) !string {
         return TomlError.InvalidNumber;
     }
     for index in digitStart..data.len() {
-        if data[index] != 95 { digits.push(data[index])!; }
+        if data[index] != 95 { digits.push#(data[index])!; }
     }
     text.fromBytes(digits.asConstSlice())
 }
@@ -754,7 +754,7 @@ func parseArray(value: str, depth: usize, options: in TomlOptions) !Value {
             return TomlError.InvalidSyntax;
         }
         var item = parseValue(part, depth + 1, options)!;
-        output.push(move(item))!;
+        output.push#(move(item))!;
         if output.len() > options.maxEntries { return TomlError.SizeLimit; }
     }
     Value.Array(move(output))
@@ -776,7 +776,7 @@ func parseInlineTable(value: str, depth: usize, options: in TomlOptions) !Value 
         var item = parseValue(rhs, depth + 1, options)!;
         setDotted(raw document, key.asConstSlice(), move(item), true)!;
     }
-    document.setTableKind(TableKind.Inline);
+    document.setTableKind#(TableKind.Inline);
     Value.Table(move(document))
 }
 
@@ -901,10 +901,10 @@ pub func parseReader(reader: *io.Reader, limit: usize) !Document {
 func appendByte(builder: mut text.StringBuilder, byte: u8) !void {
     var data: [1]u8 = [1]u8{byte};
     var piece = text.fromBytes(data[:])!;
-    builder.append(piece)
+    builder.append#(piece)
 }
 
-func appendRaw(builder: mut text.StringBuilder, value: str) !void { builder.append(value) }
+func appendRaw(builder: mut text.StringBuilder, value: str) !void { builder.append#(value) }
 
 func appendQuoted(builder: mut text.StringBuilder, value: str) !void {
     appendRaw(mut builder, "\"")!;
@@ -965,13 +965,13 @@ func integerText(value: i64) !string {
     var magnitude = if negative { 0u64 -% bits } else { bits };
     var digits = coll.Vec<u8>();
     for {
-        digits.push(u8(48 + (magnitude % 10))!)!;
+        digits.push#(u8(48 + (magnitude % 10))!)!;
         magnitude = magnitude / 10;
         if magnitude == 0 { break; }
     }
-    if negative { digits.push(45)!; }
+    if negative { digits.push#(45)!; }
     var output = coll.Vec<u8>();
-    for index := digits.len(); index > 0; index-- { output.push(digits[index - 1])!; }
+    for index := digits.len(); index > 0; index-- { output.push#(digits[index - 1])!; }
     text.fromBytes(output.asConstSlice())
 }
 

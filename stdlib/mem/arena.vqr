@@ -31,7 +31,7 @@ pub class Arena {
         if request.size() == 0 { return null; }
         switch first {
             some(block) => {
-                var result = carve(block, request)!;
+                var result = carve#(block, request)!;
                 if result != null { return result; }
             },
             null => {},
@@ -48,7 +48,7 @@ pub class Arena {
         *link = ArenaBlock{next: first, allocation: allocation, start: start, cursor: start, serial: serial};
         first = some(link);
         reserved += bytes;
-        carve(link, request)
+        carve#(link, request)
     }
 
     pub unsafe method# free(ptr: *u8, request: Layout) void {}
@@ -64,20 +64,20 @@ pub class Arena {
     pub unsafe method# rewind(mark: ArenaMark) void {
         if mark.owner != __vqr_pointer_address(self) { panic("arena mark belongs to a different arena"); }
         if mark.block == 0 {
-            clearBlocks();
+            clearBlocks#();
             return;
         }
         var scan = first;
         while scan != null && scan.unwrap().serial != mark.block { scan = scan.unwrap().next; }
         var target = scan ?? { panic("arena mark is no longer live"); };
         if mark.cursor < target.start || mark.cursor > target.cursor { panic("invalid arena mark cursor"); }
-        while first.unwrap() != target { releaseFirst(); }
+        while first.unwrap() != target { releaseFirst#(); }
         occupied -= target.cursor - mark.cursor;
         target.cursor = mark.cursor;
     }
 
-    pub unsafe method# reset() void { clearBlocks(); }
-    pub deinit() { clearBlocks(); }
+    pub unsafe method# reset() void { clearBlocks#(); }
+    pub deinit() { clearBlocks#(); }
 
     method# carve(block: *ArenaBlock, request: Layout) core.ResultOptional<*u8> {
         var address = __vqr_pointer_address(block);
@@ -103,6 +103,6 @@ pub class Arena {
     }
 
     method# clearBlocks() void {
-        while first != null { releaseFirst(); }
+        while first != null { releaseFirst#(); }
     }
 }

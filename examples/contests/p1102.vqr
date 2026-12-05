@@ -2,12 +2,12 @@ import (io, bufio, coll)
 
 func main() !void {
     var scan = bufio.newScanner(io.stdin())!;
-    var n = scan.readInt<i64>()!;
-    var c = scan.readInt<i64>()!;
+    var n = scan.readInt#<i64>()!;
+    var c = scan.readInt#<i64>()!;
     var freq = coll.i64Map<i64>();
     for _ in 0i64..n {
-        var key = scan.readInt<i64>()!;
-        count := freq.getOrInsert(key, 0)!;
+        var key = scan.readInt#<i64>()!;
+        count := freq.getOrInsert#(key, 0)!;
         count++;
     }
     var answer: i64 = 0;

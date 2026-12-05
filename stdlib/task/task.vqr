@@ -73,14 +73,14 @@ pub class Task<T: Movable + Sendable> {
     pub method# join() !T {
         var status = unsafe { __vqr_rt_task_join(handle, 1) };
         if status != 0 { return joinError(status); }
-        takeResult()
+        takeResult#()
     }
 
     pub method# tryJoin() core.ResultOptional<T> {
         var status = unsafe { __vqr_rt_task_join(handle, 0) };
         if status == 1 { return null; }
         if status != 0 { return joinError(status); }
-        var item = takeResult()!;
+        var item = takeResult#()!;
         some(move(item))
     }
 
@@ -113,18 +113,18 @@ pub class TaskGroup {
     // callback it receives, regardless of how the caller acquired it.
     pub method# spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(callback: F) !Task<T> {
         var pending: ?F = some(move(callback));
-        submit<T, F>(mut pending)
+        submit#<T, F>(mut pending)
     }
 
     pub method# spawnOwned<T: Movable + Sendable, F: Movable + Sendable>(callback: move F) !Task<T> {
         var pending: ?F = some(move(callback));
-        submit<T, F>(mut pending)
+        submit#<T, F>(mut pending)
     }
 
     // The checked borrow exists only during submission, never in Job.
     // Before Job takes the callback, pending owns it on all error paths.
     method# submit<T: Movable + Sendable, F: Movable + Sendable>(pending: mut ?F) !Task<T> {
-        var scheduler = ensure()!;
+        var scheduler = ensure#()!;
         var stored = (new Completion<T>())!;
         var work = (new Job<T, F>(mut pending, stored.asPtr()))!;
         var state = Box.intoRaw(move(stored));
@@ -158,7 +158,7 @@ pub class TaskGroup {
 
     // The group owns this descriptor. Do not close it or read it directly.
     pub method# completionDescriptor() !i32 {
-        var group = ensure()!;
+        var group = ensure#()!;
         var reason: i32 = 0;
         var descriptor = unsafe { __vqr_rt_group_completion_fd(group, raw reason) };
         if descriptor < 0 { return io.systemError(reason); }
@@ -198,7 +198,7 @@ pub class TaskGroup {
         cancelled = true;
     }
 
-    pub deinit() { close() catch { panic("a task cannot close its own group"); }; }
+    pub deinit() { close#() catch { panic("a task cannot close its own group"); }; }
     method# ensure() !*u8 {
         if closed { return TaskError.GroupClosed; }
         if cancelled { return TaskError.Cancelled; }
@@ -255,5 +255,5 @@ pub func scope<F: Movable + Copyable>(callback: F) !void {
 }
 
 pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(group: mut TaskGroup, callback: F) !Task<T> {
-    group.spawn<T, F>(move(callback))
+    group.spawn#<T, F>(move(callback))
 }

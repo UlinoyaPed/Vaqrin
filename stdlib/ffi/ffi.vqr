@@ -37,9 +37,9 @@ pub class CString {
         var bytes = coll.Vec<u8>.withCapacity(value.byteLen() + 1)!;
         for byte in value.asBytes() {
             if byte == 0 { return FfiError.EmbeddedNul; }
-            bytes.push(byte)!;
+            bytes.push#(byte)!;
         }
-        bytes.push(0)!;
+        bytes.push#(0)!;
         CString(move(bytes))
     }
     pub method asPtr() *const c_char {

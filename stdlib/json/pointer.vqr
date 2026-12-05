@@ -36,11 +36,11 @@ pub func pointerGet(value: *const Value, pointer: str) ?*const Value {
 func decodePointerToken(value: []const u8) !string {
     var output = coll.Vec<u8>();
     for index := usize(0); index < value.len(); index++ {
-        if value[index] != 126 { output.push(value[index])!; continue; }
+        if value[index] != 126 { output.push#(value[index])!; continue; }
         if index + 1 >= value.len() { return JsonError.InvalidPointer; }
         index++;
-        if value[index] == 48 { output.push(126)!; }
-        else if value[index] == 49 { output.push(47)!; }
+        if value[index] == 48 { output.push#(126)!; }
+        else if value[index] == 49 { output.push#(47)!; }
         else { return JsonError.InvalidPointer; }
     }
     text.fromBytes(output.asConstSlice())
@@ -59,23 +59,23 @@ pub func pointerSet(value: *Value, pointer: str, newValue: move Value) !void {
             switch *current {
                 Value.Object(ref# object) => {
                     var owned = text.fromBytes(token.asBytes())!;
-                    var previous = object.insert(move(owned), move(newValue))!;
+                    var previous = object.insert#(move(owned), move(newValue))!;
                     return;
                 },
                 Value.Array(ref# array) => {
                     var item = parsePointerIndex(token)!;
                     if item >= array.len() { return JsonError.IndexOutOfRange; }
-                    array.replace(item, move(newValue)) ?? { return JsonError.IndexOutOfRange; };
+                    array.replace#(item, move(newValue)) ?? { return JsonError.IndexOutOfRange; };
                     return;
                 },
                 _ => return JsonError.TypeMismatch,
             }
         }
         current = switch *current {
-            Value.Object(ref# object) => object.getMut(token) ?? { return JsonError.InvalidPointer; },
+            Value.Object(ref# object) => object.getMut#(token) ?? { return JsonError.InvalidPointer; },
             Value.Array(ref# array) => {
                 var item = parsePointerIndex(token)!;
-                array.getMut(item) ?? { return JsonError.IndexOutOfRange; }
+                array.getMut#(item) ?? { return JsonError.IndexOutOfRange; }
             },
             _ => return JsonError.TypeMismatch,
         };

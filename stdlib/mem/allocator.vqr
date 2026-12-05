@@ -18,12 +18,12 @@ pub class AllocatorRef {
     pub unsafe static func fromRaw(source: *Allocator) Self { AllocatorRef(source) }
 
     pub method alloc(layout: Layout) core.ResultOptional<*u8> {
-        unsafe { (*address).alloc(layout) }
+        unsafe { (*address).alloc#(layout) }
     }
 
     // Allocation identity, liveness, and layout are caller obligations.
     pub unsafe method free(ptr: *u8, layout: Layout) void {
-        unsafe { (*address).free(ptr, layout); }
+        unsafe { (*address).free#(ptr, layout); }
     }
 
     // Does not extend the validity of the original admission.

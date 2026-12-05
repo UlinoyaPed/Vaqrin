@@ -54,7 +54,7 @@ pub class OpenOptions {
         var handle = io.HostFile.open(name.asString().asBytes(), flags, modeBits)!;
         File(move(handle))
     }
-    pub method# open(name: str) !File { open(path.fromString(name)!) }
+    pub method# open(name: str) !File { open#(path.fromString(name)!) }
 }
 
 pub class Metadata {
@@ -77,19 +77,19 @@ pub class File {
     pub init(handle: move io.HostFile) : handle(move(handle)) {}
     // A borrowed OS descriptor. Its ownership remains with this file.
     pub method systemDescriptor() !i32 { handle.systemDescriptor() }
-    pub method# read(dst: []u8) !usize { handle.read(dst) }
-    pub method# write(src: []const u8) !usize { handle.write(src) }
-    pub method# seek(offset: i64, origin: io.SeekOrigin) !u64 { handle.seek(offset, origin) }
-    pub method# readAt(offset: u64, dst: []u8) !usize { handle.readAt(offset, dst) }
-    pub method# writeAt(offset: u64, src: []const u8) !usize { handle.writeAt(offset, src) }
-    pub method# flush() !void { handle.flush() }
-    pub method# close() !void { handle.close() }
-    pub method# syncAll() !void { handle.syncAll() }
-    pub method# syncData() !void { handle.syncData() }
-    pub method# truncate(size: u64) !void { handle.truncate(size) }
-    pub method# metadata() !Metadata { Metadata(handle.metadata()!) }
+    pub method# read(dst: []u8) !usize { handle.read#(dst) }
+    pub method# write(src: []const u8) !usize { handle.write#(src) }
+    pub method# seek(offset: i64, origin: io.SeekOrigin) !u64 { handle.seek#(offset, origin) }
+    pub method# readAt(offset: u64, dst: []u8) !usize { handle.readAt#(offset, dst) }
+    pub method# writeAt(offset: u64, src: []const u8) !usize { handle.writeAt#(offset, src) }
+    pub method# flush() !void { handle.flush#() }
+    pub method# close() !void { handle.close#() }
+    pub method# syncAll() !void { handle.syncAll#() }
+    pub method# syncData() !void { handle.syncData#() }
+    pub method# truncate(size: u64) !void { handle.truncate#(size) }
+    pub method# metadata() !Metadata { Metadata(handle.metadata#()!) }
     pub method# setPermissions(value: Permissions) !void { handle.setMode(value.mode()) }
-    pub deinit() { handle.close() catch {}; }
+    pub deinit() { handle.close#() catch {}; }
 }
 
 pub class DirectoryEntry {
@@ -108,37 +108,37 @@ pub class Directory {
     var base: path.Path;
     pub init(handle: move io.HostDirectory, base: path.Path) : handle(move(handle)), base(base) {}
     pub method# next() core.ResultOptional<DirectoryEntry> {
-        var item = handle.next()!;
+        var item = handle.next#()!;
         switch item {
             null => null,
             some(entry) => some(DirectoryEntry(move(entry), base)),
         }
     }
-    pub method# close() !void { handle.close() }
-    pub deinit() { handle.close() catch {}; }
+    pub method# close() !void { handle.close#() }
+    pub deinit() { handle.close#() catch {}; }
 }
 
-pub func open(name: path.Path, options: OpenOptions) !File { options.open(name) }
+pub func open(name: path.Path, options: OpenOptions) !File { options.open#(name) }
 pub func open(name: str, options: OpenOptions) !File { options.open(name) }
 pub func create(name: path.Path) !File {
     var options = OpenOptions();
-    options.write(true);
-    options.create(true);
-    options.truncate(true);
-    options.open(name)
+    options.write#(true);
+    options.create#(true);
+    options.truncate#(true);
+    options.open#(name)
 }
 pub func create(name: str) !File { create(path.fromString(name)!) }
 pub func openRead(name: path.Path) !File {
     var options = OpenOptions();
-    options.read(true);
-    options.open(name)
+    options.read#(true);
+    options.open#(name)
 }
 pub func openWrite(name: path.Path) !File {
     var options = OpenOptions();
-    options.write(true);
-    options.create(true);
-    options.truncate(true);
-    options.open(name)
+    options.write#(true);
+    options.create#(true);
+    options.truncate#(true);
+    options.open#(name)
 }
 pub func readFile(name: path.Path, limit: usize) !coll.Vec<u8> {
     var file = openRead(name)!;
@@ -153,15 +153,15 @@ pub func readText(name: str, limit: usize) !string { readText(path.fromString(na
 pub func writeFile(name: path.Path, data: []const u8) !void {
     var file = create(name)!;
     io.writeAll(raw file, data)!;
-    file.flush()!;
+    file.flush#()!;
 }
 pub func writeFile(name: str, data: []const u8) !void { writeFile(path.fromString(name)!, data) }
 pub func appendFile(name: path.Path, data: []const u8) !void {
     var options = OpenOptions();
-    options.write(true);
-    options.append(true);
-    options.create(true);
-    var file = options.open(name)!;
+    options.write#(true);
+    options.append#(true);
+    options.create#(true);
+    var file = options.open#(name)!;
     io.writeAll(raw file, data)!
 }
 pub func tryExists(name: path.Path) !bool {
@@ -208,22 +208,22 @@ pub func sameFile(first: str, second: str) !bool {
 
 pub func copy(source: path.Path, destination: path.Path) !u64 {
     var input = openRead(source)!;
-    var sourceInfo = input.metadata()!;
+    var sourceInfo = input.metadata#()!;
     if sourceInfo.isDir() { return FsError.IsDirectory; }
     var options = OpenOptions();
-    options.write(true);
-    options.create(true);
-    var output = options.open(destination)!;
+    options.write#(true);
+    options.create#(true);
+    var output = options.open#(destination)!;
     // Compare the opened objects before truncation. Either path can be replaced
     // by another process without changing the identity of these descriptors.
-    var targetInfo = output.metadata()!;
+    var targetInfo = output.metadata#()!;
     if sourceInfo.identity().unwrap().matches(targetInfo.identity().unwrap()) {
         return FsError.SameFile;
     }
-    if targetInfo.isFile() { output.truncate(0)!; }
+    if targetInfo.isFile() { output.truncate#(0)!; }
     var count = io.copyAll(raw input, raw output)!;
-    output.flush()!;
-    output.close()!;
+    output.flush#()!;
+    output.close#()!;
     count
 }
 pub func copy(source: str, destination: str) !u64 {

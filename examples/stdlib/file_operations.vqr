@@ -7,35 +7,35 @@ func main() !void {
     var target = path.join(folder, path.Path("io-stack.txt"))!;
 
     var options = fs.OpenOptions();
-    options.read(true);
-    options.write(true);
-    options.createNew(true);
+    options.read#(true);
+    options.write#(true);
+    options.createNew#(true);
     var file = fs.open(target, options)!;
 
     io.writeString(raw file, "vaqrin I/O\n")!;
-    file.writeAt(0, "V".asBytes())!;
+    file.writeAt#(0, "V".asBytes())!;
     var first = [1]u8{0};
-    if file.readAt(0, first[:])! != 1 { return io.IoError.UnexpectedEof; }
+    if file.readAt#(0, first[:])! != 1 { return io.IoError.UnexpectedEof; }
 
     // Positional I/O keeps the cursor in place. Rewind for sequential reading.
-    file.seek(0, io.SeekOrigin.Start)!;
+    file.seek#(0, io.SeekOrigin.Start)!;
     {
         var reader = bufio.BufferedReader(raw file, 64)!;
-        var line = reader.readLine(64)! ?? { return io.IoError.UnexpectedEof; };
+        var line = reader.readLine#(64)! ?? { return io.IoError.UnexpectedEof; };
         var output = io.stdout();
         fmt.writeTo(raw output, "read: ")!;
         fmt.writeTo(raw output, line)!;
         fmt.writeTo(raw output, "\n")!;
-        output.flush()!;
+        output.flush#()!;
     }
-    io.println(file.metadata()!.len())!;
+    io.println(file.metadata#()!.len())!;
     var arguments = [1]fmt.FormatArg{fmt.arg(u64(255))};
     io.println(fmt.format("hex={:x}", arguments[:])!)!;
-    file.close()!;
+    file.close#()!;
 
     // The directory contains only the file this example created.
     var directory = fs.readDir(folder)!;
-    var entry = directory.next()! ?? { return io.IoError.UnexpectedEof; };
+    var entry = directory.next#()! ?? { return io.IoError.UnexpectedEof; };
     io.println(entry.name())!;
-    directory.close()
+    directory.close#()
 }

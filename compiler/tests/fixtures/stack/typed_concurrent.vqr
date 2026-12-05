@@ -20,14 +20,14 @@ class Handler {
 
     pub method rpc_Mirror(stream: *types.ConcurrentStream_Echo_Mirror) !grpc.Status {
         for {
-            var request = stream.recv() catch (reason) {
+            var request = stream.recv#() catch (reason) {
                 if task.isCancelled() { io.println("typed call cancelled")!; }
                 return reason;
             };
             var value = move(request) ?? { break; };
             var result = interop.Msg_Child();
             result.f_left = value.f_count ?? 0;
-            stream.send(raw result)!;
+            stream.send#(raw result)!;
         }
         grpc.status(grpc.StatusCode.Ok, "")
     }
@@ -37,11 +37,11 @@ func main() !void {
     var service = mem.Shared<Handler>.new(Handler())!;
     var adapter = types.ConcurrentServer_Echo<Handler>(move(service));
     var server = grpc.Server();
-    unsafe { adapter.register(raw server)!; }
+    unsafe { adapter.register#(raw server)!; }
     var options = grpc.ServeOptions();
     options.applicationWorkers = 1;
     var listener = net.AsyncTcpListener.bind(net.parseSocketAddr("127.0.0.1:0")!)!;
     io.println(listener.localAddr()!.port())!;
-    socket, _ := listener.accept(null)!;
-    server.serveConcurrentH2c(move(socket), options)
+    socket, _ := listener.accept#(null)!;
+    server.serveConcurrentH2c#(move(socket), options)
 }

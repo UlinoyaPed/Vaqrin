@@ -43,7 +43,7 @@ func main() !void {
     io.println(total + 1)!;
     io.eprintln("enter a number")!;
     var scanner = bufio.newScanner(io.stdin())!;
-    var number = scanner.readInt<i32>()!;
+    var number = scanner.readInt#<i32>()!;
     io.println(number + 1)!;
 }
 func other() i32 {

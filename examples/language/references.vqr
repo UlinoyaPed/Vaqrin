@@ -29,7 +29,7 @@ func main() !void {
 
     var point = new Point(4)!;
     (*point).x = 8;
-    (*point).step();
+    (*point).step#();
     (*point).x++;
     io.println((*point).x)!;
 
@@ -48,8 +48,8 @@ func main() !void {
     io.println(n)!;
 
     var map = coll.i32Map<i32>();
-    map.insert(1, 30)!;
-    switch map.getMut(1) {
+    map.insert#(1, 30)!;
+    switch map.getMut#(1) {
         some(value) => { value++; },
         null => {},
     }
@@ -57,5 +57,5 @@ func main() !void {
         some(value) => { io.println(value)!; },
         null => {},
     }
-    map.remove(1);
+    map.remove#(1);
 }

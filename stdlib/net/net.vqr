@@ -31,9 +31,9 @@ func cString(value: str) !coll.Vec<u8> {
     var result = coll.Vec<u8>();
     for byte in value.asBytes() {
         if byte == 0 { return NetError.InvalidAddress; }
-        result.push(byte)!;
+        result.push#(byte)!;
     }
-    result.push(0)!;
+    result.push#(0)!;
     move(result)
 }
 
@@ -94,23 +94,23 @@ pub class SocketAddr {
         switch address {
             IpAddr.V4(value) => {
                 var segment = value.toString()!;
-                out.append(segment)!;
+                out.append#(segment)!;
             },
             IpAddr.V6(value) => {
-                out.append("[")!;
+                out.append#("[")!;
                 var segment = value.toString()!;
-                out.append(segment)!;
+                out.append#(segment)!;
                 if scope != 0 {
                     var zone = fmt.formatUint(scope, 10)!;
-                    out.append("%")!;
-                    out.append(zone)!;
+                    out.append#("%")!;
+                    out.append#(zone)!;
                 }
-                out.append("]")!;
+                out.append#("]")!;
             },
         };
-        out.append(":")!;
+        out.append#(":")!;
         var number = fmt.formatUint(portNumber, 10)!;
-        out.append(number)!;
+        out.append#(number)!;
         out.build()
     }
 }
@@ -217,7 +217,7 @@ class Socket {
         descriptor = -1;
         checkStatus(unsafe { __vqr_net_close(previous) })
     }
-    pub deinit() { close() catch {}; }
+    pub deinit() { close#() catch {}; }
     pub method address(peer: i32) !SocketAddr {
         var wire = mem.zeroedBytes<24>();
         checkStatus(unsafe { __vqr_net_address(fd()!, peer, raw wire[0]) })!;
@@ -271,7 +271,7 @@ pub class TcpStream {
         sendBytes(fd, src)
     }
     pub method# flush() !void { var fd = socket.fd()!; }
-    pub method# close() !void { socket.close() }
+    pub method# close() !void { socket.close#() }
     pub method# shutdownRead() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 0) }) }
     pub method# shutdownWrite() !void { checkStatus(unsafe { __vqr_net_shutdown(socket.fd()!, 1) }) }
     // The stream retains ownership of this descriptor.
@@ -280,8 +280,8 @@ pub class TcpStream {
     pub method peerAddr() !SocketAddr { socket.address(1) }
     pub method# setNonblocking(value: bool) !void { socket.option(0, value) }
     pub method# setNoDelay(value: bool) !void { socket.option(1, value) }
-    pub method# setReadTimeout(value: ?time.Duration) !void { setTimeout(value, 0) }
-    pub method# setWriteTimeout(value: ?time.Duration) !void { setTimeout(value, 1) }
+    pub method# setReadTimeout(value: ?time.Duration) !void { setTimeout#(value, 0) }
+    pub method# setWriteTimeout(value: ?time.Duration) !void { setTimeout#(value, 1) }
     pub method tryClone() !Self {
         var reason: i32 = 0;
         var copy = unsafe { __vqr_net_clone(socket.fd()!, raw reason) };
@@ -312,7 +312,7 @@ pub class TcpListener {
     pub method localAddr() !SocketAddr { socket.address(0) }
     pub method systemDescriptor() !i32 { socket.fd() }
     pub method# setNonblocking(value: bool) !void { socket.option(0, value) }
-    pub method# close() !void { socket.close() }
+    pub method# close() !void { socket.close#() }
 }
 
 pub class Datagram {
@@ -353,12 +353,12 @@ pub class UdpSocket {
         checkStatus(reason)!;
         Datagram(usize(count)!, fromWire(wire[:])!, truncated != 0)
     }
-    pub method# recv(dst: []u8) !Datagram { recvFrom(dst) }
+    pub method# recv(dst: []u8) !Datagram { recvFrom#(dst) }
     pub method# setBroadcast(value: bool) !void { socket.option(2, value) }
     pub method# setNonblocking(value: bool) !void { socket.option(0, value) }
     pub method systemDescriptor() !i32 { socket.fd() }
     pub method localAddr() !SocketAddr { socket.address(0) }
-    pub method# close() !void { socket.close() }
+    pub method# close() !void { socket.close#() }
 }
 
 class ResolverResults {
@@ -374,7 +374,7 @@ class ResolverResults {
         while unsafe { __vqr_net_next_address(raw cursor, raw wire[0]) } != 0 {
             wire[2] = portBytes[0];
             wire[3] = portBytes[1];
-            addresses.push(fromWire(wire[:])!)!;
+            addresses.push#(fromWire(wire[:])!)!;
         }
         if addresses.len() == 0 { return NetError.NameResolution; }
         move(addresses)

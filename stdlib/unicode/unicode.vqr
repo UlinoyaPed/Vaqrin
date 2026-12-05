@@ -212,6 +212,6 @@ pub func isNormalized(value: str, form: NormalForm) bool {
 func normalizeScalars(value: str, form: NormalForm) !string {
     // The normalization engine consumes the generated Unicode 17 mappings.
     var engine = Normalizer(form);
-    for ch in text.chars(value) { engine.push(ch)!; }
-    engine.finish()
+    for ch in text.chars(value) { engine.push#(ch)!; }
+    engine.finish#()
 }

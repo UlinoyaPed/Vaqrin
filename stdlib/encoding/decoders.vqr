@@ -58,7 +58,7 @@ pub class Utf16Decoder {
                 some(initial) => {
                     var a = u32(initial); var b = u32(byte);
                     var unit = if little { a | (b << 8) } else { (a << 8) | b };
-                    accept(unit)!;
+                    accept#(unit)!;
                     first = null;
                 },
             }

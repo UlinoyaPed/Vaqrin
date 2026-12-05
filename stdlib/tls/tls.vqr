@@ -24,9 +24,9 @@ func cString(value: str) !coll.Vec<u8> {
     var result = coll.Vec<u8>();
     for byte in value.asBytes() {
         if byte == 0 { return TlsError.InvalidName; }
-        result.push(byte)!;
+        result.push#(byte)!;
     }
-    result.push(0)!;
+    result.push#(0)!;
     move(result)
 }
 
@@ -84,9 +84,9 @@ pub class TlsConfig {
         if name.len() == 0 || name.len() > 255 || protocols.len() + name.len() + 1 > 65535 {
             return TlsError.InvalidProtocol;
         }
-        protocols.reserve(protocols.len() + name.len() + 1)!;
-        protocols.push(u8(name.len())!)!;
-        for byte in name { protocols.push(byte)!; }
+        protocols.reserve#(protocols.len() + name.len() + 1)!;
+        protocols.push#(u8(name.len())!)!;
+        for byte in name { protocols.push#(byte)!; }
     }
     pub method connect(socket: move net.TcpStream, host: str) !TlsStream {
         var name = cString(host)!;
@@ -131,7 +131,7 @@ pub class TlsConfig {
         checkStatus(status)!;
         var stream = TlsStream(move(socket), NativeSession(session));
         if suspendable {
-            stream.startAsync(deadline)!;
+            stream.startAsync#(deadline)!;
         }
         move(stream)
     }
@@ -165,7 +165,7 @@ pub class TlsStream {
     var suspendable: bool;
     var readDeadline: ?time.Deadline;
     var writeDeadline: ?time.Deadline;
-    deinit() { close() catch {}; }
+    deinit() { close#() catch {}; }
     pub init(socket: move net.TcpStream, native: move NativeSession)
         : stream(move(socket)), session(native.value), suspendable(false), readDeadline(null), writeDeadline(null) {}
     pub method# startAsync(deadline: ?time.Deadline) !void {
@@ -206,15 +206,15 @@ pub class TlsStream {
         checkStatus(status)!;
         (count, null)
     }
-    pub method# setReadTimeout(value: ?time.Duration) !void { stream.setReadTimeout(value) }
-    pub method# setWriteTimeout(value: ?time.Duration) !void { stream.setWriteTimeout(value) }
+    pub method# setReadTimeout(value: ?time.Duration) !void { stream.setReadTimeout#(value) }
+    pub method# setWriteTimeout(value: ?time.Duration) !void { stream.setWriteTimeout#(value) }
     pub method# read(dst: []u8) !usize {
         if session == 0 { return io.IoError.Closed; }
         if dst.len() == 0 { return 0; }
         for {
             if suspendable {
                 TlsReadiness.check(readDeadline) catch (reason) {
-                    close() catch {};
+                    close#() catch {};
                     return reason;
                 };
             }
@@ -225,7 +225,7 @@ pub class TlsStream {
                 return count;
             }
             TlsReadiness.wait(stream.systemDescriptor()!, status, readDeadline) catch (reason) {
-                close() catch {};
+                close#() catch {};
                 return reason;
             };
         }
@@ -236,7 +236,7 @@ pub class TlsStream {
         for {
             if suspendable {
                 TlsReadiness.check(writeDeadline) catch (reason) {
-                    close() catch {};
+                    close#() catch {};
                     return reason;
                 };
             }
@@ -247,7 +247,7 @@ pub class TlsStream {
                 return count;
             }
             TlsReadiness.wait(stream.systemDescriptor()!, status, writeDeadline) catch (reason) {
-                close() catch {};
+                close#() catch {};
                 return reason;
             };
         }
@@ -258,6 +258,6 @@ pub class TlsStream {
         var current = session;
         session = 0;
         unsafe { __vqr_tls_close(current); }
-        stream.close()
+        stream.close#()
     }
 }

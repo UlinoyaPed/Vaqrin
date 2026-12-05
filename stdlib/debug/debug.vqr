@@ -62,7 +62,7 @@ class TraceBackend {
                     if reason != text.Utf8Error.InvalidUtf8 { return reason; }
                     addressText(addresses[index])!
                 };
-                out.push(value)!;
+                out.push#(value)!;
             }
             true
         }
@@ -85,8 +85,8 @@ func addressText(address: usize) !string {
     var word: u64 = u64(address);
     var digits = fmt.formatUint(word, 16u8)!;
     var builder = text.StringBuilder();
-    builder.append("0x")!;
-    builder.append(digits)!;
+    builder.append#("0x")!;
+    builder.append#(digits)!;
     builder.build()
 }
 
@@ -104,7 +104,7 @@ pub class Backtrace {
         var count = TraceBackend.capture(addresses[:])!;
         if count > addresses.len() { return DebugError.BacktraceUnavailable; }
         var frames = coll.Vec<StackFrame>.withCapacity(count)!;
-        for index in usize(0)..count { frames.push(StackFrame{address: addresses[index]})!; }
+        for index in usize(0)..count { frames.push#(StackFrame{address: addresses[index]})!; }
         Backtrace(move(frames))
     }
 
@@ -116,9 +116,9 @@ pub class Backtrace {
         var result = coll.Vec<string>.withCapacity(captured.len())!;
         if captured.len() == 0 { return move(result); }
         var addresses = coll.Vec<usize>.withCapacity(captured.len())!;
-        for frame in captured.iter() { addresses.push(frame.address)!; }
+        for frame in captured.iter() { addresses.push#(frame.address)!; }
         if TraceBackend.describe(addresses.asConstSlice(), raw result)! { return move(result); }
-        for address in addresses.iter() { result.push(addressText(address)!)!; }
+        for address in addresses.iter() { result.push#(addressText(address)!)!; }
         move(result)
     }
 

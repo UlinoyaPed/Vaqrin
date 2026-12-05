@@ -17,10 +17,10 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 var input = io.MemoryReader("123 -7\r\n42".asBytes());
                 var scanner = bufio.newScanner(raw input)!;
-                io.println(parse.parseInt<i32>(scanner.next()!.unwrap().text())!)!;
-                io.println(scanner.readInt<i32>()!)!;
-                io.println(scanner.readInt<i32>()!)!;
-                io.println(scanner.nextInt<i32>()! == null)!;
+                io.println(parse.parseInt<i32>(scanner.next#()!.unwrap().text())!)!;
+                io.println(scanner.readInt#<i32>()!)!;
+                io.println(scanner.readInt#<i32>()!)!;
+                io.println(scanner.nextInt#<i32>()! == null)!;
                 var lines = io.MemoryReader("a\r\n\nb".asBytes());
                 io.println(bufio.readLine(raw lines, 10)!.unwrap())!;
                 io.println(bufio.readLine(raw lines, 10)!.unwrap())!;
@@ -77,10 +77,10 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 {
                     var direct: bufio.Scanner = bufio.newScanner(io.stdin())!;
-                    io.println(direct.readInt<i32>()!)!;
+                    io.println(direct.readInt#<i32>()!)!;
                     var moved = move(direct);
-                    io.println(moved.readInt<i32>()!)!;
-                    io.println(moved.nextInt<i32>()! == null)!;
+                    io.println(moved.readInt#<i32>()!)!;
+                    io.println(moved.nextInt#<i32>()! == null)!;
                 }
                 if unsafe { fcntl(0, 1) } < 0 { panic("scanner closed stdin"); }
                 fs.writeFile("scanner.txt", "19 23".asBytes())!;
@@ -89,20 +89,20 @@ class IoAcceptance(CompilerCase):
                     var owned = io.HostFile.open("scanner.txt".asBytes(), 1, 0)!;
                     closed = owned.systemDescriptor()!;
                     var scanner = bufio.newScanner(move(owned))!;
-                    io.println(scanner.readInt<i32>()!)!;
+                    io.println(scanner.readInt#<i32>()!)!;
                 }
                 if unsafe { fcntl(closed, 1) } >= 0 { panic("scanner left owned file open"); }
                 var file = io.HostFile.open("scanner.txt".asBytes(), 1, 0)!;
                 var descriptor = file.systemDescriptor()!;
                 var scanner = bufio.newScanner(move(file))!;
-                io.println(scanner.readInt<i32>()! + scanner.readInt<i32>()!)!;
+                io.println(scanner.readInt#<i32>()! + scanner.readInt#<i32>()!)!;
                 var memory = io.MemoryReader("7".asBytes());
-                scanner.reset(raw memory);
-                io.println(scanner.readInt<i32>()!)!;
+                scanner.reset#(raw memory);
+                io.println(scanner.readInt#<i32>()!)!;
                 if unsafe { fcntl(descriptor, 1) } >= 0 { panic("reset left owned file open"); }
                 var pair = (io.MemoryReader("8".asBytes()), 0);
                 var borrowed = bufio.newScanner(raw pair.0)!;
-                io.println(borrowed.readInt<i32>()!)!;
+                io.println(borrowed.readInt#<i32>()!)!;
             }
         ''', input=b"11 22")
         self.assertEqual(result.stdout, b"11\n22\ntrue\n19\n42\n7\n8\n")
@@ -113,7 +113,7 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 var file = io.stdin();
                 var scanner = bufio.newScanner(move(file))!;
-                io.println(scanner.readInt<i32>()!)!;
+                io.println(scanner.readInt#<i32>()!)!;
             }
         """, input=b"17")
         self.assertEqual(result.stdout, b"17\n")
@@ -143,19 +143,19 @@ class IoAcceptance(CompilerCase):
                     descriptor = original.systemDescriptor()!;
                     var file = fs.File(move(original));
                     var bytes = [2]u8{0, 0};
-                    io.println(file.read(bytes[:])! == 2)!;
+                    io.println(file.read#(bytes[:])! == 2)!;
                 }
                 io.println(unsafe { fcntl(descriptor, 1) } < 0)!;
                 var file = fs.File(io.HostFile.open("owned.txt".asBytes(), 1, 0)!);
-                file.close()!;
+                file.close#()!;
 
                 var base = path.fromString(".")!;
                 var original = io.HostDirectory.open(".".asBytes())!;
                 var directory = fs.Directory(move(original), base);
-                io.println(directory.next()! != null)!;
-                directory.close()!;
+                io.println(directory.next#()! != null)!;
+                directory.close#()!;
                 var temporary = fs.Directory(io.HostDirectory.open(".".asBytes())!, base);
-                temporary.close()!;
+                temporary.close#()!;
             }
         """)
         self.assertEqual(result.stdout, b"true\ntrue\ntrue\n")
@@ -182,7 +182,7 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 var input = io.stdin();
                 var received = io.readToString(raw input, 32)!;
-                input.close()!;
+                input.close#()!;
                 io.println("io-stack")!;
                 io.print(received)!;
                 io.eprintln("diagnostic")!;
@@ -199,21 +199,21 @@ class IoAcceptance(CompilerCase):
                 fs.writeFile("sequence.txt", "abc".asBytes())!;
                 fs.appendFile(path.Path("sequence.txt"), "xyz".asBytes())!;
                 var options = fs.OpenOptions();
-                options.read(true);
-                options.write(true);
-                var file = options.open("sequence.txt")!;
+                options.read#(true);
+                options.write#(true);
+                var file = options.open#("sequence.txt")!;
                 var result = [3]u8{0, 0, 0};
                 io.readExactAt(raw file, 3, result[:])!;
                 if result[0] != 120 || result[2] != 122 { panic("incorrect positioned read"); }
                 io.writeAllAt(raw file, 1, "YZ".asBytes())!;
-                if file.seek(0, io.SeekOrigin.Current)! != 0 { panic("position changed"); }
-                if file.seek(-1, io.SeekOrigin.End)! != 5 { panic("incorrect seek"); }
-                if file.read(result[:])! != 1 || result[0] != 122 { panic("incorrect final byte"); }
-                if file.read(result[:])! != 0 { panic("missing EOF"); }
-                file.syncData()!;
-                file.close()!;
-                file.close()!;
-                var failure = file.read(result[:]) catch (reason) {
+                if file.seek#(0, io.SeekOrigin.Current)! != 0 { panic("position changed"); }
+                if file.seek#(-1, io.SeekOrigin.End)! != 5 { panic("incorrect seek"); }
+                if file.read#(result[:])! != 1 || result[0] != 122 { panic("incorrect final byte"); }
+                if file.read#(result[:])! != 0 { panic("missing EOF"); }
+                file.syncData#()!;
+                file.close#()!;
+                file.close#()!;
+                var failure = file.read#(result[:]) catch (reason) {
                     if reason != io.IoError.Closed { return reason; }
                     usize(0)
                 };
@@ -232,12 +232,12 @@ class IoAcceptance(CompilerCase):
                 fs.rename("records/one", "records/two")!;
                 if fs.exists("records/one") || !fs.exists("records/two") { panic("rename failed"); }
                 var directory = fs.readDir("records")!;
-                var entry = directory.next()!.unwrap();
+                var entry = directory.next#()!.unwrap();
                 io.println(entry.name())!;
-                io.println(entry.metadata()!.len())!;
-                var end = directory.next()!;
+                io.println(entry.metadata#()!.len())!;
+                var end = directory.next#()!;
                 if end != null { panic("directory iterator included dot entries"); }
-                directory.close()!;
+                directory.close#()!;
                 fs.remove("records/two")!;
                 fs.removeDir("records")!;
                 var missing = fs.stat("records/two") catch (reason) {
@@ -263,7 +263,7 @@ class IoAcceptance(CompilerCase):
                     steps++;
                     if steps == 2 { return io.IoError.WouldBlock; }
                     var chunk = if src.len() > 2 { usize(2) } else { src.len() };
-                    sink.write(src[0..chunk])
+                    sink.write#(src[0..chunk])
                 }
                 pub method# flush() !void {}
                 pub method bytes() []const u8 { sink.asSlice() }
@@ -271,24 +271,24 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 var native = InterruptWriter();
                 var writer = bufio.newWriter(raw native, 4)!;
-                if writer.write("abcde".asBytes())! != 4 { panic("incorrect short progress"); }
-                writer.writeString("e")!;
-                writer.finish()!;
+                if writer.write#("abcde".asBytes())! != 4 { panic("incorrect short progress"); }
+                writer.writeString#("e")!;
+                writer.finish#()!;
                 var source = io.MemoryReader(native.bytes());
                 io.println(io.readToString(raw source)!)!;
                 var words = io.MemoryReader(" a\r\n 中\t last ".asBytes());
                 var scanner = bufio.newScanner(raw words)!;
                 for index in 0..3 {
-                    var token = scanner.next()!.unwrap();
+                    var token = scanner.next#()!.unwrap();
                     io.println(token.text())!;
                 }
-                if scanner.next()! != null { panic("missing scanner EOF"); }
+                if scanner.next#()! != null { panic("missing scanner EOF"); }
                 var sourceBytes = io.MemoryReader("abcd".asBytes());
                 var buffered = bufio.newReader(raw sourceBytes, 2)!;
-                if buffered.readByte()!.unwrap() != 97 { panic("read byte"); }
-                buffered.unreadByte(97)!;
-                if buffered.peek(2)![0] != 97 { panic("peek after unread"); }
-                if buffered.discard(3)! != 3 || buffered.readByte()!.unwrap() != 100 {
+                if buffered.readByte#()!.unwrap() != 97 { panic("read byte"); }
+                buffered.unreadByte#(97)!;
+                if buffered.peek#(2)![0] != 97 { panic("peek after unread"); }
+                if buffered.discard#(3)! != 3 || buffered.readByte#()!.unwrap() != 100 {
                     panic("discard across refill");
                 }
             }
@@ -354,7 +354,7 @@ class IoAcceptance(CompilerCase):
             import (fs)
             func exercise() !void {
                 { var automatic = fs.create("auto")!; }
-                { var manual = fs.create("manual")!; manual.close()!; manual.close()!; }
+                { var manual = fs.create("manual")!; manual.close#()!; manual.close#()!; }
             }
             export "C" func run() c_int {
                 exercise() catch { return 1; };
@@ -380,8 +380,8 @@ class IoAcceptance(CompilerCase):
             func main() !void {
                 var group = task.TaskGroup.withWorkers(1)!;
                 var job = () !void => io.print("task I/O\n");
-                var started = group.spawn<void>(move(job))!;
-                started.join()!;
+                var started = group.spawn#<void>(move(job))!;
+                started.join#()!;
             }
         ''')
         self.assertEqual(result.stdout, b"task I/O\n")
@@ -400,7 +400,7 @@ class IoAcceptance(CompilerCase):
             import (bufio, io, core)
             func first(reader: *io.Reader) core.ResultOptional<bufio.ByteToken> {
                 var scanner = bufio.newScanner(reader)!;
-                scanner.nextBytes()
+                scanner.nextBytes#()
             }
         ''')
         self.process(VAQC, "build", "--emit=llvm-ir", "--target", "thumbv7m-none-eabi",

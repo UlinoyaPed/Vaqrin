@@ -10,16 +10,16 @@ func main() !void {
     dial.trustedRoots = some(root);
     var endpoint = text.StringBuilder();
     var port = fmt.formatUint(settings.port()!, 10)!;
-    endpoint.append("https://127.0.0.1:")!;
-    endpoint.append(port)!;
+    endpoint.append#("https://127.0.0.1:")!;
+    endpoint.append#(port)!;
     var address = endpoint.build()!;
     var connection = grpc.dial(address, dial)!;
     var client = generated.GreeterClient(raw connection);
     var request = generated.Msg_HelloRequest();
     request.f_name = "Vaqrin";
     var options = grpc.CallOptions();
-    var response = client.rpc_SayHello(raw request, raw options)!;
-    if !response.status.isOk() {
+    var response = client.rpc_SayHello#(raw request, raw options)!;
+    if !response.status.isOk#() {
         io.eprintln(response.status.message)!;
         return GreeterError.RpcFailed;
     }
@@ -27,5 +27,5 @@ func main() !void {
         some(ref reply) => { io.println(reply.f_greeting)!; },
         null => { return GreeterError.MissingReply; },
     }
-    connection.close()
+    connection.close#()
 }

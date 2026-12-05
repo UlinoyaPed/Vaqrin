@@ -87,7 +87,7 @@ pub class Regex {
           captureNames(coll.Vec<CaptureName>()), startState(startState) {}
 
     pub static func compile(pattern: str) !Self {
-        RegexBuilder(pattern).compile()
+        RegexBuilder(pattern).compile#()
     }
 
     pub method pattern() str { patternText }

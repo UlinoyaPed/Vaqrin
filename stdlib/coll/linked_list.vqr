@@ -13,27 +13,27 @@ class ListNode<T: Movable> {
         pub init(item: T)
             : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
               previous(null), following(null), ownerIndex(0) {
-            unsafe { slot.write(move(item)); }
+            unsafe { slot.write#(move(item)); }
             initialized = true;
         }
     } else {
         pub init(item: move T)
             : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
               previous(null), following(null), ownerIndex(0) {
-            unsafe { slot.write(move(item)); }
+            unsafe { slot.write#(move(item)); }
             initialized = true;
         }
     }
 
     pub method valueRef() *const T { slot.asConstPtr() }
-    pub method# valueMut() *T { slot.asPtr() }
+    pub method# valueMut() *T { slot.asPtr#() }
 
     pub method# take() T {
         initialized = false;
-        unsafe { slot.assumeInit() }
+        unsafe { slot.assumeInit#() }
     }
     pub deinit() {
-        if initialized { unsafe { slot.assumeInitDrop(); } }
+        if initialized { unsafe { slot.assumeInitDrop#(); } }
     }
 }
 
@@ -136,14 +136,14 @@ pub class LinkedList<T: Movable> {
     comptime if meta.isCopyable<T>() {
         method# newNode(value: T) !^ListNode<T> {
             switch allocator {
-                null => defaultNode(move(value))!,
+                null => defaultNode#(move(value))!,
                 some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
             }
         }
     } else {
         method# newNode(value: move T) !^ListNode<T> {
             switch allocator {
-                null => defaultNode(move(value))!,
+                null => defaultNode#(move(value))!,
                 some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
             }
         }
@@ -177,21 +177,21 @@ pub class LinkedList<T: Movable> {
         if index >= nodes.len() || (*nodes.getPtr(index).unwrap()).asPtr() != expected {
             panic("LinkedList node ownership index invariant");
         }
-        var owner = nodes.swapRemove(index).unwrap();
+        var owner = nodes.swapRemove#(index).unwrap();
         if index < nodes.len() {
-            (*nodes.getMutPtr(index).unwrap()).asPtr().ownerIndex = index;
+            (*nodes.getMutPtr#(index).unwrap()).asPtr().ownerIndex = index;
         }
 
         length--;
-        node.take()
+        node.take#()
     }
 
     comptime if meta.isCopyable<T>() {
         pub method# pushFront(value: T) !void {
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.following = firstNode;
             switch firstNode {
@@ -203,10 +203,10 @@ pub class LinkedList<T: Movable> {
         }
     } else {
         pub method# pushFront(value: move T) !void {
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.following = firstNode;
             switch firstNode {
@@ -220,10 +220,10 @@ pub class LinkedList<T: Movable> {
 
     comptime if meta.isCopyable<T>() {
         pub method# pushBack(value: T) !void {
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.previous = lastNode;
             switch lastNode {
@@ -235,10 +235,10 @@ pub class LinkedList<T: Movable> {
         }
     } else {
         pub method# pushBack(value: move T) !void {
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.previous = lastNode;
             switch lastNode {
@@ -258,10 +258,10 @@ pub class LinkedList<T: Movable> {
 
             var current = nodeAt(index).unwrap();
             var previous = current.previous.unwrap();
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.previous = some(previous);
             node.following = some(current);
@@ -277,10 +277,10 @@ pub class LinkedList<T: Movable> {
 
             var current = nodeAt(index).unwrap();
             var previous = current.previous.unwrap();
-            var owner = newNode(move(value))!;
+            var owner = newNode#(move(value))!;
             var node = owner.asPtr();
             node.ownerIndex = nodes.len();
-            nodes.push(move(owner))!;
+            nodes.push#(move(owner))!;
 
             node.previous = some(previous);
             node.following = some(current);
@@ -292,7 +292,7 @@ pub class LinkedList<T: Movable> {
 
     pub method# popFront() ?T {
         if length == 0 { return null; }
-        some(removeNode(firstNode.unwrap()))
+        some(removeNode#(firstNode.unwrap()))
     }
 
     pub method# popBack() ?T {
@@ -301,23 +301,23 @@ pub class LinkedList<T: Movable> {
     }
 
     pub method# remove(index: usize) ?T {
-        switch nodeAt(index) {
+        switch nodeAt#(index) {
             null => null,
-            some(node) => some(removeNode(node)),
+            some(node) => some(removeNode#(node)),
         }
     }
 
     pub method# get(index: usize) ?*const T {
-        switch nodeAt(index) {
+        switch nodeAt#(index) {
             null => null,
             some(node) => some(node.valueRef()),
         }
     }
 
     pub method# getMut(index: usize) ?*T {
-        switch nodeAt(index) {
+        switch nodeAt#(index) {
             null => null,
-            some(node) => some(node.valueMut()),
+            some(node) => some(node.valueMut#()),
         }
     }
 
@@ -331,7 +331,7 @@ pub class LinkedList<T: Movable> {
     pub method# frontMut() ?*T {
         switch firstNode {
             null => null,
-            some(node) => some(node.valueMut()),
+            some(node) => some(node.valueMut#()),
         }
     }
 
@@ -345,7 +345,7 @@ pub class LinkedList<T: Movable> {
     pub method# backMut() ?*T {
         switch lastNode {
             null => null,
-            some(node) => some(node.valueMut()),
+            some(node) => some(node.valueMut#()),
         }
     }
 
@@ -354,9 +354,9 @@ pub class LinkedList<T: Movable> {
         if other.length > ~usize(0) - length { return CapacityError.Overflow; }
 
         var base = nodes.len();
-        nodes.append(mut other.nodes)!;
+        nodes.append#(mut other.nodes)!;
         for i := base; i < nodes.len(); i++ {
-            (*nodes.getMutPtr(i).unwrap()).asPtr().ownerIndex = i;
+            (*nodes.getMutPtr#(i).unwrap()).asPtr().ownerIndex = i;
         }
 
         switch lastNode {
@@ -380,10 +380,10 @@ pub class LinkedList<T: Movable> {
             null => LinkedList<T>(),
             some(owner) => LinkedList<T>.withAllocator(owner),
         };
-        result.nodes.reserve(count)!;
+        result.nodes.reserve#(count)!;
         if count == 0 { return move(result); }
 
-        var split = nodeAt(index).unwrap();
+        var split = nodeAt#(index).unwrap();
         var previous = split.previous;
         var oldLast = lastNode;
         var current: ?*ListNode<T> = some(split);
@@ -391,12 +391,12 @@ pub class LinkedList<T: Movable> {
             var node = current.unwrap();
             current = node.following;
             var ownerIndex = node.ownerIndex;
-            var owner = nodes.swapRemove(ownerIndex);
+            var owner = nodes.swapRemove#(ownerIndex);
             if ownerIndex < nodes.len() {
-                (*nodes.getMutPtr(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex;
+                (*nodes.getMutPtr#(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex;
             }
             node.ownerIndex = result.nodes.len();
-            result.nodes.push((move owner).unwrap())!;
+            result.nodes.push#((move owner).unwrap())!;
         }
 
         result.firstNode = some(split);
@@ -447,9 +447,9 @@ pub class LinkedList<T: Movable> {
 
     pub method# clear() void {
         while length > 0 {
-            var value = popFront().unwrap();
+            var value = popFront#().unwrap();
         }
     }
 
-    pub deinit() { clear(); }
+    pub deinit() { clear#(); }
 }

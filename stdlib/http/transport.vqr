@@ -11,9 +11,9 @@ func httpHost(target: *const Url) !str {
 func pathTarget(target: *const Url) !string {
     var out = text.StringBuilder();
     var path = target.path();
-    out.append(if path.byteLen() == 0 { "/" } else { path })!;
+    out.append#(if path.byteLen() == 0 { "/" } else { path })!;
     switch target.query() {
-        some(query) => { out.append("?")!; out.append(query)!; },
+        some(query) => { out.append#("?")!; out.append#(query)!; },
         null => {},
     };
     out.build()
@@ -23,14 +23,14 @@ func hostHeader(target: *const Url, host: str) !string {
     var out = text.StringBuilder();
     var bytes = host.asBytes();
     var bracket = byteAt(bytes, 58) < bytes.len();
-    if bracket { out.append("[")!; }
-    out.append(host)!;
-    if bracket { out.append("]")!; }
+    if bracket { out.append#("[")!; }
+    out.append#(host)!;
+    if bracket { out.append#("]")!; }
     switch target.port() {
         some(port) => {
             var digits = fmt.formatUint(port, 10)!;
-            out.append(":")!;
-            out.append(digits)!;
+            out.append#(":")!;
+            out.append#(digits)!;
         },
         null => {},
     };
@@ -77,7 +77,7 @@ pub class Client {
         var target = parseUrl(address)!;
         var path = pathTarget(raw target)!;
         var message = Request.new(method, path)!;
-        message.setBody(move(body));
+        message.setBody#(move(body));
         sendTo(raw target, raw message)
     }
     pub method get(address: str) !Response { request(address, Method.GET, Body()) }
@@ -88,12 +88,12 @@ pub class Client {
         if !secure && !sameName(target.scheme(), "http") { return HttpError.UnsupportedScheme; }
         var host = httpHost(target)!;
         var authority = hostHeader(target, host)!;
-        request.headers().set("Host", authority)!;
-        request.headers().set("Connection", "close")!;
+        request.headers#().set#("Host", authority)!;
+        request.headers#().set#("Connection", "close")!;
         var defaultPort: u16 = if secure { 443 } else { 80 };
         var stream = dial(host, target.port() ?? defaultPort, limits.timeout)!;
-        stream.setReadTimeout(some(limits.timeout))!;
-        stream.setWriteTimeout(some(limits.timeout))!;
+        stream.setReadTimeout#(some(limits.timeout))!;
+        stream.setWriteTimeout#(some(limits.timeout))!;
         if secure {
             var config = tls.TlsConfig();
             var encrypted = tls.TlsStream.connect(move(stream), host, raw config) catch (reason) {
@@ -120,14 +120,14 @@ pub class Server {
     pub method localAddr() !net.SocketAddr { listener.localAddr() }
     pub method# close() !void { listener.close() }
     pub method# serveOne(handler: *Handler) !void {
-        var accepted = listener.accept()!;
-        accepted.0.setReadTimeout(some(limits.timeout))!;
-        accepted.0.setWriteTimeout(some(limits.timeout))!;
+        var accepted = listener.accept#()!;
+        accepted.0.setReadTimeout#(some(limits.timeout))!;
+        accepted.0.setWriteTimeout#(some(limits.timeout))!;
         var reader = bufio.BufferedReader(raw accepted.0, 8192)!;
         var request = parseRequest(raw reader, limits)!;
         var method = request.method();
-        var response = handler.handle(move(request))!;
-        response.headers().set("Connection", "close")!;
+        var response = handler.handle#(move(request))!;
+        response.headers#().set#("Connection", "close")!;
         writeResponseFor(raw accepted.0, raw response, method)
     }
 }

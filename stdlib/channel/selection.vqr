@@ -101,7 +101,7 @@ func choiceEarlier(first: ?time.Deadline, second: ?time.Deadline) ?time.Deadline
 }
 func choiceTimer(choice: *Choice, index: usize, alarm: ?time.Deadline) void {
     if alarm == null { return; }
-    if alarm.unwrap().expired() catch true { choice.choose(index); }
+    if alarm.unwrap().expired() catch true { choice.choose#(index); }
 }
 
 class SelectNode<T: Movable + Sendable> {
@@ -128,7 +128,7 @@ class Ticket<T: Movable + Sendable> {
     pub method# link() void {
         var channel = state.asPtr();
         var guard = channel.lock();
-        var box = guard.get();
+        var box = guard.get#();
         if !box.queue.isRendezvous() { return; }
         node.next = box.choices;
         box.choices = some(raw node);
@@ -140,7 +140,7 @@ class Ticket<T: Movable + Sendable> {
         if !linked { return; }
         var channel = state.asPtr();
         var guard = channel.lock();
-        var box = guard.get();
+        var box = guard.get#();
         var cursor = raw box.choices;
         while *cursor != null {
             var candidate = (*cursor).unwrap();
@@ -153,16 +153,16 @@ class Ticket<T: Movable + Sendable> {
         linked = false;
     }
 
-    pub deinit() { unlink(); }
+    pub deinit() { unlink#(); }
     pub method# take() ?T { opt.take<T>(mut node.value) }
 
     pub method# probe() void {
         var channel = state.asPtr();
         var guard = channel.lock();
-        var box = guard.get();
+        var box = guard.get#();
         var claim = ChoiceLock();
         if !node.choice.pending() { return; }
-        var changed = if node.source != null { probeSend(box) } else { probeReceive(box) };
+        var changed = if node.source != null { probeSend#(box) } else { probeReceive#(box) };
         if changed { channel.notifyAll(); }
     }
     method# probeSend(box: *Mailbox<T>) bool {
@@ -172,19 +172,19 @@ class Ticket<T: Movable + Sendable> {
         }
         if !box.queue.isRendezvous() {
             if box.queue.isFull() { return false; }
-            box.queue.prepare() catch {
+            box.queue.prepare#() catch {
                 node.choice.failure = some(ChannelError.OutOfMemory);
                 return true;
             };
             var pending = some(takeOffered<T>(raw node));
-            box.queue.push(mut pending);
+            box.queue.push#(mut pending);
         } else {
             if box.offer != Offer.Empty { return false; }
             if box.readyReceiver() {
                 var pending = some(takeOffered<T>(raw node));
-                box.deliver(mut pending, Offer.Committed, null);
+                box.deliver#(mut pending, Offer.Committed, null);
             } else {
-                var receiver = box.findChoice(false, some(node.choice)) ?? { return false; };
+                var receiver = box.findChoice#(false, some(node.choice)) ?? { return false; };
                 receiver.value = some(takeOffered<T>(raw node));
                 receiver.choice.index = receiver.index;
             }
@@ -194,11 +194,11 @@ class Ticket<T: Movable + Sendable> {
     }
 
     method# probeReceive(box: *Mailbox<T>) bool {
-        switch box.receiveQueue() {
+        switch box.receiveQueue#() {
             TryRecv.Value(item) => { node.value = some(move(item)); },
             TryRecv.Closed => {},
             TryRecv.Empty => {
-                var sender = box.findChoice(true, some(node.choice)) ?? { return false; };
+                var sender = box.findChoice#(true, some(node.choice)) ?? { return false; };
                 node.value = some(takeOffered<T>(sender));
                 sender.choice.index = sender.index;
             },

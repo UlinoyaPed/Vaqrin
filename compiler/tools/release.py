@@ -19,12 +19,12 @@ WINDOWS_SMOKE_SOURCE = """import (coll, cmp, mem, random, sync, text, thread, ti
 func heapWorks() !bool {
     var allocator = mem.GlobalAllocator();
     var layout = mem.Layout.fromSizeAlign(31, 64)!;
-    var block = allocator.alloc(layout)!.unwrap();
+    var block = allocator.alloc#(layout)!.unwrap();
     var aligned = mem.isAligned(block, 64);
     // Return the live block to the same allocator with its original layout.
-    unsafe { allocator.free(block, layout); }
+    unsafe { allocator.free#(block, layout); }
     var items = coll.Vec<u64>();
-    for value in u64(0)..u64(96) { items.push(value)!; }
+    for value in u64(0)..u64(96) { items.push#(value)!; }
     var boxed = new u64(23)!;
     var owned = text.fromBytes("Windows heap".asBytes())!;
     var copy = owned;
@@ -58,7 +58,7 @@ func threadsWork() !bool {
     var worker = thread.Thread<u32>.spawn(move(work))!;
     var id = worker.id().value;
     worker.requestStop();
-    return worker.join()! == 42 && id != mainId && worker.id().value == id && thread.cpuCount() > 0;
+    return worker.join#()! == 42 && id != mainId && worker.id().value == id && thread.cpuCount() > 0;
 }
 
 class SyncProbe {
@@ -75,13 +75,13 @@ func synchronizationWorks() !bool {
     var update = [move shared]() !void => {
         var remote = shared.asPtr();
         var held = remote.mutex.lock()!;
-        *held.get() = 23;
+        *held.get#() = 23;
         remote.ready.notifyOne();
     };
     var updater = thread.Thread<void>.spawn(move(update))!;
     var updated = (value: *i32) bool => *value == 23;
     var acquired = sync.waitUntil(raw local.ready, move(guard), updated)!;
-    updater.join()!;
+    updater.join#()!;
 
     var deadline = time.Deadline.after(time.Duration.fromMillis(5))!;
     for {
@@ -89,15 +89,15 @@ func synchronizationWorks() !bool {
         acquired = move(next);
         if elapsed { break; }
     }
-    if !deadline.expired()! || *acquired.get() != 23 { return false; }
-    acquired.unlock();
+    if !deadline.expired()! || *acquired.get#() != 23 { return false; }
+    acquired.unlock#();
 
     var group = mem.Shared<sync.WaitGroup>.new(sync.WaitGroup.new())!;
     group.asPtr().add(1)!;
     var participant = group;
     var finish = [move participant]() void => { participant.asPtr().done(); };
     var detached = thread.Thread<void>.spawn(move(finish))!;
-    detached.detach();
+    detached.detach#();
     group.asPtr().wait()!;
     return group.asPtr().count() == 0;
 }

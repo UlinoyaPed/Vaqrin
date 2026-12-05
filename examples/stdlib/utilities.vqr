@@ -10,7 +10,7 @@ func showUrls() !void {
     io.println(normalized.toString()!)!;
 
     var base = url.parse("http://a/b/c/d;p?q")!;
-    io.println(base.resolve("../g")!.toString()!)!;
+    io.println(base.resolve#("../g")!.toString()!)!;
 
     var ipv6 = url.parse("http://[2001:db8::1]:8080/a")!;
     io.println(ipv6.host().unwrap())!;
@@ -23,7 +23,7 @@ func showUrls() !void {
     var withHost = withScheme.host("example.com")!;
     var withPath = withHost.path("/api")!;
     var withQuery = withPath.query("q=a+b")!;
-    io.println(withQuery.build()!.toString()!)!;
+    io.println(withQuery.build#()!.toString()!)!;
 
     // Ordered duplicate parameters and literal plus handling.
     var params = url.parseQuery("tag=one&tag=two&plus=a+b")!;
@@ -31,7 +31,7 @@ func showUrls() !void {
     var tags = params.getAll("tag")!;
     for tag in tags { io.println(tag)!; }
     io.println(url.queryUnescape("a+b")!)!;
-    params.set("tag", "three")!;
+    params.set#("tag", "three")!;
     io.println(params.encode()!)!;
 
     // Malformed escapes and invalid decoded UTF-8 are errors.
@@ -51,28 +51,28 @@ func showDiagnostics() !void {
     var handlers = [2]*log.Handler{raw textHandler, raw bufferHandler};
     var multi = log.MultiHandler.new(handlers[:]);
     var logger = log.newLogger(raw multi)!;
-    logger.setLevel(log.Level.Info);
+    logger.setLevel#(log.Level.Info);
     var attributes = [_]log.Attr{
         log.Attr.string("component", "worker")!,
         log.Attr.int("attempt", 2)!,
         log.Attr.bool("retry", false)!,
     };
-    var networkLogger = logger.withGroup("network")!;
+    var networkLogger = logger.withGroup#("network")!;
     log.debug(raw networkLogger, "filtered", attributes[:])!;
     log.info(raw networkLogger, "connected", attributes[:])!;
-    networkLogger.flush()!;
+    networkLogger.flush#()!;
     io.println(bufferHandler.len())!;
     io.println(text.fromBytes(memory.asSlice())!)!;
 
     // Error identity, nested context, source location, and cause tree.
     var report = errors.fromError(NetworkError.Refused)!;
-    report.addContext("connecting to upstream")!;
+    report.addContext#("connecting to upstream")!;
     var location = errors.SourceLocation("client.vqr", 12, 5, 12, 18, "connect")!;
-    report.addContextAt("request failed", move(location), attributes[:])!;
+    report.addContextAt#("request failed", move(location), attributes[:])!;
 
     var cause = errors.fromError(NetworkError.Timeout)!;
-    cause.addContext("socket wait expired")!;
-    report.addCause(move(cause))!;
+    cause.addContext#("socket wait expired")!;
+    report.addCause#(move(cause))!;
     io.println(errors.format(raw report)!)!;
 
     var other = errors.fromError(NetworkError.Refused)!;
@@ -81,16 +81,16 @@ func showDiagnostics() !void {
 
     // ErrorSink owns submitted reports and can aggregate them.
     var sink = errors.ErrorSink();
-    sink.push(move(aggregate))!;
-    sink.push(errors.fromError(NetworkError.Refused)!)!;
-    var collected = sink.toReport()!;
+    sink.push#(move(aggregate))!;
+    sink.push#(errors.fromError(NetworkError.Refused)!)!;
+    var collected = sink.toReport#()!;
     io.println(errors.format(raw collected)!)!;
 
     // drain transfers ownership to an independent iterator.
     var pending = errors.ErrorSink();
-    pending.push(errors.fromError(NetworkError.Timeout)!)!;
-    var drained = pending.drain();
-    var first = drained.next();
+    pending.push#(errors.fromError(NetworkError.Timeout)!)!;
+    var drained = pending.drain#();
+    var first = drained.next#();
     io.println(core.isSome(first))!;
 }
 

@@ -22,12 +22,12 @@ class StreamState {
         var src: *const u8 = if input.len() == 0 { raw sentinel } else { raw input[0] };
         var status = unsafe { __vqr_gzip_stream_step(handle, mode, src, input.len(), raw output[0],
             output.len(), raw consumed, raw produced) };
-        if status < 0 { close(); return CompressError.InvalidData; }
+        if status < 0 { close#(); return CompressError.InvalidData; }
         (consumed, produced, status == 1)
     }
     pub method# resetDecoder() !void {
         if unsafe { __vqr_gzip_stream_reset_decoder(handle) } == 0 {
-            close();
+            close#();
             return CompressError.InvalidData;
         }
     }
@@ -35,7 +35,7 @@ class StreamState {
         unsafe { __vqr_gzip_stream_free(handle); }
         handle = 0;
     }
-    deinit() { close(); }
+    deinit() { close#(); }
 }
 
 pub class Compressor {
@@ -65,40 +65,40 @@ pub class Compressor {
     pub method# write(data: []const u8) !usize {
         if finishing { return io.IoError.Closed; }
         if data.len() == 0 { return 0; }
-        drain()!;
+        drain#()!;
         for {
             var output: []u8 = pending[:];
-            consumed, produced, finished := stream.step(0i32, data, output)!;
+            consumed, produced, finished := stream.step#(0i32, data, output)!;
             last = produced;
             if consumed != 0 { return consumed; }
             if produced == 0 { return io.IoError.NoProgress; }
-            drain()!;
+            drain#()!;
         }
     }
     pub method# flush() !void {
-        if finishing { return finish(); }
-        drain()!;
+        if finishing { return finish#(); }
+        drain#()!;
         for {
             var output: []u8 = pending[:];
-            consumed, produced, finished := stream.step(1i32, "".asBytes(), output)!;
+            consumed, produced, finished := stream.step#(1i32, "".asBytes(), output)!;
             last = produced;
-            drain()!;
+            drain#()!;
             if produced < 8192 { break; }
         }
-        writer.flush()
+        writer.flush#()
     }
     pub method# finish() !void {
         finishing = true;
-        drain()!;
+        drain#()!;
         while !ended {
             var output: []u8 = pending[:];
-            consumed, produced, finished := stream.step(2i32, "".asBytes(), output)!;
+            consumed, produced, finished := stream.step#(2i32, "".asBytes(), output)!;
             last = produced;
             ended = finished;
-            drain()!;
+            drain#()!;
             if !ended && produced == 0 { return io.IoError.NoProgress; }
         }
-        writer.flush()
+        writer.flush#()
     }
     pub method# reset(writer: *io.Writer) !void {
         finish()!;
@@ -148,19 +148,19 @@ pub class Decompressor {
 
     method# refill() !bool {
         var storage: []u8 = input[:];
-        var count = reader.read(storage)!;
-        if count > storage.len() { close()!; return io.IoError.InvalidCount; }
+        var count = reader.read#(storage)!;
+        if count > storage.len() { close#()!; return io.IoError.InvalidCount; }
         first = 0;
         last = count;
         count != 0
     }
 
     method# nextMember() !bool {
-        if !concatenateGzip || (first == last && !refill()!) {
+        if !concatenateGzip || (first == last && !refill#()!) {
             exhausted = true;
             return false;
         }
-        stream.resetDecoder()!;
+        stream.resetDecoder#()!;
         atBoundary = false;
         memberInput = 0;
         memberOutput = 0;
@@ -171,32 +171,32 @@ pub class Decompressor {
         if closed { return io.IoError.Closed; }
         if exhausted || dst.len() == 0 { return 0; }
         for {
-            if atBoundary && !nextMember()! { return 0; }
+            if atBoundary && !nextMember#()! { return 0; }
             var extra = [1]u8{0};
             var count = if dst.len() < available { dst.len() } else { available };
             var output = if count == 0 { extra[:] } else { dst[0..count] };
             var compressed: []const u8 = input[first..last];
-            consumed, produced, ended := stream.step(0i32, compressed, output) catch (reason) {
-                close()!;
+            consumed, produced, ended := stream.step#(0i32, compressed, output) catch (reason) {
+                close#()!;
                 return reason;
             };
             first += consumed;
-            if produced > available { close()!; return CompressError.OutputLimit; }
+            if produced > available { close#()!; return CompressError.OutputLimit; }
             if ratio != null {
                 memberInput += u128(consumed);
                 memberOutput += u128(produced);
                 var maximum = u128(ratio.unwrap());
                 var required = memberOutput / maximum + (if memberOutput % maximum == 0 { 0u128 } else { 1u128 });
-                if required > memberInput { close()!; return CompressError.ExpansionLimit; }
+                if required > memberInput { close#()!; return CompressError.ExpansionLimit; }
             }
             available -= produced;
             atBoundary = ended;
             if produced != 0 { return produced; }
             if !ended {
                 if first == last {
-                    if !refill()! { close()!; return CompressError.InvalidData; }
+                    if !refill#()! { close#()!; return CompressError.InvalidData; }
                 } else if consumed == 0 {
-                    close()!;
+                    close#()!;
                     return CompressError.InvalidData;
                 }
             }
@@ -209,7 +209,7 @@ pub class Decompressor {
         input[first..last]
     }
 
-    pub method# close() !void { stream.close(); closed = true; }
+    pub method# close() !void { stream.close#(); closed = true; }
 }
 
 pub func gunzipMembers(data: []const u8, limit: usize) !coll.Vec<u8> {

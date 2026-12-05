@@ -84,7 +84,7 @@ pub class RefCell<T: Movable> {
     }
 
     pub method# borrow() !BorrowRef<T> {
-        switch tryBorrow() {
+        switch tryBorrow#() {
             null => CellError.Borrowed,
             some(held) => move(held),
         }
@@ -99,7 +99,7 @@ pub class RefCell<T: Movable> {
     }
 
     pub method# borrowMut() !BorrowMut<T> {
-        switch tryBorrowMut() {
+        switch tryBorrowMut#() {
             null => CellError.Borrowed,
             some(held) => move(held),
         }

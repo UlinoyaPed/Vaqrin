@@ -20,7 +20,7 @@ class Digest {
     var handle: usize;
     var wide: i32;
     var active: bool;
-    pub init(wide: i32) !void : handle(0), wide(wide), active(false) { reset()!; }
+    pub init(wide: i32) !void : handle(0), wide(wide), active(false) { reset#()!; }
     pub method# reset() !void {
         var replacement = unsafe { __vqr_crypto_digest_new(wide) };
         if replacement == 0 { return CryptoError.BackendFailure; }
@@ -50,7 +50,7 @@ pub class HmacSha256 {
     var handle: usize;
     var active: bool;
     pub init(key: []const u8) !void
-        : key(SecretBytes.new(key)!), handle(0), active(false) { reset()!; }
+        : key(SecretBytes.new(key)!), handle(0), active(false) { reset#()!; }
     pub method# reset() !void {
         var replacement = {
             var bytes = key.asSlice();
@@ -85,8 +85,8 @@ pub class HmacSha256 {
 
 pub func hmacSha256(key: []const u8, data: []const u8) ![32]u8 {
     var mac = HmacSha256(key)!;
-    mac.update(data)!;
-    mac.finish()
+    mac.update#(data)!;
+    mac.finish#()
 }
 
 pub func pbkdf2Sha256(password: []const u8, salt: []const u8, rounds: u32, out: []u8) !void {
@@ -118,50 +118,50 @@ pub class SecretBytes {
     pub method asSlice() []const u8 from self { bytes.borrowSlice() }
     pub method# clear() void {
         if bytes.len() == 0 { return; }
-        var data = bytes.asSlice();
+        var data = bytes.asSlice#();
         unsafe { __vqr_crypto_cleanse(raw data[0], data.len()); }
-        bytes.clear();
+        bytes.clear#();
     }
     pub static func intoBytes(secret: move Self) coll.Vec<u8> {
         core.Exchange<coll.Vec<u8>>.replace(mut secret.bytes, coll.Vec<u8>())
     }
-    deinit() { clear(); }
+    deinit() { clear#(); }
 }
 
 pub class Sha256 {
     #copy: disabled
     var digest: Digest;
     pub init() !void : digest(Digest(0)!) {}
-    pub method# update(data: []const u8) !void { digest.update(data) }
+    pub method# update(data: []const u8) !void { digest.update#(data) }
     pub method# finish() ![32]u8 {
         var output = mem.zeroedBytes<32>();
-        digest.finish(raw output[0])!;
+        digest.finish#(raw output[0])!;
         output
     }
     pub method# reset() !void { digest.reset() }
 }
 pub func sha256(data: []const u8) ![32]u8 {
     var digest = Sha256()!;
-    digest.update(data)!;
-    digest.finish()
+    digest.update#(data)!;
+    digest.finish#()
 }
 
 pub class Sha512 {
     #copy: disabled
     var digest: Digest;
     pub init() !void : digest(Digest(1)!) {}
-    pub method# update(data: []const u8) !void { digest.update(data) }
+    pub method# update(data: []const u8) !void { digest.update#(data) }
     pub method# finish() ![64]u8 {
         var output = mem.zeroedBytes<64>();
-        digest.finish(raw output[0])!;
+        digest.finish#(raw output[0])!;
         output
     }
     pub method# reset() !void { digest.reset() }
 }
 pub func sha512(data: []const u8) ![64]u8 {
     var digest = Sha512()!;
-    digest.update(data)!;
-    digest.finish()
+    digest.update#(data)!;
+    digest.finish#()
 }
 
 extern "C" func __vqr_crypto_hkdf(key: *const u8, keyLength: usize, salt: *const u8, saltLength: usize,
@@ -208,12 +208,12 @@ pub class AesGcm {
                          count: usize) !coll.Vec<u8> {
         if nonce.len() != 12 || aad.len() > 2147483647 { return CryptoError.InvalidParameters; }
         var out = coll.Vec<u8>.withCapacity(count)!;
-        for index in usize(0)..count { out.push(0)!; }
+        for index in usize(0)..count { out.push#(0)!; }
         var secret = key.asSlice();
         var sentinel: u8 = 0;
         var src: *const u8 = if input.len() == 0 { raw sentinel } else { raw input[0] };
         var additional: *const u8 = if aad.len() == 0 { raw sentinel } else { raw aad[0] };
-        var target = if count == 0 { raw sentinel } else { out.getMutPtr(0).unwrap() };
+        var target = if count == 0 { raw sentinel } else { out.getMutPtr#(0).unwrap() };
         var status = unsafe { __vqr_crypto_aes_gcm(mode, raw secret[0], secret.len(), raw nonce[0],
             src, input.len(), additional, aad.len(), target) };
         if status == -1 { return CryptoError.AuthenticationFailed; }

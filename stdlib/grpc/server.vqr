@@ -59,10 +59,10 @@ class Incoming {
     pub var head: HeaderInfo;
     pub init(stream: i32, route: UnaryRoute, incoming: move HeaderInfo, limit: usize)
         : stream(stream), route(route), decoder(MessageReader(limit)), head(move(incoming)) {
-        if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression(Compression.Gzip); }
+        if (head.encoding ?? MessageEncoding.Identity) == MessageEncoding.Gzip { decoder.useCompression#(Compression.Gzip); }
     }
     pub method# request() !UnaryRequest {
-        var body = decoder.next()! ?? { return RpcError.Protocol; };
+        var body = decoder.next#()! ?? { return RpcError.Protocol; };
         decoder.finish()!;
         var path = core.Exchange<string>.replace(mut head.path, "");
         var metadata = core.Exchange<Metadata>.replace(mut head.metadata, Metadata());
@@ -75,47 +75,47 @@ pub class Server {
     var routes: coll.Vec<Route>;
     pub init() : routes(coll.Vec<Route>()) {}
     pub method# register(path: str, handler: *UnaryHandler) !void {
-        registerRoute(path, RouteHandler.Unary(UnaryRoute.Synchronous(handler)))
+        registerRoute#(path, RouteHandler.Unary(UnaryRoute.Synchronous(handler)))
     }
     // The shared handler must remain alive at a stable address while registered.
     pub unsafe method# registerConcurrent<H: ConcurrentUnaryHandler + Shareable>(path: str, handler: *const H) !void {
         var route: *const ConcurrentUnaryHandler = handler;
-        registerRoute(path, RouteHandler.Unary(UnaryRoute.Concurrent(route)))
+        registerRoute#(path, RouteHandler.Unary(UnaryRoute.Concurrent(route)))
     }
     pub method# registerStreaming(path: str, handler: *StreamingHandler) !void {
-        registerRoute(path, RouteHandler.Streaming(handler))
+        registerRoute#(path, RouteHandler.Streaming(handler))
     }
     // The shared handler must remain alive at a stable address while registered.
     pub unsafe method# registerConcurrentStreaming<H: ConcurrentStreamingHandler + Shareable>(
         path: str, handler: *const H) !void {
         var route: *const ConcurrentStreamingHandler = handler;
-        registerRoute(path, RouteHandler.ConcurrentStreaming(route))
+        registerRoute#(path, RouteHandler.ConcurrentStreaming(route))
     }
     pub method# serveTls(socket: move tls.TlsStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.openTls(http2.Role.Server, raw socket, settings)!;
         var stream = Transport(StreamSocket.Secure(move(socket)));
-        stream.setTimeout(options.timeout)!;
-        serve(raw stream, raw session, options, false, null)
+        stream.setTimeout#(options.timeout)!;
+        serve#(raw stream, raw session, options, false, null)
     }
     pub method# serveH2c(socket: move net.TcpStream, options: ServeOptions) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
         var stream = Transport(StreamSocket.Clear(move(socket)));
-        stream.setTimeout(options.timeout)!;
-        serve(raw stream, raw session, options, false, null)
+        stream.setTimeout#(options.timeout)!;
+        serve#(raw stream, raw session, options, false, null)
     }
     pub method# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions) !void {
-        serveConcurrentH2c(move(socket), options, null)
+        serveConcurrentH2c#(move(socket), options, null)
     }
     pub method# serveConcurrentH2c(socket: move net.AsyncTcpStream, options: ServeOptions, stop: ?*const Shutdown) !void {
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.Connection.open(http2.Role.Server, settings)!;
         var stream = Transport(StreamSocket.AsyncClear(move(socket)));
-        serve(raw stream, raw session, options, true, stop)
+        serve#(raw stream, raw session, options, true, stop)
     }
     pub method# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline) !void {
@@ -123,25 +123,25 @@ pub class Server {
     }
     pub method# acceptConcurrentTls(listener: *net.AsyncTcpListener, acceptor: *const tls.TlsAcceptor,
                              options: ServeOptions, deadline: ?time.Deadline, stop: ?*const Shutdown) !void {
-        socket, peer := listener.accept(deadline)!;
+        socket, peer := listener.accept#(deadline)!;
         var secure = acceptor.acceptAsync(move(socket), some(time.Deadline.after(options.timeout)!))!;
         var settings = http2.Settings();
         settings.maxStreams = options.maxConcurrentStreams;
         var session = http2.openTls(http2.Role.Server, raw secure, settings)!;
         var stream = Transport(StreamSocket.AsyncSecure(move(secure)));
-        serve(raw stream, raw session, options, true, stop)
+        serve#(raw stream, raw session, options, true, stop)
     }
     pub method# acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
-        raw, _ := listener.accept()!;
-        raw.setReadTimeout(some(options.timeout))!;
-        raw.setWriteTimeout(some(options.timeout))!;
+        raw, _ := listener.accept#()!;
+        raw.setReadTimeout#(some(options.timeout))!;
+        raw.setWriteTimeout#(some(options.timeout))!;
         var secure = acceptor.accept(move(raw))!;
-        serveTls(move(secure), options)
+        serveTls#(move(secure), options)
     }
     method# registerRoute(path: str, handler: RouteHandler) !void {
         if !validMethod(path) || find(path) != null { return RpcError.InvalidMethod; }
         var name = text.fromBytes(path.asBytes())!;
-        routes.push(Route(move(name), handler))
+        routes.push#(Route(move(name), handler))
     }
     method find(path: str) ?RouteHandler {
         for route in routes.iterRef() {
@@ -168,7 +168,7 @@ pub class Server {
                stop: ?*const Shutdown) !void {
         var calls = ConcurrentCalls(if concurrent { options.applicationWorkers } else { 1 })!;
         var watched: ?CompletionWatch = null;
-        if concurrent { watched = some(CompletionWatch(wire.descriptor()!, calls.completionDescriptor()!, stop)!); }
+        if concurrent { watched = some(CompletionWatch(wire.descriptor()!, calls.completionDescriptor#()!, stop)!); }
         var storage = mem.zeroedBytes<4096>();
         var pendingTlsWrite = false;
         var active = coll.Vec<Incoming>();
@@ -180,8 +180,8 @@ pub class Server {
         for {
             var queuedWrite = false;
             if !pendingTlsWrite && drainDeadline == null && stop != null && stop.unwrap().requested()! {
-                opt.asMutRef<CompletionWatch>(mut watched).unwrap().stopWatchingShutdown()!;
-                session.goAway(lastProcessed, 0)!;
+                opt.asMutRef<CompletionWatch>(mut watched).unwrap().stopWatchingShutdown#()!;
+                session.goAway#(lastProcessed, 0)!;
                 drainDeadline = some(time.Deadline.after(options.shutdownTimeout)!);
             }
             var timeout = options.timeout;
@@ -192,15 +192,15 @@ pub class Server {
             }
             if !pendingTlsWrite {
                 if concurrent {
-                    calls.clearCompletionSignal()!;
-                    calls.collect(session, options.maxMessageBytes)!;
-                    wire.setTimeout(timeout)!;
+                    calls.clearCompletionSignal#()!;
+                    calls.collect#(session, options.maxMessageBytes)!;
+                    wire.setTimeout#(timeout)!;
                 }
-                session.flush(wire)!;
-                if concurrent { queuedWrite = calls.advanceWrites(session)!; }
+                session.flush#(wire)!;
+                if concurrent { queuedWrite = calls.advanceWrites#(session)!; }
                 if (goingAway || drainDeadline != null) && active.len() == 0 && !calls.pending() { return; }
             }
-            var next = if pendingTlsWrite { null } else { deferred.next(session)! };
+            var next = if pendingTlsWrite { null } else { deferred.next#(session)! };
             var event = move(next) ?? {
                 if queuedWrite { continue; }
                 if concurrent {
@@ -210,7 +210,7 @@ pub class Server {
                        drainDeadline.unwrap().instant().compare(idle.instant()) == cmp.Ordering.Less {
                         idle = drainDeadline.unwrap();
                     }
-                    received, interest := wire.tryRead(storage[:]) catch (reason) {
+                    received, interest := wire.tryRead#(storage[:]) catch (reason) {
                         if reason == tls.TlsError.UnexpectedEof && active.len() == 0 { return; }
                         return reason;
                     };
@@ -221,7 +221,7 @@ pub class Server {
                     }
                     if interest != null {
                         var wake = opt.asMutRef<CompletionWatch>(mut watched).unwrap();
-                        wake.wait(calls.nextDeadline(idle)) catch (reason) {
+                        wake.wait#(calls.nextDeadline(idle)) catch (reason) {
                             if reason != io.IoError.DeadlineExceeded { return reason; }
                             if drainDeadline != null && drainDeadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }
                             if idle.expired()! { return reason; }
@@ -232,10 +232,10 @@ pub class Server {
                         if active.len() != 0 { return RpcError.ConnectionClosed; }
                         return;
                     }
-                    session.ingest(storage[0..received])!;
+                    session.ingest#(storage[0..received])!;
                     receiveDeadline = null;
                 } else {
-                    var received = session.receive(wire) catch (reason) {
+                    var received = session.receive#(wire) catch (reason) {
                         if reason == tls.TlsError.UnexpectedEof && active.len() == 0 { return; }
                         return reason;
                     };
@@ -246,23 +246,23 @@ pub class Server {
                 }
                 continue;
             };
-            var runningStream = calls.streamAt(event.stream);
+            var runningStream = calls.streamAt#(event.stream);
             if runningStream != null {
                 var stream = runningStream.unwrap();
                 switch event.kind {
                     http2.EventKind.Data => {
-                        stream.data(session, event.payload()) catch (reason) {
+                        stream.data#(session, event.payload()) catch (reason) {
                             if reason != http2.Http2Error.StreamClosed { return reason; }
-                            stream.cancel();
+                            stream.cancel#();
                         };
                         continue;
                     },
-                    http2.EventKind.EndStream => { stream.end(); continue; },
-                    http2.EventKind.Closed => { stream.cancel(); continue; },
+                    http2.EventKind.EndStream => { stream.end#(); continue; },
+                    http2.EventKind.Closed => { stream.cancel#(); continue; },
                     http2.EventKind.Headers => {
                         // Request metadata is sent in the initial header block.
-                        session.reset(event.stream, 1)!;
-                        stream.cancel();
+                        session.reset#(event.stream, 1)!;
+                        stream.cancel#();
                         continue;
                     },
                     _ => {},
@@ -272,24 +272,24 @@ pub class Server {
             switch event.kind {
                 http2.EventKind.Headers => {
                     if position != null {
-                        session.reset(event.stream, 1)!;
-                        active.swapRemove(position.unwrap());
+                        session.reset#(event.stream, 1)!;
+                        active.swapRemove#(position.unwrap());
                     } else {
                         if drainDeadline != null {
-                            session.reset(event.stream, 7) catch (reason) { // REFUSED_STREAM
+                            session.reset#(event.stream, 7) catch (reason) { // REFUSED_STREAM
                                 if reason != http2.Http2Error.StreamClosed { return reason; }
                             };
                             continue;
                         }
                         if event.stream > lastProcessed { lastProcessed = event.stream; }
-                        var head = incoming(raw event, session)! ?? { continue; };
+                        var head = incoming#(raw event, session)! ?? { continue; };
                         var handler = find(head.path) ?? {
                             sendError(session, event.stream, StatusCode.Unimplemented)!;
                             continue;
                         };
                         switch handler {
                             RouteHandler.Unary(handler) => {
-                                active.push(Incoming(event.stream, handler, move(head), options.maxMessageBytes))!;
+                                active.push#(Incoming(event.stream, handler, move(head), options.maxMessageBytes))!;
                             },
                             RouteHandler.Streaming(handler) => {
                                 performStream(handler, wire, session, raw deferred, event.stream,
@@ -304,7 +304,7 @@ pub class Server {
                                     sendError(session, event.stream, StatusCode.ResourceExhausted)!;
                                     continue;
                                 }
-                                calls.startStream(event.stream, handler, move(head), options)
+                                calls.startStream#(event.stream, handler, move(head), options)
                                     catch { sendError(session, event.stream, StatusCode.ResourceExhausted)!; };
                             },
                         };
@@ -313,25 +313,25 @@ pub class Server {
                 http2.EventKind.Data => {
                     if position != null {
                         var index = position.unwrap();
-                        var item = active.getMutPtr(index).unwrap();
-                        item.decoder.feed(event.payload()) catch (reason) {
+                        var item = active.getMutPtr#(index).unwrap();
+                        item.decoder.feed#(event.payload()) catch (reason) {
                             sendError(session, event.stream, if reason == RpcError.MessageTooLarge || reason == RpcError.ResourceExhausted {
                                 StatusCode.ResourceExhausted
                             } else { StatusCode.Internal })!;
-                            active.swapRemove(index);
+                            active.swapRemove#(index);
                         };
                     }
-                    session.consume(event.stream, event.payload().len())!;
+                    session.consume#(event.stream, event.payload().len())!;
                 },
                 http2.EventKind.EndStream => {
                     if position != null {
-                        var item = active.swapRemove(position.unwrap()).unwrap();
+                        var item = active.swapRemove#(position.unwrap()).unwrap();
                         runHandler(session, raw item, options, raw calls, concurrent)!;
                     }
                 },
                 http2.EventKind.Closed => {
-                    if concurrent { calls.cancel(event.stream); }
-                    if position != null { active.swapRemove(position.unwrap()); }
+                    if concurrent { calls.cancel#(event.stream); }
+                    if position != null { active.swapRemove#(position.unwrap()); }
                 },
                 http2.EventKind.GoAway => { goingAway = true; },
                 _ => {},
@@ -353,7 +353,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
     if deadline != null && deadline.unwrap().expired()! {
         return sendError(session, item.stream, StatusCode.DeadlineExceeded);
     }
-    var request = item.request() catch (reason) {
+    var request = item.request#() catch (reason) {
         return sendError(session, item.stream,
             if reason == RpcError.MessageTooLarge || reason == RpcError.ResourceExhausted { StatusCode.ResourceExhausted }
             else if reason == RpcError.UnsupportedEncoding { StatusCode.Unimplemented }
@@ -364,7 +364,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
     } else { Compression.Identity };
     switch item.route {
         UnaryRoute.Synchronous(handler) => {
-            var result = handler.call(move(request)) catch {
+            var result = handler.call#(move(request)) catch {
                 return sendError(session, item.stream, StatusCode.Internal);
             };
             if deadline != null && deadline.unwrap().expired()! {
@@ -377,7 +377,7 @@ func runHandler(session: *http2.Connection, item: *Incoming, options: ServeOptio
             if calls.count() >= usize(options.maxConcurrentStreams) {
                 return sendError(session, item.stream, StatusCode.ResourceExhausted);
             }
-            calls.start(item.stream, handler, move(request), compression, options.maxMessageBytes)
+            calls.start#(item.stream, handler, move(request), compression, options.maxMessageBytes)
                 catch { return sendError(session, item.stream, StatusCode.ResourceExhausted); }
         },
     }
@@ -399,17 +399,17 @@ func sendError(session: *http2.Connection, stream: i32, code: StatusCode) !void 
 func sendResponse(session: *http2.Connection, stream: i32,
                   response: *const UnaryResponse, limit: usize, compression: Compression) !void {
     var headers = http2.HeaderBlock();
-    headers.add(":status", "200")!;
-    headers.add("content-type", "application/grpc")!;
-    headers.add("grpc-accept-encoding", "identity,gzip")!;
-    if compression == Compression.Gzip && response.body != null { headers.add("grpc-encoding", "gzip")!; }
+    headers.add#(":status", "200")!;
+    headers.add#("content-type", "application/grpc")!;
+    headers.add#("grpc-accept-encoding", "identity,gzip")!;
+    if compression == Compression.Gzip && response.body != null { headers.add#("grpc-encoding", "gzip")!; }
     response.initial.writeTo(raw headers)!;
     switch response.body {
         null => {
             if response.initial.items().len() == 0 {
                 response.trailing.writeTo(raw headers)!;
                 encodeStatus(raw headers, raw response.status)!;
-                return session.respond(stream, headers, true);
+                return session.respond#(stream, headers, true);
             }
         },
         some(ref body) => {
@@ -421,13 +421,13 @@ func sendResponse(session: *http2.Connection, stream: i32,
     var trailers = http2.HeaderBlock();
     response.trailing.writeTo(raw trailers)!;
     encodeStatus(raw trailers, raw response.status)!;
-    session.respond(stream, headers, false)!;
+    session.respond#(stream, headers, false)!;
     switch response.body {
         some(ref body) => {
             var payload = frameMessage(body.asConstSlice(), limit, compression)!;
-            session.sendData(stream, payload.borrowSlice(), false)!;
+            session.sendData#(stream, payload.borrowSlice(), false)!;
         },
         null => {},
     };
-    session.sendTrailers(stream, trailers)
+    session.sendTrailers#(stream, trailers)
 }

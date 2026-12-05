@@ -10,7 +10,7 @@ pub class ChannelStream<T: Movable + Sendable> {
     #implements: Stream<T>
     var receiver: channel.Receiver<T>;
     pub init(receiver: move channel.Receiver<T>) : receiver(move(receiver)) {}
-    pub method# next() core.ResultOptional<T> { receiver.recv() }
+    pub method# next() core.ResultOptional<T> { receiver.recv#() }
     pub method# nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout(timeout) }
     pub method# close() void { receiver.close(); }
 }
@@ -21,7 +21,7 @@ pub func fromChannel<T: Movable + Sendable>(receiver: move channel.Receiver<T>) 
 
 pub func toChannel<T: Movable + Sendable, S>(source: mut S, sender: in channel.Sender<T>) !void {
     for {
-        var item = source.next()! ?? { return; };
+        var item = source.next#()! ?? { return; };
         sender.send(move(item))!;
     }
 }
@@ -29,8 +29,8 @@ pub func toChannel<T: Movable + Sendable, S>(source: mut S, sender: in channel.S
 pub func collect<T: Movable, S>(source: mut S) !coll.Vec<T> {
     var out = coll.Vec<T>();
     for {
-        var item = source.next()! ?? { return move(out); };
-        out.push(move(item))!;
+        var item = source.next#()! ?? { return move(out); };
+        out.push#(move(item))!;
     }
 }
 
@@ -118,11 +118,11 @@ pub class StreamMerge<T: Movable + Sendable> {
         for {
             if leftEnded && rightEnded { return null; }
             if leftEnded {
-                var value = right.recv()! ?? { rightEnded = true; return null; };
+                var value = right.recv#()! ?? { rightEnded = true; return null; };
                 return some(move(value));
             }
             if rightEnded {
-                var value = left.recv()! ?? { leftEnded = true; return null; };
+                var value = left.recv#()! ?? { leftEnded = true; return null; };
                 return some(move(value));
             }
             var selected = (select {
@@ -196,44 +196,44 @@ pub class StreamBuffer<T: Movable + Sendable> {
         var input = Producer<T, S>(mut pending, move(tx));
         var produce = [move input]() !void => {
             var producer = move(input);
-            producer.run()
+            producer.run#()
         };
-        var worker = group.spawnOwned<void>(move(produce))!;
+        var worker = group.spawnOwned#<void>(move(produce))!;
         StreamBuffer<T>(move(rx), move(worker), move(group))
     }
 
     method# finish() !void {
         ended = true;
-        var outcome = worker.join();
-        group.close()!;
+        var outcome = worker.join#();
+        group.close#()!;
         outcome
     }
 
     pub method# next() core.ResultOptional<T> {
         if ended { return null; }
-        var item = receiver.recv()! ?? { finish()!; return null; };
+        var item = receiver.recv#()! ?? { finish#()!; return null; };
         some(move(item))
     }
 
     pub method# nextTimeout(timeout: time.Duration) core.ResultOptional<T> {
         if ended { return null; }
-        var item = receiver.recvTimeout(timeout)! ?? { finish()!; return null; };
+        var item = receiver.recvTimeout#(timeout)! ?? { finish#()!; return null; };
         some(move(item))
     }
 
     // Both buffers must be distinct and exclusively accessed.
     pub unsafe static func nextMerged(first: *Self, other: *Self) core.ResultOptional<T> {
         for {
-            if first.ended { return other.next(); }
-            if other.ended { return first.next(); }
+            if first.ended { return other.next#(); }
+            if other.ended { return first.next#(); }
             var chosen = (select {
                 item := first.receiver.recv() => (false, move(item)),
                 item := other.receiver.recv() => (true, move(item)),
             })!;
             takeOther, message := move(chosen);
             var item = move(message) ?? {
-                if takeOther { other.finish()!; }
-                else { first.finish()!; }
+                if takeOther { other.finish#()!; }
+                else { first.finish#()!; }
                 continue;
             };
             return some(move(item));
@@ -243,17 +243,17 @@ pub class StreamBuffer<T: Movable + Sendable> {
     pub method# cancel() void {
         if !ended {
             ended = true;
-            receiver.close();
-            group.cancel();
+            receiver.close#();
+            group.cancel#();
         }
     }
 
     pub method# close() !void {
-        cancel();
-        group.close()
+        cancel#();
+        group.close#()
     }
 
-    deinit() { close() catch {}; }
+    deinit() { close#() catch {}; }
 }
 
 pub func buffer<T: Movable + Sendable, S: Movable + Sendable>(source: move S, capacity: usize) !StreamBuffer<T> {
@@ -274,8 +274,8 @@ pub class StreamTimeout<T: Movable + Sendable> {
     var delay: time.Duration;
     pub init(source: move StreamBuffer<T>, delay: time.Duration)
         : source(move(source)), delay(delay) {}
-    pub method# next() core.ResultOptional<T> { source.nextTimeout(delay) }
-    pub method# close() !void { source.close() }
+    pub method# next() core.ResultOptional<T> { source.nextTimeout#(delay) }
+    pub method# close() !void { source.close#() }
 }
 
 // The timeout applies to each receive. If it fires, the producer keeps its
@@ -302,14 +302,14 @@ pub class MergedStreams<T: Movable + Sendable> {
         unsafe { StreamBuffer<T>.nextMerged(raw left, raw right) }
     }
     pub method# close() !void {
-        left.cancel();
-        right.cancel();
-        var first = left.close();
-        var second = right.close();
+        left.cancel#();
+        right.cancel#();
+        var first = left.close#();
+        var second = right.close#();
         first!;
         second
     }
-    deinit() { close() catch {}; }
+    deinit() { close#() catch {}; }
 }
 
 pub func mergeStreams<T: Movable + Sendable, A: Movable + Sendable, B: Movable + Sendable>(

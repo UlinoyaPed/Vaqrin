@@ -25,16 +25,16 @@ class ZoneHeader {
 }
 
 func zoneHeader(reader: *binary.Reader) !ZoneHeader {
-    if reader.readU32()! != 0x545a6966 { return TimeError.InvalidZone; }
-    var version = reader.readU8()!;
+    if reader.readU32#()! != 0x545a6966 { return TimeError.InvalidZone; }
+    var version = reader.readU8#()!;
     if version != 0 && version != 50 && version != 51 && version != 52 { return TimeError.InvalidZone; }
-    var reserved = reader.readBytes(15)!;
-    var utc = usize(reader.readU32()!);
-    var standard = usize(reader.readU32()!);
-    var leaps = usize(reader.readU32()!);
-    var times = usize(reader.readU32()!);
-    var types = usize(reader.readU32()!);
-    var names = usize(reader.readU32()!);
+    var reserved = reader.readBytes#(15)!;
+    var utc = usize(reader.readU32#()!);
+    var standard = usize(reader.readU32#()!);
+    var leaps = usize(reader.readU32#()!);
+    var times = usize(reader.readU32#()!);
+    var types = usize(reader.readU32#()!);
+    var names = usize(reader.readU32#()!);
     if types == 0 || types > 256 || times > 262144 || names == 0 || names > 262144 ||
        leaps != 0 || (utc != 0 && utc != types) || (standard != 0 && standard != types) {
         return TimeError.InvalidZone;
@@ -62,8 +62,8 @@ func zoneFile(name: str) !string {
         }
     }
     var path = text.StringBuilder();
-    path.append("/usr/share/zoneinfo/")!;
-    path.append(name)!;
+    path.append#("/usr/share/zoneinfo/")!;
+    path.append#(name)!;
     path.build()
 }
 
@@ -99,7 +99,7 @@ pub class TimeZone {
         var width = usize(4);
         if header.version != 0 {
             var version = header.version;
-            reader.seek(reader.position() + header.size(4))!;
+            reader.seek#(reader.position() + header.size(4))!;
             header = zoneHeader(raw reader)!;
             if header.version != version { return TimeError.InvalidZone; }
             width = 8;
@@ -108,32 +108,32 @@ pub class TimeZone {
         if end > data.len() { return TimeError.InvalidZone; }
         var timestamps = coll.Vec<i64>.withCapacity(header.times)!;
         for i in usize(0)..header.times {
-            var value = if width == 8 { reader.readI64()! } else { i64(reader.readI32()!) };
+            var value = if width == 8 { reader.readI64#()! } else { i64(reader.readI32#()!) };
             if i != 0 && *timestamps.at(i - 1) >= value { return TimeError.InvalidZone; }
-            timestamps.push(value)!;
+            timestamps.push#(value)!;
         }
-        var indices = reader.readBytes(header.times)!;
+        var indices = reader.readBytes#(header.times)!;
         var names = data[reader.position() + header.types * 6..reader.position() + header.types * 6 + header.names];
         if names[names.len() - 1] != 0 { return TimeError.InvalidZone; }
         var offsets = coll.Vec<i32>.withCapacity(header.types)!;
         for i in usize(0)..header.types {
-            var offset = reader.readI32()!;
-            var daylight = reader.readU8()!;
-            var abbreviation = usize(reader.readU8()!);
+            var offset = reader.readI32#()!;
+            var daylight = reader.readU8#()!;
+            var abbreviation = usize(reader.readU8#()!);
             if offset < -89999 || offset > 93599 || daylight > 1 || abbreviation >= header.names {
                 return TimeError.InvalidZone;
             }
-            offsets.push(offset)!;
+            offsets.push#(offset)!;
         }
-        reader.seek(reader.position() + header.names)!;
+        reader.seek#(reader.position() + header.names)!;
         for i in usize(0)..header.standard + header.utc {
-            if reader.readU8()! > 1 { return TimeError.InvalidZone; }
+            if reader.readU8#()! > 1 { return TimeError.InvalidZone; }
         }
         var transitions = coll.Vec<Transition>.withCapacity(header.times)!;
         for i in usize(0)..header.times {
             var index = usize(indices[i]);
             if index >= header.types { return TimeError.InvalidZone; }
-            transitions.push(Transition(*timestamps.at(i), *offsets.at(index)))!;
+            transitions.push#(Transition(*timestamps.at(i), *offsets.at(index)))!;
         }
         var recurring: ?RecurringZone = null;
         if width == 8 {

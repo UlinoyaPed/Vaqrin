@@ -96,19 +96,19 @@ pub class Path {
             if part == "." || part.byteLen() == 0 { continue; }
             if part == ".." {
                 if segments.len() != 0 && segments[segments.len() - 1] != ".." {
-                    var removed = segments.pop();
+                    var removed = segments.pop#();
                 } else if !absolute {
-                    segments.push(text.fromBytes(part.asBytes())!)!;
+                    segments.push#(text.fromBytes(part.asBytes())!)!;
                 }
-            } else { segments.push(text.fromBytes(part.asBytes())!)!; }
+            } else { segments.push#(text.fromBytes(part.asBytes())!)!; }
         }
         var output = text.StringBuilder();
-        if absolute { output.append("/")!; }
+        if absolute { output.append#("/")!; }
         for index in usize(0)..segments.len() {
-            if index != 0 { output.append("/")!; }
-            output.append(segments[index])!;
+            if index != 0 { output.append#("/")!; }
+            output.append#(segments[index])!;
         }
-        if !absolute && segments.len() == 0 { output.append(".")!; }
+        if !absolute && segments.len() == 0 { output.append#(".")!; }
         Path(output.build()!)
     }
 
@@ -124,10 +124,10 @@ pub class Path {
         var prefix = end - original.byteLen();
         var output = text.StringBuilder();
         if prefix != 0 {
-            output.append(unsafe { __vqr_text_borrow_utf8(bytes[0..prefix]) })!;
+            output.append#(unsafe { __vqr_text_borrow_utf8(bytes[0..prefix]) })!;
         }
-        output.append(name)!;
-        if extension.byteLen() != 0 { output.append(".")!; output.append(extension)!; }
+        output.append#(name)!;
+        if extension.byteLen() != 0 { output.append#(".")!; output.append#(extension)!; }
         Path(output.build()!)
     }
 }
@@ -139,9 +139,9 @@ pub func join(base: Path, child: Path) !Path {
     if child.asString().byteLen() == 0 { return move(base); }
     if base.asString().byteLen() == 0 { return move(child); }
     var output = text.StringBuilder();
-    output.append(base.asString())!;
-    if base.asString().asBytes()[base.asString().byteLen() - 1] != 47u8 { output.append("/")!; }
-    output.append(child.asString())!;
+    output.append#(base.asString())!;
+    if base.asString().asBytes()[base.asString().byteLen() - 1] != 47u8 { output.append#("/")!; }
+    output.append#(child.asString())!;
     Path(output.build()!)
 }
 pub func normalize(value: Path) !Path { value.normalize() }

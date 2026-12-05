@@ -11,7 +11,7 @@ pub class TempFile {
     var keep: bool;
     init(parent: move io.HostDirectory, base: path.Path, leaf: string, file: move File)
         : parent(move(parent)), base(move(base)), leaf(move(leaf)), file(move(file)), keep(false) {}
-    deinit() { close() catch {}; }
+    deinit() { close#() catch {}; }
     pub static func inDir(directory: path.Path) !Self {
         var parent = io.HostDirectory.open(directory.asString().asBytes())!;
         handle, leaf := io.HostFile.tempIn(raw parent)!;
@@ -19,28 +19,28 @@ pub class TempFile {
     }
     pub static func inDir(directory: str) !Self { TempFile.inDir(path.fromString(directory)!) }
     pub method location() !path.Path { path.join(base, path.fromString(leaf)!) }
-    pub method# read(dst: []u8) !usize { file.read(dst) }
-    pub method# write(src: []const u8) !usize { file.write(src) }
-    pub method# flush() !void { file.flush() }
-    pub method# seek(offset: i64, origin: io.SeekOrigin) !u64 { file.seek(offset, origin) }
+    pub method# read(dst: []u8) !usize { file.read#(dst) }
+    pub method# write(src: []const u8) !usize { file.write#(src) }
+    pub method# flush() !void { file.flush#() }
+    pub method# seek(offset: i64, origin: io.SeekOrigin) !u64 { file.seek#(offset, origin) }
     pub method# commit(name: str) !void {
         if keep { return io.IoError.Closed; }
-        file.syncAll()!;
-        file.close()!;
+        file.syncAll#()!;
+        file.close#()!;
         parent.replaceChild(leaf, name)!;
         keep = true;
         parent.sync()!;
-        parent.close()
+        parent.close#()
     }
     pub method# close() !void {
-        var outcome = file.close();
+        var outcome = file.close#();
         if !keep {
             parent.removeChild(leaf, false) catch (reason) {
                 if reason != io.systemError(2) { return reason; }
             };
             keep = true;
         }
-        parent.close()!;
+        parent.close#()!;
         outcome!
     }
 }
@@ -54,7 +54,7 @@ pub class TempDir {
     var cleaned: bool;
     init(parent: move io.HostDirectory, base: path.Path, leaf: string)
         : parent(move(parent)), base(move(base)), leaf(move(leaf)), cleaned(false) {}
-    deinit() { close() catch {}; }
+    deinit() { close#() catch {}; }
     pub static func inDir(directory: path.Path) !Self {
         var parent = io.HostDirectory.open(directory.asString().asBytes())!;
         var leaf = parent.makeTempDir()!;
@@ -66,7 +66,7 @@ pub class TempDir {
         if cleaned { return; }
         parent.removeTree(leaf, 128)!;
         cleaned = true;
-        parent.close()
+        parent.close#()
     }
 }
 
@@ -78,7 +78,7 @@ pub func atomicWrite(target: path.Path, data: []const u8) !void {
     var directory = parentOf(raw target)!;
     var file = TempFile.inDir(move(directory))!;
     io.writeAll(raw file, data)!;
-    file.commit(name)
+    file.commit#(name)
 }
 pub func atomicWrite(target: str, data: []const u8) !void {
     atomicWrite(path.fromString(target)!, data)

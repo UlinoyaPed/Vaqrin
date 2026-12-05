@@ -20,16 +20,16 @@ func readByte(reader: *io.Reader) !u8 {
 func readLine(reader: *io.Reader, maximum: usize, budget: *ReadBudget) !string {
     var data = coll.Vec<u8>();
     for {
-        budget.consume()!;
+        budget.consume#()!;
         var byte = readByte(reader)!;
         if byte == 13 {
-            budget.consume()!;
+            budget.consume#()!;
             if readByte(reader)! != 10 { return HttpError.InvalidFraming; }
             return text.fromBytes(data.asConstSlice());
         }
         if byte == 10 { return HttpError.InvalidFraming; }
         if data.len() >= maximum { return HttpError.HeaderLimit; }
-        data.push(byte)!;
+        data.push#(byte)!;
     }
 }
 
@@ -74,7 +74,7 @@ func readFields(reader: *io.Reader, limits: HttpLimits, budget: *ReadBudget) !He
         if colon == data.len() || colon == 0 { return HttpError.InvalidHeader; }
         var name = unsafe { __vqr_text_borrow_utf8(data[0..colon]) };
         var value = unsafe { __vqr_text_borrow_utf8(data[colon + 1..data.len()]) };
-        fields.append(name, value)!;
+        fields.append#(name, value)!;
     }
 }
 
@@ -123,7 +123,7 @@ func inspect(fields: *const HeaderMap) !Framing {
 pub func parseRequest(reader: *io.Reader, limits: HttpLimits) !Request {
     request, body := parseRequestStream(reader, limits)!;
     var bytes = io.readToEnd(raw body, limits.maxBodyBytes)!;
-    request.setBody(Body.fromOwned(move(bytes)));
+    request.setBody#(Body.fromOwned(move(bytes)));
     move(request)
 }
 
@@ -145,7 +145,7 @@ pub func parseRequestStream(reader: *io.Reader, limits: HttpLimits) !(Request, B
     var framing = inspect(raw fields)!;
     if modern && !framing.host { return HttpError.MissingHost; }
     if !modern && framing.chunked { return HttpError.InvalidFraming; }
-    var targetFields = request.headers();
+    var targetFields = request.headers#();
     *targetFields = move(fields);
     var body = BodyReader(reader, framing, limits, budget, false, false)!;
     (move(request), move(body))
@@ -167,7 +167,7 @@ pub func parseResponseFor(reader: *io.Reader, method: Method, limits: HttpLimits
 func parseResponseState(reader: *io.Reader, method: Method, limits: HttpLimits) !(Response, bool) {
     response, body, persistent := parseResponseHead(reader, method, limits)!;
     var bytes = io.readToEnd(raw body, limits.maxBodyBytes)!;
-    response.setBody(Body.fromOwned(move(bytes)));
+    response.setBody#(Body.fromOwned(move(bytes)));
     (move(response), persistent)
 }
 
@@ -199,7 +199,7 @@ func parseResponseHead(reader: *io.Reader, method: Method, limits: HttpLimits) !
     }
     var noBody = suppressBody(code, method);
     var persistent = modern && (noBody || framing.chunked || framing.length != null) && !connectionClose(raw fields);
-    var targetFields = response.headers();
+    var targetFields = response.headers#();
     *targetFields = move(fields);
     var body = BodyReader(reader, framing, limits, budget, noBody, true)!;
     (move(response), move(body), persistent)
@@ -233,7 +233,7 @@ func outgoingLength(framing: Framing, size: usize, emitBody: bool) core.ResultOp
 
 pub func writeRequest(writer: *io.Writer, request: *Request) !void {
     requestTarget(request.target())!;
-    var fields = request.headers();
+    var fields = request.headers#();
     var framing = inspect(fields)!;
     if !framing.host { return HttpError.MissingHost; }
     var data = request.bodyBytes();
@@ -247,16 +247,16 @@ func writeRequestHead(writer: *io.Writer, request: *Request, length: ?usize) !vo
     io.writeString(writer, " ")!;
     io.writeString(writer, request.target())!;
     io.writeString(writer, " HTTP/1.1\r\n")!;
-    writeFields(writer, request.headers(), length)
+    writeFields(writer, request.headers#(), length)
 }
 
 pub func writeRequestStream(writer: *io.Writer, request: *Request, source: *io.Reader, limit: usize) !void {
     requestTarget(request.target())!;
-    var fields = request.headers();
+    var fields = request.headers#();
     var framing = inspect(fields)!;
     if !framing.host { return HttpError.MissingHost; }
     if framing.length != null || request.bodyBytes().len() != 0 { return HttpError.InvalidFraming; }
-    if !framing.chunked { fields.set("Transfer-Encoding", "chunked")!; }
+    if !framing.chunked { fields.set#("Transfer-Encoding", "chunked")!; }
     writeRequestHead(writer, request, null)!;
     writeChunks(writer, source, limit)
 }
@@ -288,7 +288,7 @@ pub func writeResponse(writer: *io.Writer, response: *Response) !void {
 pub func writeResponseFor(writer: *io.Writer, response: *Response, method: Method) !void {
     var status = response.status();
     var code = status.value();
-    var fields = response.headers();
+    var fields = response.headers#();
     var framing = inspect(fields)!;
     var data = response.bodyBytes();
     if code == 101 || (method == Method.CONNECT && status.isSuccess()) { return HttpError.UnsupportedUpgrade; }

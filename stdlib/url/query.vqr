@@ -52,7 +52,7 @@ pub class QueryParams {
                     }
                     var key = decodeQueryComponent(keyBytes)!;
                     var item = decodeQueryComponent(valueBytes)!;
-                    result.append(key, item)!;
+                    result.append#(key, item)!;
                 }
                 fieldStart = i + 1;
             }
@@ -63,7 +63,7 @@ pub class QueryParams {
     pub method# append(key: str, value: str) !void {
         var ownedKey = text.fromBytes(key.asBytes())!;
         var ownedValue = text.fromBytes(value.asBytes())!;
-        entries.push(QueryParam(move(ownedKey), move(ownedValue)))!
+        entries.push#(QueryParam(move(ownedKey), move(ownedValue)))!
     }
 
     pub method# set(key: str, value: str) !void {
@@ -73,15 +73,15 @@ pub class QueryParams {
             if entries[index].key() == key {
                 if !found {
                     var replacement = QueryParam(text.fromBytes(key.asBytes())!, text.fromBytes(value.asBytes())!);
-                    var previous = entries.replace(index, move(replacement));
+                    var previous = entries.replace#(index, move(replacement));
                     found = true;
                     index++;
                 } else {
-                    var removed = entries.remove(index);
+                    var removed = entries.remove#(index);
                 }
             } else { index++; }
         }
-        if !found { append(key, value)!; }
+        if !found { append#(key, value)!; }
     }
 
     pub method get(key: str) ?str {
@@ -116,12 +116,12 @@ pub class QueryParams {
     pub method encode() !string {
         var output = text.StringBuilder();
         for i := usize(0); i < entries.len(); i++ {
-            if i != 0 { output.append("&")!; }
+            if i != 0 { output.append#("&")!; }
             var key = queryEscape(entries.getPtr(i).unwrap().key())!;
-            output.append(key)!;
-            output.append("=")!;
+            output.append#(key)!;
+            output.append#("=")!;
             var value = queryEscape(entries.getPtr(i).unwrap().value())!;
-            output.append(value)!;
+            output.append#(value)!;
         }
         output.build()
     }
@@ -160,9 +160,9 @@ pub func encodeQuery(items: []const (str, str)) !string {
         var value = queryEscape(item.1)!;
         if !first { output.append("&")!; }
         first = false;
-        output.append(key)!;
-        output.append("=")!;
-        output.append(value)!;
+        output.append#(key)!;
+        output.append#("=")!;
+        output.append#(value)!;
     }
     output.build()
 }

@@ -21,26 +21,26 @@ pub class Reader {
     }
 
     pub method# readU8() !u8 {
-        var bytes = readBytes(1)!;
+        var bytes = readBytes#(1)!;
         bytes[0]
     }
-    pub method# readI8() !i8 { bitCast<i8>(readU8()!) }
+    pub method# readI8() !i8 { bitCast<i8>(readU8#()!) }
 
-    pub method# readU16() !u16 { u16(readUnsigned(readBytes(2)!, 2, endian)!) }
-    pub method# readU32() !u32 { u32(readUnsigned(readBytes(4)!, 4, endian)!) }
-    pub method# readU64() !u64 { readUnsigned(readBytes(8)!, 8, endian) }
+    pub method# readU16() !u16 { u16(readUnsigned(readBytes#(2)!, 2, endian)!) }
+    pub method# readU32() !u32 { u32(readUnsigned(readBytes#(4)!, 4, endian)!) }
+    pub method# readU64() !u64 { readUnsigned(readBytes#(8)!, 8, endian) }
     pub method# readI16() !i16 { bitCast<i16>(readU16()!) }
-    pub method# readI32() !i32 { bitCast<i32>(readU32()!) }
-    pub method# readI64() !i64 { bitCast<i64>(readU64()!) }
+    pub method# readI32() !i32 { bitCast<i32>(readU32#()!) }
+    pub method# readI64() !i64 { bitCast<i64>(readU64#()!) }
     pub method# readF32() !f32 { bitCast<f32>(readU32()!) }
-    pub method# readF64() !f64 { bitCast<f64>(readU64()!) }
+    pub method# readF64() !f64 { bitCast<f64>(readU64#()!) }
 
     pub method# readVarUint() !u64 {
         value, count := readVarintWord(data[cursor..data.len()])!;
         cursor += count;
         value
     }
-    pub method# readVarInt() !i64 { zigZagDecode(readVarUint()!) }
+    pub method# readVarInt() !i64 { zigZagDecode(readVarUint#()!) }
 
     pub method# readLengthPrefixed(max: usize) ![]const u8 {
         length, prefix := readVarintWord(data[cursor..data.len()])!;
@@ -49,7 +49,7 @@ pub class Reader {
         var count = converted!;
         if count > remaining() - prefix { return BinaryError.EndOfBuffer; }
         cursor += prefix;
-        readBytes(count)
+        readBytes#(count)
     }
 }
 
@@ -80,15 +80,15 @@ pub class Writer {
         cursor += 8;
     }
     pub method# writeI16(value: i16) !void { writeU16(bitCast<u16>(value)) }
-    pub method# writeI32(value: i32) !void { writeU32(bitCast<u32>(value)) }
+    pub method# writeI32(value: i32) !void { writeU32#(bitCast<u32>(value)) }
     pub method# writeI64(value: i64) !void { writeU64(bitCast<u64>(value)) }
     pub method# writeF32(value: f32) !void { writeU32(bitCast<u32>(value)) }
-    pub method# writeF64(value: f64) !void { writeU64(bitCast<u64>(value)) }
+    pub method# writeF64(value: f64) !void { writeU64#(bitCast<u64>(value)) }
 
     pub method# writeVarUint(value: u64) !void {
         cursor += writeVarintWord(value, data[cursor..data.len()])!;
     }
-    pub method# writeVarInt(value: i64) !void { writeVarUint(zigZagEncode(value)) }
+    pub method# writeVarInt(value: i64) !void { writeVarUint#(zigZagEncode(value)) }
 
     pub method# writeBytes(value: []const u8) !void {
         var count = value.len();

@@ -61,22 +61,22 @@ pub class ConcurrentServerStream {
         checkDeadline()!;
         if acknowledged { return; }
         var headers = http2.HeaderBlock();
-        headers.add(":status", "200")!;
-        headers.add("content-type", "application/grpc")!;
-        headers.add("grpc-accept-encoding", "identity,gzip")!;
-        if compression == Compression.Gzip { headers.add("grpc-encoding", "gzip")!; }
+        headers.add#(":status", "200")!;
+        headers.add#("content-type", "application/grpc")!;
+        headers.add#("grpc-accept-encoding", "identity,gzip")!;
+        if compression == Compression.Gzip { headers.add#("grpc-encoding", "gzip")!; }
         initial.writeTo(raw headers)!;
-        send(StreamOperation.Headers(move(headers)))!;
+        send#(StreamOperation.Headers(move(headers)))!;
         acknowledged = true;
     }
     pub method# sendMessage(message: []const u8) !void {
         checkDeadline()!;
         var data = frameMessage(message, limit, compression)!;
-        sendHeaders()!;
-        send(StreamOperation.Data(move(data)))
+        sendHeaders#()!;
+        send#(StreamOperation.Data(move(data)))
     }
     pub method# recvMessage() core.ResultOptional<coll.Vec<u8>> {
-        switch transact(StreamOperation.Receive)! {
+        switch transact#(StreamOperation.Receive)! {
             StreamResult.Message(bytes) => some(move(bytes)),
             StreamResult.End => null,
             _ => { return RpcError.Protocol; },
@@ -88,13 +88,13 @@ pub class ConcurrentServerStream {
         var trailers = http2.HeaderBlock();
         trailing.writeTo(raw trailers)!;
         encodeStatus(raw trailers, result)!;
-        sendHeaders()!;
-        send(StreamOperation.Finish(move(trailers)))!;
+        sendHeaders#()!;
+        send#(StreamOperation.Finish(move(trailers)))!;
         finished = true;
     }
 
     method# send(operation: move StreamOperation) !void {
-        switch transact(move(operation))! {
+        switch transact#(move(operation))! {
             StreamResult.Sent => {},
             _ => { return RpcError.Protocol; },
         }
@@ -106,7 +106,7 @@ pub class ConcurrentServerStream {
             return RpcError.Cancelled;
         };
         if unsafe { __vqr_rt_signal_completion_fd(descriptor) } != 0 { return RpcError.ConnectionClosed; }
-        var reply = replies.recv() catch { return RpcError.Cancelled; };
+        var reply = replies.recv#() catch { return RpcError.Cancelled; };
         var response = move(reply) ?? { return RpcError.Cancelled; };
         var result = core.Exchange<StreamResult>.replace(mut response.result, StreamResult.End);
         switch result {
@@ -127,7 +127,7 @@ class ConcurrentStreamInput {
 
     pub method# run() !void {
         var result = handler.handle(raw stream) catch (reason) { status(streamStatus(reason), "") };
-        stream.finish(raw result)
+        stream.finish#(raw result)
     }
 }
 
@@ -163,22 +163,22 @@ class PendingStream {
 
     pub method# abort(session: *http2.Connection, code: StatusCode) !void {
         var interruptedMessage = outbound != null && sentBytes != 0;
-        cancel();
-        if interruptedMessage { return session.reset(id, 8); } // CANCEL
+        cancel#();
+        if interruptedMessage { return session.reset#(id, 8); } // CANCEL
         if headersSent {
             var trailers = http2.HeaderBlock();
             var result = status(code, "");
             encodeStatus(raw trailers, raw result)!;
-            session.sendTrailers(id, trailers)
+            session.sendTrailers#(id, trailers)
         } else {
             sendError(session, id, code)
         }
     }
 
     pub method# data(session: *http2.Connection, bytes: []const u8) !void {
-        session.consumeConnection(bytes.len())!;
+        session.consumeConnection#(bytes.len())!;
         if !replyable { return; }
-        decoder.feed(bytes) catch (reason) { return abort(session, streamStatus(reason)); };
+        decoder.feed#(bytes) catch (reason) { return abort#(session, streamStatus(reason)); };
     }
 
     pub method# end() void { ended = true; }
@@ -186,29 +186,29 @@ class PendingStream {
     pub method# poll(session: *http2.Connection) !void {
         if !replyable { return; }
         if deadline != null && deadline.unwrap().expired()! {
-            return abort(session, StatusCode.DeadlineExceeded);
+            return abort#(session, StatusCode.DeadlineExceeded);
         }
-        if reading { return receive(session); }
+        if reading { return receive#(session); }
         if outbound != null { return; }
-        switch requests.tryRecv() {
+        switch requests.tryRecv#() {
             channel.TryRecv.Value(command) => {
                 var operation = core.Exchange<StreamOperation>.replace(mut command.operation, StreamOperation.Receive);
                 switch move(operation) {
                     StreamOperation.Receive => {
                         reading = true;
-                        receive(session)
+                        receive#(session)
                     },
                     StreamOperation.Headers(headers) => {
-                        session.respond(id, headers, false)!;
+                        session.respond#(id, headers, false)!;
                         headersSent = true;
-                        reply(StreamResult.Sent)
+                        reply#(StreamResult.Sent)
                     },
                     StreamOperation.Data(bytes) => {
                         outbound = some(move(bytes));
                     },
                     StreamOperation.Finish(trailers) => {
-                        session.sendTrailers(id, trailers)!;
-                        reply(StreamResult.Sent)!;
+                        session.sendTrailers#(id, trailers)!;
+                        reply#(StreamResult.Sent)!;
                         replyable = false;
                     },
                 }
@@ -224,7 +224,7 @@ class PendingStream {
         if sentBytes == length {
             opt.take<coll.Vec<u8>>(mut outbound);
             sentBytes = 0;
-            reply(StreamResult.Sent)!;
+            reply#(StreamResult.Sent)!;
             return false;
         }
         // Keep one DATA chunk per stream queued in nghttp2. A stalled peer
@@ -232,11 +232,11 @@ class PendingStream {
         var end = if length - sentBytes > 16384 { sentBytes + 16384 } else { length };
         var queued = {
             var bytes = opt.asRef<coll.Vec<u8>>(outbound).unwrap().borrowSlice();
-            session.sendData(id, bytes[sentBytes..end], false)
+            session.sendData#(id, bytes[sentBytes..end], false)
         };
         queued catch (reason) {
             if reason != http2.Http2Error.ResourceLimit { return reason; }
-            abort(session, StatusCode.ResourceExhausted)!;
+            abort#(session, StatusCode.ResourceExhausted)!;
             return true;
         };
         sentBytes = end;
@@ -245,31 +245,31 @@ class PendingStream {
 
     method# receive(session: *http2.Connection) !void {
         var before = decoder.unreadBytes();
-        var message = decoder.next() catch (reason) {
+        var message = decoder.next#() catch (reason) {
             reading = false;
-            return reply(StreamResult.Failure(reason));
+            return reply#(StreamResult.Failure(reason));
         };
         switch move(message) {
             some(bytes) => {
                 var removed = before - decoder.unreadBytes();
                 if removed > credited {
-                    session.consumeStream(id, removed - credited)!;
+                    session.consumeStream#(id, removed - credited)!;
                     credited = 0;
                 } else {
                     credited -= removed;
                 }
                 reading = false;
-                reply(StreamResult.Message(move(bytes)))
+                reply#(StreamResult.Message(move(bytes)))
             },
             null => {
                 if ended {
                     reading = false;
-                    decoder.finish() catch (reason) { return reply(StreamResult.Failure(reason)); };
-                    return reply(StreamResult.End);
+                    decoder.finish() catch (reason) { return reply#(StreamResult.Failure(reason)); };
+                    return reply#(StreamResult.End);
                 }
                 // Credit a partial message so the peer can send past the initial window.
                 if before > credited {
-                    session.consumeStream(id, before - credited)!;
+                    session.consumeStream#(id, before - credited)!;
                     credited = before;
                 }
             },

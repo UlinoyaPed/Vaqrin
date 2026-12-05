@@ -11,34 +11,34 @@ class UserCodec {
     #implements: serde.Codec<User>
 
     pub method# encode(value: *const User, serializer: *serde.Serializer) !void {
-        serializer.beginMap(some(2))!;
-        serializer.writeKey("name")!;
-        serializer.writeString(value.name)!;
-        serializer.writeKey("age")!;
-        serializer.writeI64(convert.widen<i64, i32>(value.age))!;
-        serializer.endMap()
+        serializer.beginMap#(some(2))!;
+        serializer.writeKey#("name")!;
+        serializer.writeString#(value.name)!;
+        serializer.writeKey#("age")!;
+        serializer.writeI64#(convert.widen<i64, i32>(value.age))!;
+        serializer.endMap#()
     }
 
     pub method# decode(deserializer: *serde.Deserializer) !User {
-        var count = deserializer.beginMap()!;
+        var count = deserializer.beginMap#()!;
         var name = "";
         var age: i32 = 0;
         for {
-            var key = deserializer.nextKey()!;
+            var key = deserializer.nextKey#()!;
             switch move(key) {
                 null => break,
                 some(field) => {
                     if field == "name" {
-                        name = deserializer.readString()!;
+                        name = deserializer.readString#()!;
                     } else if field == "age" {
-                        age = convert.narrow<i32, i64>(deserializer.readI64()!)!;
+                        age = convert.narrow<i32, i64>(deserializer.readI64#()!)!;
                     } else {
                         return serde.SerdeError.InvalidValue;
                     }
                 },
             }
         }
-        deserializer.endMap()!;
+        deserializer.endMap#()!;
         User(move(name), age)
     }
 }

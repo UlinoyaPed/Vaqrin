@@ -16,24 +16,24 @@ pub class Codec_HelloRequest {
     pub method# newValue() !Msg_HelloRequest { Msg_HelloRequest() }
     pub method# encode(value: *const Msg_HelloRequest, writer: *protobuf.Writer) !void {
         if !(value.f_name.byteLen() == 0) {
-            writer.writeString(1, value.f_name)!;
+            writer.writeString#(1, value.f_name)!;
         }
         for raw in value.unknownFields.iterRef() {
-            writer.appendUnknown(raw.asConstSlice())!;
+            writer.appendUnknown#(raw.asConstSlice())!;
         }
     }
     pub method# merge(value: *Msg_HelloRequest, reader: *protobuf.Reader) !void {
         for {
-            var field = reader.next()! ?? { return; };
+            var field = reader.next#()! ?? { return; };
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
-                        value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!;
+                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!;
                         continue;
                     }
                     value.f_name = field.asString()!;
                 },
-                _ => { value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!; },
+                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!; },
             };
         }
     }
@@ -53,24 +53,24 @@ pub class Codec_HelloReply {
     pub method# newValue() !Msg_HelloReply { Msg_HelloReply() }
     pub method# encode(value: *const Msg_HelloReply, writer: *protobuf.Writer) !void {
         if !(value.f_greeting.byteLen() == 0) {
-            writer.writeString(1, value.f_greeting)!;
+            writer.writeString#(1, value.f_greeting)!;
         }
         for raw in value.unknownFields.iterRef() {
-            writer.appendUnknown(raw.asConstSlice())!;
+            writer.appendUnknown#(raw.asConstSlice())!;
         }
     }
     pub method# merge(value: *Msg_HelloReply, reader: *protobuf.Reader) !void {
         for {
-            var field = reader.next()! ?? { return; };
+            var field = reader.next#()! ?? { return; };
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
-                        value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!;
+                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!;
                         continue;
                     }
                     value.f_greeting = field.asString()!;
                 },
-                _ => { value.unknownFields.push(coll.Vec<u8>.fromSlice(field.raw())!)!; },
+                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!; },
             };
         }
     }
@@ -83,7 +83,7 @@ pub class GreeterClient {
         var encoder = Codec_HelloRequest();
         var decoder = Codec_HelloReply();
         var body = protobuf.encode<Msg_HelloRequest>(input, raw encoder, connection.maxMessageBytes())!;
-        var result = connection.unary("/example.Greeter/SayHello", body.asConstSlice(), options)!;
+        var result = connection.unary#("/example.Greeter/SayHello", body.asConstSlice(), options)!;
         grpc.decodeResponse<Msg_HelloReply>(move(result), raw decoder, protobuf.DecodeLimits())
     }
 }
@@ -102,7 +102,7 @@ class Adapter_Greeter_SayHello {
         var typed = protobuf.decode<Msg_HelloRequest>(request.body.asConstSlice(), raw decoder, protobuf.DecodeLimits()) catch {
             return grpc.reply(grpc.status(grpc.StatusCode.InvalidArgument, ""));
         };
-        var result = service.rpc_SayHello(move(typed), raw request)!;
+        var result = service.rpc_SayHello#(move(typed), raw request)!;
         grpc.encodeResponse<Msg_HelloReply>(move(result), raw encoder, 4 * 1024 * 1024)
     }
 }
@@ -112,7 +112,7 @@ pub class GreeterServer {
     var handle_SayHello: Adapter_Greeter_SayHello;
     pub init(service: *GreeterService) : handle_SayHello(Adapter_Greeter_SayHello(service)) {}
     pub method# register(server: *grpc.Server) !void {
-        server.register("/example.Greeter/SayHello", raw handle_SayHello)!;
+        server.register#("/example.Greeter/SayHello", raw handle_SayHello)!;
     }
 }
 
@@ -140,6 +140,6 @@ pub class ConcurrentServer_Greeter<H: ConcurrentService_Greeter + Shareable> {
     var handle_SayHello: ConcurrentAdapter_Greeter_SayHello<H>;
     pub init(service: mem.Shared<H>) : handle_SayHello(ConcurrentAdapter_Greeter_SayHello<H>(service.clone())) {}
     pub unsafe method# register(server: *grpc.Server) !void {
-        unsafe { server.registerConcurrent<ConcurrentAdapter_Greeter_SayHello<H>>("/example.Greeter/SayHello", raw handle_SayHello)!; }
+        unsafe { server.registerConcurrent#<ConcurrentAdapter_Greeter_SayHello<H>>("/example.Greeter/SayHello", raw handle_SayHello)!; }
     }
 }

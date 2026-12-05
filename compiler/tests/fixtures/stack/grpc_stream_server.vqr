@@ -4,21 +4,21 @@ import (core, env, fmt, grpc, io, net, protobuf, time, tls)
 error StreamTestError { BadValue }
 
 func receive(stream: *grpc.ServerStream) core.ResultOptional<i32> {
-    var message = stream.recvMessage()! ?? { return null; };
+    var message = stream.recvMessage#()! ?? { return null; };
     var reader = protobuf.Reader.open(message.asConstSlice(), protobuf.DecodeLimits())!;
-    some(reader.next()!.unwrap().asInt32()!)
+    some(reader.next#()!.unwrap().asInt32()!)
 }
 
 func send(stream: *grpc.ServerStream, input: i32) !void {
     var message = protobuf.Writer(64);
-    message.writeInt32(1, input)!;
-    stream.sendMessage(message.written())
+    message.writeInt32#(1, input)!;
+    stream.sendMessage#(message.written())
 }
 
 class Handler {
     #implements: grpc.StreamingHandler
     pub method# handle(stream: *grpc.ServerStream) !grpc.Status {
-        stream.initial.addText("x-start", "vaqrin")!;
+        stream.initial.addText#("x-start", "vaqrin")!;
         if stream.path == "/interop.Stream/Broadcast" {
             var value = receive(stream)! ?? { return StreamTestError.BadValue; };
             if receive(stream)! != null { return StreamTestError.BadValue; }
@@ -38,7 +38,7 @@ class Handler {
                 send(stream, item * 2)!;
             }
         }
-        stream.trailing.addText("x-end", "vaqrin")!;
+        stream.trailing.addText#("x-end", "vaqrin")!;
         grpc.status(grpc.StatusCode.Ok, "")
     }
 }
@@ -48,7 +48,7 @@ func main() !void {
     var key = env.get("VAQRIN_RPC_KEY")!.unwrap();
     var config = tls.TlsConfig();
     config.requireProtocol = true;
-    config.addProtocol("h2".asBytes())!;
+    config.addProtocol#("h2".asBytes())!;
     var acceptor = tls.TlsAcceptor.fromPem(certificate, key, move(config))!;
     var listener = net.listenTcp(net.parseSocketAddr("127.0.0.1:0")!)!;
     var port = fmt.formatUint(listener.localAddr()!.port(), 10)!;
@@ -56,10 +56,10 @@ func main() !void {
     io.print("\n")!;
     var server = grpc.Server();
     var handler = Handler();
-    server.registerStreaming("/interop.Stream/Broadcast", raw handler)!;
-    server.registerStreaming("/interop.Stream/Sum", raw handler)!;
-    server.registerStreaming("/interop.Stream/Echo", raw handler)!;
+    server.registerStreaming#("/interop.Stream/Broadcast", raw handler)!;
+    server.registerStreaming#("/interop.Stream/Sum", raw handler)!;
+    server.registerStreaming#("/interop.Stream/Echo", raw handler)!;
     var options = grpc.ServeOptions();
     options.timeout = time.Duration.fromSeconds(5);
-    server.acceptTls(raw listener, raw acceptor, options)
+    server.acceptTls#(raw listener, raw acceptor, options)
 }

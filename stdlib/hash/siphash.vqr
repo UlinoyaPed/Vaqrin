@@ -37,7 +37,7 @@ pub class SipHasher {
             length +%= 1;
             used++;
             if used == 8 {
-                compress(tail);
+                compress#(tail);
                 tail = 0;
                 used = 0;
             }
@@ -46,9 +46,9 @@ pub class SipHasher {
 
     pub method finish64() u64 {
         var finalized = *self;
-        finalized.compress(tail | ((length & 255) << 56));
+        finalized.compress#(tail | ((length & 255) << 56));
         finalized.v2 ^= 0xffu64;
-        for i in 0..4 { finalized.round(); }
+        for i in 0..4 { finalized.round#(); }
         finalized.v0 ^ finalized.v1 ^ finalized.v2 ^ finalized.v3
     }
     pub method finish() usize { __vqr_parse_bits<usize>(u128(finish64())) }
@@ -67,8 +67,8 @@ pub class SipHasher {
     }
     method# compress(word: u64) void {
         v3 ^= word;
-        round();
-        round();
+        round#();
+        round#();
         v0 ^= word;
     }
 }

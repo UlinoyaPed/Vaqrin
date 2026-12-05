@@ -22,8 +22,8 @@ pub class BufferedReader {
         : source(null), data(coll.Vec<u8>()), position(0), filled(0), capacity(size), eof(false), lastByte(null),
           pending(coll.Vec<u8>()), pendingDelimiter(0) {
         if size == 0 { return BufferError.InvalidCapacity; }
-        data.reserve(size)!;
-        for index in usize(0)..size { data.push(0)!; }
+        data.reserve#(size)!;
+        for index in usize(0)..size { data.push#(0)!; }
     }
     comptime if __vqr_host_supports_io() {
         method# readSource(dst: []u8) !usize {
@@ -46,7 +46,7 @@ pub class BufferedReader {
     }
     pub method# fill() !void {
         if eof { return; }
-        var buffer = data.asSlice();
+        var buffer = data.asSlice#();
         if position != 0 {
             var unread = filled - position;
             if unread != 0 { unsafe { __vqr_move_bytes(raw buffer[0], raw buffer[position], unread); } }
@@ -54,14 +54,14 @@ pub class BufferedReader {
             position = 0;
         }
         if filled == capacity { return; }
-        var count = readSource(buffer[filled..capacity])!;
+        var count = readSource#(buffer[filled..capacity])!;
         if count == 0 { eof = true; return; }
         filled += count;
     }
     pub method# read(dst: []u8) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if dst.len() == 0 { return 0; }
-        if position == filled { fill()!; }
+        if position == filled { fill#()!; }
         var available = filled - position;
         var count = if available < dst.len() { available } else { dst.len() };
         if count == 0 { lastByte = null; return 0; }
@@ -73,7 +73,7 @@ pub class BufferedReader {
     }
     pub method# readByte() core.ResultOptional<u8> {
         var one = mem.zeroedBytes<1>();
-        var count = read(one[:])!;
+        var count = read#(one[:])!;
         if count == 0 { return null; }
         some(one[0])
     }
@@ -93,7 +93,7 @@ pub class BufferedReader {
         if count > capacity { return BufferError.BufferFull; }
         while filled - position < count && !eof {
             var before = filled - position;
-            fill()!;
+            fill#()!;
             if filled - position == before { break; }
         }
         if count > filled - position { return BufferError.BufferFull; }
@@ -103,14 +103,14 @@ pub class BufferedReader {
         some(data.borrowSlice()[position..position + count])
     }
     pub method# peek(count: usize) ![]const u8 from self {
-        preparePeek(count)!;
+        preparePeek#(count)!;
         data.borrowSlice()[position..position + count]
     }
     pub method# discard(count: usize) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         var skipped: usize = 0;
         while skipped < count {
-            if position == filled { fill()!; }
+            if position == filled { fill#()!; }
             var available = filled - position;
             if available == 0 { break; }
             var remaining = count - skipped;
@@ -126,7 +126,7 @@ pub class BufferedReader {
         pendingDelimiter = delimiter;
         if pending.len() > maxBytes { return BufferError.PendingRead; }
         for {
-            if position == filled { fill()!; }
+            if position == filled { fill#()!; }
             if position == filled {
                 if pending.isEmpty() { return null; }
                 return some(core.Exchange<coll.Vec<u8>>.replace(mut pending, coll.Vec<u8>()));
@@ -140,12 +140,12 @@ pub class BufferedReader {
                     return some(core.Exchange<coll.Vec<u8>>.replace(mut pending, coll.Vec<u8>()));
                 }
                 if pending.len() == maxBytes {
-                    pending.clear();
+                    pending.clear#();
                     position++;
                     lastByte = some(byte);
                     return BufferError.TokenTooLong;
                 }
-                pending.push(byte)!;
+                pending.push#(byte)!;
                 position++;
                 lastByte = some(byte);
             }
@@ -159,12 +159,12 @@ pub class BufferedReader {
         }
     }
     pub method# readLine(maxBytes: usize) core.ResultOptional<string> {
-        var line = readUntil(10, maxBytes)!;
+        var line = readUntil#(10, maxBytes)!;
         switch move(line) {
             null => null,
             some(value) => {
                 if value.len() != 0 && value[value.len() - 1] == 13 {
-                    value.truncate(value.len() - 1);
+                    value.truncate#(value.len() - 1);
                 }
                 some(text.fromBytes(value.asConstSlice())!)
             },
@@ -172,13 +172,13 @@ pub class BufferedReader {
     }
     pub method bufferLen() usize { filled - position }
     pub method# reset(reader: *io.Reader) void {
-        releaseOwnedSource();
+        releaseOwnedSource#();
         source = some(reader);
         position = 0;
         filled = 0;
         eof = false;
         lastByte = null;
-        pending.clear();
+        pending.clear#();
     }
 }
 
@@ -192,22 +192,22 @@ pub class BufferedWriter {
     pub init(writer: *io.Writer, size: usize) !void
         : target(writer), data(coll.Vec<u8>()), capacity(size), finished(false) {
         if size == 0 { return BufferError.InvalidCapacity; }
-        data.reserve(size)!
+        data.reserve#(size)!
     }
     pub method# retainPending(committed: usize) void {
         var pending = data.len() - committed;
-        var bytes = data.asSlice();
+        var bytes = data.asSlice#();
         if pending != 0 {
             unsafe { __vqr_move_bytes(raw bytes[0], raw bytes[committed], pending); }
         }
-        data.truncate(pending);
+        data.truncate#(pending);
     }
     pub method# write(src: []const u8) !usize {
         if finished { return io.IoError.Closed; }
         var total: usize = 0;
         while total < src.len() {
             if data.len() == capacity {
-                flush() catch (reason) {
+                flush#() catch (reason) {
                     if total != 0 { return total; }
                     return reason;
                 };
@@ -215,7 +215,7 @@ pub class BufferedWriter {
             var room = capacity - data.len();
             var remaining = src.len() - total;
             var count = if room < remaining { room } else { remaining };
-            for index in usize(0)..count { data.push(src[total + index])!; }
+            for index in usize(0)..count { data.push#(src[total + index])!; }
             total += count;
         }
         total
@@ -230,7 +230,7 @@ pub class BufferedWriter {
         var offset: usize = 0;
         var bytes = value.asBytes();
         while offset < bytes.len() {
-            var count = write(bytes[offset..bytes.len()])!;
+            var count = write#(bytes[offset..bytes.len()])!;
             if count == 0 { return io.IoError.NoProgress; }
             offset += count;
         }
@@ -240,21 +240,21 @@ pub class BufferedWriter {
     pub method# flush() !void {
         if finished { return; }
         var progress = io.writeAllProgress(target, data.asConstSlice())!;
-        retainPending(progress.processed);
+        retainPending#(progress.processed);
         if progress.reason != null { return progress.reason.unwrap(); }
-        target.flush()
+        target.flush#()
     }
     pub method# finish() !void {
         if finished { return; }
-        flush()!;
+        flush#()!;
         finished = true;
     }
     pub method# reset(writer: *io.Writer) !void {
-        flush()!;
+        flush#()!;
         target = writer;
         finished = false;
     }
-    pub deinit() { finish() catch {}; }
+    pub deinit() { finish#() catch {}; }
 }
 
 pub class Token {
@@ -299,11 +299,11 @@ pub class Scanner {
     pub method position() u64 { consumed }
     pub method# nextBytes() core.ResultOptional<ByteToken> {
         for {
-            var next = reader.readByte()!;
+            var next = reader.readByte#()!;
             switch next {
                 null => {
                     if pending.isEmpty() { return null; }
-                    return some(finishToken(consumed));
+                    return some(finishToken#(consumed));
                 },
                 some(byte) => {
                     consumed++;
@@ -313,15 +313,15 @@ pub class Scanner {
                     };
                     if delimiter {
                         if pending.isEmpty() { continue; }
-                        return some(finishToken(consumed - 1));
+                        return some(finishToken#(consumed - 1));
                     }
                     if pending.isEmpty() { tokenStart = consumed - 1; }
                     if pending.len() >= maximum {
-                        pending.clear();
+                        pending.clear#();
                         return BufferError.TokenTooLong;
                     }
-                    pending.push(byte) catch (reason) {
-                        reader.unreadByte(byte)!;
+                    pending.push#(byte) catch (reason) {
+                        reader.unreadByte#(byte)!;
                         consumed--;
                         return reason;
                     };
@@ -334,41 +334,41 @@ pub class Scanner {
         ByteToken(move(bytes), tokenStart, end)
     }
     pub method# next() core.ResultOptional<Token> {
-        var item = nextBytes()! ?? { return null; };
+        var item = nextBytes#()! ?? { return null; };
         var textValue = text.fromBytes(item.bytes())!;
         some(Token(move(textValue), item.start, item.end))
     }
     pub method# nextString() core.ResultOptional<string> {
-        var item = next()!;
+        var item = next#()!;
         switch item {
             null => null,
             some(value) => some(text.fromBytes(value.text().asBytes())!),
         }
     }
     pub method# nextInt<T>() core.ResultOptional<T> {
-        var item = next()!;
+        var item = next#()!;
         switch move(item) {
             null => null,
             some(token) => some(parse.parseInt<T>(token.text())!),
         }
     }
     pub method# readInt<T>() !T {
-        nextInt<T>()! ?? { return io.IoError.UnexpectedEof; }
+        nextInt#<T>()! ?? { return io.IoError.UnexpectedEof; }
     }
     pub method# nextFloat<T>() core.ResultOptional<T> {
-        var item = next()!;
+        var item = next#()!;
         switch move(item) {
             null => null,
             some(token) => some(parse.parseFloat<T>(token.text())!),
         }
     }
     pub method# readFloat<T>() !T {
-        nextFloat<T>()! ?? { return io.IoError.UnexpectedEof; }
+        nextFloat#<T>()! ?? { return io.IoError.UnexpectedEof; }
     }
     pub method# reset(source: *io.Reader) void {
-        reader.reset(source);
+        reader.reset#(source);
         consumed = 0;
-        pending.clear();
+        pending.clear#();
         tokenStart = 0;
     }
 }
@@ -382,7 +382,7 @@ pub func newWriter(writer: *io.Writer, capacity: usize) !BufferedWriter {
 pub func newScanner(reader: *io.Reader) !Scanner { Scanner(reader) }
 pub func newScanner(reader: move io.HostFile) !Scanner { Scanner(move(reader)) }
 pub func readLine(reader: *BufferedReader, maxBytes: usize) core.ResultOptional<string> {
-    reader.readLine(maxBytes)
+    reader.readLine#(maxBytes)
 }
 
 pub func readLine(reader: *io.Reader, maxBytes: usize) core.ResultOptional<string> {
@@ -396,8 +396,8 @@ pub func readLine(reader: *io.Reader, maxBytes: usize) core.ResultOptional<strin
         }
         if byte[0] == 10 { break; }
         if result.len() >= maxBytes { return BufferError.TokenTooLong; }
-        result.push(byte[0])!;
+        result.push#(byte[0])!;
     }
-    if result.len() != 0 && result[result.len() - 1] == 13 { result.truncate(result.len() - 1); }
+    if result.len() != 0 && result[result.len() - 1] == 13 { result.truncate#(result.len() - 1); }
     some(text.fromBytes(result.asConstSlice())!)
 }

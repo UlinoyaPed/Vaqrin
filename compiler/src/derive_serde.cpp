@@ -90,23 +90,23 @@ void generate(Decl &record, const std::string &serde, Span origin) {
     code += std::to_string(i) + " => some(" + fields[i].key + "),\n";
   code += "_ => null, } }\n";
   code += "pub method encodeSerde(vaqrinOutput: *" + serde + ".Serializer) !void {\n"
-          "vaqrinOutput.beginMap(some(usize(" + std::to_string(fields.size()) + ")))!;\n";
+          "vaqrinOutput.beginMap#(some(usize(" + std::to_string(fields.size()) + ")))!;\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
     const auto type = "VaqrinSerdeFieldType" + std::to_string(i);
-    code += "vaqrinOutput.writeKey(" + field.key + ")!;\n";
+    code += "vaqrinOutput.writeKey#(" + field.key + ")!;\n";
     code += serde + (field.optional ? ".encodeOptional<" : ".encodeValue<") + type +
             ">(raw self." + field.declaration->name + ", vaqrinOutput)!;\n";
   }
-  code += "vaqrinOutput.endMap() }\n"
+  code += "vaqrinOutput.endMap#() }\n"
           "pub static func decodeSerde(vaqrinInput: *" + serde + ".Deserializer) !Self {\n"
-          "vaqrinInput.beginMap()!;\n";
+          "vaqrinInput.beginMap#()!;\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
     code += "var " + field.name(i) + ": " + (field.optional ? "??" : "?") +
             "VaqrinSerdeFieldType" + std::to_string(i) + " = null;\n";
   }
-  code += "for { var vaqrinKey = vaqrinInput.nextKey()! ?? { break; };\n";
+  code += "for { var vaqrinKey = vaqrinInput.nextKey#()! ?? { break; };\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
     const auto cell = field.name(i);
@@ -118,7 +118,7 @@ void generate(Decl &record, const std::string &serde, Span origin) {
   }
   code += (fields.empty() ? "return " : "else { return ") + serde + ".SerdeError.UnknownField; ";
   if (!fields.empty()) code += "} ";
-  code += "} vaqrinInput.endMap()!;\n";
+  code += "} vaqrinInput.endMap#()!;\n";
   for (std::size_t i = 0; i < fields.size(); ++i) {
     const auto &field = fields[i];
     code += "var vaqrinValue" + std::to_string(i) + " = move(" + field.name(i) + ") ?? { ";

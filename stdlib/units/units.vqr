@@ -285,8 +285,8 @@ pub func formatQuantity<T: Copyable, U>(quantity: Quantity<T, U>, symbol: str) !
     var value = QuantityFormat<T>.magnitude(quantity.value())!;
     if symbol.byteLen() == 0 { return value; }
     var builder = text.StringBuilder();
-    builder.append(value)!;
-    builder.append(" ")!;
-    builder.append(symbol)!;
+    builder.append#(value)!;
+    builder.append#(" ")!;
+    builder.append#(symbol)!;
     builder.build()
 }

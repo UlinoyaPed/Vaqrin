@@ -12,7 +12,7 @@ pub class LimitedReader {
     pub method# read(dst: []u8) !usize {
         if limit == 0 || dst.len() == 0 { return 0; }
         var capacity = usableBytes(limit, dst.len());
-        var count = source.read(dst[0..capacity])!;
+        var count = source.read#(dst[0..capacity])!;
         if count > capacity { return IoError.InvalidCount; }
         limit -= u64(count);
         count
@@ -30,7 +30,7 @@ pub class CountingReader {
 
     pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
-        var count = source.read(dst)!;
+        var count = source.read#(dst)!;
         if count > dst.len() || u64(count) > ~u64(0) - processed { return IoError.InvalidCount; }
         processed += u64(count);
         count
@@ -46,14 +46,14 @@ pub class CountingWriter {
 
     pub method# write(src: []const u8) !usize {
         if src.len() == 0 { return 0; }
-        var count = target.write(src)!;
+        var count = target.write#(src)!;
         if count > src.len() || u64(count) > ~u64(0) - processed { return IoError.InvalidCount; }
         if count == 0 { return IoError.NoProgress; }
         processed += u64(count);
         count
     }
 
-    pub method# flush() !void { target.flush() }
+    pub method# flush() !void { target.flush#() }
 }
 
 pub class MultiReader {
@@ -65,7 +65,7 @@ pub class MultiReader {
     pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
         while index < sources.len() {
-            var count = sources[index].read(dst)!;
+            var count = sources[index].read#(dst)!;
             if count > dst.len() { return IoError.InvalidCount; }
             if count != 0 { return count; }
             index++;
@@ -88,8 +88,8 @@ pub class MultiWriter {
     pub method# write(data: []const u8) !usize {
         if data.len() == 0 || targets.len() == 0 { return data.len(); }
         if pending.isEmpty() {
-            pending.reserve(data.len())!;
-            for byte in data { pending.push(byte)!; }
+            pending.reserve#(data.len())!;
+            for byte in data { pending.push#(byte)!; }
         } else {
             if data.len() < pending.len() { return IoError.InvalidArgument; }
             for i in usize(0)..pending.len() {
@@ -102,7 +102,7 @@ pub class MultiWriter {
             processed = 0;
         }
         var count = pending.len();
-        pending.clear();
+        pending.clear#();
         targetIndex = 0;
         count
     }
@@ -129,7 +129,7 @@ pub class TeeReader {
         var buffer = pending[:];
         if delivered == filled {
             var limit = if dst.len() < buffer.len() { dst.len() } else { buffer.len() };
-            var count = source.read(buffer[0..limit])!;
+            var count = source.read#(buffer[0..limit])!;
             if count > limit { return IoError.InvalidCount; }
             filled = count;
             written = 0;

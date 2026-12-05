@@ -2,8 +2,8 @@ package bytes
 import (algo, coll)
 
 func append(out: *coll.Vec<u8>, values: []const u8) !void {
-    out.reserveAdditional(values.len())!;
-    for byte in values { out.push(byte)!; }
+    out.reserveAdditional#(values.len())!;
+    for byte in values { out.push#(byte)!; }
 }
 
 pub func clone(data: []const u8) !coll.Vec<u8> { coll.Vec<u8>.fromSlice(data) }

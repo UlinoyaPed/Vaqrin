@@ -8,8 +8,8 @@ class Queue<T: Movable> {
     var limit: ?usize;
     pub init(capacity: ?usize) !void : slots(coll.Vec<?T>()), head(0), used(0), limit(capacity) {
         var size = capacity ?? 0;
-        slots.reserve(size)!;
-        for index in usize(0)..size { slots.push(null)!; }
+        slots.reserve#(size)!;
+        for index in usize(0)..size { slots.push#(null)!; }
     }
 
     pub method len() usize { used }
@@ -28,11 +28,11 @@ class Queue<T: Movable> {
         var expanded = coll.Vec<?T>.withCapacity(size)!;
         for position in usize(0)..used {
             var offset = index(position);
-            var item = opt.take<T>(mut slots.getMut(offset).unwrap());
-            expanded.push(move(item)) catch { panic("reserved channel buffer could not accept an item"); };
+            var item = opt.take<T>(mut slots.getMut#(offset).unwrap());
+            expanded.push#(move(item)) catch { panic("reserved channel buffer could not accept an item"); };
         }
         for position in used..size {
-            expanded.push(null) catch { panic("reserved channel buffer could not accept an empty slot"); };
+            expanded.push#(null) catch { panic("reserved channel buffer could not accept an empty slot"); };
         }
         slots = move(expanded);
         head = 0;
@@ -46,7 +46,7 @@ class Queue<T: Movable> {
 
     pub method# pop() ?T {
         if used == 0 { return null; }
-        var item = opt.take<T>(mut slots.getMut(head).unwrap());
+        var item = opt.take<T>(mut slots.getMut#(head).unwrap());
         head++;
         if head == slots.len() { head = 0; }
         used--;

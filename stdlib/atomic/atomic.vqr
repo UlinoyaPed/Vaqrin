@@ -29,7 +29,7 @@ pub class Atomic<T: Copyable> {
         CompareExchange<T>(old, exchanged)
     }
     pub method# compareExchange(expected: T, desired: T) CompareExchange<T> {
-        compareExchange(expected, desired, Order.SeqCst, Order.SeqCst)
+        compareExchange#(expected, desired, Order.SeqCst, Order.SeqCst)
     }
 
     pub method# compareExchangeWeak(expected: T, desired: T, success: Order, failure: Order) CompareExchange<T> {
@@ -37,23 +37,23 @@ pub class Atomic<T: Copyable> {
         CompareExchange<T>(old, exchanged)
     }
     pub method# compareExchangeWeak(expected: T, desired: T) CompareExchange<T> {
-        compareExchangeWeak(expected, desired, Order.SeqCst, Order.SeqCst)
+        compareExchangeWeak#(expected, desired, Order.SeqCst, Order.SeqCst)
     }
 
     pub method# fetchAdd(value: T, order: Order) T { __vqr_atomic_add(raw cell, value, order) }
-    pub method# fetchAdd(value: T) T { fetchAdd(value, Order.SeqCst) }
+    pub method# fetchAdd(value: T) T { fetchAdd#(value, Order.SeqCst) }
     pub method# fetchSub(value: T, order: Order) T { __vqr_atomic_sub(raw cell, value, order) }
-    pub method# fetchSub(value: T) T { fetchSub(value, Order.SeqCst) }
+    pub method# fetchSub(value: T) T { fetchSub#(value, Order.SeqCst) }
     pub method# fetchAnd(value: T, order: Order) T { __vqr_atomic_and(raw cell, value, order) }
-    pub method# fetchAnd(value: T) T { fetchAnd(value, Order.SeqCst) }
+    pub method# fetchAnd(value: T) T { fetchAnd#(value, Order.SeqCst) }
     pub method# fetchOr(value: T, order: Order) T { __vqr_atomic_or(raw cell, value, order) }
-    pub method# fetchOr(value: T) T { fetchOr(value, Order.SeqCst) }
+    pub method# fetchOr(value: T) T { fetchOr#(value, Order.SeqCst) }
     pub method# fetchXor(value: T, order: Order) T { __vqr_atomic_xor(raw cell, value, order) }
-    pub method# fetchXor(value: T) T { fetchXor(value, Order.SeqCst) }
+    pub method# fetchXor(value: T) T { fetchXor#(value, Order.SeqCst) }
     pub method# fetchMax(value: T, order: Order) T { __vqr_atomic_max(raw cell, value, order) }
-    pub method# fetchMax(value: T) T { fetchMax(value, Order.SeqCst) }
+    pub method# fetchMax(value: T) T { fetchMax#(value, Order.SeqCst) }
     pub method# fetchMin(value: T, order: Order) T { __vqr_atomic_min(raw cell, value, order) }
-    pub method# fetchMin(value: T) T { fetchMin(value, Order.SeqCst) }
+    pub method# fetchMin(value: T) T { fetchMin#(value, Order.SeqCst) }
 
     pub static func intoInner(value: move Self) T { value.cell }
 }
@@ -64,9 +64,9 @@ pub class AtomicFlag {
     pub init(value: bool) : cell(Atomic<bool>(value)) {}
     pub method test(order: Order) bool { cell.load(order) }
     pub method test() bool { test(Order.SeqCst) }
-    pub method# testAndSet(order: Order) bool { cell.swap(true, order) }
-    pub method# testAndSet() bool { testAndSet(Order.SeqCst) }
-    pub method# clear(order: Order) void { cell.store(false, order); }
+    pub method# testAndSet(order: Order) bool { cell.swap#(true, order) }
+    pub method# testAndSet() bool { testAndSet#(Order.SeqCst) }
+    pub method# clear(order: Order) void { cell.store#(false, order); }
     pub method# clear() void { clear(Order.SeqCst); }
 }
 

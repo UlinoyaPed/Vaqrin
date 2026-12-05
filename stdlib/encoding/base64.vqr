@@ -31,12 +31,12 @@ func alphabet(options: Base64Options) str {
 func emit(byte: u8, width: usize, column: *usize, dst: *coll.Vec<u8>) !void {
     if width != 0 {
         if *column == width {
-            dst.push(10)!;
+            dst.push#(10)!;
             *column = 0;
         }
         (*column)++;
     }
-    dst.push(byte)
+    dst.push#(byte)
 }
 
 pub func base64Encode(data: []const u8, opts: Base64Options) !string {
@@ -93,9 +93,9 @@ pub func base64Decode(value: str, opts: Base64Options) !coll.Vec<u8> {
         group = (group << 6) | sextet(byte, url)!;
         entered++;
         if entered == 4 {
-            out.push(u8(group >> 16)!)!;
-            out.push(u8((group >> 8) & 255)!)!;
-            out.push(u8(group & 255)!)!;
+            out.push#(u8(group >> 16)!)!;
+            out.push#(u8((group >> 8) & 255)!)!;
+            out.push#(u8(group & 255)!)!;
             entered = 0;
             group = 0;
         }
@@ -104,11 +104,11 @@ pub func base64Decode(value: str, opts: Base64Options) !coll.Vec<u8> {
     if opts.padding && entered != 0 && entered + padding != 4 { return EncodingError.InvalidLength; }
     if entered == 2 {
         if (group & 15) != 0 { return EncodingError.InvalidByte; }
-        out.push(u8(group >> 4)!)!;
+        out.push#(u8(group >> 4)!)!;
     } else if entered == 3 {
         if (group & 3) != 0 { return EncodingError.InvalidByte; }
-        out.push(u8(group >> 10)!)!;
-        out.push(u8((group >> 2) & 255)!)!;
+        out.push#(u8(group >> 10)!)!;
+        out.push#(u8((group >> 2) & 255)!)!;
     }
     move(out)
 }

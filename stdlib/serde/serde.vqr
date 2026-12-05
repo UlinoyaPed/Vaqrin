@@ -120,14 +120,14 @@ pub func encode<T>(
     serializer: *Serializer,
     codec: *Codec<T>,
 ) !void {
-    codec.encode(value, serializer)
+    codec.encode#(value, serializer)
 }
 
 pub func decode<T>(
     deserializer: *Deserializer,
     codec: *Codec<T>,
 ) !T {
-    codec.decode(deserializer)
+    codec.decode#(deserializer)
 }
 
 pub func encodeToBytes<T>(
@@ -135,8 +135,8 @@ pub func encodeToBytes<T>(
     serializer: *ByteSerializer,
     codec: *Codec<T>,
 ) !coll.Vec<u8> {
-    codec.encode(value, serializer.serializer())!;
-    serializer.takeBytes()
+    codec.encode#(value, serializer.serializer#())!;
+    serializer.takeBytes#()
 }
 
 pub func decodeFromBytes<T>(
@@ -144,8 +144,8 @@ pub func decodeFromBytes<T>(
     deserializer: *ByteDeserializer,
     codec: *Codec<T>,
 ) !T {
-    deserializer.load(bytes)!;
-    var result = codec.decode(deserializer.deserializer())!;
-    deserializer.finish()!;
+    deserializer.load#(bytes)!;
+    var result = codec.decode#(deserializer.deserializer#())!;
+    deserializer.finish#()!;
     move(result)
 }

@@ -47,7 +47,7 @@ pub class CsvReader {
 
     pub method# readRecord() core.ResultOptional<coll.Vec<string>> {
         for {
-            var row = readRawRecord()!;
+            var row = readRawRecord#()!;
             switch move(row) {
                 null => return null,
                 some(fields) => {
@@ -100,8 +100,8 @@ pub class CsvReader {
 
     method# finishField(fields: mut coll.Vec<string>, field: mut coll.Vec<u8>) !void {
         var value = text.fromBytes(field.asConstSlice()) catch { return CsvError.InvalidUtf8; };
-        fields.push(move(value))!;
-        field.clear();
+        fields.push#(move(value))!;
+        field.clear#();
     }
 
     method# countRecordByte(recordBytes: mut usize) !void {
@@ -118,25 +118,25 @@ pub class CsvReader {
         var sawInput = false;
         var recordBytes: usize = 0;
         for {
-            var next = nextByte()!;
+            var next = nextByte#()!;
             switch move(next) {
                 null => {
                     if inQuotes { return CsvError.UnterminatedQuote; }
                     if !sawInput { return null; }
-                    finishField(mut fields, mut field)!;
+                    finishField#(mut fields, mut field)!;
                     break;
                 },
                 some(byte) => {
                     sawInput = true;
-                    countRecordByte(mut recordBytes)!;
+                    countRecordByte#(mut recordBytes)!;
                     if inQuotes {
                         if byte == options.quote {
-                            var lookahead = nextByte()!;
+                            var lookahead = nextByte#()!;
                             switch move(lookahead) {
                                 some(other) => {
                                     if other == options.quote {
-                                        countRecordByte(mut recordBytes)!;
-                                        field.push(options.quote)!;
+                                        countRecordByte#(mut recordBytes)!;
+                                        field.push#(options.quote)!;
                                     } else {
                                         inQuotes = false;
                                         afterQuote = true;
@@ -146,25 +146,25 @@ pub class CsvReader {
                                 null => { inQuotes = false; afterQuote = true; },
                             }
                         } else {
-                            field.push(byte)!;
+                            field.push#(byte)!;
                         }
                     } else if afterQuote {
                         if byte == options.delimiter {
-                            finishField(mut fields, mut field)!;
+                            finishField#(mut fields, mut field)!;
                             afterQuote = false;
                         } else if byte == 10 {
-                            finishField(mut fields, mut field)!;
+                            finishField#(mut fields, mut field)!;
                             break;
                         } else if byte == 13 {
-                            var lookahead = nextByte()!;
+                            var lookahead = nextByte#()!;
                             switch move(lookahead) {
                                 some(other) => {
-                                    if other == 10 { countRecordByte(mut recordBytes)!; }
+                                    if other == 10 { countRecordByte#(mut recordBytes)!; }
                                     else { pendingByte = some(other); }
                                 },
                                 null => {},
                             }
-                            finishField(mut fields, mut field)!;
+                            finishField#(mut fields, mut field)!;
                             break;
                         } else {
                             return CsvError.UnexpectedAfterQuote;
@@ -173,23 +173,23 @@ pub class CsvReader {
                         if field.len() != 0 { return CsvError.InvalidQuote; }
                         inQuotes = true;
                     } else if byte == options.delimiter {
-                        finishField(mut fields, mut field)!;
+                        finishField#(mut fields, mut field)!;
                     } else if byte == 10 {
-                        finishField(mut fields, mut field)!;
+                        finishField#(mut fields, mut field)!;
                         break;
                     } else if byte == 13 {
-                        var lookahead = nextByte()!;
+                        var lookahead = nextByte#()!;
                         switch move(lookahead) {
                             some(other) => {
-                                if other == 10 { countRecordByte(mut recordBytes)!; }
+                                if other == 10 { countRecordByte#(mut recordBytes)!; }
                                 else { pendingByte = some(other); }
                             },
                             null => {},
                         }
-                        finishField(mut fields, mut field)!;
+                        finishField#(mut fields, mut field)!;
                         break;
                     } else {
-                        field.push(byte)!;
+                        field.push#(byte)!;
                     }
                     if field.len() > options.maxFieldBytes { return CsvError.FieldLimit; }
                 },
@@ -211,13 +211,13 @@ pub class CsvWriter {
     pub method# writeRecord(fields: []const str) !void {
         var encoded = coll.Vec<u8>();
         for index in usize(0)..fields.len() {
-            if index != 0 { encoded.push(options.delimiter)!; }
+            if index != 0 { encoded.push#(options.delimiter)!; }
             var escaped = escapeField(fields[index], options)!;
-            for byte in escaped.asBytes() { encoded.push(byte)!; }
+            for byte in escaped.asBytes() { encoded.push#(byte)!; }
             if encoded.len() > options.maxRecordBytes { return CsvError.RecordLimit; }
         }
-        if options.lineEnding == LineEnding.CRLF { encoded.push(13)!; }
-        encoded.push(10)!;
+        if options.lineEnding == LineEnding.CRLF { encoded.push#(13)!; }
+        encoded.push#(10)!;
         if encoded.len() > options.maxRecordBytes { return CsvError.RecordLimit; }
         if recordNumber >= options.maxRecords { return CsvError.RecordLimit; }
         io.writeAll(writer, encoded.asConstSlice())!;
@@ -226,21 +226,21 @@ pub class CsvWriter {
     pub method# writeAll(rows: []const []const str) !void {
         for row in rows { writeRecord(row)!; }
     }
-    pub method# flush() !void { writer.flush() }
+    pub method# flush() !void { writer.flush#() }
 }
 
 pub func parseRecord(value: str, options: CsvOptions) !coll.Vec<string> {
     if value.byteLen() == 0 {
         var empty = coll.Vec<string>();
-        empty.push(text.fromBytes(value.asBytes())!)!;
+        empty.push#(text.fromBytes(value.asBytes())!)!;
         return move(empty);
     }
     var localOptions = options;
     localOptions.hasHeader = false;
     var memory = io.MemoryReader(value.asBytes());
     var reader = CsvReader(raw memory, localOptions)!;
-    var fields = reader.readRecord()! ?? { return coll.Vec<string>(); };
-    if reader.readRecord()! != null { return CsvError.RecordLimit; }
+    var fields = reader.readRecord#()! ?? { return coll.Vec<string>(); };
+    if reader.readRecord#()! != null { return CsvError.RecordLimit; }
     move(fields)
 }
 
@@ -250,10 +250,10 @@ pub func parse(value: str, options: CsvOptions) !coll.Vec<coll.Vec<string>> {
     var reader = CsvReader(raw memory, options)!;
     var rows = coll.Vec<coll.Vec<string>>();
     for {
-        var row = reader.readRecord()!;
+        var row = reader.readRecord#()!;
         switch move(row) {
             null => break,
-            some(fields) => rows.push(move(fields))!,
+            some(fields) => rows.push#(move(fields))!,
         }
     }
     move(rows)
@@ -269,12 +269,12 @@ pub func escapeField(value: str, options: CsvOptions) !string {
     }
     if !needsQuote { return text.fromBytes(value.asBytes()); }
     var output = coll.Vec<u8>();
-    output.push(options.quote)!;
+    output.push#(options.quote)!;
     for byte in value.asBytes() {
-        output.push(byte)!;
-        if byte == options.quote { output.push(byte)!; }
+        output.push#(byte)!;
+        if byte == options.quote { output.push#(byte)!; }
     }
-    output.push(options.quote)!;
+    output.push#(options.quote)!;
     text.fromBytes(output.asConstSlice())
 }
 

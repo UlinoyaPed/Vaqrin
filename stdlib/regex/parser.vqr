@@ -77,7 +77,7 @@ pub class RegexParser {
 
     pub method# parse() !ParsedPattern {
         if nodeLimit == 0 { return RegexError.TooManyStates; }
-        var root = parseExpression(0)!;
+        var root = parseExpression#(0)!;
         if position != source.byteLen() { return RegexError.UnexpectedToken; }
         ParsedPattern(
             root,
@@ -109,16 +109,16 @@ pub class RegexParser {
     method# addNode(kind: NodeKind, value: u32, left: i32, right: i32,
                  minimum: usize, maximum: usize, greedy: bool) !i32 {
         if nodes.len() >= nodeLimit { return RegexError.TooManyStates; }
-        nodes.push(AstNode(kind, value, left, right, minimum, maximum, greedy))!;
+        nodes.push#(AstNode(kind, value, left, right, minimum, maximum, greedy))!;
         i32(nodes.len() - 1)!
     }
 
     method# simpleNode(kind: NodeKind, value: u32) !i32 {
-        addNode(kind, value, -1, -1, 0, 0, true)
+        addNode#(kind, value, -1, -1, 0, 0, true)
     }
 
     method# binaryNode(kind: NodeKind, left: i32, right: i32) !i32 {
-        addNode(kind, 0, left, right, 0, 0, true)
+        addNode#(kind, 0, left, right, 0, 0, true)
     }
 
     method# atConcatEnd() bool {
@@ -128,10 +128,10 @@ pub class RegexParser {
 
     method# parseExpression(depth: usize) !i32 {
         if depth > 256 { return RegexError.TooManyStates; }
-        var left = parseConcat(depth + 1)!;
-        while consumeByte(124) {
-            var right = parseConcat(depth + 1)!;
-            left = binaryNode(NodeKind.Alternate, left, right)!;
+        var left = parseConcat#(depth + 1)!;
+        while consumeByte#(124) {
+            var right = parseConcat#(depth + 1)!;
+            left = binaryNode#(NodeKind.Alternate, left, right)!;
         }
         left
     }
@@ -139,51 +139,51 @@ pub class RegexParser {
     method# parseConcat(depth: usize) !i32 {
         var root: i32 = -1;
         var hasItem = false;
-        while !atConcatEnd() {
-            var item = parseRepeat(depth + 1)!;
-            if hasItem { root = binaryNode(NodeKind.Concat, root, item)!; }
+        while !atConcatEnd#() {
+            var item = parseRepeat#(depth + 1)!;
+            if hasItem { root = binaryNode#(NodeKind.Concat, root, item)!; }
             else { root = item; hasItem = true; }
         }
-        if !hasItem { return simpleNode(NodeKind.Empty, 0); }
+        if !hasItem { return simpleNode#(NodeKind.Empty, 0); }
         root
     }
 
     method# parseRepeat(depth: usize) !i32 {
-        var atom = parseAtom(depth + 1)!;
+        var atom = parseAtom#(depth + 1)!;
         if atEnd() { return atom; }
         var quantifier = false;
         var minimum: usize = 0;
         var maximum: usize = 0;
-        if consumeByte(42) {
+        if consumeByte#(42) {
             quantifier = true; minimum = 0; maximum = ~usize(0);
-        } else if consumeByte(43) {
+        } else if consumeByte#(43) {
             quantifier = true; minimum = 1; maximum = ~usize(0);
-        } else if consumeByte(63) {
+        } else if consumeByte#(63) {
             quantifier = true; minimum = 0; maximum = 1;
-        } else if consumeByte(123) {
+        } else if consumeByte#(123) {
             quantifier = true;
-            minimum = parseDecimal()!;
-            if consumeByte(44) {
+            minimum = parseDecimal#()!;
+            if consumeByte#(44) {
                 if !atEnd() && currentByte() == 125 { maximum = ~usize(0); }
-                else { maximum = parseDecimal()!; }
+                else { maximum = parseDecimal#()!; }
             } else {
                 maximum = minimum;
             }
-            if !consumeByte(125) { return RegexError.InvalidRepeat; }
+            if !consumeByte#(125) { return RegexError.InvalidRepeat; }
             if maximum != ~usize(0) && maximum < minimum { return RegexError.InvalidRepeat; }
             if minimum > 1000 || (maximum != ~usize(0) && maximum > 1000) {
                 return RegexError.TooManyStates;
             }
         }
         if !quantifier { return atom; }
-        var greedy = !consumeByte(63);
+        var greedy = !consumeByte#(63);
         if !atEnd() {
             var next = currentByte();
             if next == 42 || next == 43 || next == 63 || next == 123 {
                 return RegexError.InvalidRepeat;
             }
         }
-        addNode(NodeKind.Repeat, 0, atom, -1, minimum, maximum, greedy)
+        addNode#(NodeKind.Repeat, 0, atom, -1, minimum, maximum, greedy)
     }
 
     method# parseDecimal() !usize {
@@ -211,7 +211,7 @@ pub class RegexParser {
             position++;
         }
         var end = position;
-        if end == start || !consumeByte(62) { return RegexError.InvalidCapture; }
+        if end == start || !consumeByte#(62) { return RegexError.InvalidCapture; }
         var name = text.fromBytes(source.asBytes()[start..end])!;
         for entry in captureNames.iterRef() {
             if text.equal(entry.name, name) { return RegexError.DuplicateCaptureName; }
@@ -227,15 +227,15 @@ pub class RegexParser {
             position++;
             var capturing = true;
             var name: ?string = null;
-            if consumeByte(63) {
-                if consumeByte(58) { capturing = false; }
-                else if consumeByte(60) {
+            if consumeByte#(63) {
+                if consumeByte#(58) { capturing = false; }
+                else if consumeByte#(60) {
                     if !atEnd() && (currentByte() == 61 || currentByte() == 33) {
                         return RegexError.UnsupportedConstruct;
                     }
-                    name = some(parseCaptureName()!);
-                } else if consumeByte(80) && consumeByte(60) {
-                    name = some(parseCaptureName()!);
+                    name = some(parseCaptureName#()!);
+                } else if consumeByte#(80) && consumeByte#(60) {
+                    name = some(parseCaptureName#()!);
                 } else { return RegexError.UnsupportedConstruct; }
             }
             var groupIndex: usize = 0;
@@ -244,46 +244,46 @@ pub class RegexParser {
                 if captureCount > 32 { return RegexError.CaptureLimit; }
                 groupIndex = captureCount;
                 switch move(name) {
-                    some(label) => captureNames.push(CaptureName(move(label), groupIndex))!,
+                    some(label) => captureNames.push#(CaptureName(move(label), groupIndex))!,
                     null => {},
                 }
             }
-            var inner = parseExpression(depth + 1)!;
-            if !consumeByte(41) { return RegexError.UnclosedGroup; }
+            var inner = parseExpression#(depth + 1)!;
+            if !consumeByte#(41) { return RegexError.UnclosedGroup; }
             if capturing {
-                return addNode(NodeKind.Group, u32(groupIndex)!, inner, -1, 0, 0, true);
+                return addNode#(NodeKind.Group, u32(groupIndex)!, inner, -1, 0, 0, true);
             }
             return inner;
         }
-        if byte == 91 { return parseCharacterClass(); }
-        if byte == 46 { position++; return simpleNode(NodeKind.Any, 0); }
-        if byte == 94 { position++; return simpleNode(NodeKind.AnchorStart, 0); }
-        if byte == 36 { position++; return simpleNode(NodeKind.AnchorEnd, 0); }
+        if byte == 91 { return parseCharacterClass#(); }
+        if byte == 46 { position++; return simpleNode#(NodeKind.Any, 0); }
+        if byte == 94 { position++; return simpleNode#(NodeKind.AnchorStart, 0); }
+        if byte == 36 { position++; return simpleNode#(NodeKind.AnchorEnd, 0); }
         if byte == 92 {
             position++;
-            var escaped = parseEscape()!;
+            var escaped = parseEscape#()!;
             if escaped.builtinMask != 0 {
-                return addBuiltinClass(escaped.builtinMask, false);
+                return addBuiltinClass#(escaped.builtinMask, false);
             }
-            return simpleNode(NodeKind.Literal, escaped.scalar);
+            return simpleNode#(NodeKind.Literal, escaped.scalar);
         }
         if byte == 41 || byte == 124 || byte == 42 || byte == 43 ||
            byte == 63 || byte == 123 {
             return RegexError.UnexpectedToken;
         }
-        var scalar = readScalar()!;
-        simpleNode(NodeKind.Literal, scalar)
+        var scalar = readScalar#()!;
+        simpleNode#(NodeKind.Literal, scalar)
     }
 
     method# addBuiltinClass(mask: u8, negated: bool) !i32 {
         var classId = classes.len();
-        classes.push(CharacterClass(ranges.len(), 0, mask, negated))!;
-        simpleNode(NodeKind.Class, u32(classId)!)
+        classes.push#(CharacterClass(ranges.len(), 0, mask, negated))!;
+        simpleNode#(NodeKind.Class, u32(classId)!)
     }
 
     method# parseCharacterClass() !i32 {
         position++;
-        var negated = consumeByte(94);
+        var negated = consumeByte#(94);
         var firstRange = ranges.len();
         var builtinMask: u8 = 0;
         var first = true;
@@ -294,38 +294,38 @@ pub class RegexParser {
                 position++;
                 break;
             }
-            var left = parseClassAtom()!;
+            var left = parseClassAtom#()!;
             first = false;
             itemCount++;
             if left.builtinMask != 0 {
                 builtinMask |= left.builtinMask;
                 if !atEnd() && currentByte() == 45 &&
-                   position + 1 < source.byteLen() && nextByte() != 93 {
+                   position + 1 < source.byteLen() && nextByte#() != 93 {
                     return RegexError.InvalidRange;
                 }
             } else if !atEnd() && currentByte() == 45 &&
-                       position + 1 < source.byteLen() && nextByte() != 93 {
+                       position + 1 < source.byteLen() && nextByte#() != 93 {
                 position++;
-                var right = parseClassAtom()!;
+                var right = parseClassAtom#()!;
                 if right.builtinMask != 0 { return RegexError.InvalidRange; }
                 if right.scalar < left.scalar { return RegexError.InvalidRange; }
                 if ranges.len() >= nodeLimit { return RegexError.TooManyStates; }
-                ranges.push(CharRange(left.scalar, right.scalar))!;
+                ranges.push#(CharRange(left.scalar, right.scalar))!;
             } else {
                 if ranges.len() >= nodeLimit { return RegexError.TooManyStates; }
-                ranges.push(CharRange(left.scalar, left.scalar))!;
+                ranges.push#(CharRange(left.scalar, left.scalar))!;
             }
         }
         if itemCount == 0 { return RegexError.UnclosedClass; }
         var classId = classes.len();
-        classes.push(CharacterClass(firstRange, ranges.len() - firstRange, builtinMask, negated))!;
-        simpleNode(NodeKind.Class, u32(classId)!)
+        classes.push#(CharacterClass(firstRange, ranges.len() - firstRange, builtinMask, negated))!;
+        simpleNode#(NodeKind.Class, u32(classId)!)
     }
 
     method# parseClassAtom() !Escaped {
         if atEnd() { return RegexError.UnclosedClass; }
-        if consumeByte(92) { return parseEscape(); }
-        Escaped(readScalar()!, 0)
+        if consumeByte#(92) { return parseEscape#(); }
+        Escaped(readScalar#()!, 0)
     }
 
     method hexDigit(byte: u8) !u32 {
@@ -346,7 +346,7 @@ pub class RegexParser {
     }
 
     method# parseUnicodeEscape() !u32 {
-        if !consumeByte(123) { return RegexError.InvalidEscape; }
+        if !consumeByte#(123) { return RegexError.InvalidEscape; }
         var value: u32 = 0;
         var digits: usize = 0;
         while !atEnd() && currentByte() != 125 {
@@ -357,7 +357,7 @@ pub class RegexParser {
             position++;
             if digits > 6 { return RegexError.InvalidEscape; }
         }
-        if digits == 0 || !consumeByte(125) || value > 0x10ffff ||
+        if digits == 0 || !consumeByte#(125) || value > 0x10ffff ||
            (0xd800 <= value && value <= 0xdfff) {
             return RegexError.InvalidEscape;
         }
@@ -380,15 +380,15 @@ pub class RegexParser {
         if byte == 102 { return Escaped(12, 0); }
         if byte == 118 { return Escaped(11, 0); }
         if byte == 48 { return Escaped(0, 0); }
-        if byte == 120 { return Escaped(parseHexFixed(2)!, 0); }
-        if byte == 117 { return Escaped(parseUnicodeEscape()!, 0); }
+        if byte == 120 { return Escaped(parseHexFixed#(2)!, 0); }
+        if byte == 117 { return Escaped(parseUnicodeEscape#()!, 0); }
         if byte == 112 || byte == 80 || byte == 98 || byte == 66 ||
            byte == 107 || (49 <= byte && byte <= 57) {
             return RegexError.UnsupportedConstruct;
         }
         if byte >= 0x80 {
             position--;
-            return Escaped(readScalar()!, 0);
+            return Escaped(readScalar#()!, 0);
         }
         Escaped(u32(byte), 0)
     }
@@ -415,9 +415,9 @@ pub class NfaCompiler {
           maxInput(maxInput), maxSteps(maxSteps) {}
 
     pub method# compile(pattern: str) !Regex {
-        var fragment = compileNode(root, 0)!;
-        var matchState = emit(State(Op.Match, 0, -1, -1))!;
-        patchAll(raw fragment.outs, matchState);
+        var fragment = compileNode#(root, 0)!;
+        var matchState = emit#(State(Op.Match, 0, -1, -1))!;
+        patchAll#(raw fragment.outs, matchState);
         var ownedPattern = text.fromBytes(pattern.asBytes())!;
         Regex(core.Exchange<coll.Vec<State>>.replace(mut states, coll.Vec<State>()),
               core.Exchange<coll.Vec<CharacterClass>>.replace(mut classes, coll.Vec<CharacterClass>()),
@@ -429,77 +429,77 @@ pub class NfaCompiler {
     method# emit(state: State) !i32 {
         if states.len() >= stateLimit { return RegexError.TooManyStates; }
         var index = i32(states.len())!;
-        states.push(state)!;
+        states.push#(state)!;
         index
     }
 
     method# singlePatch(state: i32, alternate: bool) !coll.Vec<Patch> {
         var result = coll.Vec<Patch>();
-        result.push(Patch(usize(state)!, alternate))!;
+        result.push#(Patch(usize(state)!, alternate))!;
         move(result)
     }
 
     method# patchAll(outs: *coll.Vec<Patch>, target: i32) void {
-        for patch in outs.asSlice() {
+        for patch in outs.asSlice#() {
             if patch.alternate { states[patch.state].alternate = target; }
             else { states[patch.state].out = target; }
         }
     }
 
     method# appendPatches(destination: *coll.Vec<Patch>, source: *coll.Vec<Patch>) !void {
-        for patch in source.asSlice() { destination.push(patch)!; }
+        for patch in source.asSlice#() { destination.push#(patch)!; }
     }
 
     method# concatenate(left: move Fragment, right: move Fragment) !Fragment {
-        patchAll(raw left.outs, right.start);
+        patchAll#(raw left.outs, right.start);
         var owned = move(right);
         Fragment(left.start, core.Exchange<coll.Vec<Patch>>.replace(mut owned.outs, coll.Vec<Patch>()))
     }
 
     method# emptyFragment() !Fragment {
-        var jump = emit(State(Op.Jump, 0, -1, -1))!;
-        Fragment(jump, singlePatch(jump, false)!)
+        var jump = emit#(State(Op.Jump, 0, -1, -1))!;
+        Fragment(jump, singlePatch#(jump, false)!)
     }
 
     method# simpleFragment(op: Op, value: u32) !Fragment {
-        var state = emit(State(op, value, -1, -1))!;
-        Fragment(state, singlePatch(state, false)!)
+        var state = emit#(State(op, value, -1, -1))!;
+        Fragment(state, singlePatch#(state, false)!)
     }
 
     method# compileStar(child: i32, greedy: bool, depth: usize) !Fragment {
-        var body = compileNode(child, depth + 1)!;
-        var split = emit(State(Op.Split, 0, -1, -1))!;
+        var body = compileNode#(child, depth + 1)!;
+        var split = emit#(State(Op.Split, 0, -1, -1))!;
         var exitAlternate = greedy;
         if greedy { states[usize(split)!].out = body.start; }
         else { states[usize(split)!].alternate = body.start; }
-        patchAll(raw body.outs, split);
-        Fragment(split, singlePatch(split, exitAlternate)!)
+        patchAll#(raw body.outs, split);
+        Fragment(split, singlePatch#(split, exitAlternate)!)
     }
 
     method# compileOptional(child: i32, greedy: bool, depth: usize) !Fragment {
-        var body = compileNode(child, depth + 1)!;
-        var split = emit(State(Op.Split, 0, -1, -1))!;
+        var body = compileNode#(child, depth + 1)!;
+        var split = emit#(State(Op.Split, 0, -1, -1))!;
         var exitAlternate = greedy;
         if greedy { states[usize(split)!].out = body.start; }
         else { states[usize(split)!].alternate = body.start; }
-        var outs = singlePatch(split, exitAlternate)!;
-        appendPatches(raw outs, raw body.outs)!;
+        var outs = singlePatch#(split, exitAlternate)!;
+        appendPatches#(raw outs, raw body.outs)!;
         Fragment(split, move(outs))
     }
 
     method# compileRepeat(node: AstNode, depth: usize) !Fragment {
-        var result = emptyFragment()!;
+        var result = emptyFragment#()!;
         for i in usize(0)..node.minimum {
-            var copy = compileNode(node.left, depth + 1)!;
-            result = concatenate(move(result), move(copy))!;
+            var copy = compileNode#(node.left, depth + 1)!;
+            result = concatenate#(move(result), move(copy))!;
         }
         if node.maximum == ~usize(0) {
-            var tail = compileStar(node.left, node.greedy, depth + 1)!;
-            result = concatenate(move(result), move(tail))!;
+            var tail = compileStar#(node.left, node.greedy, depth + 1)!;
+            result = concatenate#(move(result), move(tail))!;
         } else {
             for i in node.minimum..node.maximum {
-                var optional = compileOptional(node.left, node.greedy, depth + 1)!;
-                result = concatenate(move(result), move(optional))!;
+                var optional = compileOptional#(node.left, node.greedy, depth + 1)!;
+                result = concatenate#(move(result), move(optional))!;
             }
         }
         move(result)
@@ -511,33 +511,33 @@ pub class NfaCompiler {
         }
         var node = nodes[usize(index)!];
         switch node.kind {
-            NodeKind.Empty => return emptyFragment(),
-            NodeKind.Literal => return simpleFragment(Op.Character, node.value),
-            NodeKind.Any => return simpleFragment(Op.Any, 0),
-            NodeKind.Class => return simpleFragment(Op.Class, node.value),
-            NodeKind.AnchorStart => return simpleFragment(Op.AssertStart, 0),
-            NodeKind.AnchorEnd => return simpleFragment(Op.AssertEnd, 0),
+            NodeKind.Empty => return emptyFragment#(),
+            NodeKind.Literal => return simpleFragment#(Op.Character, node.value),
+            NodeKind.Any => return simpleFragment#(Op.Any, 0),
+            NodeKind.Class => return simpleFragment#(Op.Class, node.value),
+            NodeKind.AnchorStart => return simpleFragment#(Op.AssertStart, 0),
+            NodeKind.AnchorEnd => return simpleFragment#(Op.AssertEnd, 0),
             NodeKind.Concat => {
-                var left = compileNode(node.left, depth + 1)!;
-                var right = compileNode(node.right, depth + 1)!;
-                return concatenate(move(left), move(right));
+                var left = compileNode#(node.left, depth + 1)!;
+                var right = compileNode#(node.right, depth + 1)!;
+                return concatenate#(move(left), move(right));
             },
             NodeKind.Alternate => {
-                var left = compileNode(node.left, depth + 1)!;
-                var right = compileNode(node.right, depth + 1)!;
-                var split = emit(State(Op.Split, 0, left.start, right.start))!;
+                var left = compileNode#(node.left, depth + 1)!;
+                var right = compileNode#(node.right, depth + 1)!;
+                var split = emit#(State(Op.Split, 0, left.start, right.start))!;
                 var outs = core.Exchange<coll.Vec<Patch>>.replace(mut left.outs, coll.Vec<Patch>());
-                appendPatches(raw outs, raw right.outs)!;
+                appendPatches#(raw outs, raw right.outs)!;
                 return Fragment(split, move(outs));
             },
-            NodeKind.Repeat => return compileRepeat(node, depth + 1),
+            NodeKind.Repeat => return compileRepeat#(node, depth + 1),
             NodeKind.Group => {
-                var begin = emit(State(Op.Save, node.value * 2, -1, -1))!;
-                var body = compileNode(node.left, depth + 1)!;
-                var finish = emit(State(Op.Save, node.value * 2 + 1, -1, -1))!;
+                var begin = emit#(State(Op.Save, node.value * 2, -1, -1))!;
+                var body = compileNode#(node.left, depth + 1)!;
+                var finish = emit#(State(Op.Save, node.value * 2 + 1, -1, -1))!;
                 states[usize(begin)!].out = body.start;
-                patchAll(raw body.outs, finish);
-                return Fragment(begin, singlePatch(finish, false)!);
+                patchAll#(raw body.outs, finish);
+                return Fragment(begin, singlePatch#(finish, false)!);
             }
         }
     }
@@ -550,9 +550,9 @@ func compilePattern(pattern: str, flags: u8, maxStates: usize,
     var maxNodes = if maxStates > ~usize(0) / 4 { ~usize(0) } else { maxStates * 4 };
     if maxNodes > 0x7fffffff { maxNodes = 0x7fffffff; }
     var parser = RegexParser(pattern, maxNodes);
-    var parsed = parser.parse()!;
+    var parsed = parser.parse#()!;
     var compiler = NfaCompiler(move(parsed), maxStates, flags, maxInputBytes, maxSteps);
-    compiler.compile(pattern)
+    compiler.compile#(pattern)
 }
 
 func escapePattern(value: str) !string {

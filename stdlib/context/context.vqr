@@ -13,7 +13,7 @@ class CancelState {
     pub method request() void {
         // The shared payload is otherwise immutable. All accesses to this flag are atomic.
         var flag = unsafe { constCast<*atomic.Atomic<bool>>(raw requested) };
-        flag.store(true, atomic.Order.Release);
+        flag.store#(true, atomic.Order.Release);
     }
 
     pub method isRequested() bool { requested.load(atomic.Order.Acquire) }

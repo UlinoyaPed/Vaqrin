@@ -3,33 +3,33 @@ import (algo, bytes, cmp, coll, convert, io, text)
 
 func appendUnicodeEscape(output: *coll.Vec<u8>, code: u32) !void {
     var digits = "0123456789abcdef".asBytes();
-    output.push(92)!;
-    output.push(117)!;
-    output.push(digits[usize((code >> 12) & 15)])!;
-    output.push(digits[usize((code >> 8) & 15)])!;
-    output.push(digits[usize((code >> 4) & 15)])!;
-    output.push(digits[usize(code & 15)])!;
+    output.push#(92)!;
+    output.push#(117)!;
+    output.push#(digits[usize((code >> 12) & 15)])!;
+    output.push#(digits[usize((code >> 8) & 15)])!;
+    output.push#(digits[usize((code >> 4) & 15)])!;
+    output.push#(digits[usize(code & 15)])!;
 }
 
 func appendEscapedByte(output: *coll.Vec<u8>, byte: u8) !void {
     switch byte {
-        34 => { output.push(92)!; output.push(34)!; },
-        92 => { output.push(92)!; output.push(92)!; },
-        8 => { output.push(92)!; output.push(98)!; },
-        9 => { output.push(92)!; output.push(116)!; },
-        10 => { output.push(92)!; output.push(110)!; },
-        12 => { output.push(92)!; output.push(102)!; },
-        13 => { output.push(92)!; output.push(114)!; },
+        34 => { output.push#(92)!; output.push#(34)!; },
+        92 => { output.push#(92)!; output.push#(92)!; },
+        8 => { output.push#(92)!; output.push#(98)!; },
+        9 => { output.push#(92)!; output.push#(116)!; },
+        10 => { output.push#(92)!; output.push#(110)!; },
+        12 => { output.push#(92)!; output.push#(102)!; },
+        13 => { output.push#(92)!; output.push#(114)!; },
         _ => {
             if byte < 0x20 { appendUnicodeEscape(output, u32(byte))!; }
-            else { output.push(byte)!; }
+            else { output.push#(byte)!; }
         },
     }
 }
 
 func escapeQuoted(value: str, escapeNonAscii: bool) !string {
     var output = coll.Vec<u8>();
-    output.push(34)!;
+    output.push#(34)!;
     if escapeNonAscii {
         for scalar in text.chars(value) {
             var code = convert.fromChar(scalar);
@@ -47,7 +47,7 @@ func escapeQuoted(value: str, escapeNonAscii: bool) !string {
     } else {
         for byte in value.asBytes() { appendEscapedByte(raw output, byte)!; }
     }
-    output.push(34)!;
+    output.push#(34)!;
     text.fromBytes(output.asConstSlice())
 }
 
@@ -76,8 +76,8 @@ pub class Encoder {
     var options: EncodeOptions;
     pub init(writer: *io.Writer, options: EncodeOptions)
         : writer(writer), options(move(options)) {}
-    pub method# encodeValue(value: in Value) !void { writeValue(value, 0) }
-    pub method# flush() !void { writer.flush() }
+    pub method# encodeValue(value: in Value) !void { writeValue#(value, 0) }
+    pub method# flush() !void { writer.flush#() }
     method# writeIndent(depth: usize) !void {
         if depth != 0 && options.indent > ~usize(0) / depth { return JsonError.SizeLimit; }
         io.writeString(writer, "\n")!;
@@ -87,7 +87,7 @@ pub class Encoder {
 
     method# writeItemPrefix(index: usize, depth: usize) !void {
         if index != 0 { io.writeString(writer, ",")!; }
-        if options.indent != 0 { writeIndent(depth)!; }
+        if options.indent != 0 { writeIndent#(depth)!; }
     }
 
     method# writeQuoted(value: str) !void {
@@ -99,24 +99,24 @@ pub class Encoder {
         var keys = coll.Vec<ObjectKey>();
         var count = items.len();
         if options.sortKeys && count > 1 {
-            keys.reserve(count)!;
+            keys.reserve#(count)!;
             for index in usize(0)..count {
-                keys.push(ObjectKey{key: items.keyAt(index).unwrap(), index: index})!;
+                keys.push#(ObjectKey{key: items.keyAt(index).unwrap(), index: index})!;
             }
             var less = (a, b: in ObjectKey) bool =>
                 bytes.compare(a.key.asBytes(), b.key.asBytes()) == cmp.Ordering.Less;
-            algo.sortBy(keys.asSlice(), less);
+            algo.sortBy(keys.asSlice#(), less);
         }
 
         io.writeString(writer, "{")!;
         for index in usize(0)..count {
-            writeItemPrefix(index, depth + 1)!;
+            writeItemPrefix#(index, depth + 1)!;
             var entry = if keys.isEmpty() { index } else { keys[index].index };
-            writeQuoted(items.keyAt(entry).unwrap())!;
+            writeQuoted#(items.keyAt(entry).unwrap())!;
             io.writeString(writer, if options.indent == 0 { ":" } else { ": " })!;
-            writeValue(items.valueRefAt(entry).unwrap(), depth + 1)!;
+            writeValue#(items.valueRefAt(entry).unwrap(), depth + 1)!;
         }
-        if count != 0 && options.indent != 0 { writeIndent(depth)!; }
+        if count != 0 && options.indent != 0 { writeIndent#(depth)!; }
         io.writeString(writer, "}")
     }
 
@@ -125,20 +125,20 @@ pub class Encoder {
             Value.Null => io.writeString(writer, "null"),
             Value.Bool(item) => io.writeString(writer, if item { "true" } else { "false" }),
             Value.Number(ref item) => io.writeString(writer, item.text()),
-            Value.String(ref item) => writeQuoted(item),
+            Value.String(ref item) => writeQuoted#(item),
             Value.Array(ref items) => {
                 if depth >= options.maxDepth { return JsonError.DepthLimit; }
                 io.writeString(writer, "[")!;
                 for index in usize(0)..items.len() {
-                    writeItemPrefix(index, depth + 1)!;
-                    writeValue(items.getRef(index).unwrap(), depth + 1)!;
+                    writeItemPrefix#(index, depth + 1)!;
+                    writeValue#(items.getRef(index).unwrap(), depth + 1)!;
                 }
-                if items.len() != 0 && options.indent != 0 { writeIndent(depth)!; }
+                if items.len() != 0 && options.indent != 0 { writeIndent#(depth)!; }
                 io.writeString(writer, "]")
             },
             Value.Object(ref items) => {
                 if depth >= options.maxDepth { return JsonError.DepthLimit; }
-                writeObject(items, depth)
+                writeObject#(items, depth)
             },
         }
     }
@@ -146,8 +146,8 @@ pub class Encoder {
 
 pub func write(writer: *io.Writer, value: in Value, options: EncodeOptions) !void {
     var encoder = Encoder(writer, options);
-    encoder.encodeValue(value)!;
-    encoder.flush()
+    encoder.encodeValue#(value)!;
+    encoder.flush#()
 }
 
 pub func stringify(value: in Value) !string {

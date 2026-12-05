@@ -26,13 +26,13 @@ pub class Stack<T: Movable> {
     pub method len() usize { values.len() }
     pub method isEmpty() bool { values.isEmpty() }
     comptime if meta.isCopyable<T>() {
-        pub method# push(value: T) !void { values.push(move(value)) }
-        pub method# pushPreserving(value: T) PushResult<T> { values.pushPreserving(move(value)) }
+        pub method# push(value: T) !void { values.push#(move(value)) }
+        pub method# pushPreserving(value: T) PushResult<T> { values.pushPreserving#(move(value)) }
     } else {
-        pub method# push(value: move T) !void { values.push(move(value)) }
-        pub method# pushPreserving(value: move T) PushResult<T> { values.pushPreserving(move(value)) }
+        pub method# push(value: move T) !void { values.push#(move(value)) }
+        pub method# pushPreserving(value: move T) PushResult<T> { values.pushPreserving#(move(value)) }
     }
-    pub method# pop() ?T { values.pop() }
+    pub method# pop() ?T { values.pop#() }
     pub method peek() ?*const T { values.last() }
     pub method# peekMut() ?*T { values.lastMut() }
     pub method# clear() void { values.clear(); }
@@ -63,13 +63,13 @@ pub class Queue<T: Movable> {
     pub method len() usize { values.len() }
     pub method isEmpty() bool { values.isEmpty() }
     comptime if meta.isCopyable<T>() {
-        pub method# enqueue(value: T) !void { values.pushBack(move(value)) }
-        pub method# enqueuePreserving(value: T) PushResult<T> { values.pushBackPreserving(move(value)) }
+        pub method# enqueue(value: T) !void { values.pushBack#(move(value)) }
+        pub method# enqueuePreserving(value: T) PushResult<T> { values.pushBackPreserving#(move(value)) }
     } else {
-        pub method# enqueue(value: move T) !void { values.pushBack(move(value)) }
-        pub method# enqueuePreserving(value: move T) PushResult<T> { values.pushBackPreserving(move(value)) }
+        pub method# enqueue(value: move T) !void { values.pushBack#(move(value)) }
+        pub method# enqueuePreserving(value: move T) PushResult<T> { values.pushBackPreserving#(move(value)) }
     }
-    pub method# dequeue() ?T { values.popFront() }
+    pub method# dequeue() ?T { values.popFront#() }
     pub method front() ?*const T { values.front() }
     pub method back() ?*const T { values.back() }
     pub method# clear() void { values.clear(); }
@@ -132,7 +132,7 @@ pub class BinaryHeap<T: Movable> {
         order: HeapOrder, allocator: mem.AllocatorRef
     ) !Self {
         var result = BinaryHeap<T>.withAllocator(less, order, allocator);
-        result.values.reserve(n)!;
+        result.values.reserve#(n)!;
         move(result)
     }
 
@@ -141,7 +141,7 @@ pub class BinaryHeap<T: Movable> {
     ) !Self {
         var result = BinaryHeap<T>.withComparator(less, order);
         result.values = Vec<T>.fromSlice(items)!;
-        result.heapify();
+        result.heapify#();
         move(result)
     }
 
@@ -150,8 +150,8 @@ pub class BinaryHeap<T: Movable> {
         items: I, less: func(*const T, *const T) bool, order: HeapOrder
     ) !Self {
         var result = BinaryHeap<T>.withComparator(less, order);
-        for item in move(items) { result.values.push(move(item))!; }
-        result.heapify();
+        for item in move(items) { result.values.push#(move(item))!; }
+        result.heapify#();
         move(result)
     }
 
@@ -160,8 +160,8 @@ pub class BinaryHeap<T: Movable> {
         items: move I, less: func(*const T, *const T) bool, order: HeapOrder
     ) !Self {
         var result = BinaryHeap<T>.withComparator(less, order);
-        for item in move(items) { result.values.push(move(item))!; }
-        result.heapify();
+        for item in move(items) { result.values.push#(move(item))!; }
+        result.heapify#();
         move(result)
     }
 
@@ -172,14 +172,14 @@ pub class BinaryHeap<T: Movable> {
 
     comptime if meta.isCopyable<T>() {
         pub method# push(value: T) !void {
-            values.push(move(value))!;
-            siftUp(values.len() - 1);
+            values.push#(move(value))!;
+            siftUp#(values.len() - 1);
         }
 
         pub method# pushPreserving(value: T) PushResult<T> {
-            switch values.pushPreserving(move(value)) {
+            switch values.pushPreserving#(move(value)) {
                 PushResult.Stored => {
-                    siftUp(values.len() - 1);
+                    siftUp#(values.len() - 1);
                     PushResult<T>.Stored()
                 },
                 PushResult.Full(item) => PushResult<T>.Full(move(item)),
@@ -189,11 +189,11 @@ pub class BinaryHeap<T: Movable> {
 
         pub method# replaceTop(value: T) core.ResultOptional<T> {
             if values.isEmpty() {
-                values.push(move(value))!;
+                values.push#(move(value))!;
                 return null;
             }
-            var previous = values.replace(0, move(value)).unwrap();
-            siftDown(0);
+            var previous = values.replace#(0, move(value)).unwrap();
+            siftDown#(0);
             some(move(previous))
         }
 
@@ -202,8 +202,8 @@ pub class BinaryHeap<T: Movable> {
             var root = values.at(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
             if replaceRoot {
-                var previous = values.replace(0, move(value)).unwrap();
-                siftDown(0);
+                var previous = values.replace#(0, move(value)).unwrap();
+                siftDown#(0);
                 move(previous)
             } else {
                 move(value)
@@ -211,14 +211,14 @@ pub class BinaryHeap<T: Movable> {
         }
     } else {
         pub method# push(value: move T) !void {
-            values.push(move(value))!;
-            siftUp(values.len() - 1);
+            values.push#(move(value))!;
+            siftUp#(values.len() - 1);
         }
 
         pub method# pushPreserving(value: move T) PushResult<T> {
-            switch values.pushPreserving(move(value)) {
+            switch values.pushPreserving#(move(value)) {
                 PushResult.Stored => {
-                    siftUp(values.len() - 1);
+                    siftUp#(values.len() - 1);
                     PushResult<T>.Stored()
                 },
                 PushResult.Full(item) => PushResult<T>.Full(move(item)),
@@ -228,11 +228,11 @@ pub class BinaryHeap<T: Movable> {
 
         pub method# replaceTop(value: move T) core.ResultOptional<T> {
             if values.isEmpty() {
-                values.push(move(value))!;
+                values.push#(move(value))!;
                 return null;
             }
-            var previous = values.replace(0, move(value)).unwrap();
-            siftDown(0);
+            var previous = values.replace#(0, move(value)).unwrap();
+            siftDown#(0);
             some(move(previous))
         }
 
@@ -241,8 +241,8 @@ pub class BinaryHeap<T: Movable> {
             var root = values.at(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
             if replaceRoot {
-                var previous = values.replace(0, move(value)).unwrap();
-                siftDown(0);
+                var previous = values.replace#(0, move(value)).unwrap();
+                siftDown#(0);
                 move(previous)
             } else {
                 move(value)
@@ -252,10 +252,10 @@ pub class BinaryHeap<T: Movable> {
 
     pub method# pop() ?T {
         if values.isEmpty() { return null; }
-        if values.len() == 1 { return values.pop(); }
-        values.swap(0, values.len() - 1);
-        var result = values.pop().unwrap();
-        siftDown(0);
+        if values.len() == 1 { return values.pop#(); }
+        values.swap#(0, values.len() - 1);
+        var result = values.pop#().unwrap();
+        siftDown#(0);
         some(move(result))
     }
 
@@ -279,8 +279,8 @@ pub class BinaryHeap<T: Movable> {
         var child = index;
         while child > 0 {
             var parent = (child - 1) / 2;
-            if !higherPriority(child, parent) { return; }
-            values.swap(child, parent);
+            if !higherPriority#(child, parent) { return; }
+            values.swap#(child, parent);
             child = parent;
         }
     }
@@ -289,9 +289,9 @@ pub class BinaryHeap<T: Movable> {
         var root = index;
         while root < values.len() / 2 {
             var child = root * 2 + 1;
-            if child + 1 < values.len() && higherPriority(child + 1, child) { child++; }
-            if !higherPriority(child, root) { return; }
-            values.swap(root, child);
+            if child + 1 < values.len() && higherPriority#(child + 1, child) { child++; }
+            if !higherPriority#(child, root) { return; }
+            values.swap#(root, child);
             root = child;
         }
     }
@@ -300,7 +300,7 @@ pub class BinaryHeap<T: Movable> {
         var i = values.len() / 2;
         while i > 0 {
             i--;
-            siftDown(i);
+            siftDown#(i);
         }
     }
 }

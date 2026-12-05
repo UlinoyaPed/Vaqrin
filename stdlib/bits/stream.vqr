@@ -68,7 +68,7 @@ pub class BitWriter {
     }
 
     pub method# alignByte(fillBit: bool) !void {
-        writeBits(if fillBit { ~0u64 } else { 0u64 }, (usize(8) - cursor % 8) % 8)
+        writeBits#(if fillBit { ~0u64 } else { 0u64 }, (usize(8) - cursor % 8) % 8)
     }
 
     pub method position() usize { cursor }

@@ -258,7 +258,8 @@ void Body::recheckCallBorrow(const Borrow &origin, Span span) {
 }
 
 void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier) {
-  if (!requireLiveRoot(root, origin.raw, span)) return;
+  const bool untrackedRaw = origin.raw && (origin.subposition < 0 || root != origin.root);
+  if (!requireLiveRoot(root, untrackedRaw, span)) return;
   if (locals[root].deferOuter >= 0)
     deferredCaptureWrites[locals[root].deferOuter] |= write;
   if (write && locals[root].lambdaCapture && closure->callableReceiver == ParameterMode::In)
@@ -287,7 +288,7 @@ void Body::checkRootAccess(int root, Borrow origin, bool write, Span span, int c
 }
 
 void Body::trackSubposition(Borrow &origin) {
-  if (origin.root < 0 || origin.fields.empty() || !origin.canProjectFields || origin.alternatives) return;
+  if (origin.root < 0 || !origin.canProjectFields || origin.alternatives) return;
   const auto scope = locals[origin.root].scope;
   if (scope >= scopes.size() || std::ranges::find(scopes[scope], origin.root) == scopes[scope].end()) return;
   for (auto id : scopes[scope]) {

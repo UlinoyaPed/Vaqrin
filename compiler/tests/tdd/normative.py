@@ -131,6 +131,12 @@ var x = Resource(1); ref# r = x; var p = raw x;
 var y = move x;
 '''+dst+''' = Resource(2); // BAD
 ''',RESOURCE),'x = Resource(2);','uninitial|moved|reinitial|owner|borrow|invalid')
+reject('S09.reinitialization-does-not-revive-interior-address','positions','S09',
+       RESOURCE+'''func f() i32 {
+    var x=Resource(1); var before=raw x.id; var old=move x; x=Resource(2);
+    return *before; // BAD
+}''',
+       'return x.id;','invalid|position|lifetime|moved')
 reject('positions.ref-temporary','positions','S01','func f() void { ref r = 1+2; } // BAD','func f() void { var x = 1+2; ref r = x; }','place|temporary|lvalue|position|ref')
 reject('positions.ref-conditional','positions','S01','func f(a: in i32, b: in i32) void { ref r = if true { a } else { b }; } // BAD','func f(a: in i32, b: in i32) void { var v = if true { raw a } else { raw b }; ref r = *v; }','place|temporary|lvalue|position|ref')
 reject('positions.local-address-escape','positions','S04','func f() *i32 { var x = 1; return raw x; } // BAD','func f(x: mut i32) *i32 { raw x }','local|escape|dangl|lifetime|return')

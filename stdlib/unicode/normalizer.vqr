@@ -5,7 +5,7 @@ pub class Normalizer {
     var form: NormalForm;
     var pending: coll.Vec<u32>;
     pub init(form: NormalForm) : form(form), pending(coll.Vec<u32>()) {}
-    pub method# reset() void { pending.clear(); }
+    pub method# reset() void { pending.clear#(); }
 
     pub method# push(ch: char) !void {
         var cp = convert.fromChar(ch);
@@ -24,7 +24,7 @@ pub class Normalizer {
     }
 
     pub method# flushTo(dst: []u8) !usize {
-        var value = finish()!;
+        var value = finish#()!;
         var bytes = value.asBytes();
         if dst.len() < bytes.len() { return UnicodeError.OutputTooSmall; }
         for i in usize(0)..bytes.len() { dst[i] = bytes[i]; }
@@ -163,7 +163,7 @@ pub class StreamingNormalizer {
         for i in usize(0)..count { dst[i] = source[position + i]; }
         position += count;
         if position == ready.len() {
-            ready.clear();
+            ready.clear#();
             position = 0;
         }
         count
@@ -177,9 +177,9 @@ pub class StreamingNormalizer {
         var compatibility = form == NormalForm.NFKC || form == NormalForm.NFKD;
         decomposeScalar(convert.fromChar(ch), compatibility, raw expanded, 0)!;
         for cp in expanded.asConstSlice() {
-            append(cp)! catch (reason) {
+            append#(cp)! catch (reason) {
                 failure = some(reason);
-                ready.clear();
+                ready.clear#();
                 return reason;
             };
         }
@@ -189,9 +189,9 @@ pub class StreamingNormalizer {
         if failure != null { return failure.unwrap(); }
         if finished { return; }
         if available() != 0 { return UnicodeError.OutputPending; }
-        flushSegment(null)! catch (reason) {
+        flushSegment#(null)! catch (reason) {
             failure = some(reason);
-            ready.clear();
+            ready.clear#();
             return reason;
         };
         finished = true;
@@ -201,7 +201,7 @@ pub class StreamingNormalizer {
 
     method# append(cp: u32) !void {
         if combiningClass(__vqr_char(cp)) == 0 && !segment.isEmpty() {
-            if flushSegment(some(cp))! { return; }
+            if flushSegment#(some(cp))! { return; }
         }
         if segment.len() >= maximum { return UnicodeError.SegmentTooLong; }
         insertOrdered(raw segment, cp)
@@ -217,7 +217,7 @@ pub class StreamingNormalizer {
                combiningClass(__vqr_char(normalized[0])) == 0 {
                 var candidate = composePair(normalized[0], next.unwrap());
                 if candidate != null {
-                    segment.truncate(1);
+                    segment.truncate#(1);
                     segment[0] = candidate.unwrap();
                     return true;
                 }
@@ -226,7 +226,7 @@ pub class StreamingNormalizer {
         } else {
             for cp in segment.asConstSlice() { appendNormalizedScalarUtf8(cp, raw ready)!; }
         }
-        segment.clear();
+        segment.clear#();
         false
     }
 }

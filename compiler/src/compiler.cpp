@@ -530,7 +530,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
     if (mode == ParameterMode::Move) {
       ensureSized(inner, n->span);
       if (!validMoveParameter(inner))
-        fail(n->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
+        fail(n->span, "move parameter requires an owning, movable type", "E230");
       return inner;
     }
     // Borrow the physical environment for immediate invocation or forwarding.
@@ -1081,7 +1081,7 @@ bool Program::movable(Type *t) {
 }
 
 bool Program::validMoveParameter(Type *t) {
-  return movable(t) && !copyable(t) && (!hasReference(t) || t->kind == Kind::Closure);
+  return movable(t) && (!hasReference(t) || t->kind == Kind::Closure);
 }
 
 bool Program::transferable(Type *t, bool shared) {
@@ -1373,8 +1373,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   if (owner) values.insert(owner->comptimeArguments.begin(), owner->comptimeArguments.end());
   auto params = parameters(d, substitutions, owner, values);
   const unsigned receiverOffset = owner && !decl.associated;
-  if (decl.consumingReceiver && owner->kind == Kind::Class && (!movable(owner) || copyable(owner)))
-    fail(decl.span, "a consuming method requires a Movable, non-Copyable receiver", "E230");
+  if (decl.consumingReceiver && owner->kind == Kind::Class && !movable(owner))
+    fail(decl.span, "a consuming method requires a Movable receiver", "E230");
   for (unsigned i = 0; i < decl.params.size(); ++i)
     verifyValueParameter(params[receiverOffset + i], parameterMode(decl.params[i].type), decl.params[i].span);
   std::string id = owner ? owner->name + "." + decl.name : key(d);
@@ -2450,16 +2450,8 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
     for (auto bound = generic.type; bound; bound = bound->tail)
       if (bound->kind == NodeKind::TypeFunction)
         auditNestedGenericCopyTypes(program, file, bound, facts);
-  for (const auto &parameter : decl.params) {
-    const auto mode = parameterMode(parameter.type);
-    if (mode == ParameterMode::Move && !facts.empty()) {
-      ActiveCopyTypes active;
-      if (proveGenericCopy(program, file, parameter.type->children.front(), facts, active) ==
-          GenericCopyProof::Proven)
-        fail(parameter.type->span, "move parameter contradicts the Copyable constraint of its type", "E230");
-    }
+  for (const auto &parameter : decl.params)
     auditNestedGenericCopyTypes(program, file, parameter.type, facts);
-  }
   auditNestedGenericCopyTypes(program, file, decl.type, facts);
   for (const auto &attribute : decl.attributes)
     for (const auto &type : attribute.types)

@@ -1018,8 +1018,8 @@ class StandardLibraryAcceptance(CompilerCase):
         for name, call, diagnostic in (
             ("copy_owner", "unsafe { mem.write(slot, value); }", b"no accessible overload"),
             ("missing_move", "unsafe { mem.writeOwned(slot, value); }", b"move parameter requires 'move object'"),
-            ("move_copy", "unsafe { mem.writeOwned(scalar, move(number)); }",
-             b"move parameter requires an owning, movable, non-Copyable type"),
+            ("move_copy", "unsafe { mem.writeOwned(scalar, move(number)); } var second = number;",
+             b"not initialized"),
             ("safe_copy", "mem.write(scalar, number);", b"requires an unsafe block"),
             ("safe_move", "mem.writeOwned(slot, move(value));", b"requires an unsafe block"),
             ("second_use", "unsafe { mem.writeOwned(slot, move(value)); } var second = value.id;",

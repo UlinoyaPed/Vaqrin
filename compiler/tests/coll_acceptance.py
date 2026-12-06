@@ -1528,8 +1528,8 @@ class ContainerAcceptance(CompilerCase):
             ("coll.BinaryHeap<i32>.fromIter(it, less, coll.HeapOrder.Min)", b"no accessible overload"),
             ("coll.BinaryHeap<i32>.fromOwnedIter(it, less, coll.HeapOrder.Min)",
              b"move parameter requires 'move object' or an owning temporary"),
-            ("coll.BinaryHeap<i32>.fromOwnedIter(move(copyable), less, coll.HeapOrder.Min)",
-             b"move parameter requires an owning, movable, non-Copyable type"),
+            ("coll.BinaryHeap<i32>.fromOwnedIter(copyable, less, coll.HeapOrder.Min)",
+             b"move parameter requires 'move object' or an owning temporary"),
         ):
             with self.subTest(expression=expression):
                 source = self.source("heap-iter/main.vqr", """

@@ -831,8 +831,8 @@ class Acceptance(CompilerCase):
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
         source = self.source("bad_return.vqr", "func f() ref i32 { var n = 1; ref n }")
         self.assertIn(b"borrow source", self.process(VAQC, "check", source, good=False).stderr)
-        source = self.source("bad_move.vqr", "func f(n: move i32) void {}")
-        self.assertIn(b"non-Copyable", self.process(VAQC, "check", source, good=False).stderr)
+        source = self.source("move_scalar.vqr", "func f(n: move i32) void {}")
+        self.process(VAQC, "check", source)
 
     def test_v020_checked_borrows_require_explicit_raw_dereference(self):
         prelude = '''
@@ -3611,6 +3611,8 @@ class Acceptance(CompilerCase):
                 io.println(got.id)!;
                 var original = (move copy).unwrap();
                 if original.id != 11 { panic("copy path consumed the caller"); }
+                var copied: ?i32 = some(31);
+                if core.unwrapOrOwned(move copied, seven) != 31 { panic("lost movable scalar"); }
                 var missing: ?i32 = null;
                 var scalarFallback: func() i32 = seven;
                 io.println(core.unwrapOr(missing, scalarFallback))!;
@@ -3636,8 +3638,8 @@ class Acceptance(CompilerCase):
             ("unchecked", "core.unwrapOr(owned, ownerFallback);", b"no accessible overload"),
             ("missing_move", "core.unwrapOrOwned(owned, ownerFallback);",
              b"move parameter requires 'move object' or an owning temporary"),
-            ("copy_in_move", "core.unwrapOrOwned(move(copied), seven);",
-             b"move parameter requires an owning, movable, non-Copyable type"),
+            ("copy_after_move", "core.unwrapOrOwned(move(copied), seven); copied.unwrap();",
+             b"not initialized"),
             ("use_after_transfer", "core.unwrapOrOwned(move(owned), ownerFallback); owned.unwrap();",
              b"not initialized"),
         ):
@@ -8986,7 +8988,8 @@ func main() !void {
         for name, body, expected in (
             ("named_owner", "group.spawnOwned#<i32>(callback);", b"move parameter requires 'move object'"),
             ("value_owner", "group.spawn#<i32>(move(callback));", b"no accessible overload"),
-            ("value_as_move", "group.spawnOwned#<i32>(plain);", b"requires an owning, movable, non-Copyable type"),
+            ("named_copyable", "var repeatable = plain; group.spawnOwned#<i32>(repeatable);",
+             b"move parameter requires 'move object'"),
         ):
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", """

@@ -1712,7 +1712,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (consumingMismatch)
       fail(n->span, "consuming calls require a move method on an explicitly moved owning receiver", "E230");
     if (invalidMoveArgument)
-      fail(invalidMoveArgument->span, "move parameter requires an owning, movable, non-Copyable type", "E230");
+      fail(invalidMoveArgument->span, "move parameter requires an owning, movable type", "E230");
     if (invalidValueArgument)
       p.verifyValueParameter(invalidValueType, ParameterMode::Value, invalidValueArgument->span);
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);

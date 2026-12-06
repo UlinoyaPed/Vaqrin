@@ -2316,7 +2316,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
           if (from.address == l.address || (p.validMoveParameter(l.type) && !locals[id].refCapture)) {
             verifyOwnedTransfer(id, from, rhs->span);
             if (!p.validMoveParameter(l.type))
-              fail(rhs->span, "self move requires a movable, non-Copyable owning binding", "E230");
+              fail(rhs->span, "self move requires a movable owning binding", "E230");
             if (from.address == l.address) return;
             comparePositions(from);
           }
@@ -2860,7 +2860,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
             fail(n->span, "cannot move a receiver field from a class that declares deinit", "E230");
           auto location = consumedField(*field, src->span);
           if (!p.validMoveParameter(location.type))
-            fail(n->span, "move of a receiver field requires an owning, movable, non-Copyable field", "E230");
+            fail(n->span, "move of a receiver field requires an owning, movable field", "E230");
           checkAccess(location, true, n->span);
           for (const auto &scope : scopes)
             for (int local : scope)

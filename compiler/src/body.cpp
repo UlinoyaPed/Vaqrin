@@ -1779,11 +1779,16 @@ void Body::emitReturn(ValueAt value, Span span) {
       // guessing from a signature or looking for a specific return spelling.
       const int source = returned.raw && returned.root >= 0 && !returned.alternatives &&
                          !returned.captures && !returned.independentHeap &&
-                         (result->kind == Kind::Slice || isOptionalPointer(result) ||
-                          (returned.canProjectFields && returned.fields.empty()))
+                         (result->kind == Kind::Slice || isOptionalPointer(result) || returned.canProjectFields)
                              ? locals[returned.root].addressParameter : -1;
-      if (!sawPointerReturn) returnedAddressParameter = source;
-      else if (returnedAddressParameter != source) returnedAddressParameter = -1;
+      auto fields = result->kind == Kind::Pointer && source >= 0 ? returned.fields : std::vector<unsigned>{};
+      if (!sawPointerReturn) {
+        returnedAddressParameter = source;
+        returnedAddressFields = std::move(fields);
+      } else if (returnedAddressParameter != source || returnedAddressFields != fields) {
+        returnedAddressParameter = -1;
+        returnedAddressFields.clear();
+      }
       sawPointerReturn = true;
     }
   }
@@ -2074,7 +2079,10 @@ void Body::build(FunctionEntry &entry) {
       locals[id].borrowedParameter = t->kind == Kind::Reference;
       if (locals[id].borrowedParameter &&
           (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut) &&
-          ((result->kind == Kind::Pointer && t->parts[0] == result->parts[0]) ||
+          ((result->kind == Kind::Pointer &&
+            (t->parts[0] == result->parts[0] ||
+             ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
+              t->parts[0]->parts[0] == result->parts[0]))) ||
            (result->kind == Kind::Slice && t->parts[0]->kind == Kind::Array &&
             t->parts[0]->parts[0] == result->parts[0])))
         locals[id].addressParameter = static_cast<int>(index) - 1;
@@ -2137,6 +2145,7 @@ void Body::build(FunctionEntry &entry) {
     if (live()) emitReturn(v, d.body->tail ? d.body->tail->span : d.body->span);
   }
   entry.returnedAddressParameter = returnedAddressParameter;
+  entry.returnedAddressFields = std::move(returnedAddressFields);
 }
 
 void Body::bindConstant(const std::string &name, Type *type, Constant *constant, Span span) {

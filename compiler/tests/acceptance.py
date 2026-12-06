@@ -5738,7 +5738,7 @@ func main() !void {
         diagnostic = self.process(VAQC, "check", escape, good=False).stderr
         self.assertIn(b"references cannot be stored in Box allocations", diagnostic)
 
-    def test_optional_insertion_returns_exclusive_scope_checked_reference(self):
+    def test_optional_insertion_returns_provenanced_pointer(self):
         program = """
             import (opt)
             func seven() i32 { 7 }
@@ -5748,16 +5748,18 @@ func main() !void {
                 io.println(opt.contains(slot, 7))!;
                 {
                     var item = opt.getOrInsertWith(mut slot, seven);
-                    item += 1;
+                    *item += 1;
                 }
                 io.println(opt.isSome(slot))!;
                 {
                     var other = opt.getOrInsertWith(mut slot, unused);
-                    io.println(other)!;
+                    var alias = opt.getOrInsert(mut slot, 0);
+                    io.println(*other)!;
+                    if *alias != *other { panic("optional pointers disagree"); }
                 }
                 {
                     var newValue = opt.insert(mut slot, 9);
-                    newValue += 1;
+                    *newValue += 1;
                 }
                 io.println(opt.contains(slot, 10))!;
             }
@@ -5768,26 +5770,24 @@ func main() !void {
         setup = "import (opt)\n"
         cases = {
             "pointer": ("var loan = opt.insert(mut raw slot, 1);", b"no accessible overload"),
-            "mutation": ("var loan = opt.insert(mut slot, 1); slot = null;", b"access conflicts with active borrow"),
-            "second-loan": ("var loan = opt.insert(mut slot, 1); var second = opt.getOrInsert(mut slot, 2);",
-                            b"access conflicts with active borrow"),
+            "mutation": ("var loan = opt.insert(mut slot, 1); slot = null; var n = *loan;",
+                         b"the projected storage position was invalidated by replacement or move"),
         }
         for name, (statement, reason) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", setup + "func main() void { var slot: ?i32 = null; "
                                      + statement + " }")
-                audit = ("--audit-borrows",) if b"active borrow" in reason else ()
-                diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
                 self.assertIn(reason, diagnostic, diagnostic.decode())
 
         source = self.source("escape/main.vqr", setup + """
-            func wrong(owner: mut ?i32) ref# i32 from owner {
+            func wrong() *i32 {
                 var local: ?i32 = null;
                 opt.getOrInsert(mut local, 5)
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
-        self.assertIn(b"returned reference must borrow from its declared source", diagnostic, diagnostic.decode())
+        self.assertIn(b"the address of local storage cannot escape through a return", diagnostic, diagnostic.decode())
 
     def test_optional_core_and_iterator_contracts(self):
         self.hosted("""
@@ -5806,7 +5806,7 @@ func main() !void {
                 io.println(opt.isNone(o))!;
                 {
                     var value = opt.getOrInsert(mut o, 3);
-                    value += 2;
+                    *value += 2;
                 }
                 opt.getOrInsertWith(mut o, seven);
                 io.println(*opt.asPtr(raw o).unwrap())!;
@@ -5815,7 +5815,7 @@ func main() !void {
                 io.println(opt.isNone(o))!;
                 {
                     var newValue = opt.insert(mut o, 9);
-                    newValue--;
+                    (*newValue)--;
                 }
                 io.println(opt.contains(o, 8))!;
                 seed := 3;

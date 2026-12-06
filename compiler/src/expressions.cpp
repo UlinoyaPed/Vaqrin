@@ -2033,7 +2033,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     returnOrigin = origin;
     if (returnType->kind == Kind::Pointer || returnOrigin.root >= 0 || returnOrigin.raw) {
       returnOrigin.raw = true;
-      if (projectedResult) {
+      if (!entry->returnedAddressFields.empty() && returnOrigin.canProjectFields && !returnOrigin.alternatives) {
+        returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),
+                                   entry->returnedAddressFields.end());
+        trackSubposition(returnOrigin);
+      } else if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {
           returnOrigin.fields.push_back(std::numeric_limits<unsigned>::max());

@@ -241,8 +241,9 @@ struct FunctionEntry {
   bool lowered = false;
   Function *cBridge = nullptr;
   Type *generatorItem = nullptr;
-  // Proven whole borrowed slot returned by every normal pointer return.
+  // Source slot and (for direct pointer results) proven field path.
   int returnedAddressParameter = -1;
+  std::vector<unsigned> returnedAddressFields{};
 };
 struct GlobalEntry {
   Definition def;
@@ -377,6 +378,7 @@ private:
   bool sawCaptureReturn = false;
   bool sawPointerReturn = false;
   int returnedAddressParameter = -1;
+  std::vector<unsigned> returnedAddressFields{};
   Type *generatorItem = nullptr;
   Span generatorSpan{};
   Value *generatorState = nullptr;

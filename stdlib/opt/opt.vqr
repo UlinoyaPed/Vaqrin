@@ -233,20 +233,20 @@ pub class Storage<T: Movable> {
     }
 }
 
-pub func insert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
+pub func insert<T: Copyable + Movable>(slot: mut ?T, value: T) *T {
     var previous = Storage<T>.replace(mut slot, move(value));
-    asMutRef<T>(mut slot).unwrap()
+    (raw slot?) orelse panic("optional insertion failed to initialize its payload")
 }
 
-pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) ref# T from slot {
+pub func getOrInsert<T: Copyable + Movable>(slot: mut ?T, value: T) *T {
     if isNone<T>(slot) { return insert(mut slot, move(value)); }
-    asMutRef<T>(mut slot).unwrap()
+    (raw slot?) orelse panic("optional insertion failed to initialize its payload")
 }
 
 pub func getOrInsertWith<T: Copyable + Movable, F: func#() T + Copyable + Movable>(
-        slot: mut ?T, factory: F) ref# T from slot {
+        slot: mut ?T, factory: F) *T {
     if isNone<T>(slot) { return insert(mut slot, factory#()); }
-    asMutRef<T>(mut slot).unwrap()
+    (raw slot?) orelse panic("optional insertion failed to initialize its payload")
 }
 
 // Lift an optional into an owning collection. For non-Copyable payloads,

@@ -2139,6 +2139,8 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   Value *out = Constant::getNullValue(t->ir);
   enter();
   std::vector<int> transfers;
+  std::map<unsigned, Borrow> fieldOrigins;
+  bool temporaryBorrow = false;
   Borrow origin{};
   for (const auto &f : t->fields) {
     if (!f.decl->visible && owner != t) fail(n->span, "field '" + f.decl->name + "' is private");
@@ -2161,6 +2163,12 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     auto *data = read(v, n->span);
     if (f.type->kind == Kind::Reference) {
       holdBorrow(origin, v, data, initializer->span);
+    } else if (!p.hasReference(t) && (carriesBorrow(f.type) || f.type->kind == Kind::Class)) {
+      const auto stored = storedBorrow(v);
+      if (stored.raw || stored.elements) {
+        temporaryBorrow |= v.temporaryBorrow;
+        fieldOrigins.emplace(f.index, stored);
+      }
     }
     if (p.drops(f.type))
       transfers.push_back(bind(" <field " + f.decl->name + ">", f.type, true, data, n->span));
@@ -2170,7 +2178,9 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   for (auto i : transfers)
     setAlive(i, false);
   leave();
-  return {t, out, nullptr, false, -1, false, false, origin};
+  if (!fieldOrigins.empty())
+    origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(fieldOrigins));
+  return {t, out, nullptr, false, -1, false, temporaryBorrow, origin};
 }
 
 void Body::bindCapture(const Capture &capture, Value *environment, Span span) {

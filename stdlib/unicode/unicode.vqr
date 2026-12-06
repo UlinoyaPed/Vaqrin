@@ -154,19 +154,19 @@ pub func decodeUtf8(src: []const u8) !(char, usize) {
 
 func appendCaseFoldScalarUtf8(cp: u32, output: *coll.Vec<u8>) !void {
     if cp < 0x80 {
-        output.push(u8(cp)!)!;
+        output.push#(u8(cp)!)!;
     } else if cp < 0x800 {
-        output.push(u8(0xc0 | (cp >> 6))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xc0 | (cp >> 6))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     } else if cp < 0x10000 {
-        output.push(u8(0xe0 | (cp >> 12))!)!;
-        output.push(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xe0 | (cp >> 12))!)!;
+        output.push#(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     } else {
-        output.push(u8(0xf0 | (cp >> 18))!)!;
-        output.push(u8(0x80 | ((cp >> 12) & 0x3f))!)!;
-        output.push(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (cp & 0x3f))!)!;
+        output.push#(u8(0xf0 | (cp >> 18))!)!;
+        output.push#(u8(0x80 | ((cp >> 12) & 0x3f))!)!;
+        output.push#(u8(0x80 | ((cp >> 6) & 0x3f))!)!;
+        output.push#(u8(0x80 | (cp & 0x3f))!)!;
     }
 }
 
@@ -198,7 +198,7 @@ pub func caseFold(value: str) !string {
     var output = coll.Vec<u8>();
     for ch in text.chars(value) {
         var folded = caseFoldFull(ch)!;
-        for byte in folded.asBytes() { output.push(byte)!; }
+        for byte in folded.asBytes() { output.push#(byte)!; }
     }
     text.fromBytes(output.asConstSlice())
 }

@@ -13,7 +13,7 @@ func main() !void {
     for _ in 0..queries {
         var number = scan.readInt#<i32>()!;
         switch positions.get(number) {
-            some(position) => { io.println(position)!; },
+            some(position) => { io.println(*position)!; },
             null => { io.println(0)!; },
         }
     }

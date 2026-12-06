@@ -18,7 +18,7 @@ func main() !void {
     // Query in a fixed order so the output is independent of hash order.
     for key in [_]i32{4, 7, 9} {
         switch counts.get(key) {
-            some(count) => { io.println(count)!; },
+            some(count) => { io.println(*count)!; },
             null => { io.println(0)!; },
         }
     }

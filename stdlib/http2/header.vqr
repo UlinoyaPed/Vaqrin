@@ -66,5 +66,5 @@ pub class HeaderBlock {
         for byte in value { data.push#(byte)!; }
         cost += key.len() + value.len() + 32;
     }
-    pub method encoded() []const u8 from self { data.borrowSlice() }
+    pub method encoded() []const u8 { data.asSlice() }
 }

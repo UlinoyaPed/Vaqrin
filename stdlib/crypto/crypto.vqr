@@ -115,7 +115,7 @@ pub class SecretBytes {
     var bytes: coll.Vec<u8>;
     init(value: move coll.Vec<u8>) : bytes(move(value)) {}
     pub static func new(value: []const u8) !Self { SecretBytes(coll.Vec<u8>.fromSlice(value)!) }
-    pub method asSlice() []const u8 from self { bytes.borrowSlice() }
+    pub method asSlice() []const u8 { bytes.asSlice() }
     pub method# clear() void {
         if bytes.len() == 0 { return; }
         var data = bytes.asSlice#();

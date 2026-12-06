@@ -1783,7 +1783,10 @@ void Body::emitReturn(ValueAt value, Span span) {
                              ? (returned.root >= 0 ? locals[returned.root].addressParameter
                                                    : returned.addressValueParameter)
                              : -1;
-      auto fields = result->kind != Kind::Slice && source >= 0 && returned.canProjectFields
+      // A slice is not a projectable place, but its proven backing storage
+      // may itself be a projection (for example, a container field).
+      const bool trackedSlice = result->kind == Kind::Slice && returned.subposition >= 0;
+      auto fields = source >= 0 && (trackedSlice || returned.canProjectFields)
                         ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {
         returnedAddressParameter = source;

@@ -2046,6 +2046,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),
                                    entry->returnedAddressFields.end());
         trackSubposition(returnOrigin);
+        if (returnType->kind == Kind::Slice) returnOrigin.canProjectFields = false;
       } else if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {

@@ -259,3 +259,21 @@ run('boundary.syntax-nested-function-type','syntax','SYNTAX',main(
     'var f:F=lookup; out(f()!? orelse 0 catch -1);','type F=func() !?i32; func lookup() !?i32 {ok(some(7))}'),'7\n')
 run('boundary.syntax-nested-enum-field','syntax','SYNTAX',main(
     'var e=E.V(ok(some(8))); out(switch e {E.V(x)=>x!? orelse 0 catch -1});','enum E {V(!?i32)}'),'8\n')
+
+# Tuple literals contribute typed elements before untyped literals default.
+TUPLE_PROJECT = 'func project<T>(value:(T,i32)) T {value.0}'
+run('boundary.generic-tuple-literal-and-typed-control','generics','G02',main(
+    'var n=4; var pair:(i32,i32)=(n,9); out(project(pair)); out(project((n,9)));',
+    TUPLE_PROJECT),'4\n4\n')
+run('boundary.generic-tuple-literal-context','generics','G02',main(
+    'const n:u16=7; out(i32(second((1,n)))); out(i32(second((n,2))));',
+    'func second<T>(pair:(T,T)) T {pair.1}'),'7\n2\n')
+run('boundary.generic-tuple-literal-nested-alias','generics','G02',main(
+    'const n:u16=7; out(i32(project((true,(n,9))))); out(i32(project((true,(8u16,9)))));',
+    'type Pair<A> = (bool,(A,u8)); func project<T>(pair:Pair<T>) T {pair.1.0}'),'7\n8\n')
+run('boundary.generic-tuple-literal-default','generics','G02',main(
+    'out(project((4,9)));',TUPLE_PROJECT),'4\n')
+reject('boundary.generic-tuple-literal-mixed-typed','generics','G02',
+       'func second<T>(pair:(T,T)) T {pair.1}\nfunc f(n:u16) u16 {second((1i32,n))} // BAD',
+       'func f(n:u16) u16 {second((1u16,n))}',
+       'no accessible overload matches the argument types')

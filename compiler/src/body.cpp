@@ -121,7 +121,8 @@ bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
       checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
       untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition ||
-      independentHeap != other.independentHeap || allRawOriginsLocal != other.allRawOriginsLocal)
+      independentHeap != other.independentHeap || allRawOriginsLocal != other.allRawOriginsLocal ||
+      heapAllocation != other.heapAllocation)
     return false;
   return (elements == other.elements || (elements && other.elements && *elements == *other.elements)) &&
          (alternatives == other.alternatives ||
@@ -211,7 +212,11 @@ void Body::checkAccess(ValueAt v, bool write, Span span) {
     checkRootAccess(v.local, {v.local}, write, span);
   bool ownSlot =
       v.origin.raw && v.local >= 0 && !locals[v.local].reference && v.address == locals[v.local].slot;
-  if (!ownSlot) requireSubposition(v.origin, span);
+  if (!ownSlot) {
+    requireSubposition(v.origin, span);
+    if (v.origin.heapAllocation >= 0 && !stillOwnsAllocation(v.origin.root, v.origin.heapAllocation))
+      return; // A previous Box slot no longer controls this allocation.
+  }
   int root = !ownSlot && v.origin.root >= 0 ? v.origin.root : v.local;
   if (root < 0) return;
   if (!ownSlot && v.origin.captures) {
@@ -266,6 +271,7 @@ void Body::recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> tran
   // An owning argument keeps its Box allocation alive after the source
   // slot has been moved from. Only a direct transfer proves that relationship.
   if (origin.independentHeap && std::ranges::find(transferredBoxes, origin.root) != transferredBoxes.end()) return;
+  if (origin.heapAllocation >= 0 && !stillOwnsAllocation(origin.root, origin.heapAllocation)) return;
   if (origin.root >= 0 && !origin.raw && !origin.alternatives && !origin.captures)
     requireLiveRoot(origin.root, false, span);
 }
@@ -322,6 +328,8 @@ void Body::trackSubposition(Borrow &origin) {
 }
 
 void Body::requireSubposition(const Borrow &origin, Span span) {
+  if (origin.heapAllocation >= 0 && initialized[origin.heapAllocation].life == BindingState::Life::Invalidated)
+    fail(span, "the Box allocation lifetime has ended", "E230");
   if (origin.subposition >= 0 && !initialized[origin.subposition])
     fail(span, "the projected storage position was invalidated by replacement or move", "E230");
 }
@@ -357,7 +365,8 @@ void Body::invalidateOwnedAddresses(ValueAt owner) {
   int root = owner.origin.root >= 0 ? owner.origin.root : owner.local;
   if (root < 0 || !p.drops(locals[root].type)) return;
   for (auto &local : locals)
-    if (local.origin.raw && local.origin.subposition < 0 && local.origin.protects(root)) local.origin = {};
+    if (local.origin.raw && local.origin.subposition < 0 && local.origin.heapAllocation < 0 &&
+        local.origin.protects(root)) local.origin = {};
 }
 
 Borrow Body::storedBorrow(const ValueAt &value) const {
@@ -383,8 +392,25 @@ Borrow Body::storedBorrow(const ValueAt &value) const {
   return *stored;
 }
 
+bool Body::stillOwnsAllocation(int owner, int allocation) const {
+  return owner >= 0 && initialized[owner].ownedAllocations &&
+         std::ranges::find(*initialized[owner].ownedAllocations, allocation) != initialized[owner].ownedAllocations->end();
+}
+
+void Body::endOwnedAllocations(int owner) {
+  if (!initialized[owner] || !initialized[owner].ownedAllocations) return;
+  for (int allocation : *initialized[owner].ownedAllocations)
+    initialized[allocation].life = BindingState::Life::Invalidated;
+  initialized[owner].ownedAllocations.reset();
+}
+
 void Body::exposeBorrowContents(int owner) {
-  if (owner < 0 || locals[owner].addressExposed || !carriesBorrow(locals[owner].type)) return;
+  if (owner < 0) return;
+  // Creating an opaque writable path gives up the proof of which holder
+  // owns the allocation. It does not end the lifetime of the allocation.
+  initialized[owner].ownedAllocations.reset();
+  if (locals[owner].addressExposed ||
+      (!carriesBorrow(locals[owner].type) && !p.drops(locals[owner].type))) return;
   locals[owner].addressExposed = true;
   exposedBorrowContents.push_back(owner);
 }
@@ -393,6 +419,8 @@ void Body::forgetExposedBorrowContents() {
   for (auto owner : exposedBorrowContents) {
     auto &local = locals[owner];
     local.origin.elements.reset();
+    // An opaque mutation can transfer ownership rather than destroy it.
+    initialized[owner].ownedAllocations.reset();
     if (local.type->kind == Kind::Pointer && !local.reference) local.origin = {};
   }
 }
@@ -530,6 +558,9 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
     // The heap allocation has a distinct identity from the slot holding its Box.
     v.origin.canProjectFields = false;
     v.origin.independentHeap = true;
+    if (v.local >= 0 && v.address == locals[v.local].slot && !locals[v.local].reference &&
+        initialized[v.local].ownedAllocations && initialized[v.local].ownedAllocations->size() == 1)
+      v.origin.heapAllocation = initialized[v.local].ownedAllocations->front();
     return {t->parts[0],
             nullptr,
             ir.CreateExtractValue(raw, 0),
@@ -634,7 +665,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (!t->readOnly && !v.writable) fail(span, "cannot borrow a read-only object mutably", "E230");
   if (!t->readOnly && t->parameterMode == ParameterMode::Mut) {
     const int owner = v.origin.root >= 0 ? v.origin.root : v.local;
-    exposeBorrowContents(owner);
+    if (!v.origin.independentHeap) exposeBorrowContents(owner);
   }
   if (v.origin.root < 0) v.origin.root = v.local;
   if (v.origin.root >= 0 && locals[v.origin.root].refCapture && !locals[v.origin.root].reference &&
@@ -889,6 +920,13 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
   initialized.assign(locals.size(), false);
   if (states.empty()) return;
   for (std::size_t i = 0; i < locals.size(); ++i) {
+    if (locals[i].allocationIdentity) {
+      if (std::ranges::all_of(states, [&](const auto &s) {
+            return i < s.size() && s[i].life == BindingState::Life::Invalidated;
+          }))
+        initialized[i].life = BindingState::Life::Invalidated;
+      continue;
+    }
     if (locals[i].storageOwner >= 0) {
       // An edge that never acquired an address cannot have invalidated it.
       if (std::ranges::any_of(states, [&](const auto &s) {
@@ -908,6 +946,14 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
       initialized[i].life = BindingState::Life::MaybeEnded;
     else
       initialized[i] = std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i]; });
+    if (initialized[i] && i < states.front().size() && states.front()[i].ownedAllocations) {
+      const auto &owned = states.front()[i].ownedAllocations;
+      if (std::ranges::all_of(states, [&](const auto &s) {
+            const auto &other = s[i].ownedAllocations;
+            return other == owned || (other && *other == *owned);
+          }))
+        initialized[i].ownedAllocations = owned;
+    }
   }
 }
 
@@ -1054,6 +1100,7 @@ void Body::emitDrop(Type *t, Value *address) {
 }
 
 void Body::dropLocal(int i) {
+  endOwnedAllocations(i);
   const auto &l = locals[i];
   if (!l.order && !l.captureFlag) return;
   auto *run = block("drop.local"), *end = block("drop.next");
@@ -1342,11 +1389,15 @@ void Body::clean(std::size_t depth) {
       const auto &loan = locals[id];
       if (!initialized[id] || !loan.deferredLoan || !loan.origin.raw || loan.origin.root < 0) continue;
       requireSubposition(loan.origin, loan.declaration);
-      requireLiveRoot(loan.origin.root, false, loan.declaration);
+      if (loan.origin.heapAllocation < 0 || stillOwnsAllocation(loan.origin.root, loan.origin.heapAllocation))
+        requireLiveRoot(loan.origin.root, false, loan.declaration);
     }
     std::vector<int> managed;
     for (int i : scope)
-      if (locals[i].order) managed.push_back(i);
+      if (locals[i].order) {
+        endOwnedAllocations(i);
+        managed.push_back(i);
+      }
     if (managed.empty()) continue;
     if (managed.size() == 1) {
       dropLocal(managed.front());
@@ -1695,6 +1746,12 @@ void Body::emitReturn(ValueAt value, Span span) {
              !(captureAddress && root == value.origin.root);
     };
     auto escapes = [&](auto &&self, const Borrow &origin) -> bool {
+      if (origin.heapAllocation >= 0) {
+        requireSubposition(origin, span);
+        // The first Box slot is not proof of a local escape once ownership
+        // has left that slot (for example, passed to another function).
+        if (!stillOwnsAllocation(origin.root, origin.heapAllocation)) return false;
+      }
       if (origin.raw && (origin.allRawOriginsLocal || localStorage(origin.root) ||
           (origin.alternatives && std::ranges::any_of(*origin.alternatives, localStorage))))
         return true;
@@ -2286,6 +2343,15 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
                      n->span, bindingScope);
       indexLocal(id, n->bindingSpans[0]);
       recordBorrow(id, v, n->span);
+      if (v.ownedAllocations) {
+        initialized[id].ownedAllocations = v.ownedAllocations;
+      } else if (v.type->kind == Kind::Box && initialized[id] && loops.empty() && !generatorItem) {
+        // A stable owned binding gives an identity to a Box first observed
+        // here. Do not conflate allocations from different loop iterations.
+        const int allocation = borrowSlot(p.voidTy, bindingScope);
+        locals[allocation].allocationIdentity = true;
+        initialized[id].ownedAllocations = std::make_shared<const std::vector<int>>(1, allocation);
+      }
       if (generatorItem && !writable && !n->children.empty() && p.generatorBorrowed(v.type, n->span))
         locals[id].staticGeneratorView = generatorStaticView(v, n->span);
       debugLocal(id, n->span);
@@ -2390,7 +2456,10 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       checkAccess(l, true, n->span);
     }
     if (!whole) {
-      if (l.origin.root >= 0) locals[l.origin.root].origin.elements.reset();
+      if (l.origin.root >= 0) {
+        locals[l.origin.root].origin.elements.reset();
+        if (!l.origin.independentHeap) initialized[l.origin.root].ownedAllocations.reset();
+      }
       forgetExposedBorrowContents();
     }
     invalidateSubpositions(l, n->span);
@@ -2400,7 +2469,10 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     else
       drop(l.type, l.address);
     if (l.type != p.voidTy) ir.CreateStore(r, l.address);
-    if (whole) setAlive(l.local, true);
+    if (whole) {
+      setAlive(l.local, true);
+      initialized[l.local].ownedAllocations = value.ownedAllocations;
+    }
     if (l.type->kind == Kind::Pointer) {
       int storage = whole ? l.local : -1;
       if (l.local >= 0 && locals[l.local].fixedAlias && l.origin.root >= 0 &&
@@ -2819,6 +2891,7 @@ ValueAt Body::takeOwnedLocal(int id, ValueAt source, Span span) {
   ValueAt transferred{source.type, read(source, span, false), nullptr, false, -1, false,
                       source.temporaryBorrow, source.origin, source.noPayload};
   if (source.type->kind == Kind::Box) transferred.movedBoxFrom = id;
+  transferred.ownedAllocations = initialized[id].ownedAllocations;
   invalidateSubpositions(source, span);
   if (p.drops(source.type) && id != consumedSelf) invalidateOwnedAddresses(source);
   setAlive(id, false);
@@ -2940,6 +3013,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     bool temporaryBorrow = false;
     bool referenceElements = false;
     std::map<unsigned, Borrow> elementOrigins;
+    std::vector<int> ownedAllocations;
     Borrow origin{};
     enter();
     for (unsigned i = 0; i < n->children.size(); ++i) {
@@ -2975,6 +3049,9 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
         // Retain ownership until the remaining elements have been evaluated.
         temporary = bind("", item.type, true, value, n->span);
         locals[temporary].name = " <element " + std::to_string(i) + ">";
+        initialized[temporary].ownedAllocations = item.ownedAllocations;
+        if (item.ownedAllocations)
+          ownedAllocations.insert(ownedAllocations.end(), item.ownedAllocations->begin(), item.ownedAllocations->end());
       }
       elements.push_back(value);
       temporaries.push_back(temporary);
@@ -3002,6 +3079,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     if (!elementOrigins.empty())
       origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(elementOrigins));
     v = {t, out, nullptr, false, -1, false, temporaryBorrow, origin, p.hasReference(t) && origin.root < 0};
+    if (!ownedAllocations.empty())
+      v.ownedAllocations = std::make_shared<const std::vector<int>>(std::move(ownedAllocations));
     break;
   }
   case NodeKind::Fields: {

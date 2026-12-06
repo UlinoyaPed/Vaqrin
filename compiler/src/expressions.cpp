@@ -684,7 +684,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
       fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
     if (closure && v.writable) checkAccess(v, true, n->span);
     auto pointer = asPointer(v, n->span);
-    if (v.writable) exposeBorrowContents(pointer.origin.root);
+    if (v.writable && !pointer.origin.independentHeap) exposeBorrowContents(pointer.origin.root);
     trackSubposition(pointer.origin);
     return pointer;
   }
@@ -1952,7 +1952,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     // considers loans held by the arguments after releasing the reservation.
     if (receiverReservation >= 0) initialized[receiverReservation] = false;
     if (!defer) checkAccess(*receiver, !d.readOnly, n->span);
-    if (!d.readOnly) invalidateOwnedAddresses(*receiver);
+    if (!d.readOnly) {
+      if (!receiver->origin.independentHeap)
+        exposeBorrowContents(receiver->origin.root >= 0 ? receiver->origin.root : receiver->local);
+      invalidateOwnedAddresses(*receiver);
+    }
   }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
   if (replacedSlot) invalidateSubpositions(*replacedSlot, n->span);
@@ -1966,6 +1970,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     };
     const auto &left = swappedSlots[0].origin;
     const auto &right = swappedSlots[1].origin;
+    // A privileged exchange can transfer Box ownership across the slots.
+    // Do not use either slot's prior ownership as a later destruction proof.
+    for (const auto *source : {&left, &right})
+      if (source->root >= 0 && !source->independentHeap)
+        initialized[source->root].ownedAllocations.reset();
     if (exact(left) && exact(right)) {
       bool distinct = left.root != right.root && owned(left.root) && owned(right.root);
       if (left.root == right.root && left.fields != right.fields) {
@@ -2678,6 +2687,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       auto *address = ir.CreateExtractValue(box, 0);
       auto *value = inner == p.voidTy ? nullptr : ir.CreateLoad(p.storage(inner), address);
       releaseBox(address, ir.CreateExtractValue(box, 1));
+      if (v.ownedAllocations)
+        for (int allocation : *v.ownedAllocations)
+          initialized[allocation].life = BindingState::Life::Invalidated;
       return value ? ValueAt{inner, value} : voidValue();
     }
     if (v.type->kind == Kind::Box && member == "asPtr" && n->children.size() == 1 && types.empty()) {

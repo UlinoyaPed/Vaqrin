@@ -186,11 +186,16 @@ struct Borrow {
   // A value join can prove local storage without identifying one position.
   // This is an escape proof only; it does not pin any root or prove overlap.
   bool allRawOriginsLocal = false;
+  int heapAllocation = -1;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;
   bool operator==(const Borrow &other) const;
 };
+
+// Identities of tracked Box allocations contained by a complete owning value.
+// Shared only by compile-time flow snapshots, never by the running program.
+using OwnedAllocations = std::shared_ptr<const std::vector<int>>;
 
 struct ValueAt {
   Type *type = nullptr;
@@ -203,6 +208,7 @@ struct ValueAt {
   Borrow origin{};
   bool noPayload = false;
   int movedBoxFrom = -1;
+  OwnedAllocations ownedAllocations{};
 
   bool hasBorrowPayload() const {
     auto *constant = dyn_cast_or_null<Constant>(value);
@@ -273,10 +279,12 @@ struct Local {
   bool callableContractUnsafe = false;
   bool runtimeOnly = false;
   bool addressExposed = false;
+  bool allocationIdentity = false;
 };
 struct BindingState {
   enum class Life { Uninitialized, Alive, Ended, MaybeEnded, Invalidated };
   Life life = Life::Uninitialized;
+  OwnedAllocations ownedAllocations{};
 
   BindingState() = default;
   BindingState(bool alive) : life(alive ? Life::Alive : Life::Uninitialized) {}
@@ -472,6 +480,8 @@ private:
   Type *referenceHint(const Ast &n);
   Borrow storedBorrow(const ValueAt &value) const;
   void exposeBorrowContents(int owner);
+  void endOwnedAllocations(int owner);
+  bool stillOwnsAllocation(int owner, int allocation) const;
   void forgetExposedBorrowContents();
   void recordBorrow(int local, ValueAt v, Span span);
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);

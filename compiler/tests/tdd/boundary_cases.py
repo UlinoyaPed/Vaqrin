@@ -500,3 +500,19 @@ reject('boundary.opt-removed-readonly-reference-accessor','positions','PROVENANC
        'import (opt)\nfunc f(slot:in ?i32) void {\n'
        'var legacy=opt.asRef(slot); // BAD\n}',
        'if let some(ref item)=slot { var copy=item; }','asRef|cannot resolve|unknown')
+
+run('boundary.pointer-wrapper-live-payload','lifetime','PROVENANCE',main(
+    'var x:?i32=some(2); var p=opt.asMutPtr(raw x).unwrap(); *p=8; out(x.unwrap());'),
+    '8\n',imports=('opt',))
+reject('boundary.pointer-wrapper-invalidated-payload','lifetime','PROVENANCE',
+       'import (opt)\nfunc f() i32 {var x:?i32=some(2); var p=opt.asMutPtr(raw x).unwrap(); x=null;\n'
+       '*p // BAD\n}', '1','projected storage position was invalidated')
+reject('boundary.pointer-wrapper-local-payload-escape','lifetime','PROVENANCE',
+       'import (opt)\nfunc f() ?*i32 {var x:?i32=some(4);\n'
+       'opt.asMutPtr(raw x) // BAD\n}', 'null','address of local storage cannot escape')
+run('boundary.pointer-forwarding-parameter-slot-is-separate','lifetime','PROVENANCE',main(
+    'var x=3; out(*identity(raw x));',
+    'func identity(p:*i32) *i32 {var q=p; drop p; q}'),'3\n')
+reject('boundary.pointer-forwarding-preserves-outer-local','lifetime','PROVENANCE',
+       'func identity(p:*i32) *i32 {p}\nfunc f(external:*i32) *i32 {var x=3;\n'
+       'identity(raw x) // BAD\n}', 'identity(external)','address of local storage cannot escape')

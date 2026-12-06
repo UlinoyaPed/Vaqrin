@@ -575,3 +575,14 @@ reject('boundary.json-array-value-address-follows-owner','lifetime','PROVENANCE'
        'var p=arr.get(0).unwrap();\n'
        'drop arr; json.stringify(*p)!; // BAD\n}',
        'json.stringify(*p)!;', 'target lifetime has ended after drop')
+
+reject('boundary.toml-document-key-address-follows-owner','lifetime','PROVENANCE',
+       'import (toml)\nfunc f() !void {var table=toml.Document(); table.insertUnique#("a",toml.Value.Bool(true))!;\n'
+       'var p=table.get("a").unwrap();\n'
+       'drop table; switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}} // BAD\n}',
+       'switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}}', 'target lifetime has ended after drop')
+reject('boundary.toml-document-index-address-follows-owner','lifetime','PROVENANCE',
+       'import (toml)\nfunc f() !void {var table=toml.Document(); table.insertUnique#("a",toml.Value.Bool(true))!;\n'
+       'var p=table.valueAt(0).unwrap();\n'
+       'table=toml.Document(); switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}} // BAD\n}',
+       'switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}}','projected storage position was invalidated')

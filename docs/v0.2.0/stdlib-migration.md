@@ -28,6 +28,8 @@
 
 线代的 `Vector.asSlice()`、`Matrix.asSlice()` 与 `Matrix.row()` 返回不拥有存储的只读切片，无需 `from`。位置仍有效时，切片可以观察原对象的写入；所有者销毁或整体替换之后不得继续读取，内部存储重分配仍由调用者按 API 契约避免。
 
+`process.Output` 与 `testing.IsolatedResult` 的输出切片来自各自拥有的捕获缓冲，不再声明 `from`。没有捕获的测试结果使用无分配的空缓冲，`termination()` 仍返回 `null`。
+
 JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueAtMut` 返回指针，删去等价的 `getRef/valueRefAt`。序列化仍按 `in` 读取原位置，不拷贝元素；容器结构变化仍可能使旧地址失效。TOML 表同样使用 `get/getMut` 和按序号的 `valueAt`，删除 `getRef/valueRefAt/valuePtrAt`。
 
 ### 通用交换迁移目标（待实现）

@@ -19,31 +19,26 @@ pub class IsolatedResult {
     pub var name: string;
     pub var status: IsolatedStatus;
     pub var elapsed: time.Duration;
-    var capture: ?process.Output;
+    var hasCapture: bool;
+    var capture: process.Output;
 
     pub init(name: string, status: IsolatedStatus, elapsed: time.Duration,
                   capture: move ?process.Output)
-        : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
+        : name(move(name)), status(status), elapsed(elapsed), hasCapture(capture != null),
+          capture(captureOrEmpty(move capture)) {}
 
     pub method termination() ?process.ExitStatus {
-        switch capture {
-            some(ref output) => some(output.status()),
-            null => null,
-        }
+        if hasCapture { some(capture.status()) } else { null }
     }
-    // Even without captured output, derive the empty view from self.
-    pub method stdout() []const u8 from self {
-        switch capture {
-            some(ref output) => output.stdout(),
-            null => name.asBytes()[0..0],
-        }
-    }
-    pub method stderr() []const u8 from self {
-        switch capture {
-            some(ref output) => output.stderr(),
-            null => name.asBytes()[0..0],
-        }
-    }
+
+    pub method stdout() []const u8 { capture.stdout() }
+    pub method stderr() []const u8 { capture.stderr() }
+}
+
+// Missing capture has empty, allocation-free buffers. Its placeholder status
+// never escapes: termination() uses the separate presence bit.
+func captureOrEmpty(value: move ?process.Output) process.Output {
+    (move value)? orelse process.Output(process.ExitStatus(0, 0), coll.Vec<u8>(), coll.Vec<u8>())
 }
 
 class IsolationRequest {

@@ -40,8 +40,8 @@ pub class Output {
     pub init(status: ExitStatus, out: move coll.Vec<u8>, err: move coll.Vec<u8>)
         : termination(status), outBytes(move(out)), errBytes(move(err)) {}
     pub method status() ExitStatus { termination }
-    pub method stdout() []const u8 from self { outBytes.borrowSlice() }
-    pub method stderr() []const u8 from self { errBytes.borrowSlice() }
+    pub method stdout() []const u8 { outBytes.asSlice() }
+    pub method stderr() []const u8 { errBytes.asSlice() }
     pub method stdoutText() !string { text.fromBytes(stdout()) }
     pub method stderrText() !string { text.fromBytes(stderr()) }
 }

@@ -530,3 +530,15 @@ reject('boundary.linalg-element-pointer-owner-return','lifetime','PROVENANCE',
        'import (linalg)\nfunc f(owner:in linalg.Matrix<i32>) ?*const i32 {\n'
        'var m=linalg.Matrix<i32>.zeros(1,1)! catch {panic("allocation");};\n'
        'm.get(0,0) // BAD\n}', 'owner.get(0,0)','address of local storage cannot escape')
+
+run('boundary.btree-get-marked-and-unmarked','positions','PROVENANCE',main(
+    'var tree=coll.BTreeMap<i32,i32>.withComparator(less); tree.insert#(3,30)!; '
+    'var p:*const i32=tree.get(3).unwrap(); var q:*i32=tree.get#(3).unwrap(); '
+    '*q=41; out(*p); if tree.get#(0)==null && tree.get(0)==null {out(1);}',
+    'func less(a:*const i32,b:*const i32) bool {*a < *b}',result='!void'),
+    '41\n1\n',imports=('coll',))
+reject('boundary.btree-get-rejects-address-after-owner-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc f() !i32 {var tree=coll.BTreeMap<i32,i32>.withComparator(less);\n'
+       'tree.insert#(3,30)!; var p=tree.get(3).unwrap();\n'
+       'drop tree; *p // BAD\n}\nfunc less(a:*const i32,b:*const i32) bool {*a < *b}',
+       '*p','target lifetime has ended after drop')

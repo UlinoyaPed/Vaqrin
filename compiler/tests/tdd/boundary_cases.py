@@ -305,3 +305,22 @@ run('boundary.generic-borrow-and-concrete-shadow','generics','G04 G06',main(
     'var n=2; out(observe(in n)); out(shadow(in n));',
     '''func observe<T>(input:in T) i32 {ref alias=input; var pointer=raw alias; 4}
 func shadow<T>(input:in T) i32 {ref alias=input; {var alias=3; var local=alias; local}}'''),'4\n3\n')
+
+COPY_FORWARD = 'func takeCopy<U:Copyable>(value:in U) U {value}'
+for name, expression in [
+    ('inferred', 'takeCopy(in value)'),
+    ('explicit', 'takeCopy<T>(in value)'),
+    ('alias', '{ref forwarded=value; takeCopy(in forwarded)}'),
+]:
+    source = COPY_FORWARD+f'\nfunc forward<T>(value:in T) T {{{expression}}} // BAD'
+    add('boundary.generic-copy-forward-'+name,'generics','G04 G06','reject',unit(source),
+        control=unit(source.replace('func forward<T>', 'func forward<T:Copyable>').replace('// BAD','')),
+        phase='semantic',diagnostic='declared Copyable proof')
+run('boundary.generic-copy-forward-overload','generics','G04 G06',main(
+    'out(pick(7));',
+    '''func dispatch<C:Copyable>(tag:bool, value:in C) C {value}
+func dispatch<C>(tag:i32, value:in C) i32 {tag}
+func pick<T>(value:in T) i32 {dispatch(9i32,in value)}'''),'9\n')
+run('boundary.generic-copy-forward-pointer-handle','generics','G04 G06',main(
+    'var owner=Resource(5); out(inspect(in owner));',
+    COPY_FORWARD+'\nfunc inspect<T>(value:in T) i32 {var address=raw value; var p=takeCopy<*const T>(in address); 5}\n'+RESOURCE),'5\n')

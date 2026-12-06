@@ -586,3 +586,17 @@ reject('boundary.toml-document-index-address-follows-owner','lifetime','PROVENAN
        'var p=table.valueAt(0).unwrap();\n'
        'table=toml.Document(); switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}} // BAD\n}',
        'switch *p {toml.Value.Bool(v)=>{if !v {panic("wrong bool");}},_=>{panic("wrong type");}}','projected storage position was invalidated')
+
+run('boundary.vec-get-marked-and-unmarked','positions','PROVENANCE',main(
+    'var v=coll.Vec<i32>.withCapacity(4)!; v.push#(2)!; '
+    'var p:*const i32=v.get(0).unwrap(); var q:*i32=v.get#(0).unwrap(); '
+    '*q=7; v.push#(9)!; out(*p); out(*v.get(1).unwrap()); '
+    'if v.get(2)==null && v.get#(2)==null {out(1);}',
+    '',result='!void'), '7\n9\n1\n',imports=('coll',))
+reject('boundary.vec-get-known-owner-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc f() !i32 {var v=coll.Vec<i32>(); v.push#(1)!;\n'
+       'var p=v.get(0).unwrap();\n'
+       'drop v; *p // BAD\n}', '*p','target lifetime has ended after drop')
+reject('boundary.vec-get-readonly-when-unmarked','positions','PROVENANCE',
+       'import (coll)\nfunc f(v:in coll.Vec<i32>) void { var p=v.get(0)? orelse {return;};\n'
+       '*p=7; // BAD\n}', 'var value=*p;', 'assignment requires a writable location')

@@ -273,7 +273,7 @@ pub class LU<T: Copyable + Movable> {
             values[i] = value;
         }
         var i = size;
-        while i != 0 {
+        for i != 0 {
             i--;
             var value = values[i];
             for j in i + 1..size { value -= factors.at(i, j) * values[j]; }

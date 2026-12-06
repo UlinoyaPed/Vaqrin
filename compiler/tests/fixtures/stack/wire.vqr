@@ -99,7 +99,7 @@ func consume() !void {
             18 => {
                 if field.wireType() == protobuf.WireType.LengthDelimited {
                     var packed = field.asPacked()!;
-                    while packed.remaining() != 0 { values.push#(packed.readSint32#()!)!; }
+                    for packed.remaining() != 0 { values.push#(packed.readSint32#()!)!; }
                 } else {
                     values.push#(field.asSint32()!)!;
                 }

@@ -62,7 +62,7 @@ func complete(processed: usize) IoProgress {
 
 pub func readExactProgress(reader: *Reader, dst: []u8) !IoProgress {
     var offset: usize = 0;
-    while offset < dst.len() {
+    for offset < dst.len() {
         var count = (read(reader, dst[offset..dst.len()]))! catch (reason) { return stopped(offset, reason); };
         if count == 0 { return IoProgress(offset, ReadStatus.Eof, null); }
         offset += count;
@@ -81,7 +81,7 @@ pub func readExact(reader: *Reader, dst: []u8) !void {
 }
 pub func readAtLeast(reader: *Reader, dst: []u8, min: usize, processed: mut usize) !usize {
     if min > dst.len() || processed > dst.len() { return IoError.InvalidCount; }
-    while processed < min {
+    for processed < min {
         var count = read(reader, dst[processed..dst.len()])!;
         if count == 0 { return IoError.UnexpectedEof; };
         processed += count;
@@ -94,7 +94,7 @@ pub func readAtLeast(reader: *Reader, dst: []u8, min: usize) !usize {
 }
 pub func writeAllProgress(writer: *Writer, src: []const u8) !IoProgress {
     var offset: usize = 0;
-    while offset < src.len() {
+    for offset < src.len() {
         var count = (write(writer, src[offset..src.len()]))! catch (reason) { return stopped(offset, reason); };
         offset += count;
     }
@@ -149,7 +149,7 @@ pub class CopyCursor {
     pub method# transfer(reader: *Reader, writer: *Writer, limit: u64, scratch: []u8) !u64 {
         if total > limit || last > scratch.len() || u64(pending()) > limit - total ||
             (total < limit && scratch.len() == 0) { return IoError.InvalidCount; }
-        while total < limit && !ended {
+        for total < limit && !ended {
             if first == last {
                 var count = read(reader, scratch[0..usableBytes(limit - total, scratch.len())])!;
                 if count == 0 { ended = true; break; }
@@ -178,7 +178,7 @@ pub func copyAll(reader: *Reader, writer: *Writer) !u64 {
 pub func discard(reader: *Reader, n: u64, scratch: []u8) !u64 {
     if n != 0 && scratch.len() == 0 { return IoError.InvalidCount; }
     var discarded: u64 = 0;
-    while discarded < n {
+    for discarded < n {
         var count = read(reader, scratch[0..usableBytes(n - discarded, scratch.len())])!;
         if count == 0 { break; }
         discarded += u64(count);
@@ -212,7 +212,7 @@ pub func writeAt(writer: *WriterAt, offset: u64, src: []const u8) !usize {
 
 pub func readExactAt(reader: *ReaderAt, offset: u64, dst: []u8) !void {
     var processed: usize = 0;
-    while processed < dst.len() {
+    for processed < dst.len() {
         if u64(processed) > ~u64(0) - offset { return IoError.PositionOutOfRange; }
         var count = readAt(reader, offset + u64(processed), dst[processed..dst.len()])!;
         if count > dst.len() - processed { return IoError.InvalidCount; }
@@ -223,7 +223,7 @@ pub func readExactAt(reader: *ReaderAt, offset: u64, dst: []u8) !void {
 
 pub func writeAllAt(writer: *WriterAt, offset: u64, src: []const u8) !void {
     var processed: usize = 0;
-    while processed < src.len() {
+    for processed < src.len() {
         if u64(processed) > ~u64(0) - offset { return IoError.PositionOutOfRange; }
         var count = writeAt(writer, offset + u64(processed), src[processed..src.len()])!;
         if count > src.len() - processed { return IoError.InvalidCount; }

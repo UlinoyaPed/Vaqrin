@@ -64,7 +64,7 @@ pub class MultiReader {
 
     pub method# read(dst: []u8) !usize {
         if dst.len() == 0 { return 0; }
-        while index < sources.len() {
+        for index < sources.len() {
             var count = sources[index].read#(dst)!;
             if count > dst.len() { return IoError.InvalidCount; }
             if count != 0 { return count; }
@@ -96,7 +96,7 @@ pub class MultiWriter {
                 if data[i] != pending[i] { return IoError.InvalidArgument; }
             }
         }
-        while targetIndex < targets.len() {
+        for targetIndex < targets.len() {
             writeAll(targets[targetIndex], pending.asConstSlice(), mut processed)!;
             targetIndex++;
             processed = 0;

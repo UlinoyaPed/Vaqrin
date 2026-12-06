@@ -223,19 +223,19 @@ pub func validateNumber(value: str) !void {
         }
     } else {
         if data[position] < 49 || data[position] > 57 { return JsonError.InvalidNumber; }
-        while position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
+        for position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
     }
     if position < data.len() && data[position] == 46 {
         position++;
         var start = position;
-        while position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
+        for position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
         if position == start { return JsonError.InvalidNumber; }
     }
     if position < data.len() && (data[position] == 101 || data[position] == 69) {
         position++;
         if position < data.len() && (data[position] == 43 || data[position] == 45) { position++; }
         var start = position;
-        while position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
+        for position < data.len() && 48 <= data[position] && data[position] <= 57 { position++; }
         if position == start { return JsonError.InvalidNumber; }
     }
     if position != data.len() { return JsonError.InvalidNumber; }

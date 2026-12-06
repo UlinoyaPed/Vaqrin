@@ -90,7 +90,7 @@ pub class Compressor {
     pub method# finish() !void {
         finishing = true;
         drain#()!;
-        while !ended {
+        for !ended {
             var output: []u8 = pending[:];
             consumed, produced, finished := stream.step#(2i32, "".asBytes(), output)!;
             last = produced;

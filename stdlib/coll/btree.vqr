@@ -61,7 +61,7 @@ func allocateBTreeNode<K: Movable, V: Movable>(
 func destroyBTreeNode<K: Movable, V: Movable>(
     node: *BTreeNode<K, V>
 ) void {
-    while node.childCount() > 0 {
+    for node.childCount() > 0 {
         var child = node.removeChild#(0);
         destroyBTreeNode<K, V>(child);
     }
@@ -73,7 +73,7 @@ func btreeLowerIndex<K: Movable, V: Movable>(
     less: func(*const K, *const K) bool
 ) usize {
     var index: usize = 0;
-    while index < node.entryCount() {
+    for index < node.entryCount() {
         if !less(raw (*node.entryAt(index)).0, key) { return index; }
         index++;
     }
@@ -101,7 +101,7 @@ class BTreeCursor<K: Movable, V: Movable> {
     }
 
     pub method# seekLower(key: *const K, less: func(*const K, *const K) bool) void {
-        while !stack.isEmpty() {
+        for !stack.isEmpty() {
             var frame = stack.lastMut#().unwrap();
             var node = (*frame).0;
             var index = btreeLowerIndex<K, V>(node, key, less);
@@ -115,7 +115,7 @@ class BTreeCursor<K: Movable, V: Movable> {
     }
 
     pub method# next() ?*(K, V) {
-        while !stack.isEmpty() {
+        for !stack.isEmpty() {
             var frame = stack.lastMut#().unwrap();
             var node = (*frame).0;
             var leaf = node.isLeaf();
@@ -326,12 +326,12 @@ pub class BTreeMap<K: Movable, V: Movable> {
         var separator = parent.removeEntry#(index);
         left.insertEntry#(left.entryCount(), move(separator));
 
-        while right.entryCount() > 0 {
+        for right.entryCount() > 0 {
             var entry = right.removeEntry#(0);
             left.insertEntry#(left.entryCount(), move(entry));
         }
 
-        while right.childCount() > 0 {
+        for right.childCount() > 0 {
             var branch = right.removeChild#(0);
             left.insertChild#(left.childCount(), branch);
         }
@@ -418,13 +418,13 @@ pub class BTreeMap<K: Movable, V: Movable> {
 
     method minimumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
-        while !current.isLeaf() { current = current.childAt#(0); }
+        for !current.isLeaf() { current = current.childAt#(0); }
         current.entryAt(0)
     }
 
     method maximumEntry(node: *BTreeNode<K, V>) *const (K, V) {
         var current = node;
-        while !current.isLeaf() { current = current.childAt#(current.childCount() - 1); }
+        for !current.isLeaf() { current = current.childAt#(current.childCount() - 1); }
         current.entryAt(current.entryCount() - 1)
     }
 
@@ -527,7 +527,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     pub method get(query: in K) ?ref V from self {
         var key = query.toRaw();
         var current = root;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&
@@ -544,7 +544,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     pub method# getMut(query: in K) ?ref# V from self {
         var key = query.toRaw();
         var current = root;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&
@@ -629,7 +629,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     pub method lowerBound(key: *const K) ?*const K {
         var current = root;
         var candidate: ?*const K = null;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() {
@@ -644,7 +644,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     pub method upperBound(key: *const K) ?*const K {
         var current = root;
         var candidate: ?*const K = null;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&

@@ -41,7 +41,7 @@ pub class PersistentVec<T: Copyable + Movable> {
         if index >= length { return null; }
         var node = opt.asPtr<mem.Shared<Node<T>>>(raw root).unwrap().asPtr();
         var offset = index;
-        while offset != 0 {
+        for offset != 0 {
             offset--;
             if offset % 2 == 0 { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.left).unwrap().asPtr(); }
             else { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.right).unwrap().asPtr(); }

@@ -1468,7 +1468,7 @@ class Acceptance(CompilerCase):
         self.hosted('''
             func main() !void {
                 var n = 0;
-                outer: while n < 4 {
+                outer: for n < 4 {
                     n++;
                     for i in 0..3 {
                         if n == 2 { continue outer; }
@@ -4416,11 +4416,11 @@ func main() !void {
 
     def test_v020_loop_headers_require_canonical_spelling(self):
         for header, diagnostic in (
-            ("for i < 3", "use while for a condition-only loop"),
-            ("for (i < 3)", "omit parentheses around the for header"),
-            ("for (j in 0..3)", "omit parentheses around the for header"),
-            ("for (i = 0; i < 3; i++)", "omit parentheses around the for header"),
-            ("while (i < 3)", "omit parentheses around the while header"),
+            ("for (j in 0..3)", "expected ','"),
+            ("for (i = 0; i < 3; i++)", "expected ','"),
+            ("while (i < 3)", "expected ';' after expression"),
+            ("while i < 3", "expected ';' after expression"),
+            ("for i++", "expected ';' after for initializer"),
         ):
             with self.subTest(header=header):
                 source = self.source("removed-loop.vqr", f"func main() void {{ i := 0; {header} {{ break; }} }}")
@@ -4430,9 +4430,11 @@ func main() !void {
         self.hosted("""
             func main() !void {
                 total := 0;
+                for (total < 2) { total++; }
+                total -= 2;
                 for i in (0..3) { total += i; }
                 for i := (1 + 1); i > 0; i-- { total += i; }
-                outer: while (total + 1) < 10 {
+                outer: for (total + 1) < 10 {
                     for {
                         total++;
                         if total == 8 { continue outer; }
@@ -4652,7 +4654,7 @@ func main() !void {
                 var nested = (some(maybe?.value()))? orelse { return; };
                 io.println(nested!)!;
                 i := 0;
-                while i < 3 { i++; }
+                for i < 3 { i++; }
                 io.println(if i == 3 { liveValue(true) } else { 0 })!;
             }
         """, "9\n9\n9\n7\n")
@@ -7683,7 +7685,7 @@ func main() !void {
                 var mainId = thread.currentId().value;
                 var worker = [mainId]() !i32 => {
                     if thread.currentId().value == mainId { return WorkError.Rejected; }
-                    while !thread.stopRequested() { thread.yieldNow(); }
+                    for !thread.stopRequested() { thread.yieldNow(); }
                     42
                 };
                 var job = thread.Thread<i32>.spawn(move(worker))!;
@@ -8519,7 +8521,7 @@ func main() !void {
                 };
                 var partner = thread.Thread<i32>.spawnOwned(move(consumer))!;
                 var sent = false;
-                while !sent {
+                for !sent {
                     switch out.trySend(28) {
                         channel.TrySendResult.Sent => { sent = true; },
                         channel.TrySendResult.Full(item) => { thread.yieldNow(); },
@@ -9019,7 +9021,7 @@ func main() !void {
                 var waitForOther = [move other]() !i32 => {
                     var id = task.currentId();
                     if core.isNone<task.TaskId>(id) { panic("missing task ID"); }
-                    while other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
+                    for other.asPtr().load(atomic.Order.Acquire) < 1 { task.yieldNow()!; }
                     44
                 };
                 var first = group.spawn#<i32>(move(waitForOther))!;

@@ -49,12 +49,12 @@ func connectionClose(fields: *const HeaderMap) bool {
         if !sameName(field.0, "Connection") { continue; }
         var value = field.1.asBytes();
         var pos: usize = 0;
-        while pos < value.len() {
+        for pos < value.len() {
             var end = pos + byteAt(value[pos..value.len()], 44);
             var left = pos;
             var right = end;
-            while left < right && (value[left] == 32 || value[left] == 9) { left++; }
-            while right > left && (value[right - 1] == 32 || value[right - 1] == 9) { right--; }
+            for left < right && (value[left] == 32 || value[left] == 9) { left++; }
+            for right > left && (value[right - 1] == 32 || value[right - 1] == 9) { right--; }
             if sameName(unsafe { __vqr_text_borrow_utf8(value[left..right]) }, "close") { return true; }
             if end == value.len() { break; }
             pos = end + 1;

@@ -215,7 +215,7 @@ pub func powi<T: Copyable>(x: T, n: i32) T {
     };
     var factor = if n < 0 { T(1) / x } else { x };
     var result = T(1);
-    while exponent > 0 {
+    for exponent > 0 {
         if (exponent & 1) != 0 { result *= factor; }
         exponent >>= 1;
         if exponent != 0 { factor *= factor; }

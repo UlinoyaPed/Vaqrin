@@ -15,7 +15,7 @@ pub class QueryValueIter {
     var index: usize;
     pub init(entries: []const QueryParam, key: string) : entries(entries), keyValue(key), index(0) {}
     pub method# next() ?str {
-        while index < entries.len() {
+        for index < entries.len() {
             var current = index;
             index++;
             if entries[current].key() == keyValue { return some(entries[current].value()); }
@@ -69,7 +69,7 @@ pub class QueryParams {
     pub method# set(key: str, value: str) !void {
         var found = false;
         var index: usize = 0;
-        while index < entries.len() {
+        for index < entries.len() {
             if entries[index].key() == key {
                 if !found {
                     var replacement = QueryParam(text.fromBytes(key.asBytes())!, text.fromBytes(value.asBytes())!);
@@ -100,7 +100,7 @@ pub class QueryParams {
     pub method# remove(key: str) usize {
         var removed: usize = 0;
         var index: usize = 0;
-        while index < entries.len() {
+        for index < entries.len() {
             if entries[index].key() == key {
                 var item = entries.remove(index);
                 removed++;

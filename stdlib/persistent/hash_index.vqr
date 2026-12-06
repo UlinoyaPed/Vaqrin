@@ -27,7 +27,7 @@ class HashNode {
 func hashBucket(root: *const ?mem.Shared<HashNode>, hash: usize) ?*const PersistentVec<usize> {
     var owner = (opt.asPtr<mem.Shared<HashNode>>(root))? orelse { return null; };
     var node = owner.asPtr();
-    while node.bit != 0 {
+    for node.bit != 0 {
         var child = if (hash & node.bit) == 0 { raw node.left } else { raw node.right };
         node = opt.asPtr<mem.Shared<HashNode>>(child).unwrap().asPtr();
     }

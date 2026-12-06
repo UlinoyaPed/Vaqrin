@@ -44,7 +44,7 @@ class Mailbox<T: Movable + Sendable> {
     pub method# findChoice(sending: bool, excluding: ?*Choice) ?*SelectNode<T> {
         if offer != Offer.Empty || closed { return null; }
         var current = choices;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             var isSend = node.source != null;
             if isSend == sending && node.choice.pending() &&

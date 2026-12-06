@@ -68,10 +68,10 @@ pub class Arena {
             return;
         }
         var scan = first;
-        while scan != null && scan.unwrap().serial != mark.block { scan = scan.unwrap().next; }
+        for scan != null && scan.unwrap().serial != mark.block { scan = scan.unwrap().next; }
         var target = scan? orelse { panic("arena mark is no longer live"); };
         if mark.cursor < target.start || mark.cursor > target.cursor { panic("invalid arena mark cursor"); }
-        while first.unwrap() != target { releaseFirst#(); }
+        for first.unwrap() != target { releaseFirst#(); }
         occupied -= target.cursor - mark.cursor;
         target.cursor = mark.cursor;
     }
@@ -103,6 +103,6 @@ pub class Arena {
     }
 
     method# clearBlocks() void {
-        while first != null { releaseFirst#(); }
+        for first != null { releaseFirst#(); }
     }
 }

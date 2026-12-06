@@ -108,9 +108,9 @@ func validateIpv6(value: []const u8) !void {
         compressed = true;
         i = 2;
     }
-    while i < value.len() {
+    for i < value.len() {
         var start = i;
-        while i < value.len() && value[i] != 58 { i++; }
+        for i < value.len() && value[i] != 58 { i++; }
         if start == i { return UrlError.InvalidIpv6; }
         var hasDot = false;
         for j := start; j < i; j++ { if value[j] == 46 { hasDot = true; } }
@@ -202,7 +202,7 @@ func normalizePercent(value: str) !string {
     out.build()
 }
 func removeLastSegment(output: *coll.Vec<u8>) void {
-    while output.len() > 0 {
+    for output.len() > 0 {
         if output.asSlice#()[output.len() - 1] == 47 { break; }
         var ignored = output.pop#();
     }
@@ -214,7 +214,7 @@ func removeDotSegments(path: str) !string {
     var input = path.asBytes();
     var output = coll.Vec<u8>();
     var i: usize = 0;
-    while i < input.len() {
+    for i < input.len() {
         if startsWithAt(input, i, "../") { i += 3; continue; }
         if startsWithAt(input, i, "./") { i += 2; continue; }
         if startsWithAt(input, i, "/./") { i += 2; continue; }
@@ -238,7 +238,7 @@ func removeDotSegments(path: str) !string {
         if startsWithAt(input, i, "..") && i + 2 == input.len() { i += 2; continue; }
         var start = i;
         if input[i] == 47 { i++; }
-        while i < input.len() && input[i] != 47 { i++; }
+        for i < input.len() && input[i] != 47 { i++; }
         for j := start; j < i; j++ { output.push#(input[j])!; }
     }
     text.fromBytes(output.asConstSlice())
@@ -555,13 +555,13 @@ func appendU16(builder: *text.StringBuilder, value: u16) !void {
     var digits = [5]u8{0, 0, 0, 0, 0};
     var count: usize = 0;
     var number = u32(value);
-    while number > 0 {
+    for number > 0 {
         digits[count] = u8(48 + number % 10)!;
         number /= 10;
         count++;
     }
     if count == 0 { appendAscii(builder, 48)!; return; }
-    while count > 0 {
+    for count > 0 {
         count--;
         appendAscii(builder, digits[count])!;
     }

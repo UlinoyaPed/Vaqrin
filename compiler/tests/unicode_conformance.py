@@ -43,7 +43,7 @@ func nextValue(input: *bufio.Scanner) !string {
 
 func drain(normalizer: *unicode.StreamingNormalizer, output: *coll.Vec<u8>) !void {
     var scratch = [3]u8{0,0,0};
-    while normalizer.available() != 0 {
+    for normalizer.available() != 0 {
         var count = normalizer.readOutput#(scratch[:]);
         for byte in scratch[0..count] { output.push#(byte)!; }
     }

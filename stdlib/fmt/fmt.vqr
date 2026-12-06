@@ -248,7 +248,7 @@ func parseSpec(value: str) !FormatOptions {
         index++;
     }
     if index < bytes.len() && bytes[index] == 48u8 { options.fill = '0'; }
-    while index < bytes.len() && 48 <= bytes[index] && bytes[index] <= 57 {
+    for index < bytes.len() && 48 <= bytes[index] && bytes[index] <= 57 {
         var digit = usize(bytes[index]) - 48;
         if options.width > (~usize(0) - digit) / 10 { return FormatError.WidthTooLarge; }
         options.width = options.width * 10 + digit;
@@ -259,7 +259,7 @@ func parseSpec(value: str) !FormatOptions {
         if index == bytes.len() { return FormatError.InvalidPrecision; }
         var precision: usize = 0;
         var firstDigit = index;
-        while index < bytes.len() && 48 <= bytes[index] && bytes[index] <= 57 {
+        for index < bytes.len() && 48 <= bytes[index] && bytes[index] <= 57 {
             var digit = usize(bytes[index]) - 48;
             if precision > (64 - digit) / 10 { return FormatError.InvalidPrecision; }
             precision = precision * 10 + digit;
@@ -292,7 +292,7 @@ pub func writeTo(writer: *io.Writer, pattern: str, args: []const FormatArg) !voi
     var literal: usize = 0;
     var argument: usize = 0;
     var indexed = false;
-    while index < bytes.len() {
+    for index < bytes.len() {
         if bytes[index] == 123u8 {
             if index + 1 < bytes.len() && bytes[index + 1] == 123u8 {
                 if index > literal { io.writeAll(writer, bytes[literal..index])!; }
@@ -303,12 +303,12 @@ pub func writeTo(writer: *io.Writer, pattern: str, args: []const FormatArg) !voi
             }
             if index > literal { io.writeAll(writer, bytes[literal..index])!; }
             var end = index + 1;
-            while end < bytes.len() && bytes[end] != 125u8 { end++; }
+            for end < bytes.len() && bytes[end] != 125u8 { end++; }
             if end == bytes.len() { return FormatError.InvalidFormat; }
             var start = index + 1;
             var cursor = start;
             var selected: usize = 0;
-            while cursor < end && 48 <= bytes[cursor] && bytes[cursor] <= 57 {
+            for cursor < end && 48 <= bytes[cursor] && bytes[cursor] <= 57 {
                 var digit = usize(bytes[cursor]) - 48;
                 if selected > (~usize(0) - digit) / 10 { return FormatError.InvalidFormat; }
                 selected = selected * 10 + digit;

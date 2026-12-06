@@ -9,7 +9,7 @@ var choiceRotation: usize = 0;
 class ChoiceLock {
     #copy: disabled
     pub init() {
-        while __vqr_atomic_swap(raw choiceLock, 1u32, atomic.Order.Acquire) != 0 {
+        for __vqr_atomic_swap(raw choiceLock, 1u32, atomic.Order.Acquire) != 0 {
             __vqr_sync_wait(raw choiceLock, 1u32);
         }
     }
@@ -142,7 +142,7 @@ class Ticket<T: Movable + Sendable> {
         var guard = channel.lock();
         var box = guard.get#();
         var cursor = raw box.choices;
-        while *cursor != null {
+        for *cursor != null {
             var candidate = (*cursor).unwrap();
             if candidate == raw node {
                 *cursor = node.next;

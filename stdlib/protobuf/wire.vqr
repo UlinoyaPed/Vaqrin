@@ -289,7 +289,7 @@ pub class Writer {
         limits.maxBytes = maximum();
         limits.maxDepth = depth;
         var reader = Reader.open(raw, limits)!;
-        while reader.next#()! != null {}
+        for reader.next#()! != null {}
         output.append#(raw, raw[0..0], raw[0..0])
     }
     pub method# writeUnknown(field: Field) !void {

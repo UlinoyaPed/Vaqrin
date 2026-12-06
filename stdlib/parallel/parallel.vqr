@@ -36,7 +36,7 @@ func chunkStart(length: usize, count: usize, index: usize) usize {
 func claim(cursor: *atomic.Atomic<usize>, end: usize, minimum: usize,
            divisor: usize) (usize, usize) {
     var left = unsafe { (*cursor).load(atomic.Order.Relaxed) };
-    while left < end {
+    for left < end {
         var remaining = end - left;
         var width = if divisor == 0 { minimum } else { remaining / divisor };
         if width < minimum { width = minimum; }
@@ -91,7 +91,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
             var run = [cursorAddress, stopAddress, end, minimum, divisor, operation]() !void => {
                 var next = unsafe { ptrFromInt<*atomic.Atomic<usize>>(cursorAddress) };
                 var stopped = unsafe { ptrFromInt<*atomic.AtomicFlag>(stopAddress) };
-                while !(unsafe { (*stopped).test(atomic.Order.Relaxed) }) {
+                for !(unsafe { (*stopped).test(atomic.Order.Relaxed) }) {
                     first, last := claim(next, end, minimum, divisor);
                     if first == last { break; }
                     runRange(first, last, stopped, operation)!;
@@ -102,7 +102,7 @@ pub func parallelFor<F: Copyable + Movable + Sendable>(start: usize, end: usize,
         left = right;
     }
     var failure: ?ErrorId = null;
-    while workers.len() != 0 {
+    for workers.len() != 0 {
         var worker = workers.pop#().unwrap();
         worker.join#()! catch (reason) {
             if failure == null { failure = some(reason); }

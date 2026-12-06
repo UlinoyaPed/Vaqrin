@@ -328,13 +328,13 @@ func formatU64(value: u64) !string {
     var digits = [20]u8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
     var count: usize = 0;
     var number = value;
-    while number > 0 {
+    for number > 0 {
         digits[count] = u8(48 + number % 10)!;
         count++;
         number /= 10;
     }
     if count == 0 { builder.append#("0")!; }
-    while count > 0 {
+    for count > 0 {
         count--;
         var one = [1]u8{digits[count]};
         var digit = text.fromBytes(one[:])!;

@@ -59,7 +59,7 @@ pub class Pool<T> {
     pub method# clear() void {
         if active != 0 { panic("cannot clear a pool with live slots"); }
         var allocation = nodeLayout()! catch { panic("invalid pool node layout"); };
-        while nodes != null {
+        for nodes != null {
             var node = nodes.unwrap();
             nodes = node.all;
             var memory = unsafe { ptrCast<*u8>(node) };

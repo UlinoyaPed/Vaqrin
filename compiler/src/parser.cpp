@@ -158,7 +158,6 @@ private:
   Ast selection();
   Ast pattern();
   bool bindingAhead(bool iteration = false) const;
-  bool wrappedLoopHeader() const;
 };
 
 File Parser::file() {
@@ -754,32 +753,8 @@ Ast Parser::block() {
   return block;
 }
 
-bool Parser::wrappedLoopHeader() const {
-  if (!at("(")) return false;
-  unsigned nesting = 0;
-  for (std::size_t i = pos; i + 1 < tokens.size(); ++i) {
-    const auto &t = tokens[i];
-    if (t.kind != TokenKind::Punctuation) continue;
-    if (t.text == "(") ++nesting;
-    if (t.text == ")" && --nesting == 0) {
-      const auto &next = tokens[i + 1];
-      return next.kind == TokenKind::Punctuation && next.text == "{";
-    }
-  }
-  return false;
-}
-
 Ast Parser::loop() {
-  if (atWord("while")) {
-    auto start = take();
-    if (wrappedLoopHeader())
-      fail(current().span, "omit parentheses around the while header", "E110");
-    auto condition = expression(1, true);
-    return make(NodeKind::For, start.span, "", {nullptr, condition, nullptr, block()});
-  }
   auto t = require("for");
-  if (wrappedLoopHeader())
-    fail(current().span, "omit parentheses around the for header; use while for a condition-only loop", "E110");
   if (at("{")) return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, block()});
   const bool explicitRef = atWord("ref");
   const bool shared = explicitRef && current(1).kind == TokenKind::Name && current(2).text == "in";
@@ -810,7 +785,13 @@ Ast Parser::loop() {
   }
   Ast first, condition, step;
   if (!at(";")) first = statement(true);
-  if (at("{")) fail(t.span, "use while for a condition-only loop", "E110");
+  if (first && at("{")) {
+    // The first clause was parsed once with the body brace excluded from
+    // postfix construction. Without a separator it must be a condition.
+    if (first->kind == NodeKind::Binding || first->kind == NodeKind::Assign)
+      fail(current().span, "expected ';' after for initializer", "E110");
+    return make(NodeKind::For, t.span, "", {nullptr, first, nullptr, block()});
+  }
   require(";");
   if (!at(";")) condition = expression();
   require(";");
@@ -1000,14 +981,13 @@ Ast Parser::primary(bool excludeFields) {
   if (!patternOperand || !excludeFields)
     if (auto closure = lambda(excludeFields)) return closure;
   if (t.kind == TokenKind::Name && current(1).text == ":" &&
-      (current(2).text == "for" || current(2).text == "while")) {
+      current(2).text == "for") {
     auto label = take();
     require(":");
     auto result = loop();
     result->text = label.text;
     return result;
   }
-  if (atWord("while")) return loop();
   const auto next = current(1);
   const bool parenthesizedRaw = atWord("raw") && next.text == "(" && next.span.begin > t.span.end;
   if ((atWord("ref") || atWord("raw")) &&

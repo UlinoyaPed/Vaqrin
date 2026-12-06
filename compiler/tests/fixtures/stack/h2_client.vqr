@@ -48,7 +48,7 @@ func main() !void {
     var trailers: usize = 0;
     var statuses: usize = 0;
     var ping = false;
-    while ends < 2 || !ping {
+    for ends < 2 || !ping {
         connection.flush#(raw secure)!;
         require(connection.receive#(raw secure)!)!;
         for {

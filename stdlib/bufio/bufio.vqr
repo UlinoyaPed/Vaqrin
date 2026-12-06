@@ -91,7 +91,7 @@ pub class BufferedReader {
     pub method# preparePeek(count: usize) !void {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if count > capacity { return BufferError.BufferFull; }
-        while filled - position < count && !eof {
+        for filled - position < count && !eof {
             var before = filled - position;
             fill#()!;
             if filled - position == before { break; }
@@ -109,7 +109,7 @@ pub class BufferedReader {
     pub method# discard(count: usize) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         var skipped: usize = 0;
-        while skipped < count {
+        for skipped < count {
             if position == filled { fill#()!; }
             var available = filled - position;
             if available == 0 { break; }
@@ -132,7 +132,7 @@ pub class BufferedReader {
                 return some(core.Exchange<coll.Vec<u8>>.replace(mut pending, coll.Vec<u8>()));
             }
             var buffer = data.asConstSlice();
-            while position < filled {
+            for position < filled {
                 var byte = buffer[position];
                 if byte == delimiter {
                     position++;
@@ -205,7 +205,7 @@ pub class BufferedWriter {
     pub method# write(src: []const u8) !usize {
         if finished { return io.IoError.Closed; }
         var total: usize = 0;
-        while total < src.len() {
+        for total < src.len() {
             if data.len() == capacity {
                 flush#()! catch (reason) {
                     if total != 0 { return total; }
@@ -229,7 +229,7 @@ pub class BufferedWriter {
     pub method# writeString(value: str) !void {
         var offset: usize = 0;
         var bytes = value.asBytes();
-        while offset < bytes.len() {
+        for offset < bytes.len() {
             var count = write#(bytes[offset..bytes.len()])!;
             if count == 0 { return io.IoError.NoProgress; }
             offset += count;

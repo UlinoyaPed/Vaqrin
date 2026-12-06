@@ -51,7 +51,7 @@ func writeVarintWord(value: u64, dst: []u8) !usize {
     var encoded: [10]u8 = [10]u8{0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     var index: usize = 0;
     var rest = value;
-    while rest >= 128u64 {
+    for rest >= 128u64 {
         encoded[index] = u8((rest & 127u64) | 128u64)!;
         rest = rest >> 7;
         index++;

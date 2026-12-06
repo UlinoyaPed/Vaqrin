@@ -129,7 +129,7 @@ pub class RegexParser {
     method# parseExpression(depth: usize) !i32 {
         if depth > 256 { return RegexError.TooManyStates; }
         var left = parseConcat#(depth + 1)!;
-        while consumeByte#(124) {
+        for consumeByte#(124) {
             var right = parseConcat#(depth + 1)!;
             left = binaryNode#(NodeKind.Alternate, left, right)!;
         }
@@ -139,7 +139,7 @@ pub class RegexParser {
     method# parseConcat(depth: usize) !i32 {
         var root: i32 = -1;
         var hasItem = false;
-        while !atConcatEnd#() {
+        for !atConcatEnd#() {
             var item = parseRepeat#(depth + 1)!;
             if hasItem { root = binaryNode#(NodeKind.Concat, root, item)!; }
             else { root = item; hasItem = true; }
@@ -191,7 +191,7 @@ pub class RegexParser {
             return RegexError.InvalidRepeat;
         }
         var value: usize = 0;
-        while !atEnd() && currentByte() >= 48 && currentByte() <= 57 {
+        for !atEnd() && currentByte() >= 48 && currentByte() <= 57 {
             var digit = (usize(currentByte()) - usize(48));
             if value > (~usize(0) - digit) / 10 { return RegexError.InvalidRepeat; }
             value = value * 10 + digit;
@@ -202,7 +202,7 @@ pub class RegexParser {
 
     method# parseCaptureName() !string {
         var start = position;
-        while !atEnd() && currentByte() != 62 {
+        for !atEnd() && currentByte() != 62 {
             var byte = currentByte();
             var letter = (65 <= byte && byte <= 90) || (97 <= byte && byte <= 122);
             if !letter && byte != 95 && !(position > start && 48 <= byte && byte <= 57) {
@@ -349,7 +349,7 @@ pub class RegexParser {
         if !consumeByte#(123) { return RegexError.InvalidEscape; }
         var value: u32 = 0;
         var digits: usize = 0;
-        while !atEnd() && currentByte() != 125 {
+        for !atEnd() && currentByte() != 125 {
             var digit = hexDigit(currentByte())!;
             if value > (0x10ffff - digit) / 16 { return RegexError.InvalidEscape; }
             value = (value << 4) | digit;

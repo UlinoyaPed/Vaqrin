@@ -32,7 +32,7 @@ pub class Cursor {
     }
 
     pub method# skipWhitespace() void {
-        while !isEnd() && isWhitespace(peek().unwrap()) { advanceScalar#(); }
+        for !isEnd() && isWhitespace(peek().unwrap()) { advanceScalar#(); }
     }
 
     pub method# consumeChar(ch: char) bool {
@@ -50,7 +50,7 @@ pub class Cursor {
 
     pub method# takeWhile<F: func#(char) bool + Copyable>(pred: F) str {
         var start = position;
-        while !isEnd() && pred#(peek().unwrap()) { advanceScalar#(); }
+        for !isEnd() && pred#(peek().unwrap()) { advanceScalar#(); }
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[start..position]) }
     }
 

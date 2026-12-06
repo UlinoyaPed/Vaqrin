@@ -72,7 +72,7 @@ func epsilonClosure(regex: *const Regex, seeds: []const Thread,
         stack.clear#();
         stack.push#(seed)!;
         var draining = true;
-        while draining {
+        for draining {
             var popped = stack.pop#();
             switch popped {
                 null => { draining = false; },
@@ -243,7 +243,7 @@ func buildSearchResult(candidate: ?Thread, endByte: usize, input: str,
                 slots[0] = some(thread.startByte);
                 slots[1] = some(endByte);
                 var head = thread.history;
-                while head >= 0 {
+                for head >= 0 {
                     var item = history.asConstSlice()[usize(head)!];
                     if item.slot < slots.len() && slots[item.slot] == null {
                         slots[item.slot] = some(item.offset);
@@ -293,7 +293,7 @@ func runNfa(regex: *const Regex, input: str, start: usize, captureOutput: bool) 
     var position = start;
     var budget = regex.workLimit();
 
-    while position <= input.byteLen() {
+    for position <= input.byteLen() {
         seeds.clear#();
         for thread in current.asSlice#() { seeds.push#(thread)!; }
 

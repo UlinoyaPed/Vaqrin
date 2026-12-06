@@ -14,7 +14,7 @@ func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) 
     var source = pattern.asBytes();
     var begin = usize(0);
     var index = usize(0);
-    while index < source.len() {
+    for index < source.len() {
         if source[index] != 37 { index++; continue; }
         var literal = text.fromBytes(source[begin..index])!;
         output.append#(literal)!;

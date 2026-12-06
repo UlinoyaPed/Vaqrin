@@ -173,7 +173,7 @@ class ConcurrentCalls {
     pub method# collect(session: *http2.Connection, limit: usize) !void {
         collectStreams#(session)!;
         var index = usize(0);
-        while index < running.len() {
+        for index < running.len() {
             var call = running.atMut#(index);
             if call.replyable && call.deadline != null && call.deadline.unwrap().expired()! {
                 call.replyable = false;
@@ -213,7 +213,7 @@ class ConcurrentCalls {
 
     method# collectStreams(session: *http2.Connection) !void {
         var index = usize(0);
-        while index < streaming.len() {
+        for index < streaming.len() {
             var stream = streaming.atMut#(index);
             stream.poll#(session)! catch (reason) {
                 if reason == http2.Http2Error.StreamClosed { stream.cancel#(); }

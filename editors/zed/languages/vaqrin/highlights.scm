@@ -63,14 +63,6 @@
   [(bracket ["{" ")"]) (delimiter [":" ";" ","]) (operator ["+" ">" ">>"])])
  (#eq? @keyword "from"))
 
-; Loop headers follow a block/statement boundary or an explicit label.
-((source_file
-  [(bracket ["{" "}"]) (delimiter [";" ":"])] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword .
-  [(identifier) (boolean) (null_literal) (number) (character) (string)
-   (keyword ["self" "new"]) (operator ["!" "-" "*" "~"]) (bracket "(")])
- (#eq? @keyword "while"))
-
 ; A member name after a dot remains an identifier even when its spelling
 ; also matches a contextual keyword in the surrounding flat token stream.
 (source_file (delimiter ".") . (identifier) @property)

@@ -18,7 +18,7 @@ func main() !void {
     var count: usize = 0;
     var reset = false;
     var finished = false;
-    while !stopped {
+    for !stopped {
         connection.flush#(raw socket)!;
         if !connection.receive#(raw socket)! { break; }
         for {

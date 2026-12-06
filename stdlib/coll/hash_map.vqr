@@ -111,7 +111,7 @@ pub class MapIterRef<K: Movable, V: Movable> {
             null => {},
         }
         if count == 0 { return null; }
-        while frontIndex < backIndex {
+        for frontIndex < backIndex {
             var bucket = raw buckets[frontIndex];
             frontIndex++;
             if bucket.isOccupied() {
@@ -128,7 +128,7 @@ pub class MapIterRef<K: Movable, V: Movable> {
             null => {},
         }
         if count == 0 { return null; }
-        while frontIndex < backIndex {
+        for frontIndex < backIndex {
             backIndex--;
             var bucket = raw buckets[backIndex];
             if bucket.isOccupied() {
@@ -174,7 +174,7 @@ pub class Values<K: Movable, V: Movable> {
 func hashTableCapacity(entries: usize) !usize {
     if entries == 0 { return 0; }
     var capacity: usize = 8;
-    while entries > capacity - capacity / 8 {
+    for entries > capacity - capacity / 8 {
         if capacity > ~usize(0) / 2 { return CapacityError.Overflow; }
         capacity *= 2;
     }

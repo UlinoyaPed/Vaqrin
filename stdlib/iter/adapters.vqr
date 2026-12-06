@@ -46,7 +46,7 @@ pub class SkipIter<I: Movable, T: Movable> {
         pub init(source: move I, count: usize) : source(move(source)), skipCount(count) {}
     }
     pub method# next() ?T {
-        while skipCount > 0 {
+        for skipCount > 0 {
             skipCount--;
             switch source.next#() {
                 null => { skipCount = 0; return null; },

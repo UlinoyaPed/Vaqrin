@@ -177,7 +177,7 @@ pub class Regex {
         var search: usize = 0;
         var replaced = false;
         var done = false;
-        while search <= value.byteLen() && !done {
+        for search <= value.byteLen() && !done {
             var result = runNfa(self, value, search, true)!;
             switch move(result) {
                 null => { done = true; },
@@ -344,7 +344,7 @@ pub class SplitIter {
 func appendReplacement(replacement: str, captures: *const Captures, output: *coll.Vec<u8>) !void {
     var bytes = replacement.asBytes();
     var position: usize = 0;
-    while position < bytes.len() {
+    for position < bytes.len() {
         if bytes[position] != 36 || position + 1 >= bytes.len() {
             output.push(bytes[position])!;
             position++;
@@ -362,7 +362,7 @@ func appendReplacement(replacement: str, captures: *const Captures, output: *col
             position += 2;
         } else if 48 <= next && next <= 57 {
             var index: usize = 0;
-            while position + 1 < bytes.len() && 48 <= bytes[position + 1] && bytes[position + 1] <= 57 {
+            for position + 1 < bytes.len() && 48 <= bytes[position + 1] && bytes[position + 1] <= 57 {
                 index = index * 10 + (usize(bytes[position + 1]) - usize(48));
                 position++;
             }
@@ -402,7 +402,7 @@ pub func findAll(pattern: str, value: str) !coll.Vec<Match> {
     var result = coll.Vec<Match>();
     var iterator = regex.findAll(value);
     var done = false;
-    while !done {
+    for !done {
         var item = iterator.next()!;
         switch item {
             null => { done = true; },
@@ -417,7 +417,7 @@ pub func split(pattern: str, value: str) !coll.Vec<str> {
     var result = coll.Vec<str>();
     var iterator = regex.split(value);
     var done = false;
-    while !done {
+    for !done {
         var item = iterator.next()!;
         switch item {
             null => { done = true; },

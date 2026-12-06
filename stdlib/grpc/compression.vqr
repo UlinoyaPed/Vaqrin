@@ -40,8 +40,8 @@ func acceptsGzip(value: []const u8) bool {
     for index in usize(0)..=value.len() {
         if index < value.len() && value[index] != 44 { continue; }
         var finish = index;
-        while start < finish && (value[start] == 32 || value[start] == 9) { start++; }
-        while start < finish && (value[finish - 1] == 32 || value[finish - 1] == 9) { finish--; }
+        for start < finish && (value[start] == 32 || value[start] == 9) { start++; }
+        for start < finish && (value[finish - 1] == 32 || value[finish - 1] == 9) { finish--; }
         if bytes.equal(value[start..finish], "gzip".asBytes()) { return true; }
         start = index + 1;
     }

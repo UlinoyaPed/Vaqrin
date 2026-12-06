@@ -44,7 +44,7 @@ pub func find<T>(values: []const T, needle: *const T) ?usize {
 
 pub func findLast<T>(values: []const T, needle: *const T) ?usize {
     var i = values.len();
-    while i > 0 {
+    for i > 0 {
         i--;
         if cmp.eq<T>(raw values[i], needle) { return some(i); }
     }
@@ -75,7 +75,7 @@ pub func adjacentFind<T, F: func#(left: in T, right: in T) bool + Movable + Copy
 func lowerIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
     var first: usize = 0;
     var end = values.len();
-    while first < end {
+    for first < end {
         var mid = first + (end - first) / 2;
         if (*less)(raw values[mid], key) { first = mid + 1; } else { end = mid; }
     }
@@ -85,7 +85,7 @@ func lowerIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
 func upperIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
     var first: usize = 0;
     var end = values.len();
-    while first < end {
+    for first < end {
         var mid = first + (end - first) / 2;
         if (*less)(key, raw values[mid]) { end = mid; } else { first = mid + 1; }
     }

@@ -188,14 +188,14 @@ func formatU32(value: u32) !string {
     var digits = [10]u8{0,0,0,0,0,0,0,0,0,0};
     var count: usize = 0;
     var number = value;
-    while number > 0 {
+    for number > 0 {
         digits[count] = u8(48 + number % 10)!;
         count++;
         number /= 10;
     }
     var output = text.StringBuilder();
     if count == 0 { output.append#("0")!; }
-    while count > 0 {
+    for count > 0 {
         count--;
         var one = [1]u8{digits[count]};
         var part = text.fromBytes(one[:])!;
@@ -221,7 +221,7 @@ pub class ErrorSink {
         if reports.len() == 1 { return reports.pop#().unwrap(); }
         var result = Report.new("multiple errors")!;
         result.reserveCauses#(reports.len())!;
-        while reports.len() > 0 {
+        for reports.len() > 0 {
             var item = reports.remove#(0).unwrap();
             result.addCause#(move(item))!;
         }

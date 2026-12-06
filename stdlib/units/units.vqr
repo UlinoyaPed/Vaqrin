@@ -70,7 +70,7 @@ pub class RatioValue {
         if denominator == 0 { return UnitError.InvalidRatio; }
         var a = if numerator < 0 { -numerator } else { numerator };
         var b = if denominator < 0 { -denominator } else { denominator };
-        while b != 0 {
+        for b != 0 {
             var remainder = a % b;
             a = b;
             b = remainder;

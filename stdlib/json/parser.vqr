@@ -24,7 +24,7 @@ pub class Parser {
     }
 
     method# skipWhitespace() void {
-        while position < data.len() {
+        for position < data.len() {
             var byte = data[position];
             if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
                 position++;
@@ -80,14 +80,14 @@ pub class Parser {
             }
         } else {
             if data[position] < 49 || data[position] > 57 { return JsonError.InvalidNumber; }
-            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
         }
         if position < data.len() && data[position] == 46 {
             position++;
             var fractionStart = position;
-            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
             if position == fractionStart { return JsonError.InvalidNumber; }
@@ -98,7 +98,7 @@ pub class Parser {
                 position++;
             }
             var exponentStart = position;
-            while position < data.len() && 48 <= data[position] && data[position] <= 57 {
+            for position < data.len() && 48 <= data[position] && data[position] <= 57 {
                 position++;
             }
             if position == exponentStart { return JsonError.InvalidNumber; }

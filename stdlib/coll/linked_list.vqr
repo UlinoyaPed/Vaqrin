@@ -387,7 +387,7 @@ pub class LinkedList<T: Movable> {
         var previous = split.previous;
         var oldLast = lastNode;
         var current: ?*ListNode<T> = some(split);
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             current = node.following;
             var ownerIndex = node.ownerIndex;
@@ -421,7 +421,7 @@ pub class LinkedList<T: Movable> {
 
     pub method# reverse() void {
         var current = firstNode;
-        while current != null {
+        for current != null {
             var node = current.unwrap();
             current = node.following;
             var oldPrevious = node.previous;
@@ -446,7 +446,7 @@ pub class LinkedList<T: Movable> {
     }
 
     pub method# clear() void {
-        while length > 0 {
+        for length > 0 {
             var value = popFront#().unwrap();
         }
     }

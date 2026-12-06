@@ -37,7 +37,7 @@ func insertOrdered(pending: *coll.Vec<u32>, cp: u32) !void {
     var cls = combiningClass(__vqr_char(cp));
     if cls == 0 { pending.push#(cp)!; return; }
     var at = pending.len();
-    while at > 0 {
+    for at > 0 {
         var previous = combiningClass(__vqr_char(pending.asConstSlice()[at - 1]));
         if previous == 0 || previous <= cls { break; }
         at--;
@@ -59,7 +59,7 @@ func decomposeScalar(cp: u32, compatibility: bool, out: *coll.Vec<u32>, depth: u
     }
     var lo: usize = 0;
     var hi = decompositionIndex.len() / 3;
-    while lo < hi {
+    for lo < hi {
         var mid = lo + (hi - lo) / 2;
         var key = decompositionIndex[mid * 3];
         if cp < key { hi = mid; }
@@ -111,7 +111,7 @@ func composePair(a: u32, b: u32) ?u32 {
     var lo: usize = 0;
     var hi = compositionPairs.len() / 3;
     var key = u64(a) * 0x110000 + u64(b);
-    while lo < hi {
+    for lo < hi {
         var mid = lo + (hi - lo) / 2;
         var candidate = u64(compositionPairs[mid * 3]) * 0x110000 +
                         u64(compositionPairs[mid * 3 + 1]);

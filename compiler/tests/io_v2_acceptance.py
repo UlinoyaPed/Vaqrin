@@ -472,7 +472,7 @@ class IoV2Acceptance(CompilerCase):
                     {
                         var output = child.stdout#().unwrap();
                         var count: usize = 0;
-                        while count < dst.len() {
+                        for count < dst.len() {
                             var n = output.readAsync#(dst[count..dst.len()], deadline)!;
                             if n == 0 { return false; }
                             count += n;
@@ -573,7 +573,7 @@ class IoV2Acceptance(CompilerCase):
                     calls.push#(group.spawn#<bool>(move(call))!)!;
                 }
                 var count: i32 = 0;
-                while calls.len() != 0 {
+                for calls.len() != 0 {
                     var current = calls.pop#().unwrap();
                     if current.join#()! { count++; }
                 }
@@ -635,7 +635,7 @@ class IoV2Acceptance(CompilerCase):
                 io.readExact(raw input, signal[:])!;
                 group.cancel#();
                 var count: i32 = 0;
-                while clients.len() != 0 {
+                for clients.len() != 0 {
                     var client = clients.pop#().unwrap();
                     if client.join#()! { count++; }
                 }

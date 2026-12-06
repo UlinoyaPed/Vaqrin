@@ -28,7 +28,7 @@ func sortRuns<T: Movable + Sendable, F: func#(left: in T, right: in T) bool + Co
     parallelFor(0, count, scheduling, sort)!;
 
     var width = usize(1);
-    while width < count {
+    for width < count {
         var stride = 2 * width;
         var pairs = (count + width - 1) / stride;
         var merge = [base, length, count, width, stride, less](index: usize) !void => {

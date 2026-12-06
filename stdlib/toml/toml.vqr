@@ -176,8 +176,8 @@ func trim(value: str) str {
     var data = value.asBytes();
     var start: usize = 0;
     var end = data.len();
-    while start < end && isWhitespace(data[start]) { start++; }
-    while end > start && isWhitespace(data[end - 1]) { end--; }
+    for start < end && isWhitespace(data[start]) { start++; }
+    for end > start && isWhitespace(data[end - 1]) { end--; }
     unsafe { __vqr_text_borrow_utf8(data[start..end]) }
 }
 
@@ -207,7 +207,7 @@ class QuoteState {
         } else if byte == mark && (!multiline || tripleQuote(data, index, mark)) {
             cursor += if multiline { usize(3) } else { usize(1) };
             if multiline {
-                while cursor < data.len() && data[cursor] == mark { cursor += 1; }
+                for cursor < data.len() && data[cursor] == mark { cursor += 1; }
             }
             mark = 0;
         } else {
@@ -223,7 +223,7 @@ func nextStatement(data: []const u8, position: mut usize, output: mut coll.Vec<u
     var quote = QuoteState();
     var square: usize = 0;
     var curly: usize = 0;
-    while position < data.len() {
+    for position < data.len() {
         var start = position;
         if quote.skip#(data, mut position) {
             for byte in data[start..position] { output.push#(byte)!; }
@@ -235,7 +235,7 @@ func nextStatement(data: []const u8, position: mut usize, output: mut coll.Vec<u
             return TomlError.InvalidSyntax;
         }
         if byte == 35 {
-            while position < data.len() && data[position] != 10 {
+            for position < data.len() && data[position] != 10 {
                 var comment = data[position];
                 if comment < 32 && comment != 9 &&
                    !(comment == 13 && position + 1 < data.len() && data[position + 1] == 10) {
@@ -334,7 +334,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
     var stop = data.len() - (if multiline { usize(3) } else { usize(1) });
     var output = coll.Vec<u8>();
     var index = stringStart(data, multiline);
-    while index < stop {
+    for index < stop {
         if data[index] != 92 {
             appendStringByte(data, mut index, stop, multiline, 34, mut output)!;
             continue;
@@ -342,7 +342,7 @@ func parseBasicString(value: str, allowMultiline: bool) !string {
         index++;
         if multiline && index < stop && isWhitespace(data[index]) {
             var crossedLine = false;
-            while index < stop && isWhitespace(data[index]) {
+            for index < stop && isWhitespace(data[index]) {
                 if data[index] == 10 { crossedLine = true; }
                 else if data[index] == 13 && (index + 1 == stop || data[index + 1] != 10) {
                     return TomlError.InvalidString;
@@ -388,7 +388,7 @@ func parseLiteralString(value: str, allowMultiline: bool) !string {
     var stop = data.len() - (if multiline { usize(3) } else { usize(1) });
     var output = coll.Vec<u8>();
     var index = stringStart(data, multiline);
-    while index < stop { appendStringByte(data, mut index, stop, multiline, 39, mut output)!; }
+    for index < stop { appendStringByte(data, mut index, stop, multiline, 39, mut output)!; }
     text.fromBytes(output.asConstSlice())! catch { return TomlError.InvalidString; }
 }
 
@@ -400,7 +400,7 @@ func splitTopLevel(value: str, delimiter: u8) !coll.Vec<string> {
     var quote = QuoteState();
     var square: usize = 0;
     var curly: usize = 0;
-    while index < data.len() {
+    for index < data.len() {
         if quote.skip#(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
@@ -428,7 +428,7 @@ func findTopLevel(value: str, delimiter: u8) ?usize {
     var index: usize = 0;
     var square: usize = 0;
     var curly: usize = 0;
-    while index < data.len() {
+    for index < data.len() {
         if quote.skip#(data, mut index) { continue; }
         var byte = data[index];
         if byte == 91 { square++; }
@@ -580,7 +580,7 @@ func declareTable(document: *Document, path: []const string, array: bool) !*Docu
 func parseDigitRun(data: []const u8, position: mut usize, radix: u8) !usize {
     var count: usize = 0;
     var previousDigit = false;
-    while position < data.len() {
+    for position < data.len() {
         var byte = data[position];
         if isDigitFor(byte, radix) {
             count++;
@@ -856,7 +856,7 @@ pub func parseWithOptions(value: str, options: TomlOptions) !Document {
     var sectionDepth: usize = 0;
     var statement = coll.Vec<u8>();
     var position: usize = 0;
-    while position < source.len() {
+    for position < source.len() {
         nextStatement(source, mut position, mut statement)!;
         var line = trim(unsafe { __vqr_text_borrow_utf8(statement.asConstSlice()) });
         if line.byteLen() == 0 { continue; }

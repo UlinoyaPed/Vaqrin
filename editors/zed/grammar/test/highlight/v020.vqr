@@ -11,9 +11,9 @@ pub func inspect(x: mut i32) ref i32 from x {
     ref# alias = x;
  // ^ keyword
     // ^ operator
-    while true { break; }
+    for (true) { break; }
  // ^ keyword
-    outer: while !stop() { break outer; }
+    outer: for !stop() { break outer; }
         // ^ keyword
     unsafe { var p = raw *alias; }
                   // ^ keyword

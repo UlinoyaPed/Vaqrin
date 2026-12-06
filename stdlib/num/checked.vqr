@@ -172,7 +172,7 @@ pub func remEuclid<T: Copyable>(a: T, b: T) !T {
 pub func gcd<T: Copyable>(a: T, b: T) !T {
     var left = magnitudeU128<T>(a);
     var right = magnitudeU128<T>(b);
-    while right != 0 {
+    for right != 0 {
         var remainder = left % right;
         left = right;
         right = remainder;
@@ -196,7 +196,7 @@ pub func powInt<T: Copyable>(base: T, exponent: usize) !T {
     var power = exponent;
     var factor = base;
     var result = T(1);
-    while power != 0 {
+    for power != 0 {
         if (power & 1) != 0 { result = checkedMul<T>(result, factor)!; }
         power >>= 1;
         if power != 0 { factor = checkedMul<T>(factor, factor)!; }

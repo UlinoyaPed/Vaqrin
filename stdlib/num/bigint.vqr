@@ -99,7 +99,7 @@ pub class BigUint {
         if limbs.len() < other.limbs.len() { return cmp.Ordering.Less; }
         if limbs.len() > other.limbs.len() { return cmp.Ordering.Greater; }
         var index = limbs.len();
-        while index > 0 {
+        for index > 0 {
             index--;
             var left = limbs.asConstSlice()[index];
             var right = other.limbs.asConstSlice()[index];
@@ -167,7 +167,7 @@ pub class BigUint {
                 carry = total >> 32;
             }
             var index = i + other.limbs.len();
-            while carry != 0 {
+            for carry != 0 {
                 if index >= data.len() { return NumError.Overflow; }
                 var total = u64(data[index]) + carry;
                 data[index] = u32(total & 0xffffffffu64)!;
@@ -183,7 +183,7 @@ pub class BigUint {
         var quotient = BigUint();
         var remainder = BigUint();
         var index = bitLength();
-        while index > 0 {
+        for index > 0 {
             index--;
             remainder.mulSmall#(2)!;
             if getBit(index) { remainder.addSmall#(1)!; }
@@ -232,7 +232,7 @@ pub class BigUint {
         var data = out.asSlice#();
         var carry: u64 = 0;
         var index = limbs.len();
-        while index > words {
+        for index > words {
             index--;
             var value = u64(limbs.asConstSlice()[index]);
             var shifted = if shift == 0 { value } else { (value >> shift) | (carry << (32 - shift)) };
@@ -256,7 +256,7 @@ pub class BigUint {
                     value >>= 8;
                 }
             }
-            while out.len() > 1 && out.asConstSlice()[out.len() - 1] == 0 {
+            for out.len() > 1 && out.asConstSlice()[out.len() - 1] == 0 {
                 out.truncate#(out.len() - 1);
             }
         }
@@ -269,7 +269,7 @@ pub class BigUint {
         if isZero() { return "0"; }
         var work = clone()!;
         var output = coll.Vec<u8>();
-        while !work.isZero() {
+        for !work.isZero() {
             var digit = work.divSmallInPlace#(u32(radix))!;
             var byte = if digit < 10 { u8(48 + digit)! } else { u8(87 + digit)! };
             output.push#(byte)!;
@@ -286,13 +286,13 @@ pub class BigUint {
 
     method# setBit(index: usize) !void {
         var word = index / 32;
-        while limbs.len() <= word { limbs.push#(0)!; }
+        for limbs.len() <= word { limbs.push#(0)!; }
         var data = limbs.asSlice#();
         data[word] = data[word] | (u32(1) << (index % 32));
     }
 
     method# normalize() void {
-        while limbs.len() > 0 && limbs.asConstSlice()[limbs.len() - 1] == 0 {
+        for limbs.len() > 0 && limbs.asConstSlice()[limbs.len() - 1] == 0 {
             limbs.truncate#(limbs.len() - 1);
         }
     }
@@ -321,7 +321,7 @@ pub class BigUint {
         var carry = u64(value);
         var data = limbs.asSlice#();
         var index: usize = 0;
-        while carry != 0 && index < data.len() {
+        for carry != 0 && index < data.len() {
             var total = u64(data[index]) + carry;
             data[index] = u32(total & 0xffffffffu64)!;
             carry = total >> 32;
@@ -335,7 +335,7 @@ pub class BigUint {
         var remainder: u64 = 0;
         var data = limbs.asSlice#();
         var index = data.len();
-        while index > 0 {
+        for index > 0 {
             index--;
             var current = (remainder << 32) | u64(data[index]);
             data[index] = u32(current / u64(divisor))!;
@@ -536,7 +536,7 @@ pub class BigInt {
     pub static func gcd(a: in Self, b: in Self) !Self {
         var left = a.abs()!;
         var right = b.abs()!;
-        while !right.isZero() {
+        for !right.isZero() {
             var remainder = left.rem(right)!;
             left = move(right);
             right = move(remainder);

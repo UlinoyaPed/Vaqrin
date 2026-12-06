@@ -101,7 +101,7 @@ pub class SequenceCodec<T> {
         var length = deserializer.beginSeq()!;
         var output = coll.Vec<T>();
         switch length { some(count) => output.reserve(count)!, null => {}, }
-        while deserializer.nextElement()! {
+        for deserializer.nextElement()! {
             var item = element.decode(deserializer)!;
             output.push(move(item))!;
         }

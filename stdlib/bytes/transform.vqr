@@ -32,7 +32,7 @@ pub func replace(data: []const u8, old: []const u8, newValue: []const u8) !coll.
     if old.len() == 0 { return BytesError.EmptyDelimiter; }
     var result = coll.Vec<u8>();
     var tail = data;
-    while tail.len() != 0 {
+    for tail.len() != 0 {
         switch findSubslice(tail, old) {
             null => {
                 append(raw result, tail)!;

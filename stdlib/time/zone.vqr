@@ -158,7 +158,7 @@ pub class TimeZone {
         if recurring != null && (high == 0 || utc > transitions.at(high - 1).at) {
             return recurring.unwrap().offsetAt(utc);
         }
-        while low < high {
+        for low < high {
             var middle = low + (high - low) / 2;
             if transitions.at(middle).at > utc { high = middle; } else { low = middle + 1; }
         }
@@ -240,7 +240,7 @@ pub func tzdbVersion() !string {
         if bytes[i] != prefix[i] { return TimeError.InvalidZone; }
     }
     var end = prefix.len();
-    while end < bytes.len() && bytes[end] != 10 { end++; }
+    for end < bytes.len() && bytes[end] != 10 { end++; }
     if end == prefix.len() { return TimeError.InvalidZone; }
     text.fromBytes(bytes[prefix.len()..end])
 }

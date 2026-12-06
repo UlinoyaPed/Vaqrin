@@ -130,7 +130,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     }
 
     pub method# truncate(n: usize) void {
-        while length > n {
+        for length > n {
             length--;
             unsafe { __vqr_slot_drop<T>(address#(length)); }
         }
@@ -152,7 +152,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         if other.length == 0 { return; }
         if other.length > N - length { return CapacityError.Overflow; }
         var base = length;
-        while other.length > 0 {
+        for other.length > 0 {
             var item = other.pop#().unwrap();
             switch insert#(base, move(item)) {
                 PushResult.Stored => {},

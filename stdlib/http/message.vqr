@@ -113,8 +113,8 @@ pub class HeaderMap {
         var raw = value.asBytes();
         var first: usize = 0;
         var end = raw.len();
-        while first < end && (raw[first] == 32 || raw[first] == 9) { first++; }
-        while end > first && (raw[end - 1] == 32 || raw[end - 1] == 9) { end--; }
+        for first < end && (raw[first] == 32 || raw[first] == 9) { first++; }
+        for end > first && (raw[end - 1] == 32 || raw[end - 1] == 9) { end--; }
         var ownedValue = text.fromBytes(raw[first..end])!;
         entries.push#((move(ownedName), move(ownedValue)))!
     }
@@ -147,7 +147,7 @@ pub class HeaderMap {
     pub method# remove(name: str) bool {
         var found = false;
         var i: usize = 0;
-        while i < entries.len() {
+        for i < entries.len() {
             if sameName(entries[i].0, name) {
                 var removed = entries.remove#(i);
                 found = true;

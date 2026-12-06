@@ -38,7 +38,7 @@ func scanInteger<T>(source: in []const u8, radix: u8, allowNegative: bool, allow
     var quotient = __vqr_parse_quotient<T>(limit, radix);
     var remainder = __vqr_parse_remainder<T>(limit, radix);
     var magnitude: u128 = 0;
-    while position < source.len() {
+    for position < source.len() {
         var value = digit(source[position]);
         if value >= u32(radix) { break; }
         var wide = u128(value);

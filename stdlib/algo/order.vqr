@@ -16,7 +16,7 @@ pub func rotate<T: Movable>(values: []T, middle: usize) void {
 func siftDown<T: Movable, F: func#(left: in T, right: in T) bool>(
         values: []T, start: usize, end: usize, less: mut F) void {
     var root = start;
-    while root < end / 2 {
+    for root < end / 2 {
         var child = root * 2 + 1;
         if child + 1 < end && less#(values[child], values[child + 1]) { child++; }
         if !less#(values[root], values[child]) { return; }
@@ -27,7 +27,7 @@ func siftDown<T: Movable, F: func#(left: in T, right: in T) bool>(
 
 func buildHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, less: mut F) void {
     var i = values.len() / 2;
-    while i > 0 {
+    for i > 0 {
         i--;
         siftDown<T, F>(values, i, values.len(), mut less);
     }
@@ -35,7 +35,7 @@ func buildHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, 
 
 func drainHeap<T: Movable, F: func#(left: in T, right: in T) bool>(values: []T, less: mut F) void {
     var end = values.len();
-    while end > 1 {
+    for end > 1 {
         end--;
         core.swap<T>(mut values[0], mut values[end]);
         siftDown<T, F>(values, 0, end, mut less);
@@ -51,7 +51,7 @@ pub func pushHeap<T: Movable, F: func#(left: in T, right: in T) bool + Movable +
         values: []T, less: F) void {
     if values.len() == 0 { return; }
     var child = values.len() - 1;
-    while child > 0 {
+    for child > 0 {
         var parent = (child - 1) / 2;
         if !less#(values[parent], values[child]) { return; }
         core.swap<T>(mut values[parent], mut values[child]);
@@ -99,7 +99,7 @@ func mergeStable<T: Movable, F: func#(left: in T, right: in T) bool>(
         left = middle / 2;
         var lo = middle;
         var hi = values.len();
-        while lo < hi {
+        for lo < hi {
             var mid = lo + (hi - lo) / 2;
             if less#(values[mid], values[left]) { lo = mid + 1; }
             else { hi = mid; }
@@ -109,7 +109,7 @@ func mergeStable<T: Movable, F: func#(left: in T, right: in T) bool>(
         right = middle + (values.len() - middle) / 2;
         var lo: usize = 0;
         var hi = middle;
-        while lo < hi {
+        for lo < hi {
             var mid = lo + (hi - lo) / 2;
             if less#(values[right], values[mid]) { hi = mid; }
             else { lo = mid + 1; }

@@ -140,7 +140,7 @@ pub class Vec<T: Movable> {
         if __vqr_optional_present(ref data) {
             var previous = data.unwrap();
             unsafe {
-                while i < length {
+                for i < length {
                     __vqr_slot_write<T>(next.offset(i), __vqr_slot_take<T>(previous.offset(i)));
                     i++;
                 }
@@ -388,7 +388,7 @@ pub class Vec<T: Movable> {
         var destination = start + incoming;
         if destination > end {
             var i = length;
-            while i > end {
+            for i > end {
                 i--;
                 unsafe {
                     __vqr_slot_write<T>(storage.offset(destination + (i - end)),
@@ -490,7 +490,7 @@ pub class Vec<T: Movable> {
     pub method# clear() void { truncate#(0); }
 
     pub method# truncate(n: usize) void {
-        while length > n {
+        for length > n {
             length--;
             unsafe { __vqr_slot_drop<T>(data.unwrap().offset(length)); }
         }

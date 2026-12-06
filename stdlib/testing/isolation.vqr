@@ -115,7 +115,7 @@ func waitIsolatedWorkers(workers: *coll.Vec<thread.Thread<void>>) !void {
     for {
         var worker = workers.pop#()? orelse { break; };
         worker.join#()! catch (reason) {
-            while !worker.isFinished() { thread.yieldNow(); }
+            for !worker.isFinished() { thread.yieldNow(); }
             if failure == null { failure = some(reason); }
         };
     }

@@ -8,7 +8,7 @@ func tryLockWord(word: *u32) bool {
 
 func lockWord(word: *u32) void {
     if tryLockWord(word) { return; }
-    while __vqr_atomic_swap(word, 2u32, atomic.Order.Acquire) != 0 {
+    for __vqr_atomic_swap(word, 2u32, atomic.Order.Acquire) != 0 {
         __vqr_sync_wait(word, 2u32);
     }
 }

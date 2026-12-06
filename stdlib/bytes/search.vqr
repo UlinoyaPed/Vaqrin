@@ -75,13 +75,13 @@ func isIn(byte: u8, set: []const u8) bool {
 
 pub func trimStart(data: []const u8, cutset: []const u8) []const u8 {
     var start: usize = 0;
-    while start < data.len() && isIn(data[start], cutset) { start++; }
+    for start < data.len() && isIn(data[start], cutset) { start++; }
     data[start..data.len()]
 }
 
 pub func trimEnd(data: []const u8, cutset: []const u8) []const u8 {
     var end = data.len();
-    while end > 0 && isIn(data[end - 1], cutset) { end--; }
+    for end > 0 && isIn(data[end - 1], cutset) { end--; }
     data[0..end]
 }
 
@@ -140,7 +140,7 @@ pub class BytePattern {
         if pattern.len() != 0 { prefixes.push#(0)!; }
         var matched: usize = 0;
         for index in usize(1)..pattern.len() {
-            while matched > 0 && pattern[index] != pattern[matched] { matched = prefixes[matched - 1]; }
+            for matched > 0 && pattern[index] != pattern[matched] { matched = prefixes[matched - 1]; }
             if pattern[index] == pattern[matched] { matched++; }
             prefixes.push#(matched)!;
         }
@@ -151,7 +151,7 @@ pub class BytePattern {
         if needle.isEmpty() { return 0; }
         var matched: usize = 0;
         for index in usize(0)..haystack.len() {
-            while matched > 0 && haystack[index] != needle[matched] { matched = prefixes[matched - 1]; }
+            for matched > 0 && haystack[index] != needle[matched] { matched = prefixes[matched - 1]; }
             if haystack[index] == needle[matched] { matched++; }
             if matched == needle.len() { return index + 1 - matched; }
         }

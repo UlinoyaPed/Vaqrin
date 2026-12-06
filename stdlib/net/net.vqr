@@ -149,17 +149,17 @@ pub func parseSocketAddr(value: str) !SocketAddr {
     if data.len() == 0 { return NetError.InvalidAddress; }
     if data[0] == 91 {
         var end: usize = 1;
-        while end < data.len() && data[end] != 93 { end++; }
+        for end < data.len() && data[end] != 93 { end++; }
         if data.len() - end < 2 || data[end + 1] != 58 { return NetError.InvalidAddress; }
         var split: usize = 1;
-        while split < end && data[split] != 37 { split++; }
+        for split < end && data[split] != 37 { split++; }
         var host = unsafe { __vqr_text_borrow_utf8(data[1..split]) };
         var scope = if split == end { 0u32 } else { parseDecimal<u32>(data[split + 1..end])! };
         var port = parseDecimal<u16>(data[end + 2..data.len()])!;
         return SocketAddr.scoped(parseIpv6(host)!, port, scope);
     }
     var split: usize = 0;
-    while split < data.len() && data[split] != 58 { split++; }
+    for split < data.len() && data[split] != 58 { split++; }
     if split == data.len() { return NetError.InvalidAddress; }
     var host = unsafe { __vqr_text_borrow_utf8(data[0..split]) };
     SocketAddr.new(IpAddr.V4(parseIpv4(host)!), parseDecimal<u16>(data[split + 1..data.len()])!)
@@ -371,7 +371,7 @@ class ResolverResults {
         var cursor = handle;
         var wire = mem.zeroedBytes<24>();
         var portBytes = binary.u16ToBytes(port, binary.Endian.Big);
-        while unsafe { __vqr_net_next_address(raw cursor, raw wire[0]) } != 0 {
+        for unsafe { __vqr_net_next_address(raw cursor, raw wire[0]) } != 0 {
             wire[2] = portBytes[0];
             wire[3] = portBytes[1];
             addresses.push#(fromWire(wire[:])!)!;

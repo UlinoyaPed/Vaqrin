@@ -1,6 +1,6 @@
 name: v0.2.0 compiler source coverage
 
-# Measure when the coverage infrastructure changes, or explicitly on demand.
+# Measure changes to compiler/runtime, tests and standard library, as well as on demand.
 # Do not hide acceptance failures or set
 # numerical release thresholds before establishing a measured baseline.
 on:
@@ -8,7 +8,14 @@ on:
     branches: ['feature/v0.2.0']
     paths:
       - '.github/workflows/v020-coverage.yml'
-      - 'compiler/tests/tdd/source_coverage.py'
+      - 'compiler/**'
+      - 'stdlib/**'
+  pull_request:
+    branches: ['feature/v0.2.0']
+    paths:
+      - '.github/workflows/v020-coverage.yml'
+      - 'compiler/**'
+      - 'stdlib/**'
   workflow_dispatch:
     inputs:
       suite:
@@ -54,7 +61,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends "clang-$LLVM_MAJOR" "llvm-$LLVM_MAJOR-dev" "lld-$LLVM_MAJOR" "lldb-$LLVM_MAJOR" "libclang-rt-$LLVM_MAJOR-dev" cmake ninja-build python3 openssl libssl-dev libnghttp2-dev zlib1g-dev gcc-arm-none-eabi
           printf '/usr/lib/llvm-%s/bin\n' "$LLVM_MAJOR" >> "$GITHUB_PATH"
       - name: Protocol fixtures for legacy regression
-        if: github.event_name == 'push' || inputs.legacy
+        if: github.event_name != 'workflow_dispatch' || inputs.legacy
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/vaqrin-python" "grpcio-tools>=1.62,<2" "h2>=4.1,<5"
           printf 'PYTHONPATH=%s\n' "$RUNNER_TEMP/vaqrin-python" >> "$GITHUB_ENV"
@@ -83,7 +90,7 @@ jobs:
           printf '%s\n' "$result" > "$COVERAGE_ROOT/report/target-exit.txt"
           echo "exit=$result" >> "$GITHUB_OUTPUT"
       - name: Collect independent legacy profile and status
-        if: github.event_name == 'push' || inputs.legacy
+        if: github.event_name != 'workflow_dispatch' || inputs.legacy
         id: legacy
         run: |
           mkdir -p "$COVERAGE_ROOT/raw-legacy" "$COVERAGE_ROOT/report"
@@ -116,7 +123,7 @@ jobs:
         env:
           TARGET_EXIT: ${{ steps.target.outputs.exit }}
           LEGACY_EXIT: ${{ steps.legacy.outputs.exit }}
-          LEGACY_REQUESTED: ${{ github.event_name == 'push' || inputs.legacy }}
+          LEGACY_REQUESTED: ${{ github.event_name != 'workflow_dispatch' || inputs.legacy }}
         run: |
           test "$TARGET_EXIT" = 0
           if [ "$LEGACY_REQUESTED" = true ]; then test "$LEGACY_EXIT" = 0; fi

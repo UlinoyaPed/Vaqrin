@@ -155,3 +155,15 @@ points); remaining editor protocol operations; performance budgets based on
 measured results. Do not invent diagnostics, run potentially undefined
 accesses, or turn these gaps into passing placeholder tests. The existing old
 regression suite remains in place until a deliberate, reviewed migration.
+
+## Independent semantic audit
+
+`semantic_audit.py` is a separate 75-case oracle pinned to the accepted v0.2.0 semantics. It runs in addition to this manifest on normative/all CI, even if the primary target suite is red. The rationale, expected results and migration order are in [compiler-quality-plan.md](../../../docs/v0.2.0/compiler-quality-plan.md).
+
+```sh
+python3 compiler/tests/tdd/semantic_audit.py --self-test
+python3 compiler/tests/tdd/semantic_audit.py --list
+python3 compiler/tests/tdd/semantic_audit.py --compiler /path/to/installed/vaqc --jobs 2 --output build/semantic-audit
+```
+
+`--strict-ids` is a future stronger gate requiring diagnostic ID and phase. Current compatibility regex/line checks are not precise span evidence. `TRAP_SIGNAL_ONLY` is incomplete evidence and returns failure, not PASS. Negative controls are checked but never executed. CI uploads independent reports alongside target results. Follow AGENTS.md when changing tests.

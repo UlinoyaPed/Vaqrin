@@ -173,6 +173,8 @@ runtime('syntax.raw-whitespace','grammar','''var n=3; var p=raw n; var a=raw (*p
 
 # 3. Move vs relocation: no path-specific exemptions.
 for name,decl,setup,bad,good in [
+ ('copyable-int-grouped','','var x=1;','var y=move (x);','var y=x;'),
+ ('copyable-pointer-grouped','','var n=1; var x=raw n;','var y=move(x);','var y=x; *y=2;'),
  ('copyable-tuple','','var x=(1,2);','var y=move x;','var y=x;'),
  ('copyable-array','','var x=[2]i32{1,2};','var y=move x;','var y=x;'),
  ('copyable-optional','','var x:?i32=some(1);','var y=move x;','var y=x;'),
@@ -183,15 +185,25 @@ for name,decl,setup,bad,good in [
  ('move-self-copyable','','var x=1;','x=move x;','x=x;'),
  ]:
     prefix=decl+'\nfunc f() void {\n'+setup+'\n'
+    nonowner = name in ('alias-noncopy', 'pointer-target')
     neg('move.'+name,'ownership',prefix+bad+' // BAD\n}',prefix+good+'\n}',
-        r'copyable|cannot.*move|move.*requires|source cannot be moved|owning|nonowner|borrow',
+        r'move.*requires.*(local|own)|source cannot be moved' if nonowner else r'copyable',
         'Uniform Move legality, including aggregates, aliases, raw targets, and self-assignment.',
-        'ownership.move_nonowner' if name in ('alias-noncopy','pointer-target') else 'ownership.move_copyable',trace='Counted' in decl)
+        'ownership.move_nonowner' if nonowner else 'ownership.move_copyable',trace='Counted' in decl)
 runtime('move.relocation-double-swap','ownership','''var a=Counted(3); var b=Counted(7);
 ref# left=a; ref# right=b; core.swap(mut left,mut right);
 out(a.id+200); out(b.id+200); core.swap(mut a,mut b);
 out(left.id+200); out(right.id+200);''','207\n203\n203\n207\n7\n3\n',
         'Relocation is allowed for Copyable movable objects without copy/destructor hooks.',COUNTED,('core',))
+runtime('move.relocation-container-insert','ownership', """var value=Counted(4);
+{
+    var heap=coll.Vec<Counted>(); heap.push#(value)!;
+    var fixed=coll.FixedVec<Counted,2>(); fixed.push#(value);
+    out(heap[0].id+200); out((*fixed.get(0).unwrap()).id+300);
+}
+out(value.id+400);""", '104\n104\n204\n304\n4\n4\n404\n4\n',
+        'Value-mode insertion copies once per caller and relocates each argument into its final slot.',
+        COUNTED, ('coll',), result='!void')
 runtime('move.alias-copy-versus-move','ownership','''var x=Counted(4); ref r=x; {var y=r; out(y.id+200);} out(x.id+300);''','104\n204\n4\n304\n4\n',
         'Reading a fixed alias of a Copyable target invokes its actual copy semantics.',COUNTED)
 runtime('move.reinitialize-via-owner','ownership','''var x=Resource(1); ref# r=x; var p=raw x;

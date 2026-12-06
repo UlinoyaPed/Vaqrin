@@ -783,6 +783,34 @@ Ast Parser::loop() {
     n->children.push_back(block());
     return n;
   }
+  // 'let' remains contextual: a condition or C-style clause may
+  // use an ordinary binding named let. Commit to pattern syntax only
+  // after recognizing the complete pattern and its assignment delimiter.
+  if (atWord("let") && !bindingAhead()) {
+    auto oldPos = pos;
+    auto oldSplit = split;
+    auto let = take();
+    Ast matched;
+    try {
+      auto candidate = pattern();
+      if (eat("=")) matched = std::move(candidate);
+    } catch (const Diagnostic &) {
+      // Not a pattern-loop header; try the regular for clauses below.
+    }
+    if (matched) {
+      auto source = expression(1, true);
+      auto arm = make(NodeKind::Arm, matched->span, "", {matched});
+      arm->tail = block();
+      auto attempt = make(NodeKind::Switch, let.span, "", {source, arm});
+      // Only the implicit unmatched path exits. An irrefutable pattern
+      // has no exit here and must not create an unreachable wildcard arm.
+      attempt->tail = make(NodeKind::Break, let.span);
+      auto iteration = make(NodeKind::Block, arm->tail->span, "", {attempt});
+      return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, iteration});
+    }
+    pos = oldPos;
+    split = oldSplit;
+  }
   Ast first, condition, step;
   if (!at(";")) first = statement(true);
   if (first && at("{")) {

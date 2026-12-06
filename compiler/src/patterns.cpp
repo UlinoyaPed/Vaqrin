@@ -367,9 +367,14 @@ ValueAt Body::match(const Ast &n, Type *expected) {
   else {
     if (expected != p.voidTy) fail(n->span, "switch used as a value must be exhaustive", "E250");
     if (ownerType) drop(subject.type, subject.address);
-    states.push_back(initialized);
-    edges.emplace_back(voidValue().value, ir.GetInsertBlock());
-    ir.CreateBr(end);
+    // Pattern loops attach an implicit break to the unmatched edge.
+    // Drop the entire unmatched temporary before normal loop cleanup.
+    if (n->tail) expression(n->tail, p.voidTy);
+    if (live()) {
+      states.push_back(initialized);
+      edges.emplace_back(voidValue().value, ir.GetInsertBlock());
+      ir.CreateBr(end);
+    }
   }
   ir.SetInsertPoint(end);
   if (edges.empty()) {

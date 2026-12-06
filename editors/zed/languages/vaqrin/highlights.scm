@@ -29,6 +29,10 @@
 ; These words remain identifiers outside the syntax that introduces them.
 ((source_file (keyword "if") . (identifier) @keyword)
  (#eq? @keyword "let"))
+((source_file (keyword "for") . (identifier) @keyword .
+  [(identifier) (boolean) (null_literal) (number) (string) (character)
+   (keyword "_") (operator "=") (bracket "(")])
+ (#eq? @keyword "let"))
 
 ; A writable parameter mode occurs between its colon and the data type.
 ((source_file (delimiter ":") . (identifier) @keyword .

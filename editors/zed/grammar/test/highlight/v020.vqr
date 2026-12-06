@@ -13,6 +13,9 @@ pub func inspect(x: mut i32) ref i32 from x {
     // ^ operator
     for (true) { break; }
  // ^ keyword
+    for let some(value) = next() { break; }
+ // ^ keyword
+     // ^ keyword
     outer: for !stop() { break outer; }
         // ^ keyword
     unsafe { var p = raw *alias; }

@@ -1846,12 +1846,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     checkAccess(*receiver, !d.readOnly, n->span);
     if (borrowFrom == 0) {
       returnOrigin = receiver->origin;
-      // A raw element pointer with a proven live subposition still has an
-      // owner for the legacy checked slice contract. Unknown raw receivers
-      // cannot supply that contract.
-      const bool trackedRawElement = returnOrigin.root >= 0 && returnOrigin.subposition >= 0 &&
-          !returnOrigin.alternatives && !returnOrigin.captures && !returnOrigin.independentHeap;
-      if (viewResult && returnOrigin.raw && !trackedRawElement)
+      // Raw address formation may assign an identity even to a whole slot.
+      // Only an actual, live projection can carry this checked-view contract.
+      const bool trackedRawProjection = returnOrigin.root >= 0 && returnOrigin.subposition >= 0 &&
+          !returnOrigin.fields.empty() && !returnOrigin.alternatives && !returnOrigin.captures &&
+          !returnOrigin.independentHeap;
+      if (viewResult && returnOrigin.raw && !trackedRawProjection)
         fail(n->span, "checked readonly view requires a receiver with a proven owner", "E230");
       if (returnOrigin.root < 0) returnOrigin.root = receiver->local;
       if (returnOrigin.root >= 0 && locals[returnOrigin.root].refCapture &&

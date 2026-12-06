@@ -235,7 +235,7 @@ class PendingStream {
         var end = if length - sentBytes > 16384 { sentBytes + 16384 } else { length };
         var queued = switch outbound {
             some(ref payload) => {
-                var bytes = payload.borrowSlice();
+                var bytes = payload.asSlice();
                 session.sendData#(id, bytes[sentBytes..end], false)
             },
             null => panic("outbound payload is missing"),

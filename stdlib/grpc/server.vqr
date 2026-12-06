@@ -425,7 +425,7 @@ func sendResponse(session: *http2.Connection, stream: i32,
     switch response.body {
         some(ref body) => {
             var payload = frameMessage(body.asConstSlice(), limit, compression)!;
-            session.sendData#(stream, payload.borrowSlice(), false)!;
+            session.sendData#(stream, payload.asSlice(), false)!;
         },
         null => {},
     };

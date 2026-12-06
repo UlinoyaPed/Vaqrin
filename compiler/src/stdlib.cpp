@@ -594,20 +594,11 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     return {result, phi};
   }
   if (key == "__vqr_slice" || key == "__vqr_const_slice" ||
-      key == "__vqr_owned_const_slice" || key == "__vqr_borrow_slice_from_self") {
+      key == "__vqr_owned_const_slice") {
     arity(2);
-    const bool checked = key == "__vqr_borrow_slice_from_self";
     const bool owned = key == "__vqr_owned_const_slice";
     auto *slice = p.slice(element, key != "__vqr_slice");
     Borrow origin;
-    if (checked) {
-      const int self = findLocal("self");
-      if (!unsafeDepth || !file.standard || file.package != "coll" || self < 0 ||
-          self != returnRoot || !checkedViewReturn || result != slice || !locals[self].type->readOnly)
-        fail(n->span, "borrowed storage slice requires an unsafe standard-library const receiver contract", "E240");
-      origin.root = self;
-      origin.checkedView = true;
-    }
     if (owned) {
       const int self = findLocal("self");
       if (!unsafeDepth || !file.standard || file.package != "coll" ||
@@ -625,7 +616,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (!live()) return neverValue();
     auto *base = ir.CreateInsertValue(Constant::getNullValue(slice->ir), ir.CreateExtractValue(raw, 1), 0);
     auto *descriptor = ir.CreateInsertValue(base, read(length, n->span), 1);
-    if (!checked && !owned) return {slice, descriptor};
+    if (!owned) return {slice, descriptor};
     return {slice, descriptor, nullptr, false, -1, false,
             data.temporaryBorrow || length.temporaryBorrow, std::move(origin)};
   }

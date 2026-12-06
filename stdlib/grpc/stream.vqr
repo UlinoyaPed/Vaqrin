@@ -88,7 +88,7 @@ pub class ServerStream {
         checkDeadline()!;
         var data = frameMessage(message, limit, compression)!;
         sendHeaders#()!;
-        session.sendData#(id, data.borrowSlice(), false)!;
+        session.sendData#(id, data.asSlice(), false)!;
         flush#()
     }
     pub method# recvMessage() core.ResultOptional<coll.Vec<u8>> {

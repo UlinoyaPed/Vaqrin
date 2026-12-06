@@ -114,11 +114,11 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
             for {
                 var position = indices.next#()? orelse { return null; };
                 var index = unsafe { *position };
-                if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
+                if equal(raw (*entries.get(index).unwrap()).0, key) { return some(index); }
             }
         }
         for index in usize(0)..entries.len() {
-            if equal(raw entries.get(index).unwrap().0, key) { return some(index); }
+            if equal(raw (*entries.get(index).unwrap()).0, key) { return some(index); }
         }
         null
     }
@@ -130,7 +130,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
 
     pub method get(key: *const K) ?*const V {
         var index = (indexOf(key, hashOf(key)))? orelse { return null; };
-        some(raw entries.get(index).unwrap().1)
+        some(raw (*entries.get(index).unwrap()).1)
     }
     pub method containsKey(key: *const K) bool { indexOf(key, hashOf(key)) != null }
 
@@ -155,7 +155,7 @@ pub class PersistentMap<K: Copyable + Movable, V: Copyable + Movable> {
         if index != last {
             var entry = entries.get(last).unwrap();
             shortened = shortened.set(index, unsafe { *entry })!;
-            if hasher != null { root = changeIndex(root.unwrap(), hashOf(raw entry.0), last, some(index))!; }
+            if hasher != null { root = changeIndex(root.unwrap(), hashOf(raw (*entry).0), last, some(index))!; }
         }
         PersistentMap<K, V>(shortened, equal, hasher, seed, root)
     }
@@ -199,6 +199,6 @@ pub class SetIter<T: Copyable + Movable> {
     pub init(entries: VecIter<(T, bool)>) : entries(move(entries)) {}
     pub method# next() ?*const T {
         var entry = entries.next#()? orelse { return null; };
-        some(raw entry.0)
+        some(raw (*entry).0)
     }
 }

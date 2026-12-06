@@ -3138,9 +3138,9 @@ class Acceptance(CompilerCase):
                 var tuple = ((1, 2), 3);
                 tuple.0.1 = 9;
                 var pointer: *const ((i32, i32), i32) = raw tuple;
-                io.println(pointer.0.1)!;
+                io.println((*pointer).0.1)!;
                 var optional = some(tuple.0);
-                io.println(optional?.1 orelse 0)!;
+                io.println((optional?).1 orelse 0)!;
                 var moveOnly = some(Owned{value: 40});
                 io.println(null != moveOnly)!;
                 io.println(move(moveOnly) == null)!;
@@ -3148,7 +3148,7 @@ class Acceptance(CompilerCase):
         ''', '9\n9\ntrue\n40\nfalse\n')
         for code, diagnostic in (
             ("func f(t: (i32,i32)) i32 { t.2 }", "tuple field index is out of range"),
-            ("func f(t: *const (i32,i32)) void { t.0 = 9; }", "writable"),
+            ("func f(t: *const (i32,i32)) void { (*t).0 = 9; }", "writable"),
         ):
             file = self.source("invalid_tuple.vqr", code)
             result = self.process(VAQC, "check", file, good=False)

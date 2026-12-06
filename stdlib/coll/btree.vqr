@@ -103,13 +103,13 @@ class BTreeCursor<K: Movable, V: Movable> {
     pub method# seekLower(key: *const K, less: func(*const K, *const K) bool) void {
         while !stack.isEmpty() {
             var frame = stack.lastMut#().unwrap();
-            var node = frame.0;
+            var node = (*frame).0;
             var index = btreeLowerIndex<K, V>(node, key, less);
             if node.isLeaf() {
-                frame.1 = index;
+                (*frame).1 = index;
                 return;
             }
-            frame.1 = index * 2 + 1;
+            (*frame).1 = index * 2 + 1;
             push#(node.childAt#(index));
         }
     }
@@ -117,16 +117,16 @@ class BTreeCursor<K: Movable, V: Movable> {
     pub method# next() ?*(K, V) {
         while !stack.isEmpty() {
             var frame = stack.lastMut#().unwrap();
-            var node = frame.0;
+            var node = (*frame).0;
             var leaf = node.isLeaf();
             var eventCount = if leaf { node.entryCount() } else { node.entryCount() * 2 + 1 };
-            if (reverse && frame.1 == 0) || (!reverse && frame.1 == eventCount) {
+            if (reverse && (*frame).1 == 0) || (!reverse && (*frame).1 == eventCount) {
                 var done = stack.pop#();
                 continue;
             }
-            if reverse { frame.1--; }
-            var event = frame.1;
-            if !reverse { frame.1++; }
+            if reverse { (*frame).1--; }
+            var event = (*frame).1;
+            if !reverse { (*frame).1++; }
             if leaf { return some(node.entryAtMut#(event)); }
             if event % 2 == 1 { return some(node.entryAtMut#(event / 2)); }
             push#(node.childAt#(event / 2));

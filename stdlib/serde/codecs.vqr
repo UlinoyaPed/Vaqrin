@@ -114,13 +114,13 @@ pub class StringMapCodec<T> {
     var element: *Codec<T>;
     pub init(element: *Codec<T>) : element(element) {}
     pub method# encode(value: *const coll.Vec<(string, T)>, serializer: *Serializer) !void {
-        serializer.beginMap(some(value.len()))!;
+        serializer.beginMap#(some(value.len()))!;
         for index in usize(0)..value.len() {
             var entry = value.getPtr(index).unwrap();
-            serializer.writeKey(entry.0)!;
-            element.encode(raw entry.1, serializer)!;
+            serializer.writeKey#((*entry).0)!;
+            element.encode#(raw (*entry).1, serializer)!;
         }
-        serializer.endMap()
+        serializer.endMap#()
     }
     pub method# decode(deserializer: *Deserializer) !coll.Vec<(string, T)> {
         var length = deserializer.beginMap()!;

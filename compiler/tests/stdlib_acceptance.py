@@ -239,6 +239,13 @@ class StandardLibraryAcceptance(CompilerCase):
                 var transient = edited.transient();
                 for key in usize(0)..80 { transient.remove#(raw key)!; }
                 debug.assert(transient.finish().len() == 0 && edited.len() == 53);
+
+                var linear = persistent.PersistentMap<usize, usize>.withEquality(equal).insert(7, 13)!;
+                var key: usize = 7;
+                debug.assert(*linear.get(raw key).unwrap() == 13);
+                var set = persistent.PersistentSet<usize>.withEquality(equal).insert(7)!;
+                var items = set.iterRef();
+                debug.assert(*items.next#().unwrap() == 7 && items.next#() == null);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -767,6 +774,20 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(bytes.equal(items.asConstSlice(), expected[:]))!;
             }
         """, "true\n" * 5)
+
+    def test_string_map_codec_projects_borrowed_entries(self):
+        self.hosted(r"""
+            import (coll, json, serde)
+            func main() !void {
+                var values = coll.Vec<(string, i32)>();
+                values.push#(("item", 7))!;
+                var element = serde.DerivedCodec<i32>();
+                var codec = serde.StringMapCodec<i32>(raw element);
+                var serializer = json.JsonDomSerializer();
+                codec.encode#(raw values, raw serializer)!;
+                io.println(json.stringify(serializer.takeValue#()!)!)!;
+            }
+        """, '{"item":7}\n')
 
     def test_derived_serde_records_and_field_metadata(self):
         self.hosted(r"""

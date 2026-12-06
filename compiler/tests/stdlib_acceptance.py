@@ -2350,6 +2350,48 @@ class StandardLibraryAcceptance(CompilerCase):
         self.assertEqual(json.loads("\n".join(lines[2:-5])), expected)
         self.assertEqual(lines[-5:], ["true", "true", "1", "true", "true"])
 
+    def test_optional_text_view_from_enum_pointee_uses_its_storage(self):
+        setup = """
+            enum Label { Missing, Owned(string), }
+            func view(label: *const Label) ?str {
+                switch *label { Label.Owned(ref text) => some(text), _ => null }
+            }
+        """
+        program = setup + """
+            func main() !void {
+                var label = Label.Owned("sample");
+                var result = view(raw label);
+                io.println(result.unwrap().asBytes()[0] == 115)!;
+                var absent = Label.Missing;
+                io.println(view(raw absent) == null)!;
+            }
+        """
+        for level in ("-O0", "-O2"):
+            self.hosted(program, "true\ntrue\n", level)
+        cases = {
+            "copied-payload": ("""
+                func bad(label: *const Label) ?str {
+                    switch *label { Label.Owned(text) => some(text), _ => null }
+                }
+                func main() !void {
+                    var label = Label.Owned("sample");
+                    var result = bad(raw label);
+                }
+            """, "local storage cannot escape"),
+            "replaced": ("""
+                func main() void {
+                    var label = Label.Owned("sample");
+                    var result = view(raw label);
+                    label = Label.Missing;
+                    var byte = result.unwrap().asBytes()[0];
+                }
+            """, "projected storage position was invalidated"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", "package main\n" + setup + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_json_parser_uses_owned_output_and_duplicate_slots(self):
         self.hosted(r"""
             import (json)

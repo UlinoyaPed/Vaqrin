@@ -2282,7 +2282,10 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
     Ast signature;
     ParameterMode passing;
   };
-  std::map<std::string, CallableParameter> parameters;
+  // A missing signature is a known generic value without callable evidence,
+  // distinct from ordinary locals whose type this declaration audit does not infer.
+  using Callables = std::map<std::string, CallableParameter>;
+  Callables parameters;
   for (const auto &parameter : decl.params) {
     if (parameter.comptime) continue;
     auto passing = parameterMode(parameter.type);
@@ -2296,7 +2299,7 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
       if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
       signature = bound;
     }
-    if (signature) parameters.emplace(parameter.name, CallableParameter{signature, passing});
+    parameters.emplace(parameter.name, CallableParameter{signature, passing});
   }
   const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
       decl.type->children.empty() && facts.contains(decl.type->text);
@@ -2320,57 +2323,91 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
       fail(value->span, "returning this parameter by value requires Copyable or an explicit owning move", "E230");
   };
   bool unsafe = decl.unsafe;
-  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed) -> void {
+  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables) -> void {
     if (!node) return;
     if (node->kind == NodeKind::Lambda) return;
     llvm::SaveAndRestore permission(unsafe, unsafe || node->kind == NodeKind::Unsafe);
     if (node->kind == NodeKind::Block) {
       auto lexical = shadowed;
+      auto receivers = callables;
       for (const auto &statement : node->children) {
-        self(self, statement, lexical);
-        if (statement->kind == NodeKind::Binding)
-          lexical.insert(statement->names.begin(), statement->names.end());
+        self(self, statement, lexical, receivers);
+        if (statement->kind != NodeKind::Binding) continue;
+        std::optional<CallableParameter> contract;
+        // A fixed alias inherits the target's signature, not its write permission.
+        if ((statement->text == "ref" || statement->text == "ref#") &&
+            statement->names.size() == 1 && !statement->children.empty()) {
+          const auto &source = statement->children.front();
+          if (source->kind == NodeKind::Name) {
+            if (auto found = receivers.find(source->text); found != receivers.end()) {
+              contract = found->second;
+              if (statement->text == "ref" || contract->passing == ParameterMode::In)
+                contract->passing = ParameterMode::In;
+              else
+                contract->passing = ParameterMode::Mut;
+            }
+          }
+        }
+        for (const auto &name : statement->names) {
+          lexical.insert(name);
+          receivers.erase(name);
+        }
+        if (contract) receivers.emplace(statement->names.front(), *contract);
       }
       if (node == decl.body) checkReturn(node->tail, lexical);
-      self(self, node->tail, lexical);
+      self(self, node->tail, lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Return && !node->children.empty())
       checkReturn(node->children.front(), shadowed);
     if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
       auto lexical = shadowed;
-      self(self, node->children.front(), lexical);
+      self(self, node->children.front(), lexical, callables);
       if (node->kind == NodeKind::ForIn)
         lexical.insert(node->names.begin(), node->names.end());
       else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding)
         lexical.insert(init->names.begin(), init->names.end());
-      for (std::size_t i = 1; i < node->children.size(); ++i) self(self, node->children[i], lexical);
+      auto receivers = callables;
+      if (node->kind == NodeKind::ForIn) {
+        for (const auto &name : node->names) receivers.erase(name);
+      } else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding) {
+        for (const auto &name : init->names) receivers.erase(name);
+      }
+      for (std::size_t i = 1; i < node->children.size(); ++i)
+        self(self, node->children[i], lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Arm) {
-      auto lexical = shadowed;
+      Names hidden(node->names.begin(), node->names.end());
       for (const auto &part : node->children) {
-        self(self, part, shadowed);
-        collectPatternNames(collectPatternNames, part, lexical);
+        self(self, part, shadowed, callables);
+        collectPatternNames(collectPatternNames, part, hidden);
       }
-      lexical.insert(node->names.begin(), node->names.end());
-      self(self, node->tail, lexical);
+      auto lexical = shadowed;
+      lexical.insert(hidden.begin(), hidden.end());
+      auto receivers = callables;
+      for (const auto &name : hidden) receivers.erase(name);
+      self(self, node->tail, lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Binary && node->text == "catch" && !node->names.empty()) {
-      self(self, node->children.front(), shadowed);
+      self(self, node->children.front(), shadowed, callables);
       auto lexical = shadowed;
       lexical.insert(node->names.front());
-      self(self, node->children.back(), lexical);
+      auto receivers = callables;
+      receivers.erase(node->names.front());
+      self(self, node->children.back(), lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Call) {
       auto callee = node->children.front();
       const bool consumes = callee->kind == NodeKind::Move;
       if (consumes) callee = callee->children.front();
-      if (callee->kind == NodeKind::Name && !shadowed.contains(callee->text)) {
-        if (auto found = parameters.find(callee->text); found != parameters.end()) {
+      if (callee->kind == NodeKind::Name) {
+        if (auto found = callables.find(callee->text); found != callables.end()) {
           auto [signature, passing] = found->second;
+          if (!signature)
+            fail(callee->span, "generic call requires a declared callable constraint", "E230");
           if (signature->text.starts_with("unsafe") && !unsafe)
             fail(node->span, "invoking this callable constraint requires unsafe", "E240");
           if (node->text == "#" && signature->callableReceiver != ParameterMode::Mut)
@@ -2407,10 +2444,10 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
       }
     }
     for (const auto &child : node->children)
-      if (child) self(self, child, shadowed);
-    self(self, node->tail, shadowed);
+      if (child) self(self, child, shadowed, callables);
+    self(self, node->tail, shadowed, callables);
   };
-  walk(walk, decl.body, {});
+  walk(walk, decl.body, {}, parameters);
 }
 
 void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,

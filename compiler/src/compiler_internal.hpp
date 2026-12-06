@@ -482,6 +482,7 @@ private:
   void exposeBorrowContents(int owner);
   void endOwnedAllocations(int owner);
   bool stillOwnsAllocation(int owner, int allocation) const;
+  bool hasLiveAllocationOwner(int allocation) const;
   void forgetExposedBorrowContents();
   void recordBorrow(int local, ValueAt v, Span span);
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);

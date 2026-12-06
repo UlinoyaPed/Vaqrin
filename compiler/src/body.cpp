@@ -214,7 +214,8 @@ void Body::checkAccess(ValueAt v, bool write, Span span) {
       v.origin.raw && v.local >= 0 && !locals[v.local].reference && v.address == locals[v.local].slot;
   if (!ownSlot) {
     requireSubposition(v.origin, span);
-    if (v.origin.heapAllocation >= 0 && !stillOwnsAllocation(v.origin.root, v.origin.heapAllocation))
+    if (v.origin.heapAllocation >= 0 && !stillOwnsAllocation(v.origin.root, v.origin.heapAllocation) &&
+        (v.origin.raw || hasLiveAllocationOwner(v.origin.heapAllocation)))
       return; // A previous Box slot no longer controls this allocation.
   }
   int root = !ownSlot && v.origin.root >= 0 ? v.origin.root : v.local;
@@ -271,7 +272,7 @@ void Body::recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> tran
   // An owning argument keeps its Box allocation alive after the source
   // slot has been moved from. Only a direct transfer proves that relationship.
   if (origin.independentHeap && std::ranges::find(transferredBoxes, origin.root) != transferredBoxes.end()) return;
-  if (origin.heapAllocation >= 0 && !stillOwnsAllocation(origin.root, origin.heapAllocation)) return;
+  if (origin.heapAllocation >= 0 && hasLiveAllocationOwner(origin.heapAllocation)) return;
   if (origin.root >= 0 && !origin.raw && !origin.alternatives && !origin.captures)
     requireLiveRoot(origin.root, false, span);
 }
@@ -395,6 +396,13 @@ Borrow Body::storedBorrow(const ValueAt &value) const {
 bool Body::stillOwnsAllocation(int owner, int allocation) const {
   return owner >= 0 && initialized[owner].ownedAllocations &&
          std::ranges::find(*initialized[owner].ownedAllocations, allocation) != initialized[owner].ownedAllocations->end();
+}
+
+bool Body::hasLiveAllocationOwner(int allocation) const {
+  return std::ranges::any_of(initialized, [&](const BindingState &state) {
+    return state && state.ownedAllocations &&
+           std::ranges::find(*state.ownedAllocations, allocation) != state.ownedAllocations->end();
+  });
 }
 
 void Body::endOwnedAllocations(int owner) {
@@ -1389,7 +1397,7 @@ void Body::clean(std::size_t depth) {
       const auto &loan = locals[id];
       if (!initialized[id] || !loan.deferredLoan || !loan.origin.raw || loan.origin.root < 0) continue;
       requireSubposition(loan.origin, loan.declaration);
-      if (loan.origin.heapAllocation < 0 || stillOwnsAllocation(loan.origin.root, loan.origin.heapAllocation))
+      if (loan.origin.heapAllocation < 0 || !hasLiveAllocationOwner(loan.origin.heapAllocation))
         requireLiveRoot(loan.origin.root, false, loan.declaration);
     }
     std::vector<int> managed;
@@ -1786,7 +1794,12 @@ void Body::emitReturn(ValueAt value, Span span) {
       (returnRoot < 0 || value.origin.root != returnRoot || value.origin.alternatives))
     fail(span, "returned reference must borrow from its declared source", "E230");
   auto *returned = read(value, span);
-  clean(0);
+  {
+    // Return has no successor in this path. In particular, cleanup emitted
+    // for postfix propagation must not invalidate the success edge's state.
+    llvm::SaveAndRestore restore(initialized);
+    clean(0);
+  }
   if (constructing && result->kind == Kind::Result) {
     auto *rollback = block("init.rollback"), *done = block("init.done");
     ir.CreateCondBr(ir.CreateICmpNE(ir.CreateExtractValue(returned, 0), ir.getInt32(0)), rollback, done);

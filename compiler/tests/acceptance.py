@@ -3196,7 +3196,6 @@ class Acceptance(CompilerCase):
             func read(pointer: *const i32) i32 { unsafe { *pointer } }
             func overwrite(pointer: *i32, value: i32) void { unsafe { *pointer = value; } }
             func borrowed(value: in i32) i32 { read(raw value) }
-            func raw(value: i32) i32 { value }
             func main() !void {
                 var numbers = [_]i32{2, 3};
                 const immutable = 6;
@@ -3208,7 +3207,7 @@ class Acceptance(CompilerCase):
                 io.println(borrowed(11))!;
                 var bits = 6 & 3;
                 bits &= 1;
-                if bits == 0 && raw(5) == 5 { io.println(bits)!; }
+                if bits == 0 && read(raw(numbers[1])) == 7 { io.println(bits)!; }
             }
         ''', "7\n6\n11\n0\n")
         for code, diagnostic in (

@@ -321,6 +321,8 @@ Decl Parser::declaration(bool member, bool iface) {
     if (abi.kind != TokenKind::Text || abi.text != "C") fail(abi.span, "expected C ABI", "E110");
   }
   d.associated = member && eat("static");
+  if (d.comptime && at("var"))
+    fail(current().span, "compile-time bindings require 'comptime const', not 'comptime var'", "E110");
   bool isConst = eat("const");
   if (atWord("async") && current(1).text == "generator")
     fail(current().span, "async generators are not supported", "E110");
@@ -1017,7 +1019,7 @@ Ast Parser::primary(bool excludeFields) {
     return result;
   }
   const auto next = current(1);
-  const bool parenthesizedRaw = atWord("raw") && next.text == "(" && next.span.begin > t.span.end;
+  const bool parenthesizedRaw = atWord("raw") && next.text == "(";
   if ((atWord("ref") || atWord("raw")) &&
       (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" ||
        (atWord("ref") && next.text == "#") || parenthesizedRaw)) {

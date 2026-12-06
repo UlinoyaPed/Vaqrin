@@ -1611,10 +1611,14 @@ Borrow Body::textViewOrigin(ValueAt source) {
   if (checked.checkedView) return checked;
   if (source.type != p.textTy || !source.address) return {};
   auto origin = source.origin;
-  if (origin.root < 0 && !origin.raw) origin.root = source.local;
-  if (origin.root < 0 || !origin.canProjectFields || origin.alternatives || origin.captures) return {};
-  if (locals[origin.root].refCapture && !locals[origin.root].reference && locals[origin.root].name != "self")
-    return {};
+  // An alias without a tracked origin is not the owner of the bytes.
+  if (origin.root < 0 && !origin.raw && origin.addressValueParameter < 0 &&
+      source.local >= 0 && !locals[source.local].fixedAlias && !locals[source.local].reference)
+    origin.root = source.local;
+  if ((origin.root < 0 && origin.addressValueParameter < 0) ||
+      !origin.canProjectFields || origin.alternatives || origin.captures) return {};
+  if (origin.root >= 0 && locals[origin.root].refCapture &&
+      !locals[origin.root].reference && locals[origin.root].name != "self") return {};
   // The view denotes the string's bytes, not the descriptor slot. Replacing
   // the descriptor invalidates this projection even when the slot survives.
   origin.fields.push_back(std::numeric_limits<unsigned>::max());
@@ -1807,7 +1811,8 @@ void Body::emitReturn(ValueAt value, Span span) {
                              : -1;
       // A storage view is not a projectable place, but its proven backing storage
       // may itself be a projection (for example, a container field).
-      const bool trackedView = isDirectOrWrappedStorageView(result) && returned.subposition >= 0;
+      const bool trackedView = isDirectOrWrappedStorageView(result) &&
+                               (returned.subposition >= 0 || returned.addressValueParameter >= 0);
       auto fields = source >= 0 && (trackedView || returned.canProjectFields)
                         ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {

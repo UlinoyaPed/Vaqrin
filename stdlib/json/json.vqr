@@ -193,8 +193,10 @@ pub func asBool(value: *const Value) ?bool {
 pub func asNumber(value: *const Value) ?*const JsonNumber {
     switch *value { Value.Number(ref item) => some(raw item), _ => null }
 }
+// Borrow the string payload in place. Copying it into a pattern binding
+// would make the returned view refer to an arm-local string.
 pub func asString(value: *const Value) ?str {
-    switch *value { Value.String(item) => some(item), _ => null }
+    switch *value { Value.String(ref item) => some(item), _ => null }
 }
 pub func asArray(value: *const Value) ?*const JsonArray {
     switch *value { Value.Array(ref item) => some(raw item), _ => null }

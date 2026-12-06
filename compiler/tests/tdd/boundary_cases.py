@@ -277,3 +277,19 @@ reject('boundary.generic-tuple-literal-mixed-typed','generics','G02',
        'func second<T>(pair:(T,T)) T {pair.1}\nfunc f(n:u16) u16 {second((1i32,n))} // BAD',
        'func f(n:u16) u16 {second((1u16,n))}',
        'no accessible overload matches the argument types')
+
+CALLABLE_FORWARD = 'func invoke<F:func() i32>(callback:in F) i32 {callback()}'
+for name, body, good in [
+    ('direct', 'invoke(in callback)', 'invoke(in callback)'),
+    ('alias', '{ref target=callback; invoke(in target)}', '{ref target=callback; invoke(in target)}'),
+    ('explicit', 'invoke<F>(in callback)', 'invoke<F>(in callback)'),
+]:
+    reject('boundary.generic-callable-forward-'+name,'generics','G06',
+           CALLABLE_FORWARD+f'\nfunc forward<F>(callback:in F) i32 {{{body}}} // BAD',
+           f'func forward<F:func() i32>(callback:in F) i32 {{{good}}}',
+           'generic call requires a declared callable constraint')
+run('boundary.generic-callable-forward-overload','generics','G06',main(
+    'out(forward(17));',
+    '''func dispatch<F:func() i32>(tag:bool, callback:in F) i32 {callback()}
+func dispatch<F>(tag:i32, callback:in F) i32 {tag}
+func forward<F>(callback:in F) i32 {dispatch(7i32,in callback)}'''),'7\n')

@@ -88,6 +88,7 @@ struct Capture {
   Type *safeAlias = nullptr;
   bool scoped = false;
   ParameterMode callableContract = ParameterMode::Value;
+  bool callableContractUnsafe = false;
 };
 
 struct CaptureAddress {
@@ -96,15 +97,15 @@ struct CaptureAddress {
   bool operator==(const CaptureAddress &) const = default;
 };
 
-inline ParameterMode callableReceiverContract(const Decl &declaration, Ast type) {
-  if (!type) return ParameterMode::Value;
+inline Ast callableContractSyntax(const Decl &declaration, Ast type) {
+  if (!type) return {};
   if (parameterMode(type) != ParameterMode::Value) type = type->children.front();
-  if (type->kind != NodeKind::TypeName || !type->children.empty()) return ParameterMode::Value;
+  if (type->kind != NodeKind::TypeName || !type->children.empty()) return {};
   auto generic = std::ranges::find(declaration.generics, type->text, &Parameter::name);
   if (generic != declaration.generics.end() && !generic->comptime)
     for (auto bound = generic->type; bound; bound = bound->tail)
-      if (bound->kind == NodeKind::TypeFunction) return bound->callableReceiver;
-  return ParameterMode::Value;
+      if (bound->kind == NodeKind::TypeFunction) return bound;
+  return {};
 }
 
 struct Type {
@@ -125,6 +126,7 @@ struct Type {
   bool filling = false;
   bool filled = false;
   bool cAbi = false;
+  bool unsafeCallable = false;
   bool scopedBorrow = false;
   std::vector<Capture> captures;
   std::optional<CaptureAddress> captureAddressResult;
@@ -139,6 +141,12 @@ struct Type {
   Function *generatorResume = nullptr;
   std::array<Decl, 2> generatorMethods{};
 };
+
+inline bool canWidenFunctionSafety(const Type *from, const Type *to) {
+  return from && to && from->kind == Kind::Function && to->kind == Kind::Function &&
+         !from->unsafeCallable && to->unsafeCallable && from->cAbi == to->cAbi && from->count == to->count &&
+         from->parts == to->parts && from->moveParameters == to->moveParameters;
+}
 
 // A scoped callable loan permits immediate invocation of the entire environment.
 inline bool scopedCallableInput(const Type *type) {
@@ -255,6 +263,8 @@ struct Local {
   int storageOwner = -1;
   std::vector<unsigned> storagePath{};
   ParameterMode callableContract = ParameterMode::Value;
+  bool callableContractUnsafe = false;
+  bool runtimeOnly = false;
 };
 struct BindingState {
   enum class Life { Uninitialized, Alive, Ended, MaybeEnded, Invalidated };
@@ -315,6 +325,7 @@ public:
   void emitReturn(ValueAt value, Span span);
   void setDebug(Span span);
   void bindConstant(const std::string &name, Type *type, Constant *constant, Span span);
+  void importRuntimeNames(const Body &context);
   void debugLocal(int id, Span span, unsigned argument = 0);
   void debugValue(int id, bool alive);
   void emitDrop(Type *t, Value *address);
@@ -563,7 +574,7 @@ public:
   std::size_t functionBorrow(llvm::ArrayRef<Type *> parameters, Type *result, std::size_t explicitSource,
                              Span span);
   Type *aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count = 0, bool cAbi = false,
-                  std::vector<unsigned> moveParameters = {});
+                  std::vector<unsigned> moveParameters = {}, bool unsafeCallable = false);
   Type *pointer(Type *t, bool readOnly);
   Type *reference(Type *t, bool readOnly, ParameterMode mode = ParameterMode::Value);
   bool hasReference(Type *t);
@@ -630,7 +641,8 @@ public:
   void lower(FunctionEntry &entry, bool needBody = false);
   Type *signature(FunctionEntry &entry);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,
-                                         const Types &generics, const Constants &values = {});
+                                         const Types &generics, const Constants &values = {},
+                                         const Body *lexicalContext = nullptr);
   Constant *bytes(const std::string &text);
   Value *standardStream(IRBuilder<> &builder, bool error);
   std::uint32_t errorCode(Definition def, std::string_view member);

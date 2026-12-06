@@ -827,7 +827,7 @@ class Acceptance(CompilerCase):
                     some(ref r) => ref r,
                     null => ref base,
                 };
-            """, "outlive its owner"),
+            """, "ref patterns require an existing storage position"),
         }
         for name, (body, message) in cases.items():
             with self.subTest(case=name):
@@ -1577,8 +1577,8 @@ class Acceptance(CompilerCase):
             "move_borrowed_environment": ("var n = 0; var f = [ref n]() i32 => n; "
                                           "var alias = ref f; var moved = move(f);",
                                           b"access conflicts with active borrow of 'f'"),
-            "raw_bypass": ("var n = 0; var f = [ref# n]() *i32 => raw n;",
-                           b"use toRaw() to convert a safe reference"),
+            "raw_bypass": ("var n = 0; var f = [ref n]() *i32 => raw n;",
+                           b"found '*const i32'"),
             "raw_pointer_capture": ("var n = 0; var p = raw n; var f = [ref p]() i32 => *p;",
                                     b"capture requires a place without untracked or nested borrows"),
             "copy_owner": ("var owner = new i32(4)!; var f = [owner]() i32 => *owner;",

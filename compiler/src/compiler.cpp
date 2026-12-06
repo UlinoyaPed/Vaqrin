@@ -1,6 +1,7 @@
 #include "compiler_internal.hpp"
 
 #include <array>
+#include <llvm/Support/SaveAndRestore.h>
 
 namespace vqr::detail {
 
@@ -307,7 +308,7 @@ Type *Program::rawStorage(Type *element, Span span) {
 }
 
 Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count, bool cAbi,
-                         std::vector<unsigned> moveParameters) {
+                         std::vector<unsigned> moveParameters, bool unsafeCallable) {
   std::string key;
   switch (kind) {
   case Kind::Array:
@@ -321,6 +322,7 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
     break;
   case Kind::Function:
     key = typeKey(cAbi ? "extern C func" : "func", parts);
+    if (unsafeCallable) key.insert(0, "unsafe ");
     if (count != 0) key += " borrow(" + std::to_string(count) + ')';
     for (auto index : moveParameters) key += " move(" + std::to_string(index) + ')';
     break;
@@ -347,6 +349,7 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
   auto *out = add(kind, ir, key, std::move(parts));
   out->count = count;
   out->cAbi = cAbi;
+  out->unsafeCallable = unsafeCallable;
   out->moveParameters = std::move(moveParameters);
   return out;
 }
@@ -501,7 +504,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
     }
     if (n->type) {
       parts.push_back(type(n->type, file, generics, values));
-      const bool c = n->text == "C";
+      const bool c = n->text.ends_with("C");
       if (c && (!moveParameters.empty() || !n->names.empty() || std::ranges::any_of(parts, [&](auto *part) {
             return hasReference(part) || (part->kind == Kind::Pointer && !part->ir->isPointerTy());
           })))
@@ -515,7 +518,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
           fail(n->bindingSpans.front(), "borrow source must be a 1-based parameter index", "E230");
       }
       source = functionBorrow(ArrayRef<Type *>(parts).drop_back(), parts.back(), source, n->span);
-      return aggregate(Kind::Function, parts, source, c, std::move(moveParameters));
+      return aggregate(Kind::Function, parts, source, c, std::move(moveParameters), n->text.starts_with("unsafe"));
     }
     for (auto *t : parts)
       ensureSized(t, n->span);
@@ -1001,6 +1004,7 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
       auto *signature = type(item, file, generics, values);
       const bool closure = t->kind == Kind::Closure;
       if ((!closure && t->kind != Kind::Function) || t->cAbi != signature->cAbi ||
+          (t->unsafeCallable && !signature->unsafeCallable) ||
           (closure ? t->callable : t->parts) != signature->parts ||
           t->moveParameters != signature->moveParameters || t->count != signature->count)
         return false;
@@ -1504,7 +1508,7 @@ Type *Program::signature(FunctionEntry &entry) {
   for (unsigned i = 0; i < entry.def.decl->params.size(); ++i)
     if (parameterMode(entry.def.decl->params[i].type) == ParameterMode::Move) moveParameters.push_back(i);
   return aggregate(Kind::Function, types, source + 1, entry.def.decl->external || entry.def.decl->exported,
-                   std::move(moveParameters));
+                   std::move(moveParameters), entry.def.decl->unsafe);
 }
 
 void Program::lower(FunctionEntry &entry, bool needBody) {
@@ -1556,7 +1560,8 @@ void Program::lower(FunctionEntry &entry, bool needBody) {
 }
 
 std::pair<Type *, Constant *> Program::evaluate(const Ast &node, const File &file, Type *expected,
-                                                const Types &generics, const Constants &values) {
+                                                const Types &generics, const Constants &values,
+                                                const Body *lexicalContext) {
   CompileTimings::Scope timer(options.compileTimings, CompileTimings::Ctfe);
   if (auto n = mathInteger(node, true)) {
     auto *integer = expected && expected->kind == Kind::Int ? expected : this->integer(32, true);
@@ -1568,6 +1573,7 @@ std::pair<Type *, Constant *> Program::evaluate(const Ast &node, const File &fil
   Body probe(*this, file, f, nullptr, generics, true);
   for (const auto &[name, value] : values)
     probe.bindConstant(name, value.first, value.second, node->span);
+  if (lexicalContext) probe.importRuntimeNames(*lexicalContext);
   auto v = probe.expression(node, expected);
   if (v.type == neverTy || v.type == voidTy) fail(node->span, "constant requires a value", "E220");
   auto *value = probe.read(v, node->span);
@@ -2313,9 +2319,11 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
         type->text == decl.type->text && lacksGenericCopy(facts.at(type->text)))
       fail(value->span, "returning this parameter by value requires Copyable or an explicit owning move", "E230");
   };
+  bool unsafe = decl.unsafe;
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed) -> void {
     if (!node) return;
     if (node->kind == NodeKind::Lambda) return;
+    llvm::SaveAndRestore permission(unsafe, unsafe || node->kind == NodeKind::Unsafe);
     if (node->kind == NodeKind::Block) {
       auto lexical = shadowed;
       for (const auto &statement : node->children) {
@@ -2363,6 +2371,8 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
       if (callee->kind == NodeKind::Name && !shadowed.contains(callee->text)) {
         if (auto found = parameters.find(callee->text); found != parameters.end()) {
           auto [signature, passing] = found->second;
+          if (signature->text.starts_with("unsafe") && !unsafe)
+            fail(node->span, "invoking this callable constraint requires unsafe", "E240");
           if (node->text == "#" && signature->callableReceiver != ParameterMode::Mut)
             fail(node->span, "'#' requires a writable callable constraint", "E230");
           if (signature->children.size() + 1 != node->children.size())

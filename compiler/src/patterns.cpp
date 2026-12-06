@@ -148,9 +148,9 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
     if (std::ranges::any_of(bindings, [&](auto &b) { return b.first->text == pat->text; }))
       fail(pat->span, "duplicate pattern binding");
     if (borrowsSlot) {
+      rejectViewEscape(subject, pat->span);
       if (!subject.address || !subject.borrowed)
         fail(pat->span, "ref patterns require an existing storage position", "E230");
-      rejectViewEscape(subject, pat->span);
       if (p.hasReference(subject.type))
         fail(pat->span, "bind the reference payload by value; move an owning subject for mutable references", "E230");
       if (pat->kind == NodeKind::PatternMutRef && !subject.writable)
@@ -175,7 +175,7 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
     auto value = ValueAt{t, read(subject, pat->span, false)};
     const auto &syntax = pat->children.front();
     auto condition = [&](std::string_view op, const Ast &bound) {
-      auto [type, constant] = p.evaluate(bound, file, t, generics, visibleConstants());
+      auto [type, constant] = p.evaluate(bound, file, t, generics, visibleConstants(), this);
       return operate(op, value, {type, constant}, bound->span).value;
     };
     if (syntax->kind == NodeKind::Binary && (syntax->text == ".." || syntax->text == "..=")) {

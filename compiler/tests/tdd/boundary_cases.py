@@ -39,6 +39,10 @@ reject('boundary.return-local-subslice','positions','S04 PROVENANCE',
        'func f() []const i32 {const a=[2]i32{1,2}; var s=a[:]; return s[0..1];} // BAD',
        'func f(a: in [2]i32) []const i32 {var s=a[:]; return s[0..1];}',
        'local|escape|return|lifetime|dangl')
+reject('boundary.same-array-slice-branches-preserve-origin','positions','S04 PROVENANCE',
+       'func f(flag:bool) []const i32 {const a=[2]i32{1,2}; return if flag {a[:]} else {a[1..2]};} // BAD',
+       'func f(a:in [2]i32, flag:bool) []const i32 {return if flag {a[:]} else {a[1..2]};}',
+       'local|escape|return|lifetime|dangl')
 reject('boundary.dead-array-slice','positions','S04 PROVENANCE',
        'func f() i32 {\nvar a=[2]i32{1,2}; var s=a[:]; drop a;\nreturn s[0]; // BAD\n}',
        'return 1;',
@@ -86,10 +90,28 @@ func f() void {var g:unsafe func(i32) i32=danger;
 var n=g(1); // BAD
 }''','var n=unsafe {g(1)};','unsafe|danger|permission')
 run('boundary.safe-satisfies-unsafe-contract','callable','G06 CALL.UNSAFE',main('out(unsafe {apply(in safe)});','func safe() i32 {9}\nunsafe func apply<F:unsafe func() i32>(f:in F) i32 {f()}'),'9\n')
+run('boundary.widen-safe-function-to-unsafe','callable','G06 CALL.UNSAFE',main(
+    'var callback:UnsafeCallback=safe; out(unsafe { callback(12) }); out(use(safe));',
+    'type UnsafeCallback=unsafe func(i32) i32; func safe(n:i32) i32 {n} '
+    'func use(f:UnsafeCallback) i32 {unsafe {f(13)}}'),
+    '12\n13\n')
+reject('boundary.unsafe-callable-contract-needs-lexical-permission','callable','G06 CALL.UNSAFE',
+       'func use<F:unsafe func() i32>(f:in F) i32 {f()} // BAD',
+       'func use<F:unsafe func() i32>(f:in F) i32 {unsafe {f()}}',
+       'unsafe|permission')
+reject('boundary.unsafe-function-fails-safe-callable-contract','callable','G06 CALL.UNSAFE',
+       'unsafe func danger() i32 {1}\nfunc call<F:func() i32>(f:in F) i32 {f()}\n'
+       'func f() i32 {unsafe {call(danger)}} // BAD',
+       'func f() i32 {unsafe {danger()}}',
+       'unsafe|overload|constraint|callable')
 reject('boundary.generator-does-not-inherit-unsafe','generator','GENERATOR CALL.UNSAFE','''unsafe func danger() i32 {1}
 generator g() i32 {
 yield danger(); // BAD
 }''','yield unsafe {danger()};','unsafe|danger|permission')
+run('boundary.explicit-unsafe-generator-body','generator','GENERATOR CALL.UNSAFE',main(
+    'var g=unsafe {sample()}; out(g.next#()? orelse 0);',
+    'unsafe func value() i32 {5}\nunsafe generator sample() i32 { yield value(); }'),
+    '5\n')
 
 # Drop eligibility is about bindings, not object categories.
 for name,decl,bad,good in [
@@ -136,6 +158,10 @@ reject('boundary.ref-pattern-switch-temporary','control','CONTROL S07',
        'place|position|temporary|ref|borrow')
 run('boundary.ordinary-const-runtime','control','CONTROL',main('const n=f(4);out(n);','func f(n:i32) i32 {n+1}'),'5\n')
 reject('boundary.comptime-depends-on-runtime','control','CONTROL','func f(x:i32) i32 {comptime const n=x; n} // BAD','func f(x:i32) i32 {const n=x; n}','comptime|constant|compile.time')
+reject('boundary.comptime-runtime-local-shadows-global','control','CONTROL',
+       'comptime const amount=7;\nfunc f(amount:i32) i32 {comptime const n=amount+1; n} // BAD',
+       'func f(other:i32) i32 {comptime const n=amount+1; n}',
+       'runtime binding|compile.time')
 for name,source,control,reason in [
  ('nested-alias-too-deep','type T=???i32;','type Inner=??i32; type T=?Inner;','wrapper|alias|nest|type'),
  ('nested-function-type','type F=func() !?i32;','type R=!?i32; type F=func() R;','wrapper|alias|nest|type'),

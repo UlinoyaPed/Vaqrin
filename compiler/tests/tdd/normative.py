@@ -406,6 +406,10 @@ reject('L02.borrowed-capture-address-cannot-escape','callable','L02 S04',
        'func f() *i32 { var n=1; var access=[ref# n]() => raw n; access#() } // BAD',
        'func f(n: mut i32) *i32 { var access=[ref# n]() => raw n; access#() }',
        'local|escape|lifetime|address')
+reject('L02.same-address-capture-branches-preserve-origin','callable','L02 S04',
+       'func f(flag:bool) *i32 { var n=1; var access=[ref# n](b:bool) => if b {raw n} else {raw n}; access#(flag) } // BAD',
+       'func f(n:mut i32, flag:bool) *i32 { var access=[ref# n](b:bool) => if b {raw n} else {raw n}; access#(flag) }',
+       'local|escape|lifetime|address')
 reject('L04.owned-capture-slot-cannot-escape','callable','L04 S04',
        'func f() *i32 { var n=1; var access=[n]() => raw n; access#() } // BAD',
        'func f() i32 { var n=1; var access=[n]() => raw n; *access#() }',

@@ -88,7 +88,7 @@ Type *Body::hint(const Ast &n) {
     auto defs = p.resolve(file, n->text, n->span);
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) return p.global(defs[0]).type;
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty() &&
-        !defs[0].decl->unsafe && !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
+        !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
       return p.signature(p.function(defs[0]));
     return nullptr;
   }
@@ -282,6 +282,8 @@ ValueAt Body::consumedField(const Field &field, Span span) {
 ValueAt Body::name(const Ast &n, bool useScopedCallable) {
   int i = findLocal(n->text);
   if (i >= 0) {
+    if (locals[i].runtimeOnly)
+      fail(n->span, "compile-time evaluation cannot read runtime binding '" + n->text + "'", "E220");
     if (initialized[i].mayHaveEnded())
       fail(n->span, "cannot use a binding whose lifetime has ended after drop", "E230");
     if (n->text == "self" && constructing && constructed.size() < owner->fields.size())
@@ -338,8 +340,8 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       }))
     fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty()) {
-    if (defs[0].decl->unsafe || defs[0].decl->comptime || hasComptimeParameters(*defs[0].decl))
-      fail(n->span, "unsafe and comptime functions require a direct call");
+    if (defs[0].decl->comptime || hasComptimeParameters(*defs[0].decl))
+      fail(n->span, "comptime functions require a direct call");
     if (auto *hints = p.options.editorHints; hints && hints->workspace && !defs[0].file->standard &&
         !defs[0].decl->external && !defs[0].decl->exported)
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
@@ -1625,7 +1627,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           break;
         }
         if (!from && !math && a->kind != NodeKind::Null) break;
-        if (p.canNarrowAddressPermission(from, t) || (t == p.viewTy && from == p.textTy)) {
+        if (p.canNarrowAddressPermission(from, t) || canWidenFunctionSafety(from, t) ||
+            (t == p.viewTy && from == p.textTy)) {
           rank += 1;
           break;
         }
@@ -1731,7 +1734,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!param.comptime) continue;
     if (t->kind != Kind::Int && t->kind != Kind::Float && t->kind != Kind::Char && t->kind != Kind::Bool)
       fail(param.span, "comptime value parameters currently require scalar types", "E290");
-    best->constants[param.name] = p.evaluate(n->children[i + 1], file, t, generics, visibleConstants());
+    best->constants[param.name] = p.evaluate(n->children[i + 1], file, t, generics, visibleConstants(), this);
   }
   auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
   bool dynamic = declaring && declaring->kind == Kind::Interface;
@@ -2062,6 +2065,7 @@ void Body::bindCapture(const Capture &capture, Value *environment, Span span) {
   locals.back().fixedAlias = capture.reference;
   locals.back().lambdaCapture = capture.index;
   locals.back().callableContract = capture.callableContract;
+  locals.back().callableContractUnsafe = capture.callableContractUnsafe;
   if (capture.scoped) locals.back().origin.root = i;
   initialized.push_back(true);
   (void)span;
@@ -2123,7 +2127,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
       const bool writable = reference ? mutableCapture : local.writable && !scoped;
       captures.push_back({original->text, local.type, reference, writable,
                           static_cast<unsigned>(fields.size()), local.declaration, safeAlias, scoped,
-                          local.callableContract});
+                          local.callableContract, local.callableContractUnsafe});
       fields.push_back(p.storage(reference ? p.pointer(local.type, !writable) : local.type));
       fields.push_back(p.boolTy->ir);
     }
@@ -2695,10 +2699,17 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   if (target.type->cAbi && !unsafeDepth)
     fail(n->span, "external function pointer call requires unsafe", "E240");
   auto contract = calleeLocal >= 0 ? locals[calleeLocal].callableContract : ParameterMode::Value;
+  bool unsafeContract = calleeLocal >= 0 && locals[calleeLocal].callableContractUnsafe;
   if (calleeLocal < 0 && owner && callee->kind == NodeKind::Name) {
     auto field = std::ranges::find_if(owner->fields, [&](const Field &f) { return f.decl->name == callee->text; });
-    if (field != owner->fields.end()) contract = callableReceiverContract(*owner->def.decl, field->decl->type);
+    if (field != owner->fields.end())
+      if (auto syntax = callableContractSyntax(*owner->def.decl, field->decl->type)) {
+        contract = syntax->callableReceiver;
+        unsafeContract = syntax->text.starts_with("unsafe");
+      }
   }
+  if ((target.type->unsafeCallable || unsafeContract) && !unsafeDepth)
+    fail(n->span, "calling an unsafe callable requires unsafe", "E240");
   const auto callableReceiver = contract != ParameterMode::Value ? contract : target.type->callableReceiver;
   const bool consumingCall = callee->kind == NodeKind::Move;
   if (contract == ParameterMode::Mut && n->text != "#")

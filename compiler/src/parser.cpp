@@ -307,6 +307,8 @@ void Parser::genericParameters(Decl &d) {
     if (eat(":")) {
       auto constraintItem = [&]() {
         auto prefix = current();
+        const bool unsafeMove = at("unsafe") && current(1).text == "move";
+        if (unsafeMove) take();
         if (atWord("mut") && current(1).text == "func")
           fail(prefix.span, "write 'func#' for a writable callable constraint", "E110");
         if (at("move")) {
@@ -318,6 +320,7 @@ void Parser::genericParameters(Decl &d) {
             fail(prefix.span, "a consuming callable constraint cannot use '#'", "E110");
           item->span.begin = prefix.span.begin;
           item->callableReceiver = ParameterMode::Move;
+          if (unsafeMove) item->text = "unsafe";
           return item;
         }
         return type(false, true);
@@ -614,12 +617,13 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     list(")", [&] { parts.push_back(type()); });
     return make(NodeKind::TypeTuple, start.span, "", std::move(parts));
   }
+  const bool unsafeCallable = eat("unsafe");
   bool c = eat("extern");
   if (c) {
     auto abi = take();
     if (abi.kind != TokenKind::Text || abi.text != "C") fail(abi.span, "expected C ABI", "E110");
   }
-  if (c || at("func")) {
+  if (c || unsafeCallable || at("func")) {
     require("func");
     const bool markedReceiver = eat("#");
     if (markedReceiver && !callableConstraint)
@@ -640,7 +644,8 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
       parameters.push_back(std::move(parameter));
       types.push_back(parameterType());
     });
-    auto n = make(NodeKind::TypeFunction, start.span, c ? "C" : "", std::move(types));
+    auto n = make(NodeKind::TypeFunction, start.span,
+                  unsafeCallable ? (c ? "unsafe C" : "unsafe") : (c ? "C" : ""), std::move(types));
     if (markedReceiver) n->callableReceiver = ParameterMode::Mut;
     if (atWord("borrow") && current(1).text == "(")
       fail(current().span, "use named parameters and 'from name' to specify a borrow source", "E110");

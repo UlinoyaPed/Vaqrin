@@ -303,8 +303,13 @@ void Body::trackSubposition(Borrow &origin) {
   if (origin.root < 0 || !origin.canProjectFields || origin.alternatives) return;
   const auto scope = locals[origin.root].scope;
   if (scope >= scopes.size() || std::ranges::find(scopes[scope], origin.root) == scopes[scope].end()) return;
-  for (auto id : scopes[scope]) {
-    if (initialized[id] && locals[id].storageOwner == origin.root && locals[id].storagePath == origin.fields) {
+  for (auto id : llvm::reverse(scopes[scope])) {
+    const auto life = initialized[id].life;
+    if ((life == BindingState::Life::Alive || life == BindingState::Life::Uninitialized) &&
+        locals[id].storageOwner == origin.root && locals[id].storagePath == origin.fields) {
+      // A sibling edge can already have assigned an identity to this exact
+      // position. Reuse it only when the current edge never invalidated it.
+      initialized[id] = true;
       origin.subposition = id;
       return;
     }
@@ -404,14 +409,27 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, in
 }
 
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
+  auto mergeRaw = [&] {
+    const auto origin = value.origin.raw ? value.origin : Borrow{};
+    if (!payload) combined = origin;
+    else if (combined != origin) combined = {};
+    payload = true;
+  };
   if (p.checkedViewResult(value.type)) {
     // Null and error branches carry no view. A successful empty slice still has an owner.
     if (p.wrappedReadonlyView(value.type) && !value.origin.checkedView && !value.hasViewPayload()) return;
     if (payload && combined.checkedView != value.origin.checkedView)
       fail(span, "checked and untracked views cannot be merged", "E230");
-    if (value.origin.checkedView)
+    if (value.origin.checkedView) {
       combined = payload ? joinBorrow(combined, value.origin, value.type, span) : value.origin;
-    payload = true;
+      payload = true;
+    } else {
+      mergeRaw();
+    }
+    return;
+  }
+  if (!p.hasReference(value.type) && carriesBorrow(value.type) && value.hasBorrowPayload()) {
+    mergeRaw();
     return;
   }
   if (!p.hasReference(value.type) || !value.hasBorrowPayload()) return;
@@ -696,7 +714,8 @@ std::string bindingType(Type *type, const Source *source) {
       if (std::ranges::find(type->moveParameters, i) != type->moveParameters.end()) list += "move ";
       list += bindingType(parameters[i], source);
     }
-    return std::string(type->cAbi ? "extern \"C\" func(" : "func(") + list + ") " +
+    return std::string(type->unsafeCallable ? "unsafe " : "") +
+           (type->cAbi ? "extern \"C\" func(" : "func(") + list + ") " +
            bindingType(type->parts.back(), source);
   }
   case Kind::Pointer:
@@ -1395,6 +1414,8 @@ ValueAt Body::wrap(Type *t, Value *v, bool present) {
 
 ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
   if (!t || v.type == t || v.type == p.neverTy) return v;
+  if (canWidenFunctionSafety(v.type, t))
+    return {t, read(v, span)};
   if (t->kind == Kind::Reference && v.type->kind == Kind::Reference && t->parts == v.type->parts &&
       (t->readOnly || !v.type->readOnly)) {
     return {t, read(v, span, false), nullptr, false, -1, false, v.temporaryBorrow, v.origin};
@@ -1767,6 +1788,7 @@ void Body::debugLocal(int id, Span span, unsigned argument) {
 
 void Body::build(FunctionEntry &entry) {
   const auto &d = *entry.def.decl;
+  unsafeDepth = d.unsafe;
   functionName = owner ? owner->name + "." + d.name : d.name;
   if (p.debug) {
     std::filesystem::path path(d.span.source->path);
@@ -1829,7 +1851,10 @@ void Body::build(FunctionEntry &entry) {
       arg->setName(param.name);
       auto id = bind(param.name, t, true, arg, param.span);
       indexLocal(id, param.span);
-      locals[id].callableContract = callableReceiverContract(d, param.type);
+      if (auto contract = callableContractSyntax(d, param.type)) {
+        locals[id].callableContract = contract->callableReceiver;
+        locals[id].callableContractUnsafe = contract->text.starts_with("unsafe");
+      }
       // A moved closure owns its environment. Its captured referents live
       // outside this parameter slot, even after moving the environment again.
       if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
@@ -1912,6 +1937,19 @@ Constants Body::visibleConstants() const {
   return constants;
 }
 
+void Body::importRuntimeNames(const Body &context) {
+  std::set<std::string> seen;
+  for (const auto &scope : llvm::reverse(context.scopes))
+    for (int id : llvm::reverse(scope)) {
+      const auto &local = context.locals[id];
+      if (local.name.empty() || local.name.front() == ' ' || !seen.insert(local.name).second || local.constant)
+        continue;
+      int runtime = borrowSlot(local.type, 0);
+      locals[runtime].name = local.name;
+      locals[runtime].runtimeOnly = true;
+    }
+}
+
 Type *Body::parseType(const Ast &n) {
   return p.type(n, file, generics, visibleConstants());
 }
@@ -1980,7 +2018,7 @@ void Body::statement(const Ast &n) {
   setDebug(n->span);
   if (n->kind == NodeKind::Binding && n->text == "comptime" && !n->children.empty()) {
     auto *type = n->type ? parseType(n->type) : nullptr;
-    auto [ct, value] = p.evaluate(n->children[0], file, type, generics, visibleConstants());
+    auto [ct, value] = p.evaluate(n->children[0], file, type, generics, visibleConstants(), this);
     bindConstant(n->names[0], ct, value, n->span);
     if (!n->type) hintBinding(n->bindingSpans[0], ct);
     return;
@@ -1996,6 +2034,8 @@ void Body::statement(const Ast &n) {
 void Body::statementContents(const Ast &n, std::size_t bindingScope) {
   if (n->kind == NodeKind::Drop) {
     const int id = findLocal(n->text);
+    if (id >= 0 && locals[id].runtimeOnly)
+      fail(n->span, "compile-time evaluation cannot drop runtime binding '" + n->text + "'", "E220");
     if (id < 0 || locals[id].constant || locals[id].lambdaCapture >= 0 || locals[id].deferOuter >= 0)
       fail(n->span, "drop requires a local binding or parameter owned by this scope", "E230");
     const auto &local = locals[id];

@@ -183,6 +183,7 @@ void Body::suspendGenerator(const Ast &node) {
 
 void Body::buildGenerator(FunctionEntry &entry) {
   const auto &decl = *entry.def.decl;
+  unsafeDepth = decl.unsafe;
   functionName = decl.name;
   generatorItem = entry.generatorItem;
   generatorSpan = decl.span;

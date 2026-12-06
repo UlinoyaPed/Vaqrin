@@ -915,6 +915,55 @@ class Acceptance(CompilerCase):
                 source = self.source(name + "/main.vqr", "package main\n" + setup + body)
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_class_results_link_known_fields_to_callers(self):
+        setup = """
+            class Handle { pub var address: *const i32; }
+            func hold(value: in i32) Handle { Handle{address: raw value} }
+            class Source {
+                pub var value: i32;
+                pub method view() Handle { hold(value) }
+            }
+            const globalValue: i32 = 25;
+            func choose(local: in i32, useLocal: bool) Handle {
+                if useLocal { return hold(local); }
+                Handle{address: raw globalValue}
+            }
+        """
+        program = setup + """
+            func main() !void {
+                var source = Source{value: 47};
+                var tracked = source.view();
+                io.println(*tracked.address)!;
+                var local = 11;
+                var global = choose(local, false);
+                drop local;
+                io.println(*global.address)!;
+            }
+        """
+        for level in ("-O0", "-O2"):
+            self.hosted(program, "47\n25\n", level)
+        cases = {
+            "escaped": ("""
+                func leak() Handle { var local = 11; hold(local) }
+                func main() void { var handle = leak(); }
+            """, "local storage cannot escape"),
+            "temporary": ("""
+                func main() void { var handle = hold(85); }
+            """, "borrow from a temporary cannot escape"),
+            "replaced": ("""
+                func main() void {
+                    var source = Source{value: 47};
+                    var handle = source.view();
+                    source = Source{value: 23};
+                    var dead = *handle.address;
+                }
+            """, "projected storage position was invalidated"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", "package main\n" + setup + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_strict_raw_pointer_access(self):
         prelude = """
             interface Readable { method get() i32; }

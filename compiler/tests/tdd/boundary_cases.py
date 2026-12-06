@@ -516,3 +516,17 @@ run('boundary.pointer-forwarding-parameter-slot-is-separate','lifetime','PROVENA
 reject('boundary.pointer-forwarding-preserves-outer-local','lifetime','PROVENANCE',
        'func identity(p:*i32) *i32 {p}\nfunc f(external:*i32) *i32 {var x=3;\n'
        'identity(raw x) // BAD\n}', 'identity(external)','address of local storage cannot escape')
+
+run('boundary.linalg-element-pointers-are-ordinary-aliases','positions','PROVENANCE',main(
+    'var m=linalg.Matrix<i32>.zeros(2,2)! catch {panic("allocation");}; '
+    'var a:*const i32=m.get(1,1).unwrap(); var b:*i32=m.getMut#(1,1).unwrap(); '
+    '*b=7; out(*a); m.set#(1,1,8); out(*a);',
+    ''),'7\n8\n',imports=('linalg',))
+reject('boundary.linalg-element-pointer-owner-replacement','lifetime','PROVENANCE',
+       'import (linalg)\nfunc f() i32 {var v=linalg.Vector<i32>.zeros(2)! catch {panic("allocation");};\n'
+       'var p=v.get(0).unwrap(); v=linalg.Vector<i32>.zeros(2)! catch {panic("allocation");};\n'
+       '*p // BAD\n}', '*v.get(0).unwrap()','projected storage position was invalidated')
+reject('boundary.linalg-element-pointer-owner-return','lifetime','PROVENANCE',
+       'import (linalg)\nfunc f(owner:in linalg.Matrix<i32>) ?*const i32 {\n'
+       'var m=linalg.Matrix<i32>.zeros(1,1)! catch {panic("allocation");};\n'
+       'm.get(0,0) // BAD\n}', 'owner.get(0,0)','address of local storage cannot escape')

@@ -90,7 +90,8 @@ Vec 对 Copyable 元素按值复制。不可复制的具名元素用 `move(...)`
 
 LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入、删除其他节点和链表拼接时保持稳定；按索引访问仍为 O(n)。HashMap/HashSet 使用开放寻址和 tombstone 删除标记，构造时必须提供哈希与相等回调。`HashMap.iterRef()` 按桶扫描，`keys()` 和 `values()` 提供键值投影。处理不可信键时可通过 `HashMap.withSecureHasher` 使用以进程随机种子初始化的 SipHash-2-4。BTreeMap/BTreeSet 使用最小度数为 4 的 B 树，构造时传入严格弱序比较回调。树迭代器保存节点游标，`range(lower, upper)` 遍历左闭右开区间。所有借用迭代器在容器结构变更后失效。关联容器的键只能通过只读借用访问，不能原地修改。
 
-Vec、HashMap 和 BTreeMap 的安全查询 `get/getMut` 返回随接收者存活的可空引用。活跃引用结束前，禁止冲突的写入和结构性修改。Vec 的 `getPtr/getMutPtr` 提供遵循失效合同的裸指针。
+BTreeMap 的 `get(key)` / `get#(key)` 分别返回可空只读 / 可写指针；键不存在时返回 `null`。树的结构性修改（含增删和节点重排）、替换或销毁可能使旧地址失效。
+Vec 和 HashMap 暂保留旧的可空引用查询 `get/getMut`；Vec 另有裸指针查询 `getPtr/getMutPtr`。
 
 当前的 `iterRef()` 和 `iterMut()` 仍返回裸指针迭代器，不提供静态生命周期保证。对于 Copyable 元素，可按索引读取副本；需要借用时，用 `get` / `getMut`，使编译器追踪借用来源。
 

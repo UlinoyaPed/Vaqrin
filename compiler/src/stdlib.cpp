@@ -119,7 +119,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   if (key == "__vqr_owned_element_address") {
     arity(1);
     const int self = findLocal("self");
-    if (!unsafeDepth || !file.standard || file.package != "linalg" || self < 0 ||
+    if (!unsafeDepth || !file.standard || (file.package != "linalg" && file.package != "coll") || self < 0 ||
         locals[self].addressParameter != 0)
       fail(n->span, "owned element address requires a standard-library receiver", "E240");
     auto pointer = expression(n->children[1]);

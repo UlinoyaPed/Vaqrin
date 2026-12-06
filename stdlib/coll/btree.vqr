@@ -524,7 +524,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    pub method get(query: in K) ?ref V from self {
+    // A lookup does not retain the tree. Structural changes (including
+    // insertion/removal and node rebalancing) can invalidate its addresses.
+    pub method get(query: in K) ?*const V {
         var key = raw query;
         var current = root;
         for current != null {
@@ -533,7 +535,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             if index < node.entryCount() &&
                !less(key, raw (*node.entryAt(index)).0) &&
                !less(raw (*node.entryAt(index)).0, key) {
-                return unsafe { __vqr_borrow_from_self(raw (*node.entryAt(index)).1) };
+                return some(unsafe { __vqr_owned_element_address(raw (*node.entryAt(index)).1) });
             }
             if node.isLeaf() { return null; }
             current = some(node.childAt#(index));
@@ -541,7 +543,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub method# getMut(query: in K) ?ref# V from self {
+    pub method# get(query: in K) ?*V {
         var key = raw query;
         var current = root;
         for current != null {
@@ -550,7 +552,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             if index < node.entryCount() &&
                !less(key, raw (*node.entryAt(index)).0) &&
                !less(raw (*node.entryAt(index)).0, key) {
-                return unsafe { __vqr_borrow_from_self(raw (*node.entryAtMut(index)).1) };
+                return some(unsafe { __vqr_owned_element_address(raw (*node.entryAtMut#(index)).1) });
             }
             if node.isLeaf() { return null; }
             current = some(node.childAt#(index));

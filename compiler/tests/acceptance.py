@@ -2340,6 +2340,10 @@ class Acceptance(CompilerCase):
                 pub method first() ref i32 from self { ref self.data[0] }
                 pub method# setFirst(value: i32) void { self.data[0] = value; }
             }
+            class Enclosing {
+                pub var inner: Owner;
+                pub init() : inner(Owner()) {}
+            }
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
@@ -2353,12 +2357,18 @@ class Acceptance(CompilerCase):
                         }
                         owner.setFirst#(8);
                         io.println(owner.explicitView()[0])!;
+                        var enclosing = Enclosing();
+                        var pointer = raw enclosing.inner;
+                        io.println(pointer.explicitView()[1])!;
+                        io.println((*pointer).implicitView()[0])!;
                     }
-                """, "7\n8\n", level)
+                """, "7\n8\n3\n2\n", level)
         for index, (code, diagnostic) in enumerate((
             ("var owner = Owner(); var liveView = owner.explicitView(); owner.setFirst#(4);",
              "active borrow"),
             ("var owner = Owner(); var pointer = raw owner; var v = unsafe { (*pointer).view() };",
+             "proven owner"),
+            ("var owner = Owner(); var pointer = raw owner; var v = pointer.view();",
              "proven owner"),
         )):
             with self.subTest(code=code):

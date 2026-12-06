@@ -392,3 +392,24 @@ for name, sig in [('pointer','**Editor'), ('boxed-pointer','mut ^*Editor')]:
 reject('boundary.marked-selector-readonly-pointee','positions','S04 S08',
        MARKED_SELECTOR+'func f(p:*const Editor) void {\np.edit#(); // BAD\n}',
        'var n=p.n;','requires a writable receiver')
+
+reject('boundary.box-allocation-ends-with-nested-owner','ownership','L05 PROVENANCE',
+       '''func f() !i32 {
+    var b=new i32(4)!; var p=raw *b;
+    var inner=(move b,9); var outer=(0,move inner);
+    drop outer;
+    return *p; // BAD
+}''','    return 4;','Box allocation lifetime has ended')
+reject('boundary.box-allocation-ends-at-aggregate-scope-exit','ownership','L05 PROVENANCE',
+       '''func f() !i32 {
+    var b=new i32(4)!; var p=raw *b;
+    {var archive=(move b,9);}
+    return *p; // BAD
+}''','    return 4;','Box allocation lifetime has ended')
+run('boundary.box-allocation-survives-aggregate-transfer','ownership','L05 PROVENANCE',main(
+    'var a=new i32(4)!; var b=new i32(7)!; var p=raw *a; var q=raw *b; '
+    'var one=(move a,9); var two=(move b,0); var nested=(1,move one); '
+    'drop two; *p=5; out((*nested.1.0));',result='!void'),'5\n')
+run('boundary.box-allocation-unknown-mutation-keeps-program-legal','ownership','L05 PROVENANCE',main(
+    'var a=new i32(4)!; var p=raw *a; var b=new i32(7)!; '
+    'core.swap(mut a,mut b); drop a; out(*p);',result='!void'),'4\n',imports=('core',))

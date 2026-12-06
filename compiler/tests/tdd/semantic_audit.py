@@ -467,7 +467,7 @@ def validate():
 class HarnessTests(unittest.TestCase):
     def test_manifest(self):
         self.assertEqual(sum(validate().values()),82)
-        self.assertEqual(Counter(c.mode for c in CASES),{'reject':53,'run':28})
+        self.assertEqual(Counter(c.mode for c in CASES),{'reject':53,'run':29})
     def test_reject_oracle(self):
         c=next(c for c in CASES if c.id=='generic.copy.binding')
         p=Path('/tmp/main.vqr'); msg={'code':'E230','id':c.future_id,'phase':'semantic','path':str(p),'range':{'start':{'line':2},'end':{'line':2}},'message':'missing Copyable constraint'}

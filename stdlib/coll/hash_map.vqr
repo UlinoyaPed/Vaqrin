@@ -535,14 +535,16 @@ pub class HashMap<K: Movable, V: Movable> {
         }
     }
 
-    pub method get(key: in K) ?ref V from self {
+    // Rehash and structural changes can invalidate an address. Looking up
+    // an element does not take ownership of it or establish exclusivity.
+    pub method get(key: in K) ?*const V {
         var index = findIndex(raw key, hashKey(raw key))?;
-        unsafe { __vqr_borrow_from_self(buckets.getPtr(index).unwrap().valueRef()) }
+        some(unsafe { __vqr_owned_element_address(buckets.getPtr(index).unwrap().valueRef()) })
     }
 
-    pub method# getMut(key: in K) ?ref# V from self {
+    pub method# get(key: in K) ?*V {
         var index = findIndex(raw key, hashKey(raw key))?;
-        unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(index).unwrap().valueMut#()) }
+        some(unsafe { __vqr_owned_element_address(buckets.getMutPtr#(index).unwrap().valueMut#()) })
     }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
@@ -591,11 +593,6 @@ pub class HashMap<K: Movable, V: Movable> {
 
         // Keep the map at this address and use this entry exclusively while it is live.
         pub unsafe method# entry(key: move K) Entry<K, V> { unsafe { Entry<K, V>.fromRaw(self, move(key)) } }
-    }
-
-    pub method# getMutPtr(key: *const K) ?*V {
-        var index = (findIndex(key, hashKey(key)))? orelse { return null; };
-        some(buckets.getMutPtr#(index).unwrap().valueMut#())
     }
 
     pub method getKeyValue(key: *const K) ?(*const K, *const V) {
@@ -701,7 +698,7 @@ pub class Entry<K: Movable, V: Movable> {
             null => null,
         }
     }
-    pub method# getMut() ?*V { map.getMutPtr#(queryPtr()) }
+    pub method# getMut() ?*V { map.get#(*queryPtr()) }
     pub method# andModify<F: func(*V) void + Movable + Copyable>(callback: F) *Self {
         switch getMut#() {
             some(address) => { callback(address); },

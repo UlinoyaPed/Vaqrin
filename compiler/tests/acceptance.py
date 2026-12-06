@@ -4750,10 +4750,10 @@ func main() !void {
                 map.insert#(5, 30)!;
                 {
                     var r = map.get(5)? orelse { return Lookup.Missing; };
-                    io.println(r)!;
+                    io.println(*r)!;
                 }
                 var absent = map.get(6);
-                switch borrowed(absent)! { null => {}, some(_) => panic("unexpected reference") }
+                switch absent { null => {}, some(_) => panic("unexpected pointer") }
                 var pointer: ?*i32 = some(raw counter);
                 var unwrapped = (x: ?*i32) ?*i32 => x?;
                 io.println(*unwrapped(pointer).unwrap())!;

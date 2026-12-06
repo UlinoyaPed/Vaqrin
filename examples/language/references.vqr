@@ -49,12 +49,12 @@ func main() !void {
 
     var map = coll.i32Map<i32>();
     map.insert#(1, 30)!;
-    switch map.getMut#(1) {
-        some(value) => { value++; },
+    switch map.get#(1) {
+        some(value) => { (*value)++; },
         null => {},
     }
     switch map.get(1) {
-        some(value) => { io.println(value)!; },
+        some(value) => { io.println(*value)!; },
         null => {},
     }
     map.remove#(1);

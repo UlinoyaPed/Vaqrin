@@ -875,6 +875,46 @@ class Acceptance(CompilerCase):
             }
         ''', "42\n42\n42\n43\n")
 
+    def test_v020_class_field_literals_preserve_known_address_origins(self):
+        setup = """
+            class Wrapper { pub var address: *const i32; }
+        """
+        program = setup + """
+            func main() !void {
+                var first = 17;
+                var second = 29;
+                var box = Wrapper{address: raw first};
+                var copy = box;
+                box.address = raw second;
+                drop first;
+                io.println(*box.address)!;
+                var field = copy.address;
+                var another = Wrapper{address: raw second};
+                io.println(*another.address)!;
+            }
+        """
+        for level in ("-O0", "-O2"):
+            self.hosted(program, "29\n29\n", level)
+        cases = {
+            "escape": ("""
+                func leak() Wrapper { var value = 1; Wrapper{address: raw value} }
+                func main() void { var box = leak(); }
+            """, "local storage cannot escape"),
+            "field-use": ("""
+                func main() void {
+                    var value = 1;
+                    var box = Wrapper{address: raw value};
+                    var copy = box;
+                    drop value;
+                    var dead = *copy.address;
+                }
+            """, "target lifetime has ended after drop"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", "package main\n" + setup + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_strict_raw_pointer_access(self):
         prelude = """
             interface Readable { method get() i32; }

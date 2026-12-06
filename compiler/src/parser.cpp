@@ -20,61 +20,6 @@ Ast make(NodeKind kind, Span span, std::string text = {}, std::vector<Ast> child
   return node;
 }
 
-bool isWrapper(const Ast &node) {
-  return node->kind == NodeKind::TypePrefix && (node->text == "?" || node->text == "!");
-}
-
-void checkWrapperSyntax(const File &file) {
-  // Validate the committed syntax tree, not speculative parses of lambdas or
-  // parenthesized generic arguments. Grouping parentheses are already gone.
-  std::vector<const Decl *> declarations;
-  std::vector<std::pair<const Node *, bool>> nodes;
-  auto push = [&](const Ast &node, bool signature = false) {
-    if (node) nodes.emplace_back(node.get(), signature);
-  };
-  auto addDecls = [&](const std::vector<Decl> &items) {
-    for (auto it = items.rbegin(); it != items.rend(); ++it) declarations.push_back(&*it);
-  };
-  addDecls(file.declarations);
-  while (!declarations.empty()) {
-    const auto &decl = *declarations.back();
-    declarations.pop_back();
-    addDecls(decl.otherwise);
-    addDecls(decl.members);
-    push(decl.body);
-    for (const auto &[name, value] : decl.initializers) push(value);
-    for (const auto &attribute : decl.attributes)
-      for (const auto &type : attribute.types) push(type);
-    for (const auto &generic : decl.generics) push(generic.type);
-    for (const auto &param : decl.params) push(param.type, true);
-    push(decl.type, decl.kind == DeclKind::Function || decl.kind == DeclKind::Field);
-
-    while (!nodes.empty()) {
-      auto [node, signature] = nodes.back();
-      nodes.pop_back();
-      if (node->kind == NodeKind::TypePrefix && (node->text == "?" || node->text == "!") &&
-          isWrapper(node->children.front())) {
-        const auto &inner = node->children.front();
-        if (isWrapper(inner->children.front()))
-          fail(inner->children.front()->span,
-               "at most two consecutive type wrappers; use a type alias for deeper nesting", "E110");
-        if (signature)
-          fail(inner->span, "use a named type alias for consecutive wrappers in a signature or field", "E110");
-      }
-      const bool function = node->kind == NodeKind::TypeFunction;
-      const bool lambda = node->kind == NodeKind::Lambda;
-      push(node->tail);
-      push(node->type, function || lambda);
-      for (const auto &param : node->parameters) push(param.type, lambda);
-      for (std::size_t i = node->children.size(); i-- > 0;) {
-        const bool typeChild = node->kind == NodeKind::TypeName || node->kind == NodeKind::TypeTuple ||
-                               node->kind == NodeKind::TypePrefix || (node->kind == NodeKind::TypeArray && i == 1);
-        push(node->children[i], function || (signature && typeChild));
-      }
-    }
-  }
-}
-
 struct Operator {
   std::string_view text;
   int precedence;
@@ -243,7 +188,6 @@ File Parser::file() {
   }
   while (current().kind != TokenKind::End)
     f.declarations.push_back(declaration());
-  checkWrapperSyntax(f);
   return f;
 }
 

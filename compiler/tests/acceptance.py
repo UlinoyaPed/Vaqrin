@@ -3223,7 +3223,7 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr)
 
-    def test_v020_direct_wrapper_limit_and_alias_composition(self):
+    def test_v020_direct_wrappers_and_alias_composition(self):
         self.hosted('''
             type NestedOptional = ??i32;
             type DeepResult = !NestedOptional;
@@ -3244,30 +3244,17 @@ class Acceptance(CompilerCase):
             }
         ''', "40\n41\n42\n43\n")
 
-        for code in [
-            *(f"type Bad = {outer}{middle}{inner}i32;"
-              for outer in "?!" for middle in "?!" for inner in "?!"),
-            "type Bad = ? ! ? i32;",
-            "type Bad = ?(!(?i32));",
-            "func bad(value: !??i32) void {}",
-            "func bad() void { var value: ?!!i32; }",
-            "type Bad = (?i32, !??i32);",
-            "type Bad = Box<!!?i32>;",
-        ]:
-            with self.subTest(code=code):
-                source = self.source("bad_wrapper.vqr", code)
-                result = self.process(VAQC, "check", source, good=False)
-                self.assertIn(b"error[E110]", result.stderr)
-                self.assertIn(b"at most two consecutive type wrappers", result.stderr)
-
+        # v0.2.0 permits finite wrapping at every type position, including
+        # signatures and nested types. Check the formatted output too.
         for code in (
-            *(f"func f(value: {outer}{inner}i32) void {{}}"
-              for outer in "?!" for inner in "?!"),
+            *(f"type Deep = {outer}{middle}{inner}i32;"
+              for outer in "?!" for middle in "?!" for inner in "?!"),
+            "type Spaced = ? ! ? i32; type Grouped = ?(!(?i32));",
+            "func f(value: !??i32, array: [2]!?i32) void {}",
             "func f() !(?i32) { null }",
-            "func f(value: [2]!?i32) void {}",
             "interface I { method f() !?i32; }",
-            "class C { var field: (?i32, !?i32); }",
-            "class C { var field: Box<!?i32>; }",
+            "class C { var field: (?i32, !??i32); }",
+            "type WrappedBox = ^!!?i32;",
             "enum E { Variant(!?i32) }",
             "type Callback = func(?(!i32)) !void;",
             "type Callback = func() !?i32;",
@@ -3275,12 +3262,17 @@ class Acceptance(CompilerCase):
             "func f() void { var callback = () !?i32 => null; }",
         ):
             with self.subTest(code=code):
-                source = self.source("bad_signature.vqr", code)
-                for mode in ("check", "fmt"):
-                    result = self.process(VAQC, mode, source if mode == "check" else "-", good=False,
-                                          input=code.encode() if mode == "fmt" else None)
-                    self.assertIn(b"error[E110]", result.stderr)
-                    self.assertIn(b"use a named type alias for consecutive wrappers", result.stderr)
+                source = self.source("direct_wrapper.vqr", code)
+                self.process(VAQC, "check", source)
+                formatted = self.process(VAQC, "fmt", "-", input=code.encode()).stdout
+                self.assertTrue(formatted.strip())
+                source.write_bytes(formatted)
+                self.process(VAQC, "check", source)
+
+        source = self.source("wrong_postfix.vqr", "func f(x: !?i32) ?i32 { x? }")
+        diagnostic = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"error[E201]", diagnostic)
+        self.assertIn(b"postfix '?' requires an Optional operand", diagnostic)
 
     def test_v020_generic_wrapper_aliases_are_transparent(self):
         self.source("wrappers/types.vqr", """

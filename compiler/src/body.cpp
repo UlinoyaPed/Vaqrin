@@ -1652,6 +1652,17 @@ void Body::emitReturn(ValueAt value, Span span) {
                           result->kind == Kind::Array ? storedBorrow(value) : value.origin;
     if (escapes(escapes, returned))
       fail(span, "the address of local storage cannot escape through a return", "E230");
+    if (result->kind == Kind::Pointer) {
+      // Summarize identities already proven by source analysis, rather than
+      // guessing from a signature or looking for a specific return spelling.
+      const int source = returned.raw && returned.root >= 0 && !returned.alternatives &&
+                         !returned.captures && !returned.independentHeap &&
+                         returned.canProjectFields && returned.fields.empty()
+                             ? locals[returned.root].addressParameter : -1;
+      if (!sawPointerReturn) returnedAddressParameter = source;
+      else if (returnedAddressParameter != source) returnedAddressParameter = -1;
+      sawPointerReturn = true;
+    }
   }
   if (checkedViewReturn) {
     const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasViewPayload();
@@ -1932,6 +1943,10 @@ void Body::build(FunctionEntry &entry) {
       if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
         locals[id].origin.root = id;
       locals[id].borrowedParameter = t->kind == Kind::Reference;
+      if (result->kind == Kind::Pointer && locals[id].borrowedParameter &&
+          (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut) &&
+          t->parts[0] == result->parts[0])
+        locals[id].addressParameter = static_cast<int>(index) - 1;
       locals[id].origin.checkedView = p.scopedViewInput(t);
       if (borrowArgument == static_cast<int>(index) - 1) returnRoot = id;
       debugLocal(id, param.span, runtime);
@@ -1990,6 +2005,7 @@ void Body::build(FunctionEntry &entry) {
     auto v = sequence(d.body, result, false);
     if (live()) emitReturn(v, d.body->span);
   }
+  entry.returnedAddressParameter = returnedAddressParameter;
 }
 
 void Body::bindConstant(const std::string &name, Type *type, Constant *constant, Span span) {

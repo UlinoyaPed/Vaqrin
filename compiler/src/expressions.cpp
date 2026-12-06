@@ -1757,6 +1757,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
+  std::vector<std::pair<Borrow, bool>> pointerArguments;
+  if (entry && returnType->kind == Kind::Pointer)
+    pointerArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
   bool returnTemporary = false;
   if (dynamic) {
@@ -1866,6 +1869,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       fail(n->children[i]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     auto value = argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
     temporaryBorrow |= value.temporaryBorrow;
+    if (!pointerArguments.empty() && t->kind == Kind::Reference)
+      pointerArguments[i - 1 + offset] = {value.origin, value.temporaryBorrow};
     if (!live()) {
       leave();
       return neverValue();
@@ -1944,6 +1949,16 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     setAlive(receiver->local, false);
   }
   if (entry) p.lower(*entry, evaluating);
+  // Unknown, mixed, indirect and still-recursive returns keep the existing
+  // conservative check. A proven whole-slot result depends on its actual
+  // source argument, not on unrelated materialized temporaries.
+  if (entry && entry->lowered && entry->returnedAddressParameter >= 0 &&
+      !pointerArguments.empty()) {
+    const auto &[origin, temporary] = pointerArguments[entry->returnedAddressParameter];
+    returnOrigin = origin;
+    returnOrigin.raw = true;
+    temporaryBorrow = temporary;
+  }
   if (d.comptime && !evaluating) {
     std::vector<Constant *> constants;
     for (auto *v : values) {

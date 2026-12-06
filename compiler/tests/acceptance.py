@@ -3223,6 +3223,44 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr)
 
+    def test_pointer_return_tracks_only_proven_borrowed_argument(self):
+        helpers = """
+            func first(a: in i32, b: in i32, flip: bool) *const i32 {
+                if flip { return raw a; }
+                ref view = a;
+                raw view
+            }
+            func forwarded(a: in i32, b: in i32) *const i32 {
+                first(a, b, true)
+            }
+            func choose(a: in i32, b: in i32, flip: bool) *const i32 {
+                if flip { return raw a; }
+                raw b
+            }
+        """
+        self.hosted(helpers + """
+            func main() !void {
+                var score = 11;
+                var address = first(score, 0, false);
+                io.println(*address)!;
+                var forwardedAddress = forwarded(score, 0);
+                io.println(*forwardedAddress)!;
+                io.println(*first(19, 0, false))!;
+            }
+        """, "11\n11\n19\n")
+        for definition, reason in (
+            ("func bad() void { var address = first(1, 0, true); }", "temporary cannot escape"),
+            ("func bad(flip: bool) void { var a = 1; var address = choose(a, 0, flip); }",
+             "temporary cannot escape"),
+            ("func bad() *const i32 { var a = 1; first(a, 0, true) }",
+             "address of local storage cannot escape"),
+        ):
+            with self.subTest(definition=definition):
+                source = self.source("pointer_return_check.vqr", helpers + definition)
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"error[E230]", diagnostic)
+                self.assertIn(reason.encode(), diagnostic)
+
     def test_v020_direct_wrappers_and_alias_composition(self):
         self.hosted('''
             type NestedOptional = ??i32;

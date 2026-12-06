@@ -228,6 +228,8 @@ struct FunctionEntry {
   bool lowered = false;
   Function *cBridge = nullptr;
   Type *generatorItem = nullptr;
+  // Proven whole borrowed slot returned by every normal pointer return.
+  int returnedAddressParameter = -1;
 };
 struct GlobalEntry {
   Definition def;
@@ -258,6 +260,7 @@ struct Local {
   bool staticGeneratorView = false;
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
+  int addressParameter = -1;
   int lambdaCapture = -1;
   bool deferredLoan = false;
   bool fixedAlias = false;
@@ -357,6 +360,8 @@ private:
   void requireCompleteReceiver(Span span);
   Type *closure = nullptr;
   bool sawCaptureReturn = false;
+  bool sawPointerReturn = false;
+  int returnedAddressParameter = -1;
   Type *generatorItem = nullptr;
   Span generatorSpan{};
   Value *generatorState = nullptr;

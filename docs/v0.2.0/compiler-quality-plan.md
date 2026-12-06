@@ -63,4 +63,4 @@ python3 compiler/tests/tdd/semantic_audit.py --compiler /path/to/installed/vaqc 
 python3 compiler/tests/tdd/semantic_audit.py --compiler /path/to/installed/vaqc --strict-ids
 ```
 
-75 项：50 个拒绝用例（合法对照，语法/语义分开）、25 个执行用例（其中 3 个 Trap 多输入），覆盖泛型19、语法14、所有权12、位置12、生命周期11、清理4、数值3。独立脚本不依赖原 TDD harness 的 oracle，防止共有缺陷。负例不执行；运行前 type-check；O0/O2 独立构建；保存源码、失败输出与报告。现有 Python 自测仅验证清单和框架，不是 Vaqrin 动态验收。工作流即使目标 TDD 失败也执行独立审计，并保留两套结果；不会把 signal-only 当作 PASS。审计用例若因合法对照失败而 BLOCKED，须调查真实原因，不得直接降级预期。尚未运行的用例保持未验收。
+81 项：53 个拒绝用例（合法对照，语法/语义分开）、28 个执行用例（其中 3 个 Trap 多输入），覆盖泛型19、语法14、所有权16、位置14、生命周期11、清理4、数值3。独立脚本不依赖原 TDD harness 的 oracle，防止共有缺陷。负例不执行；运行前 type-check；O0/O2 独立构建；保存源码、失败输出与报告。现有 Python 自测仅验证清单和框架，不是 Vaqrin 动态验收。工作流即使目标 TDD 失败也执行独立审计，并保留两套结果；不会把 signal-only 当作 PASS。审计用例若因合法对照失败而 BLOCKED，须调查真实原因，不得直接降级预期。尚未运行的用例保持未验收。

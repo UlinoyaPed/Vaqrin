@@ -204,11 +204,36 @@ runtime('move.relocation-container-insert','ownership', """var value=Counted(4);
 out(value.id+400);""", '104\n104\n204\n304\n4\n4\n404\n4\n',
         'Value-mode insertion copies once per caller and relocates each argument into its final slot.',
         COUNTED, ('coll',), result='!void')
+runtime('move.fixed-vec-full-retains-owner','ownership', """{
+    var slots=coll.FixedVec<Resource,1>();
+    switch slots.push#(Resource(1)) {coll.PushResult.Stored => {}, _ => panic("first insertion")}
+    switch slots.push#(Resource(2)) {
+        coll.PushResult.Full(returned) => {out(returned.id+100);},
+        _ => panic("full insertion"),
+    }
+    out(i32(slots.len())!+200); out((*slots.get(0).unwrap()).id+300);
+}""",'102\n2\n201\n301\n1\n',
+        'A full insertion returns its rejected owner and preserves the initialized slot and length.',
+        TRACED, ('coll',), result='!void')
 runtime('move.alias-copy-versus-move','ownership','''var x=Counted(4); ref r=x; {var y=r; out(y.id+200);} out(x.id+300);''','104\n204\n4\n304\n4\n',
         'Reading a fixed alias of a Copyable target invokes its actual copy semantics.',COUNTED)
 runtime('move.reinitialize-via-owner','ownership','''var x=Resource(1); ref# r=x; var p=raw x;
 var old=move x; x=Resource(2); r=move x; out(r.id+100); out((*p).id+200); out(old.id+300); drop old; drop x;''',
         '102\n202\n301\n1\n2\n','Self-move through a fixed alias retains the direct slot and avoids cleanup.',TRACED)
+
+neg('place.tuple-pointer-requires-explicit-deref','place',
+    'type Pair=(i32,i32);\nfunc f(p:*const Pair) i32 {p.0} // BAD',
+    'type Pair=(i32,i32);\nfunc f(p:*const Pair) i32 {(*p).0}',
+    r'raw pointer member access requires explicit dereference',
+    'Tuple projection does not implicitly select the target of a raw pointer.',
+    'place.implicit_dereference')
+
+runtime('place.tuple-pointer-btree-projection','place', """var tree=coll.BTreeMap<i32,i32>.withComparator(less);
+tree.insert#(3,30)!; tree.insert#(1,10)!;
+var first=tree.first().unwrap(); out(*first.0); out(*first.1);
+var last=tree.last().unwrap(); out(*last.0); out(*last.1);""",
+        '1\n10\n3\n30\n', 'B-tree access projects tuple entries after explicit dereference.',
+        'func less(a:*const i32,b:*const i32) bool {*a < *b}', ('coll',), result='!void')
 
 # 4. Place/permission distinctions and noalias assumptions.
 POINTER_HOLDER='''class Holder {
@@ -437,8 +462,8 @@ def validate():
 
 class HarnessTests(unittest.TestCase):
     def test_manifest(self):
-        self.assertEqual(sum(validate().values()),75)
-        self.assertEqual(Counter(c.mode for c in CASES),{'reject':50,'run':25})
+        self.assertEqual(sum(validate().values()),81)
+        self.assertEqual(Counter(c.mode for c in CASES),{'reject':53,'run':28})
     def test_reject_oracle(self):
         c=next(c for c in CASES if c.id=='generic.copy.binding')
         p=Path('/tmp/main.vqr'); msg={'code':'E230','id':c.future_id,'phase':'semantic','path':str(p),'range':{'start':{'line':2},'end':{'line':2}},'message':'missing Copyable constraint'}

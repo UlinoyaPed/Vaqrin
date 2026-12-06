@@ -158,7 +158,7 @@ regression suite remains in place until a deliberate, reviewed migration.
 
 ## Independent semantic audit
 
-`semantic_audit.py` is a separate 75-case oracle pinned to the accepted v0.2.0 semantics. It runs in addition to this manifest on normative/all CI, even if the primary target suite is red. The rationale, expected results and migration order are in [compiler-quality-plan.md](../../../docs/v0.2.0/compiler-quality-plan.md).
+`semantic_audit.py` is a separate 81-case oracle pinned to the accepted v0.2.0 semantics. It runs in addition to this manifest on normative/all CI, even if the primary target suite is red. The rationale, expected results and migration order are in [compiler-quality-plan.md](../../../docs/v0.2.0/compiler-quality-plan.md).
 
 ```sh
 python3 compiler/tests/tdd/semantic_audit.py --self-test

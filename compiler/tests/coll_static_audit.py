@@ -179,8 +179,11 @@ def main() -> int:
           "Vec allocation/free paths do not share the same allocator layout", errors)
     check("method# reserveAdditional(extra: usize) !void" in vec,
           "Vec lacks checked additional-capacity reservation", errors)
-    check("PushResult<T>.Full(move(value))" in fixed,
-          "FixedVec does not preserve values on capacity exhaustion", errors)
+    full_returns = re.findall(
+        r"if\s+length\s*==\s*N\s*\{\s*return\s+PushResult<T>\.Full\("
+        r"unsafe\s*\{\s*__vqr_slot_take<T>\(raw value\)\s*\}\);\s*\}", fixed)
+    check(len(full_returns) == 4,
+          "FixedVec push and insert must return the owned argument at capacity in both modes", errors)
     check("method# splitOff(index: usize) !Self" in fixed,
           "FixedVec splitOff is missing", errors)
 

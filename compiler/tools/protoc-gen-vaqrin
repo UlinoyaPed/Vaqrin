@@ -291,7 +291,7 @@ class Generator:
             if repeated(field) and packable(field):
                 p.start("if field.wireType() == protobuf.WireType.LengthDelimited")
                 p.line("var packed = field.asPacked()!;")
-                p.start("while packed.remaining() != 0")
+                p.start("for packed.remaining() != 0")
                 p.line(f"{source}.push#(packed.read{SCALARS[field.type][1]}#()!)!;")
                 p.end()
                 p.line("continue;")

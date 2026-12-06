@@ -52,7 +52,7 @@ func threadsWork() !bool {
     var mainId = thread.currentId().value;
     var work = [mainId]() u32 => {
         if thread.currentId().value == mainId { return 0; }
-        while !thread.stopRequested() { thread.yieldNow(); }
+        for !thread.stopRequested() { thread.yieldNow(); }
         42
     };
     var worker = thread.Thread<u32>.spawn(move(work))!;

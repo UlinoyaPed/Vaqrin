@@ -36,7 +36,7 @@ CHECKER = r"""
 import (bufio, coll, encoding, io, text, unicode)
 
 func nextValue(input: *bufio.Scanner) !string {
-    var hex = input.nextString()!.unwrap();
+    var hex = input.nextString#()!.unwrap();
     var raw = encoding.hexDecode(hex)!;
     text.fromBytes(raw.asConstSlice())
 }
@@ -44,8 +44,8 @@ func nextValue(input: *bufio.Scanner) !string {
 func drain(normalizer: *unicode.StreamingNormalizer, output: *coll.Vec<u8>) !void {
     var scratch = [3]u8{0,0,0};
     while normalizer.available() != 0 {
-        var count = normalizer.readOutput(scratch[:]);
-        for byte in scratch[0..count] { output.push(byte)!; }
+        var count = normalizer.readOutput#(scratch[:]);
+        for byte in scratch[0..count] { output.push#(byte)!; }
     }
 }
 
@@ -53,10 +53,10 @@ func streaming(source: str, form: unicode.NormalForm) !string {
     var normalizer = unicode.StreamingNormalizer(form, 128);
     var output = coll.Vec<u8>();
     for scalar in text.chars(source) {
-        normalizer.push(scalar)!;
+        normalizer.push#(scalar)!;
         drain(raw normalizer, raw output)!;
     }
-    normalizer.finish()!;
+    normalizer.finish#()!;
     drain(raw normalizer, raw output)!;
     text.fromBytes(output.asConstSlice())
 }
@@ -85,13 +85,13 @@ func normalization(input: *bufio.Scanner) !bool {
 }
 
 func grapheme(input: *bufio.Scanner) !bool {
-    var count = input.readInt<usize>()!;
+    var count = input.readInt#<usize>()!;
     var value = nextValue(input)!;
     var clusters = unicode.graphemes(value);
     var offset: usize = 0;
     for i in usize(0)..count {
         var expected = nextValue(input)!;
-        var actual = clusters.next()? orelse { return false; };
+        var actual = clusters.next#()? orelse { return false; };
         if !text.equal(actual, expected) { return false; }
         if !unicode.isGraphemeBoundary(value, offset) { return false; }
         for skip in usize(1)..actual.byteLen() {
@@ -99,15 +99,15 @@ func grapheme(input: *bufio.Scanner) !bool {
         }
         offset += actual.byteLen();
     }
-    clusters.next() == null && offset == value.byteLen() && unicode.isGraphemeBoundary(value, offset)
+    clusters.next#() == null && offset == value.byteLen() && unicode.isGraphemeBoundary(value, offset)
 }
 
 func main() !i32 {
     var source = io.stdin();
     var input = bufio.Scanner(raw source)!;
     for {
-        var kind = input.nextString()!? orelse { return 0; };
-        var line = input.readInt<usize>()!;
+        var kind = input.nextString#()!? orelse { return 0; };
+        var line = input.readInt#<usize>()!;
         var good = if kind == "n" { normalization(raw input)! } else { grapheme(raw input)! };
         if !good {
             io.println(kind)!;

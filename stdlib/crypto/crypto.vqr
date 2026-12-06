@@ -213,7 +213,7 @@ pub class AesGcm {
         var sentinel: u8 = 0;
         var src: *const u8 = if input.len() == 0 { raw sentinel } else { raw input[0] };
         var additional: *const u8 = if aad.len() == 0 { raw sentinel } else { raw aad[0] };
-        var target = if count == 0 { raw sentinel } else { out.getMutPtr#(0).unwrap() };
+        var target = if count == 0 { raw sentinel } else { out.get#(0).unwrap() };
         var status = unsafe { __vqr_crypto_aes_gcm(mode, raw secret[0], secret.len(), raw nonce[0],
             src, input.len(), additional, aad.len(), target) };
         if status == -1 { return CryptoError.AuthenticationFailed; }

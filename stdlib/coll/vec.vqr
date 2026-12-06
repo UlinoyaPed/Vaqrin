@@ -306,7 +306,7 @@ pub class Vec<T: Movable> {
         var kept: usize = 0;
         for i in usize(0)..length {
             var address = data.unwrap().offset(i);
-            if predicate(getPtr(i).unwrap()) {
+            if predicate(get(i).unwrap()) {
                 if kept != i {
                     unsafe { __vqr_slot_write<T>(data.unwrap().offset(kept), __vqr_slot_take<T>(address)); }
                 }
@@ -454,31 +454,26 @@ pub class Vec<T: Movable> {
     pub method# asPtr() ?*T { if length == 0 { null } else { data } }
     pub method asConstPtr() ?*const T { if length == 0 { null } else { some(data.unwrap()) } }
 
-    pub method getPtr(index: usize) ?*const T {
-        if index < length { some(raw asSlice()[index]) } else { null }
-    }
-    pub method# getMutPtr(index: usize) ?*T {
-        if index < length { some(raw asSlice#()[index]) } else { null }
-    }
-    pub method get(index: usize) ?ref T from self {
+    // The returned address is non-owning and does not lock the vector.
+    // Allocation changes or edits that relocate/remove an element invalidate it.
+    pub method get(index: usize) ?*const T {
         if index >= length { return null; }
-        unsafe { __vqr_borrow_from_self(getPtr(index).unwrap()) }
+        some(unsafe { __vqr_owned_element_address(raw asSlice()[index]) })
+    }
+    pub method# get(index: usize) ?*T {
+        if index >= length { return null; }
+        some(unsafe { __vqr_owned_element_address(raw asSlice#()[index]) })
     }
 
-    pub method# getMut(index: usize) ?ref# T from self {
-        if index >= length { return null; }
-        unsafe { __vqr_borrow_from_self(getMutPtr#(index).unwrap()) }
-    }
-
-    pub method at(index: usize) *const T { getPtr(index).unwrap() }
-    pub method# atMut(index: usize) *T { getMutPtr#(index).unwrap() }
-    pub method first() ?*const T { getPtr(0) }
-    pub method# firstMut() ?*T { getMutPtr(0) }
+    pub method at(index: usize) *const T { get(index).unwrap() }
+    pub method# atMut(index: usize) *T { get#(index).unwrap() }
+    pub method first() ?*const T { get(0) }
+    pub method# firstMut() ?*T { get#(0) }
     pub method last() ?*const T {
-        if length == 0 { null } else { getPtr(length - 1) }
+        if length == 0 { null } else { get(length - 1) }
     }
     pub method# lastMut() ?*T {
-        if length == 0 { null } else { getMutPtr#(length - 1) }
+        if length == 0 { null } else { get#(length - 1) }
     }
 
     pub method# swap(a: usize, b: usize) void { core.swap<T>(mut *atMut#(a), mut *atMut#(b)); }
@@ -519,7 +514,7 @@ pub class IntoVecIter<T: Movable> {
     pub init(values: move Vec<T>) : source(move(values)), front(0) {}
     pub method# next() ?T {
         if remaining() == 0 { return null; }
-        var slot = source.getMutPtr#(front).unwrap();
+        var slot = source.get#(front).unwrap();
         front++;
         some(unsafe { __vqr_slot_take<T>(slot) })
     }
@@ -545,9 +540,9 @@ class IteratorSnapshot<T: Copyable + Movable> {
         if front == back { return null; }
         if reverse {
             back--;
-            return some(*entries.getPtr(back).unwrap());
+            return some(*entries.get(back).unwrap());
         }
-        var entry = *entries.getPtr(front).unwrap();
+        var entry = *entries.get(front).unwrap();
         front++;
         some(move(entry))
     }

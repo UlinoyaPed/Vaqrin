@@ -174,12 +174,12 @@ pub class LinkedList<T: Movable> {
 
         var index = node.ownerIndex;
         var expected: *const ListNode<T> = node;
-        if index >= nodes.len() || (*nodes.getPtr(index).unwrap()).asPtr() != expected {
+        if index >= nodes.len() || (*nodes.get(index).unwrap()).asPtr() != expected {
             panic("LinkedList node ownership index invariant");
         }
         var owner = nodes.swapRemove#(index).unwrap();
         if index < nodes.len() {
-            (*nodes.getMutPtr#(index).unwrap()).asPtr().ownerIndex = index;
+            (*nodes.get#(index).unwrap()).asPtr().ownerIndex = index;
         }
 
         length--;
@@ -356,7 +356,7 @@ pub class LinkedList<T: Movable> {
         var base = nodes.len();
         nodes.append#(mut other.nodes)!;
         for i := base; i < nodes.len(); i++ {
-            (*nodes.getMutPtr#(i).unwrap()).asPtr().ownerIndex = i;
+            (*nodes.get#(i).unwrap()).asPtr().ownerIndex = i;
         }
 
         switch lastNode {
@@ -393,7 +393,7 @@ pub class LinkedList<T: Movable> {
             var ownerIndex = node.ownerIndex;
             var owner = nodes.swapRemove#(ownerIndex);
             if ownerIndex < nodes.len() {
-                (*nodes.getMutPtr#(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex;
+                (*nodes.get#(ownerIndex).unwrap()).asPtr().ownerIndex = ownerIndex;
             }
             node.ownerIndex = result.nodes.len();
             result.nodes.push#((move owner).unwrap())!;

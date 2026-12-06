@@ -1116,8 +1116,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 switch *table.get("product").unwrap() {
                     toml.Value.Array(ref entries) => {
                         io.println(entries.len() == 2)!;
-                        io.println(childName(entries.getPtr(0).unwrap())! == "one")!;
-                        io.println(childName(entries.getPtr(1).unwrap())! == "two")!;
+                        io.println(childName(entries.get(0).unwrap())! == "one")!;
+                        io.println(childName(entries.get(1).unwrap())! == "two")!;
                     },
                     _ => panic("array of tables missing"),
                 }

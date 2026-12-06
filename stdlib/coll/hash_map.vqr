@@ -306,7 +306,7 @@ pub class HashMap<K: Movable, V: Movable> {
         var index = hash % cap;
         var firstTombstone: ?usize = null;
         for examined in usize(0)..cap {
-            var bucket = buckets.getPtr(index).unwrap();
+            var bucket = buckets.get(index).unwrap();
             if bucket.isEmpty() { return (null, some(firstTombstone? orelse index)); }
             if bucket.matches(hash, key, equalsFunction) { return (some(index), null); }
             if bucket.isTombstone() && firstTombstone == null { firstTombstone = some(index); }
@@ -323,7 +323,7 @@ pub class HashMap<K: Movable, V: Movable> {
         var index = hash % cap;
         var firstTombstone: ?usize = null;
         for examined := usize(0); examined < cap; examined++ {
-            var bucket = buckets.getPtr(index).unwrap();
+            var bucket = buckets.get(index).unwrap();
             if bucket.isEmpty() { return firstTombstone? orelse index; }
             if bucket.isTombstone() && firstTombstone == null {
                 firstTombstone = some(index);
@@ -336,7 +336,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# insertAt(index: usize, hash: usize, entry: (K, V)) *V {
-            var bucket = buckets.getMutPtr#(index).unwrap();
+            var bucket = buckets.get#(index).unwrap();
             if bucket.isTombstone() { tombstones--; }
             bucket.write#(hash, move(entry));
             length++;
@@ -344,7 +344,7 @@ pub class HashMap<K: Movable, V: Movable> {
         }
     } else {
         method# insertAt(index: usize, hash: usize, entry: move (K, V)) *V {
-            var bucket = buckets.getMutPtr#(index).unwrap();
+            var bucket = buckets.get#(index).unwrap();
             if bucket.isTombstone() { tombstones--; }
             bucket.write#(hash, move(entry));
             length++;
@@ -368,7 +368,7 @@ pub class HashMap<K: Movable, V: Movable> {
         tombstones = 0;
 
         for i in usize(0)..next.len() {
-            var bucket = next.getMutPtr#(i).unwrap();
+            var bucket = next.get#(i).unwrap();
             if bucket.isOccupied() {
                 var hash = bucket.storedHash();
                 var pair = bucket.take#();
@@ -429,7 +429,7 @@ pub class HashMap<K: Movable, V: Movable> {
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
             if plan.2 {
-                var bucket = buckets.getMutPtr#(plan.0).unwrap();
+                var bucket = buckets.get#(plan.0).unwrap();
                 var previous = bucket.take#();
                 oldKey, oldValue := move(previous);
                 bucket.write#(plan.1, move(entry));
@@ -453,7 +453,7 @@ pub class HashMap<K: Movable, V: Movable> {
                 return InsertResult<K, V>.Failed(reason, move(key), move(value));
             };
             if plan.2 {
-                var bucket = buckets.getMutPtr#(plan.0).unwrap();
+                var bucket = buckets.get#(plan.0).unwrap();
                 var previous = bucket.take#();
                 oldKey, oldValue := move(previous);
                 bucket.write#(plan.1, move(entry));
@@ -527,24 +527,24 @@ pub class HashMap<K: Movable, V: Movable> {
     // an element does not take ownership of it or establish exclusivity.
     pub method get(key: in K) ?*const V {
         var index = findIndex(raw key, hashKey(raw key))?;
-        some(unsafe { __vqr_owned_element_address(buckets.getPtr(index).unwrap().valueRef()) })
+        some(unsafe { __vqr_owned_element_address(buckets.get(index).unwrap().valueRef()) })
     }
 
     pub method# get(key: in K) ?*V {
         var index = findIndex(raw key, hashKey(raw key))?;
-        some(unsafe { __vqr_owned_element_address(buckets.getMutPtr#(index).unwrap().valueMut#()) })
+        some(unsafe { __vqr_owned_element_address(buckets.get#(index).unwrap().valueMut#()) })
     }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         method# getOrInsertPair(entry: (K, V)) !*V {
             var plan = insertionPlan#(entry.0)!;
-            if plan.2 { return buckets.getMutPtr#(plan.0).unwrap().valueMut#(); }
+            if plan.2 { return buckets.get#(plan.0).unwrap().valueMut#(); }
             insertAt#(plan.0, plan.1, move(entry))
         }
     } else {
         method# getOrInsertPair(entry: move (K, V)) !*V {
             var plan = insertionPlan#(entry.0)!;
-            if plan.2 { return buckets.getMutPtr#(plan.0).unwrap().valueMut#(); }
+            if plan.2 { return buckets.get#(plan.0).unwrap().valueMut#(); }
             insertAt#(plan.0, plan.1, move(entry))
         }
     }
@@ -554,7 +554,7 @@ pub class HashMap<K: Movable, V: Movable> {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_owned_element_address(buckets.getMutPtr#(at).unwrap().valueMut#()) };
+                    return unsafe { __vqr_owned_element_address(buckets.get#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
@@ -570,7 +570,7 @@ pub class HashMap<K: Movable, V: Movable> {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_owned_element_address(buckets.getMutPtr#(at).unwrap().valueMut#()) };
+                    return unsafe { __vqr_owned_element_address(buckets.get#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
@@ -588,7 +588,7 @@ pub class HashMap<K: Movable, V: Movable> {
         switch findIndex(key, hash) {
             null => null,
             some(index) => {
-                var bucket = buckets.getPtr(index).unwrap();
+                var bucket = buckets.get(index).unwrap();
                 some((bucket.keyRef(), bucket.valueRef()))
             },
         }
@@ -603,7 +603,7 @@ pub class HashMap<K: Movable, V: Movable> {
         switch findIndex(raw key, hash) {
             null => null,
             some(index) => {
-                var pair = buckets.getMutPtr#(index).unwrap().take#();
+                var pair = buckets.get#(index).unwrap().take#();
                 length--;
                 tombstones++;
                 some(move(pair))
@@ -623,7 +623,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# retain<F: func(*const K, *const V) bool + Movable + Copyable>(predicate: F) void {
         for i in usize(0)..buckets.len() {
-            var bucket = buckets.getMutPtr(i).unwrap();
+            var bucket = buckets.get#(i).unwrap();
             if bucket.isOccupied() && !predicate(bucket.keyRef(), bucket.valueRef()) {
                 bucket.tombstoneEntry();
                 length--;
@@ -634,7 +634,7 @@ pub class HashMap<K: Movable, V: Movable> {
 
     pub method# clear() void {
         for i in usize(0)..buckets.len() {
-            buckets.getMutPtr#(i).unwrap().clearEntry#();
+            buckets.get#(i).unwrap().clearEntry#();
         }
         length = 0;
         tombstones = 0;

@@ -28,7 +28,7 @@ class Queue<T: Movable> {
         var expanded = coll.Vec<?T>.withCapacity(size)!;
         for position in usize(0)..used {
             var offset = index(position);
-            var item = opt.take<T>(mut *slots.getMutPtr#(offset).unwrap());
+            var item = opt.take<T>(mut *slots.get#(offset).unwrap());
             expanded.push#(move(item))! catch { panic("reserved channel buffer could not accept an item"); };
         }
         for position in used..size {
@@ -46,7 +46,7 @@ class Queue<T: Movable> {
 
     pub method# pop() ?T {
         if used == 0 { return null; }
-        var item = opt.take<T>(mut *slots.getMutPtr#(head).unwrap());
+        var item = opt.take<T>(mut *slots.get#(head).unwrap());
         head++;
         if head == slots.len() { head = 0; }
         used--;

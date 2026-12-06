@@ -70,11 +70,11 @@ pub class JsonArray {
     // Structural array edits can invalidate element addresses.
     pub method get(index: usize) ?*const Value {
         if index >= values.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(values.getPtr(index).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.get(index).unwrap()) })
     }
     pub method# getMut(index: usize) ?*Value {
         if index >= values.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(values.getMutPtr#(index).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.get#(index).unwrap()) })
     }
     pub method# push(value: move Value) !void { values.push#(move(value)) }
     pub method# pop() ?Value { values.pop() }
@@ -107,21 +107,21 @@ pub class JsonObject {
     }
     pub method get(key: str) ?*const Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getPtr(index).unwrap();
+            var entry = entries.get(index).unwrap();
             if entry.key == key { return some(unsafe { __vqr_owned_element_address(raw entry.value) }); }
         }
         null
     }
     pub method# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr#(index).unwrap();
+            var entry = entries.get#(index).unwrap();
             if entry.key == key { return some(unsafe { __vqr_owned_element_address(raw entry.value) }); }
         }
         null
     }
     pub method# insert(key: string, value: move Value) core.ResultOptional<Value> {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr#(index).unwrap();
+            var entry = entries.get#(index).unwrap();
             if entry.key == key {
                 var previous = core.Exchange<Value>.replace(mut entry.value, move(value));
                 return some(move(previous));
@@ -149,11 +149,11 @@ pub class JsonObject {
     // Insertion and removal may invalidate entry addresses.
     pub method valueAt(index: usize) ?*const Value {
         if index >= entries.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(raw entries.getPtr(index).unwrap().value) })
+        some(unsafe { __vqr_owned_element_address(raw entries.get(index).unwrap().value) })
     }
     pub method# valueAtMut(index: usize) ?*Value {
         if index >= entries.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(raw entries.getMutPtr#(index).unwrap().value) })
+        some(unsafe { __vqr_owned_element_address(raw entries.get#(index).unwrap().value) })
     }
     pub method keys() JsonKeyIter { JsonKeyIter(self) }
     pub method items() JsonItemIter { JsonItemIter(self) }

@@ -144,7 +144,7 @@ func runIsolatedBatch(selected: []const IsolatedCase, program: path.Path, direct
     var cursor = atomic.Atomic<usize>(0);
     var cursorAddress = __vqr_pointer_address(raw cursor);
     var jobAddress = __vqr_pointer_address(raw selected[0]);
-    var resultAddress = __vqr_pointer_address(slots.getMutPtr#(0).unwrap());
+    var resultAddress = __vqr_pointer_address(slots.get#(0).unwrap());
     var length = selected.len();
     var run = [cursorAddress, jobAddress, resultAddress, length, program, directory, options]() void => {
         var next = unsafe { ptrFromInt<*atomic.Atomic<usize>>(cursorAddress) };

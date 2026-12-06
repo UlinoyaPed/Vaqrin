@@ -763,8 +763,8 @@ class ContainerAcceptance(CompilerCase):
                 for i in 0..48 { data.push#(Item{key: (47 - i) % 5, ordinal: i})!; }
                 algo.stableSortBy<Item>(data.asSlice#(), less);
                 for i in usize(1)..data.len() {
-                    var a = data.getPtr(i - 1).unwrap();
-                    var b = data.getPtr(i).unwrap();
+                    var a = data.get(i - 1).unwrap();
+                    var b = data.get(i).unwrap();
                     if a.key > b.key || (a.key == b.key && a.ordinal >= b.ordinal) { panic("unstable sort"); }
                 }
                 var tree = coll.BTreeMap<i32, i32>.withComparator(intLess);
@@ -921,12 +921,12 @@ class ContainerAcceptance(CompilerCase):
                 var removed = source.spliceOwned#(1, 3, move(replacement))!;
                 var tail = removed.nextBack#().unwrap();
                 if tail.id != 2 || source.len() != 8 ||
-                    source.getPtr(1).unwrap().id != 6 || source.getPtr(5).unwrap().id != 3 {
+                    source.get(1).unwrap().id != 6 || source.get(5).unwrap().id != 3 {
                     panic("invalid splice");
                 }
                 var middle = source.drain#(2, 6)!;
                 var first = middle.next#().unwrap();
-                if first.id != 7 || source.len() != 4 || source.getPtr(2).unwrap().id != 4 {
+                if first.id != 7 || source.len() != 4 || source.get(2).unwrap().id != 4 {
                     panic("invalid drain");
                 }
             }

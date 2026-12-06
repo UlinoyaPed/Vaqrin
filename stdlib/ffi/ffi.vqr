@@ -43,7 +43,7 @@ pub class CString {
         CString(move(bytes))
     }
     pub method asPtr() *const c_char {
-        unsafe { ptrCast<*const c_char>(bytes.getPtr(0).unwrap()) }
+        unsafe { ptrCast<*const c_char>(bytes.get(0).unwrap()) }
     }
     pub method asBytes() []const u8 { bytes.asConstSlice()[0..(bytes.len() - 1)] }
 }
@@ -116,7 +116,7 @@ class Loader {
                     }
                 }
                 path.push(0)!;
-                unsafe { LoadLibraryW(path.getPtr(0).unwrap()) }
+                unsafe { LoadLibraryW(path.get(0).unwrap()) }
             }
             pub static func find(handle: usize, name: *const c_char) !usize { unsafe { GetProcAddress(handle, name) } }
             pub static func close(handle: usize) !void {

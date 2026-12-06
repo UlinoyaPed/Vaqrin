@@ -158,8 +158,8 @@ pub class VecDeque<T: Movable> {
         }
         for i in usize(0)..length {
             var source = physical(i);
-            var value = unsafe { slots.getMutPtr#(source).unwrap().assumeInit#() };
-            unsafe { next.getMutPtr#(i).unwrap().write#(move(value)); }
+            var value = unsafe { slots.get#(source).unwrap().assumeInit#() };
+            unsafe { next.get#(i).unwrap().write#(move(value)); }
         }
         core.swap<Vec<mem.MaybeUninit<T>>>(mut slots, mut next);
         head = 0;
@@ -249,7 +249,7 @@ pub class VecDeque<T: Movable> {
 
     pub method# popFront() ?T {
         if length == 0 { return null; }
-        var value = unsafe { slots.getMutPtr#(head).unwrap().assumeInit#() };
+        var value = unsafe { slots.get#(head).unwrap().assumeInit#() };
         length--;
         if length == 0 { head = 0; }
         else if head + 1 == capacity() { head = 0; }
@@ -260,7 +260,7 @@ pub class VecDeque<T: Movable> {
     pub method# popBack() ?T {
         if length == 0 { return null; }
         var index = physical(length - 1);
-        var value = unsafe { slots.getMutPtr#(index).unwrap().assumeInit#() };
+        var value = unsafe { slots.get#(index).unwrap().assumeInit#() };
         length--;
         if length == 0 { head = 0; }
         some(move(value))
@@ -268,12 +268,12 @@ pub class VecDeque<T: Movable> {
 
     pub method# get(index: usize) ?*const T {
         if index >= length { return null; }
-        some(slots.getPtr(physical(index)).unwrap().asConstPtr())
+        some(slots.get(physical(index)).unwrap().asConstPtr())
     }
 
     pub method# getMut(index: usize) ?*T {
         if index >= length { return null; }
-        some(slots.getMutPtr(physical(index)).unwrap().asPtr())
+        some(slots.get#(physical(index)).unwrap().asPtr())
     }
 
     pub method front() ?*const T { get(0) }
@@ -288,10 +288,10 @@ pub class VecDeque<T: Movable> {
             for i := length; i > index; i-- {
                 var source = physical(i - 1);
                 var target = physical(i);
-                var item = unsafe { slots.getMutPtr#(source).unwrap().assumeInit#() };
-                unsafe { slots.getMutPtr#(target).unwrap().write#(move(item)); }
+                var item = unsafe { slots.get#(source).unwrap().assumeInit#() };
+                unsafe { slots.get#(target).unwrap().write#(move(item)); }
             }
-            unsafe { slots.getMutPtr#(physical(index)).unwrap().write#(move(value)); }
+            unsafe { slots.get#(physical(index)).unwrap().write#(move(value)); }
             length++;
         }
     } else {
@@ -301,22 +301,22 @@ pub class VecDeque<T: Movable> {
             for i := length; i > index; i-- {
                 var source = physical(i - 1);
                 var target = physical(i);
-                var item = unsafe { slots.getMutPtr#(source).unwrap().assumeInit#() };
-                unsafe { slots.getMutPtr#(target).unwrap().write#(move(item)); }
+                var item = unsafe { slots.get#(source).unwrap().assumeInit#() };
+                unsafe { slots.get#(target).unwrap().write#(move(item)); }
             }
-            unsafe { slots.getMutPtr#(physical(index)).unwrap().write#(move(value)); }
+            unsafe { slots.get#(physical(index)).unwrap().write#(move(value)); }
             length++;
         }
     }
 
     pub method# remove(index: usize) ?T {
         if index >= length { return null; }
-        var value = unsafe { slots.getMutPtr#(physical(index)).unwrap().assumeInit#() };
+        var value = unsafe { slots.get#(physical(index)).unwrap().assumeInit#() };
         for i := index; i + 1 < length; i++ {
             var source = physical(i + 1);
             var target = physical(i);
-            var item = unsafe { slots.getMutPtr#(source).unwrap().assumeInit#() };
-            unsafe { slots.getMutPtr#(target).unwrap().write#(move(item)); }
+            var item = unsafe { slots.get#(source).unwrap().assumeInit#() };
+            unsafe { slots.get#(target).unwrap().write#(move(item)); }
         }
         length--;
         if length == 0 { head = 0; }
@@ -332,7 +332,7 @@ pub class VecDeque<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub method# replace(index: usize, value: T) ?T {
             if index >= length { return null; }
-            var slot = slots.getMutPtr#(physical(index)).unwrap();
+            var slot = slots.get#(physical(index)).unwrap();
             var previous = unsafe { slot.assumeInit#() };
             unsafe { slot.write#(move(value)); }
             some(move(previous))
@@ -340,7 +340,7 @@ pub class VecDeque<T: Movable> {
     } else {
         pub method# replace(index: usize, value: move T) ?T {
             if index >= length { return null; }
-            var slot = slots.getMutPtr#(physical(index)).unwrap();
+            var slot = slots.get#(physical(index)).unwrap();
             var previous = unsafe { slot.assumeInit#() };
             unsafe { slot.write#(move(value)); }
             some(move(previous))
@@ -350,11 +350,11 @@ pub class VecDeque<T: Movable> {
     pub method# retain<F: func(*const T) bool + Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
-            var slot = slots.getMutPtr(physical(i)).unwrap();
+            var slot = slots.get#(physical(i)).unwrap();
             if predicate(slot.asConstPtr()) {
                 if kept != i {
                     var item = unsafe { slot.assumeInit() };
-                    unsafe { slots.getMutPtr(physical(kept)).unwrap().write(move(item)); }
+                    unsafe { slots.get#(physical(kept)).unwrap().write(move(item)); }
                 }
                 kept++;
             } else {

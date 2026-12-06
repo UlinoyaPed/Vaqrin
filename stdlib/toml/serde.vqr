@@ -54,7 +54,7 @@ pub class TomlDomSerializer {
     pub method# beginMap(length: ?usize) !void { frames.push#(TomlWriteFrame(true))!; }
     pub method# writeKey(value: str) !void {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
+        var frame = frames.get#(frames.len() - 1).unwrap();
         if !frame.mapMode || frame.pendingKey != null { return TomlSerdeError.InvalidState; }
         frame.pendingKey = some(text.fromBytes(value.asBytes())!);
     }
@@ -74,7 +74,7 @@ pub class TomlDomSerializer {
             root = some(move(value));
             return;
         }
-        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
+        var frame = frames.get#(frames.len() - 1).unwrap();
         if frame.mapMode {
             var key = opt.take<string>(mut frame.pendingKey)? orelse { return TomlSerdeError.InvalidState; };
             frame.table.insertUnique#(move(key), move(value))!;
@@ -169,11 +169,11 @@ pub class TomlDomDeserializer {
     }
     pub method# nextElement() !bool {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
+        var frame = frames.get#(frames.len() - 1).unwrap();
         if frame.mapMode { return TomlSerdeError.InvalidState; }
         var array = asArray(frame.parent).unwrap();
         if frame.index >= array.len() { current = null; return false; }
-        current = array.getPtr(frame.index);
+        current = array.get(frame.index);
         frame.index++;
         true
     }
@@ -197,7 +197,7 @@ pub class TomlDomDeserializer {
     }
     pub method# nextKey() core.ResultOptional<string> {
         if frames.isEmpty() { return TomlSerdeError.InvalidState; }
-        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
+        var frame = frames.get#(frames.len() - 1).unwrap();
         if !frame.mapMode { return TomlSerdeError.InvalidState; }
         var table = asTable(frame.parent).unwrap();
         if frame.index >= table.len() { current = null; return null; }

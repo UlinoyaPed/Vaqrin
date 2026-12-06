@@ -86,7 +86,7 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
         var slots = coll.Vec<?T>.withCapacity(length)!;
         for index in usize(0)..length { slots.push#(null)!; }
         var sourceAddress = __vqr_pointer_address(input);
-        var targetAddress = __vqr_pointer_address(slots.getMutPtr#(0).unwrap());
+        var targetAddress = __vqr_pointer_address(slots.get#(0).unwrap());
         var run = [sourceAddress, targetAddress](index: usize) !void => {
             var stage = unsafe { ptrFromInt<*const I>(sourceAddress) };
             var value = (unsafe { (*stage).itemAt(index) })!;

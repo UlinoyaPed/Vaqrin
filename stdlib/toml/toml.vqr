@@ -63,7 +63,7 @@ pub class Document {
     // A change to the entry list can invalidate pointers into this table.
     pub method get(key: str) ?*const Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getPtr(index).unwrap();
+            var entry = entries.get(index).unwrap();
             if entry.key == key { return some(unsafe { __vqr_owned_element_address(raw entry.value) }); }
         }
         null
@@ -71,7 +71,7 @@ pub class Document {
 
     pub method# getMut(key: str) ?*Value {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr#(index).unwrap();
+            var entry = entries.get#(index).unwrap();
             if entry.key == key { return some(unsafe { __vqr_owned_element_address(raw entry.value) }); }
         }
         null
@@ -79,7 +79,7 @@ pub class Document {
 
     pub method# set(key: string, value: move Value) !void {
         for index in usize(0)..entries.len() {
-            var entry = entries.getMutPtr#(index).unwrap();
+            var entry = entries.get#(index).unwrap();
             if entry.key == key { entry.value = move(value); return; }
         }
         entries.push#(Entry(move(key), move(value)))!
@@ -92,7 +92,7 @@ pub class Document {
 
     pub method# remove(key: str) bool {
         for index in usize(0)..entries.len() {
-            if entries.getPtr(index).unwrap().key == key {
+            if entries.get(index).unwrap().key == key {
                 var removed = entries.remove(index);
                 return true;
             }
@@ -107,7 +107,7 @@ pub class Document {
 
     pub method valueAt(index: usize) ?*const Value {
         if index >= entries.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(raw entries.getPtr(index).unwrap().value) })
+        some(unsafe { __vqr_owned_element_address(raw entries.get(index).unwrap().value) })
     }
 
     pub method getPath(path: str) ?*const Value { lookupPath(self, path) }
@@ -458,7 +458,7 @@ func lookupPath(document: *const Document, path: str) ?*const Value {
     if keys.len() == 0 { return null; }
     var current = document;
     for index in usize(0)..keys.len() {
-        var key = *keys.getPtr(index).unwrap();
+        var key = *keys.get(index).unwrap();
         var value = current.get(key)? orelse { return null; };
         if index + 1 == keys.len() { return value; }
         switch *value {
@@ -816,7 +816,7 @@ func countEntries(document: in Document, depth: usize, maxDepth: usize) !usize {
             },
             Value.Array(ref array) => {
                 for itemIndex in usize(0)..array.len() {
-                    ref item = *array.getPtr(itemIndex).unwrap();
+                    ref item = *array.get(itemIndex).unwrap();
                     switch item {
                         Value.Table(ref table) => {
                             var nested = countEntries(table, depth + 1, maxDepth)!;
@@ -982,7 +982,7 @@ func writeValue(value: in Value, builder: mut text.StringBuilder, depth: usize, 
             appendRaw(mut builder, "[")!;
             for index in usize(0)..items.len() {
                 if index != 0 { appendRaw(mut builder, ", ")!; }
-                writeValue(*items.getPtr(index).unwrap(), mut builder, depth + 1, maxDepth)!;
+                writeValue(*items.get(index).unwrap(), mut builder, depth + 1, maxDepth)!;
             }
             appendRaw(mut builder, "]")
         },

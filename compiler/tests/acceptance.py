@@ -5516,8 +5516,8 @@ func main() !void {
             ("func get(x: in i32) ref i32 { x } func f() void { var r = get(7); }", "temporary"),
             ("func f() !void { var b = new i32(7)!; var r: ref i32 = ref *b; var next = move(b); }",
              "active borrow"),
-            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.get(0); v.push#(8)!; }",
-             "active borrow"),
+            ("func f() !i32 { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.get(0).unwrap(); drop v; *r }",
+             "target lifetime has ended after drop"),
             ("func f() !void { var b = new i32(7)!; var b2 = b; }", "cannot copy"),
             ("func f() void { var r: in i32; }", "only permitted in parameter"),
             ("func f() in i32 { return 0; }", "only permitted in parameter"),
@@ -5530,8 +5530,8 @@ func main() !void {
              "legacy indirect pattern"),
             ("func f(r: in i32) void {} func g() void { var n = 0; var p = raw n; var pp = raw p; f(pp); }",
              "no accessible overload"),
-            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.getMut#(0);"
-             " switch opt { some(value) => { value++; }, null => {}, } }", "cannot copy"),
+            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.get(0);"
+             " switch opt { some(value) => { *value = 8; }, null => {}, } }", "assignment requires a writable location"),
             ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
              " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "cannot prove the lifetime"),
             ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = raw n;"
@@ -5840,8 +5840,8 @@ func main() !void {
                 var items = opt.Collection<i32>.toVec(o)!;
                 items.push#(9)!; items.push#(10)!;
                 for index in 0..items.len() {
-                    var item = items.getMut#(index).unwrap();
-                    item += i32(index)!;
+                    var item = items.get#(index).unwrap();
+                    *item += i32(index)!;
                 }
                 var cursor = items.iterRef();
                 io.println(*cursor.nextBack#().unwrap())!;

@@ -24,7 +24,7 @@
 
 典型迁移：`ref# count = *freq.getOrInsert#(key, 0)!; count++;`。按签名逐调用点检查，禁止将 ref# r = p 误解为指针目标绑定。全库、示例、API 清单及工具待实现后迁移。
 
-**已迁移：** HashMap、BTreeMap 的键查询使用 `get/get#`，返回普通只读/可写指针，无独占借用。编译器可拒绝已知的容器销毁、替换或局部地址外泄；键的增删、扩容和节点重排仍需调用方遵守地址失效契约。HashMap 的 `getOrInsert/getOrInsertWith` 成功返回 `*V`（返回类型为 `!*V`，错误传播不变）；旧 `getOrInsertPtr` 已合并。Vec 的同名合并尚未迁移。
+**已迁移：** HashMap、BTreeMap 的键查询使用 `get/get#`，返回普通只读/可写指针，无独占借用。编译器可拒绝已知的容器销毁、替换或局部地址外泄；键的增删、扩容和节点重排仍需调用方遵守地址失效契约。HashMap 的 `getOrInsert/getOrInsertWith` 成功返回 `*V`（返回类型为 `!*V`，错误传播不变）；旧 `getOrInsertPtr` 已合并。Vec 的索引查询也已合并成 `get/get#`；保留不同越界行为的 `at/atMut`。
 
 JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueAtMut` 返回指针，删去等价的 `getRef/valueRefAt`。序列化仍按 `in` 读取原位置，不拷贝元素；容器结构变化仍可能使旧地址失效。TOML 表同样使用 `get/getMut` 和按序号的 `valueAt`，删除 `getRef/valueRefAt/valuePtrAt`。
 

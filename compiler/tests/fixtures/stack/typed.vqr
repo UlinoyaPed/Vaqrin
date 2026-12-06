@@ -12,7 +12,7 @@ func inputs() !void {
     require(input.f_count.unwrap() == 0)!;
     require(input.f_numbers.len() == 3 && input.f_numbers[0] == -1 && input.f_numbers[2] == 40)!;
     require(input.f_scores.len() == 1)!;
-    var merge = input.f_scores.getPtr(0).unwrap();
+    var merge = input.f_scores.get(0).unwrap();
     require(merge.f_key == "key")!;
     switch merge.f_value {
         some(ref part) => { require((*part).f_left == 200)!; },

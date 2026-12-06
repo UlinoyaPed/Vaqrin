@@ -10,7 +10,7 @@ pub func parallelScan<T: Copyable + Movable + Sendable, F: func(T, T) !T + Copya
     var length = output.len();
     if length < 2 { return move(output); }
     var count = chunkCount(length, options);
-    var base = __vqr_pointer_address(output.getMutPtr#(0).unwrap());
+    var base = __vqr_pointer_address(output.get#(0).unwrap());
     var scheduling = options;
     scheduling.minimumChunk = 1;
     var localScan = [base, length, count, operation](index: usize) !void => {
@@ -36,7 +36,7 @@ pub func parallelScan<T: Copyable + Movable + Sendable, F: func(T, T) !T + Copya
             prefix = operation(prefix, output[end - 1])!;
         }
     }
-    var sums = __vqr_pointer_address(offsets.getPtr(0).unwrap());
+    var sums = __vqr_pointer_address(offsets.get(0).unwrap());
     var carry = [base, sums, length, count, operation](index: usize) !void => {
         var start = chunkStart(length, count, index);
         var end = chunkStart(length, count, index + 1);

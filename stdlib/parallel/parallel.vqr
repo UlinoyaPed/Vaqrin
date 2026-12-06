@@ -124,7 +124,7 @@ pub func parallelMap<T: Copyable + Sendable, U: Movable + Sendable,
     var slots = coll.Vec<?U>.withCapacity(input.len())!;
     for index in usize(0)..input.len() { slots.push#(null)!; }
     var source = __vqr_pointer_address(raw input[0]);
-    var target = __vqr_pointer_address(slots.getMutPtr#(0).unwrap());
+    var target = __vqr_pointer_address(slots.get#(0).unwrap());
     var apply = [source, target, transform](index: usize) !void => {
         var item = unsafe { *ptrFromInt<*const T>(source).offset(index) };
         var mapped: U = transform(item)!;
@@ -167,7 +167,7 @@ pub func parallelFold<T: Copyable + Sendable, A: Copyable + Movable + Sendable,
     var partial = coll.Vec<A>.withCapacity(count)!;
     for index in usize(0)..count { partial.push#(identity)!; }
     var source = __vqr_pointer_address(raw input[0]);
-    var target = __vqr_pointer_address(partial.getMutPtr#(0).unwrap());
+    var target = __vqr_pointer_address(partial.get#(0).unwrap());
     var size = input.len();
     var compute = [source, target, size, count, identity, fold](chunk: usize) !void => {
         var left = chunkStart(size, count, chunk);

@@ -40,6 +40,36 @@ class IoV2Acceptance(CompilerCase):
                 audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
+    def test_ordinary_text_view_tracks_the_proven_backing_storage(self):
+        prelude = "package main; import (bufio, io);"
+        self.hosted("""
+            import (bufio)
+            func forward(item: in bufio.Token) str { item.text() }
+            func main() !void {
+                var item = bufio.Token("word", 0, 4);
+                var view = forward(item);
+                io.println(view.asBytes()[0] == 119)!;
+                var other = bufio.Token("new", 0, 3);
+                var unusedView = other.text();
+                other = bufio.Token("next", 0, 4);
+                io.println(other.text())!;
+            }
+        """, "true\nnext\n")
+        cases = {
+            "escape": ('func leak() str { var token = bufio.Token("word", 0, 4); token.text() } '
+                       'func main() void { var text = leak(); }', "local storage cannot escape"),
+            "moved": ('func main() void { var item = bufio.Token("word", 0, 4); '
+                      'var view = item.text(); var moved = move item; var byte = view.asBytes()[0]; }',
+                      "projected storage position was invalidated"),
+            "replaced": ('func main() void { var item = bufio.Token("word", 0, 4); '
+                         'var view = item.text(); item = bufio.Token("other", 0, 5); '
+                         'var byte = view.asBytes()[0]; }', "projected storage position was invalidated"),
+        }
+        for name, (body, diagnostic) in cases.items():
+            with self.subTest(case=name):
+                source = self.source(name + "/main.vqr", prelude + body)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
     def test_copy_uses_open_file_identity_and_reports_failures(self):
         original = self.root / "source"
         original.write_bytes(b"binary\x00payload")

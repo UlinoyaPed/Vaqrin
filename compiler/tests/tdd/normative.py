@@ -641,6 +641,22 @@ reject('positions.dot-no-whole-value-conversion','positions','S05',
 run('positions.dot-field-borrow','positions','S05',main(
     'var x=DotCounter(2); var p=raw x; inc(mut p.n); ref# r=p.n; r++; out(x.n);',
     DOT_CLASS+'func inc(n:mut i32) void { n++; }'),'4\n')
+run('positions.dot-chain-and-tuple','positions','S05',main(
+    'var pair=(3,4); var p=raw pair; var pp=raw p; (*pp).0++; out(p.0); var x=DotCounter(8); var link=Link(raw x); var pl=raw link; pl.next.edit#(); out(pl.next.n);',
+    DOT_CLASS+'class Link { pub var next:*DotCounter; pub init(p:*DotCounter):next(p) {} }'),'4\n9\n')
+run('positions.dot-pointer-offset-name','positions','S05',main(
+    'var x=Offset(8); var p=raw x; out(p.offset); var y=Method(9); var q=raw y; out(q.offset());',
+    'class Offset {pub var offset:i32; pub init(x:i32):offset(x) {}} '
+    'class Method {var n:i32; pub init(x:i32):n(x) {} pub method offset() i32 {n}}'),'8\n9\n')
+run('positions.dot-optional-raw','positions','S05',main(
+    'var x=DotCounter(7); var opt=some(raw x); out(opt?.n orelse 0); out(opt?.get() orelse 0);',
+    DOT_CLASS),'7\n7\n')
+reject('positions.dot-box-two-layers','positions','S06',
+       DOT_CLASS+'\nfunc f(b:in ^^DotCounter) i32 { b.get() } // BAD',
+       'func f(b:in ^^DotCounter) i32 { (*b).get() }','pointer|derefer|member|method')
+reject('positions.dot-box-shadow-field','positions','S06',
+       'class Fields {pub var asPtr:i32; pub init():asPtr(3) {}}\nfunc f(b:in ^Fields) i32 { b.asPtr } // BAD',
+       'func f(b:in ^Fields) i32 { (*b).asPtr }','member|method|asPtr')
 run('control.for-condition','control','SYNTAX',main(
     'var n=0; for n<3 { n++; } for (n<5) { n++; } out(n);'),'5\n')
 run('control.for-block-condition','control','SYNTAX',main(

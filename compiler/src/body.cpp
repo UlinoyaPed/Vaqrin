@@ -521,12 +521,10 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
                               locals[v.local].name == "self";
   if (t->kind == Kind::Pointer && !hiddenReceiver) {
     if (bindingAlias || (ordinaryBorrowPosition && !p.options.strictRawPointers)) {
-      if (implicit) fail(span, "a borrowed pointer target requires explicit dereference", "E230");
+      // A selected place is checked exactly like an explicit dereference.
     } else if (explicitBorrowDepth) {
-      if (implicit) fail(span, "raw pointer access in a checked borrow requires explicit dereference", "E240");
       if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
     } else if (registeringDefer || deferredCleanup) {
-      if (implicit) fail(span, "raw pointer access in defer requires explicit dereference", "E240");
       if (!unsafeDepth) fail(span, "raw pointer access in defer requires unsafe", "E240");
     } else if (p.options.strictRawPointers) {
       if (implicit)

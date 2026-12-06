@@ -390,6 +390,21 @@ ValueAt Body::place(const Ast &n) {
   return v;
 }
 
+namespace {
+bool ownBoxMember(Type *type, std::string_view member) {
+  return type->kind == Kind::Box && (member == "asPtr" || member == "intoInner");
+}
+} // namespace
+
+ValueAt Body::dotReceiver(ValueAt value, std::string_view member, Span span, bool pointerOffset) {
+  // References are legacy storage aliases, not another public pointer layer.
+  if (value.type->kind == Kind::Reference) value = dereference(value, span);
+  if ((value.type->kind == Kind::Pointer && !pointerOffset) ||
+      (value.type->kind == Kind::Box && !ownBoxMember(value.type, member)))
+    return dereference(value, span, true);
+  return value;
+}
+
 ValueAt Body::member(const Ast &n) {
   auto base = n->children[0];
   auto tupleIndex = [&](Type *tuple) {
@@ -457,15 +472,11 @@ ValueAt Body::member(const Ast &n) {
   } else
     v = expression(base);
   if (v.type == p.neverTy) return v;
-  if (v.type->kind == Kind::Pointer &&
-      (v.type->parts[0]->kind == Kind::Tuple || (base->kind == NodeKind::Unary && base->text == "post?")))
-    fail(n->span, "raw pointer member access requires explicit dereference", "E230");
-  if (v.type->kind == Kind::Box)
-    fail(n->span, "Box payload member access requires explicit dereference", "E230");
+  v = dotReceiver(v, n->text, n->span);
+  if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Box)
+    fail(n->span, "no field '" + n->text + "' on this pointer or Box; only one layer is dereferenced", "E230");
   if (!v.borrowed && p.drops(v.type))
     fail(n->span, "bind a resource-owning temporary before projecting one of its fields", "E290");
-  if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
-    v = dereference(v, n->span, true);
   p.ensureSized(v.type, n->span);
   if (v.type->kind == Kind::Tuple) {
     auto index = tupleIndex(v.type);
@@ -2629,11 +2640,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto v = expression(base);
     if (!live()) return neverValue();
     auto member = callee->text;
+    const bool pointerOffset = member == "offset" && n->children.size() == 2 && types.empty();
+    v = dotReceiver(v, member, callee->span, pointerOffset);
     if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
-        v.type->kind != Kind::Generator && v.type->kind != Kind::Reference &&
-        v.type->kind != Kind::Pointer)
+        v.type->kind != Kind::Generator)
       rejectWritableMarker(n);
-    if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1) {
+    if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1 && types.empty()) {
       auto *inner = v.type->parts[0];
       if (!p.movable(inner)) fail(n->span, "Box.intoInner requires a movable payload", "E230");
       if (v.borrowed && (v.local < 0 || locals[v.local].refCapture || !v.writable ||
@@ -2653,7 +2665,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       releaseBox(address, ir.CreateExtractValue(box, 1));
       return value ? ValueAt{inner, value} : voidValue();
     }
-    if (v.type->kind == Kind::Box && member == "asPtr" && n->children.size() == 1) {
+    if (v.type->kind == Kind::Box && member == "asPtr" && n->children.size() == 1 && types.empty()) {
       if (!v.borrowed) fail(n->span, "bind the Box before taking a pointer to its contents", "E290");
       return asPointer(dereference(v, n->span), n->span);
     }
@@ -2675,7 +2687,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1)
       return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
                         v.temporaryBorrow, viewOrigin(v, v.type == p.textTy)}, n->span);
-    if (v.type->kind == Kind::Pointer && member == "offset" && n->children.size() == 2) {
+    if (v.type->kind == Kind::Pointer && pointerOffset) {
       rejectWritableMarker(n);
       if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");
       if (!v.type->ir->isPointerTy()) fail(n->span, "interface views do not support pointer arithmetic");
@@ -2689,12 +2701,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
           ir.CreateIntCast(read(amount, n->span), p.integer(p.pointerBits(), true)->ir, amount.type->sign);
       return {v.type, ir.CreateGEP(p.storage(v.type->parts[0]), address, index)};
     }
-    if (base->kind == NodeKind::Unary && base->text == "post?" && v.type->kind == Kind::Pointer)
-      fail(callee->span, "raw pointer member access requires explicit dereference", "E230");
-    if (v.type->kind == Kind::Box)
-      fail(callee->span, "Box payload method calls require explicit dereference", "E230");
-    if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Reference)
-      v = dereference(v, n->span, true);
+    if (v.type->kind == Kind::Box || v.type->kind == Kind::Pointer) {
+      if (ownBoxMember(v.type, member))
+        fail(n->span, "invalid arguments or generic parameters for handle method '" + member + "'", "E230");
+      fail(callee->span, "no method '" + member + "' on this pointer or Box; only one layer is dereferenced", "E230");
+    }
     if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
       fail(n->span, "unknown method '" + member + "'");
     if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);

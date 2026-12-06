@@ -482,6 +482,7 @@ private:
   ValueAt sequence(const Ast &n, Type *expected, bool scoped);
   ValueAt name(const Ast &n, bool useScopedCallable = false);
   ValueAt numeric(const Ast &n, Type *expected);
+  ValueAt dotReceiver(ValueAt value, std::string_view member, Span span, bool pointerOffset = false);
   ValueAt member(const Ast &n);
   ValueAt index(const Ast &n, Type *expected);
   Value *arrayStorage(ValueAt array, Span span, std::size_t scope);

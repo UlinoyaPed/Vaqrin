@@ -120,7 +120,7 @@ class Acceptance(CompilerCase):
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
                 self.assertIn(b"E110", diagnostic)
 
-    def test_v020_optional_member_access_does_not_dereference(self):
+    def test_v020_optional_unwrap_then_selects_one_member_layer(self):
         setup = """
             class Item {
                 pub var number: i32;
@@ -138,6 +138,8 @@ class Acceptance(CompilerCase):
                 if let some(p) = pointer { unsafe { io.println((*p).get())!; } }
                 var advanced = unsafe { pointer?.offset(0) } orelse { return; };
                 unsafe { io.println((*advanced).get())!; }
+                io.println(pointer?.number orelse 0)!;
+                io.println(pointer?.get() orelse 0)!;
                 var boxed = some(new Item(8)!);
                 if let some(ref owner) = boxed {
                     io.println((*owner).get())!;
@@ -145,22 +147,17 @@ class Acceptance(CompilerCase):
                     unsafe { io.println((*address).get())!; }
                 }
             }
-        """, "7\n7\n7\n7\n8\n8\n")
-        for base, message in (
-            ("some(raw item)", b"raw pointer member access requires explicit dereference"),
-            ("some(new Item(8)!)", b"cannot copy the Optional payload"),
-        ):
-            for member in ("number", "get()"):
-                with self.subTest(base=base, member=member):
-                    entry = self.source("optional.vqr", setup + f"""
-                        func main() !void {{
-                            var item = Item(7);
-                            var indirect = {base};
-                            unsafe {{ var value = indirect?.{member} orelse 0; }}
-                        }}
-                    """)
-                    diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                    self.assertIn(message, diagnostic)
+        """, "7\n7\n7\n7\n7\n7\n8\n8\n")
+        for member in ("number", "get()"):
+            with self.subTest(member=member):
+                entry = self.source("optional.vqr", setup + f"""
+                    func main() !void {{
+                        var indirect = some(new Item(8)!);
+                        var value = indirect?.{member} orelse 0;
+                    }}
+                """)
+                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+                self.assertIn(b"cannot copy the Optional payload", diagnostic)
 
     def test_v020_select_requires_explicit_dereference(self):
         program = """
@@ -854,9 +851,6 @@ class Acceptance(CompilerCase):
             ("unsafe { var loan: ref Record = pointer; }", b"requires explicit dereference in unsafe"),
             ("var loan: ref Record = *pointer;", b"requires unsafe"),
             ("unsafe { var loan: ref Record = *pointer; }", b"cannot prove the lifetime"),
-            ("unsafe { ref field = pointer.number; }", b"requires explicit dereference"),
-            ("unsafe { read(pointer.get()); }", b"requires explicit dereference"),
-            ("unsafe { bump(mut pointer.number); }", b"requires explicit dereference"),
             ("var items = [_]ref i32{(*pointer).number};", b"requires unsafe"),
             ("var view = View{number: (*pointer).number};", b"requires unsafe"),
             ("var found = Match.Found((*pointer).number);", b"requires unsafe"),
@@ -873,8 +867,13 @@ class Acceptance(CompilerCase):
                 bump(mut (*pointer).number);
                 var loan: ref Record = unsafe { ref *pointer };
                 io.println(loan.number)!;
+                ref field = pointer.number;
+                io.println(field)!;
+                io.println(read(pointer.get()))!;
+                bump(mut pointer.number);
+                io.println(record.number)!;
             }
-        ''', "42\n")
+        ''', "42\n42\n42\n43\n")
 
     def test_v020_strict_raw_pointer_access(self):
         prelude = """
@@ -1731,7 +1730,7 @@ class Acceptance(CompilerCase):
                 audit = ("--audit-borrows",) if "active borrow" in message else ()
                 self.assertIn(message.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
-    def test_v020_defer_raw_access_requires_explicit_unsafe(self):
+    def test_v020_defer_raw_selector_uses_explicit_dereference_checks(self):
         prelude = '''
             class Probe {
                 pub var number: i32;
@@ -1742,35 +1741,36 @@ class Acceptance(CompilerCase):
         '''
         cases = (
             ("defer record((*pointer).number);", b"raw pointer access in defer requires unsafe"),
-            ("unsafe { defer pointer.report(); }", b"raw pointer access in defer requires explicit dereference"),
+            ("unsafe { defer pointer.report(); }", b"deferred borrow must have an owner"),
             ("unsafe { defer (*pointer).report(); }", b"deferred borrow must have an owner"),
             ("defer { var n = 1; var p = raw n; record(*p); }", b"raw pointer access in defer requires unsafe"),
             ("defer { var n = Probe{number: 1}; var p = raw n; "
-             "unsafe { record(p.number); } }", b"raw pointer access in defer requires explicit dereference"),
+             "record(p.number); }", b"raw pointer access in defer requires unsafe"),
         )
         for body, diagnostic in cases:
             with self.subTest(body=body):
                 source = self.source("defer-raw.vqr", "import (io)\n" + prelude +
                                      "func check(pointer: *Probe) void { " + body + " }")
                 self.assertIn(diagnostic, self.process(VAQC, "check", source, good=False).stderr)
-        alias = self.source("defer-receiver-alias.vqr", "import (io)\n" + prelude + '''
+        program = prelude + '''
             class Holder {
-                pub method report() void {}
+                pub init() {}
+                pub method report(value: i32) void { record(value); }
                 pub method delayed() void {
                     var pointer = self;
-                    unsafe { defer pointer.report(); }
+                    unsafe {
+                        defer pointer.report(20);
+                        defer (*pointer).report(21);
+                    }
                 }
             }
-            func main() void {}
-        ''')
-        self.assertIn(b"raw pointer access in defer requires explicit dereference",
-                      self.process(VAQC, "check", alias, good=False).stderr)
-        program = prelude + '''
             class Initialized {
                 var number: i32;
                 pub init(n: i32) : number(n) { defer record(self.number); }
             }
             func main() void {
+                var holder = Holder();
+                holder.delayed();
                 var initialized = Initialized(13);
                 var probe = Probe{number: 7};
                 var pointer = raw probe;
@@ -1787,7 +1787,7 @@ class Acceptance(CompilerCase):
         '''
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "13\n9\n9\n11\n7\n", level)
+                self.hosted(program, "21\n20\n13\n9\n9\n11\n7\n", level)
 
     def test_v020_deferred_blocks_capture_lexical_bindings(self):
         program = """

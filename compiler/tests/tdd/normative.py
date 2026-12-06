@@ -699,6 +699,11 @@ run('syntax.direct-wrapper-field','syntax','SYNTAX',main(
     'class C { pub var value: !?i32; pub init():value(ok(some(5))) {} }'),'5\n')
 run('ownership.box-consume-explicit','ownership','S06 M01',main(
     'var box=new Resource(3)!; var x=(move box).intoInner(); out(x.id+100);',TRACED,result='!void'),'103\n3\n')
+run('ownership.box-consume-fresh-temporary','ownership','S06 M01',main(
+    'var x=(new Resource(8)!).intoInner(); out(x.id+100);',TRACED,result='!void'),'108\n8\n')
+reject('ownership.box-consume-borrowed-inner','ownership','S06 M01',
+       'func f(b:mut ^^i32) i32 { b.intoInner().intoInner() } // BAD',
+       'func f(b:move ^^i32) i32 { (move b).intoInner().intoInner() }','move|consum|owner|receiver')
 reject('ownership.box-consume-implicit','ownership','S06 M01',
        'func f() !i32 { var box=new i32(3)!; box.intoInner() } // BAD',
        'func f() !i32 { var box=new i32(3)!; (move box).intoInner() }','move|consum|owner|receiver')

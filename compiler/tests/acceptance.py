@@ -810,14 +810,14 @@ class Acceptance(CompilerCase):
         cases = {
             "temporary_mut": ("edit(mut 1);", "borrow requires"),
             "const_mut": ("const n = 1; edit(mut n);", "read-only"),
-            "shared_mut": ("var n = 1; var r = ref n; edit(mut r);", "no accessible overload"),
+            "shared_mut": ("var n = 1; ref r = n; edit(mut r);", "no accessible overload"),
             "implicit_pointer": ("var n = 1; var p = raw n; read(p);", "no accessible overload"),
             "raw_readonly": ("const n = 1; var p = raw n; edit(mut *p);", "read-only"),
             "implicit_box": ("var b = new i32(1)!; edit(mut b);", "no accessible overload"),
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
-            "moved_box_borrow": ("var b = new i32(1)!; var r = ref *b; b.intoInner(); read(r);",
+            "moved_box_borrow": ("var b = new i32(1)!; var r: ref i32 = ref *b; b.intoInner(); read(r);",
                                  "borrowed owner is no longer initialized"),
             "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
             "exclusive_pattern": ("const n = some(1); if let some(ref# r) = n {}", "writable storage"),
@@ -1483,7 +1483,7 @@ class Acceptance(CompilerCase):
                 if let some(ref value) = item { io.println(value)!; }
                 var six = some(6);
                 if let some(ref value) = six {
-                    var saved = ref value;
+                    ref saved = value;
                     io.println(saved)!;
                 }
             }
@@ -1499,7 +1499,7 @@ class Acceptance(CompilerCase):
                     var second = [ref count]() i32 => count + 1;
                     var copy = first;
                     io.println(first() + second() + copy())!;
-                    var borrowed = ref second;
+                    ref borrowed = second;
                     io.println(borrowed())!;
                     io.println(count)!;
                 }
@@ -1575,7 +1575,7 @@ class Acceptance(CompilerCase):
             "escaping_environment": ("var n = 0; var f = { var g = [ref n]() i32 => n; ref g };",
                                      b"reference would outlive its owner"),
             "move_borrowed_environment": ("var n = 0; var f = [ref n]() i32 => n; "
-                                          "var alias = ref f; var moved = move(f);",
+                                          "ref alias = f; var moved = move(f);",
                                           b"access conflicts with active borrow of 'f'"),
             "raw_bypass": ("var n = 0; var f = [ref n]() *i32 => raw n;",
                            b"found '*const i32'"),
@@ -2379,7 +2379,7 @@ class Acceptance(CompilerCase):
                 var owner = [3]u8{3, 5, 8};
                 {
                     var view = bytes(owner)[1..3];
-                    var a = ref view[0];
+                    var a: ref u8 = ref view[0];
                     var b = byteAt(owner, 2);
                     io.println(a + b)!;
                 }
@@ -2393,18 +2393,18 @@ class Acceptance(CompilerCase):
                 self.hosted(program, "13\n10\n1\n", level)
 
         cases = {
-            "untracked": ("func bad(view: []const u8) void { var r = ref view[0]; }",
+            "untracked": ("func bad(view: []const u8) void { var r: ref u8 = ref view[0]; }",
                           "cannot prove the lifetime"),
             "descriptor": ("func bad(view: in []const u8) ref u8 { ref view[0] }",
                            "cannot prove the lifetime"),
             "mixed_source": ("func bad(owner: in [3]u8, other: in []const u8, choose: bool) void { "
                              "var slice = if choose { bytes(owner) } else { other }; "
-                             "var r = ref slice[0]; }", "cannot prove the lifetime"),
-            "exclusive": ("func bad(owner: in [3]u8) void { var r = ref# bytes(owner)[0]; }",
+                             "var r: ref u8 = ref slice[0]; }", "cannot prove the lifetime"),
+            "exclusive": ("func bad(owner: in [3]u8) void { var r: ref# u8 = ref# bytes(owner)[0]; }",
                           "cannot borrow a read-only object mutably"),
-            "temporary": ("func bad() void { var r = ref bytes([3]u8{1, 2, 3})[0]; }",
+            "temporary": ("func bad() void { var r: ref u8 = ref bytes([3]u8{1, 2, 3})[0]; }",
                           "bind the owner first"),
-            "owner_write": ("func bad() void { var owner = [3]u8{1, 2, 3}; var r = ref bytes(owner)[0]; "
+            "owner_write": ("func bad() void { var owner = [3]u8{1, 2, 3}; var r: ref u8 = ref bytes(owner)[0]; "
                             "owner[0]++; }", "active borrow"),
             "local_escape": ("func bad(owner: in [3]u8) ref u8 { var inner = [3]u8{1, 2, 3}; "
                              "ref bytes(inner)[0] }", "declared source"),
@@ -2423,7 +2423,7 @@ class Acceptance(CompilerCase):
                 var total: u64 = 0;
                 for ref item in view {
                     if item == 2 { continue; }
-                    var alias = ref item;
+                    ref alias = item;
                     total += u64(alias);
                 }
                 total
@@ -5994,7 +5994,7 @@ func main() !void {
                 var low: i32 = 2;
                 var high: i32 = 9;
                 {
-                    var borrowed = ref low;
+                    ref borrowed = low;
                     io.println(cmp.compare(borrowed, high) == cmp.Ordering.Less)!;
                     io.println(cmp.between(5, borrowed, high))!;
                     io.println(cmp.between(10, borrowed, high))!;

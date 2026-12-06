@@ -84,7 +84,7 @@ class ContainerAcceptance(CompilerCase):
                 {
                     var all = fromVec(owner);
                     var tail = all[1..2];
-                    var element = ref all[0];
+                    var element: ref i32 = ref all[0];
                     io.println(sum(tail) + element)!;
                 }
                 var copy = coll.Vec<i32>.fromSlice(owner.borrowSlice())!;
@@ -103,7 +103,7 @@ class ContainerAcceptance(CompilerCase):
             "growth": ("var view = owner.borrowSlice(); owner.reserve#(128)!;", "active borrow"),
             "remove": ("var view = owner.borrowSlice(); owner.remove#(0);", "active borrow"),
             "move": ("var view = owner.borrowSlice(); var moved = move(owner);", "active borrow"),
-            "mutable": ("var view = owner.borrowSlice(); var item = ref# view[0];",
+            "mutable": ("var view = owner.borrowSlice(); var item: ref# i32 = ref# view[0];",
                         "cannot borrow a read-only object mutably"),
             "temporary": ("var view = coll.Vec<i32>().borrowSlice();", "bind the owner first"),
             "wrong_return_source": ("return owner.borrowSlice();", "declared source"),
@@ -198,7 +198,7 @@ class ContainerAcceptance(CompilerCase):
             ("opt.take(mut raw slot);", "no accessible overload"),
             ("opt.takeRaw(raw slot);", "requires an unsafe block"),
             ("opt.Storage<Owned>.replace(mut slot, value);", "move parameter requires 'move object'"),
-            ("var other = ref slot; opt.take(mut slot);", "active borrow"),
+            ("ref other = slot; opt.take(mut slot);", "active borrow"),
         ):
             with self.subTest(operation=operation):
                 entry = self.source("opt-storage.vqr", "import (io)\n" + definitions + """
@@ -261,7 +261,7 @@ class ContainerAcceptance(CompilerCase):
         for body, diagnostic in (
             ("core.Exchange<Owned>.replace(mut owner, incoming);", "move parameter requires 'move object'"),
             ("core.Exchange<Owned>.replace(mut raw owner, move(incoming));", "no accessible overload"),
-            ("var loan = ref owner; core.Exchange<Owned>.replace(mut owner, move(incoming));", "active borrow"),
+            ("ref loan = owner; core.Exchange<Owned>.replace(mut owner, move(incoming));", "active borrow"),
             ("core.Exchange<Owned>.replace(mut owner, { owner = Owned(6); Owned(7) });", "active borrow"),
         ):
             with self.subTest(body=body):

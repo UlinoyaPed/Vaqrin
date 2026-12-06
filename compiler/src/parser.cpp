@@ -692,6 +692,13 @@ bool Parser::bindingAhead(bool iteration) const {
 }
 
 Ast Parser::statement(bool header) {
+  auto valueInitializer = [&](bool inferred) {
+    auto value = expression();
+    if (inferred && value->kind == NodeKind::Unary && (value->text == "ref" || value->text == "ref#"))
+      fail(value->span, "reference expressions cannot initialize inferred bindings; "
+                        "use 'ref name = place' or 'ref# name = place'", "E110");
+    return value;
+  };
   if (atWord("ref") && (current(2).text == "=" ||
                     (current(1).text == "#" && current(3).text == "="))) {
     auto start = take();
@@ -713,7 +720,7 @@ Ast Parser::statement(bool header) {
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
     if (eat(":")) n->type = type();
-    if (eat("=")) n->children.push_back(expression());
+    if (eat("=")) n->children.push_back(valueInitializer(!n->type));
     if (!n->type && n->children.empty()) fail(t.span, "binding requires a type or initializer", "E110");
     if (n->children.empty() && t.text != "var") fail(t.span, "constant requires an initializer", "E110");
     return n;
@@ -728,7 +735,7 @@ Ast Parser::statement(bool header) {
       n->bindingSpans.push_back(binding.span);
     } while (eat(","));
     require(":=");
-    n->children.push_back(expression());
+    n->children.push_back(valueInitializer(true));
     return n;
   }
   auto left = expression(1, header);

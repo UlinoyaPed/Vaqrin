@@ -600,3 +600,20 @@ reject('boundary.vec-get-known-owner-drop','lifetime','PROVENANCE',
 reject('boundary.vec-get-readonly-when-unmarked','positions','PROVENANCE',
        'import (coll)\nfunc f(v:in coll.Vec<i32>) void { var p=v.get(0)? orelse {return;};\n'
        '*p=7; // BAD\n}', 'var value=*p;', 'assignment requires a writable location')
+
+run('boundary.vec-slice-forwarded-live-owner','positions','PERMISSION.VIEW PROVENANCE',main(
+    'var v=coll.Vec<i32>(); v.push#(3)!; v.push#(5)!; '
+    'var s=tail(v); out(s[0]); out(i32(s.len())!);',
+    'func tail(v:in coll.Vec<i32>) []const i32 {v.asSlice()[1..2]}',result='!void'),
+    '5\n1\n',imports=('coll',))
+reject('boundary.vec-slice-return-local-owner','lifetime','PROVENANCE',
+       'import (coll)\nfunc f(input:in coll.Vec<i32>) []const i32 {var local=coll.Vec<i32>();\n'
+       'return local.asSlice(); // BAD\n}', 'return input.asSlice();',
+       'address of local storage cannot escape')
+reject('boundary.vec-slice-use-after-owner-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc f() !i32 {var v=coll.Vec<i32>(); v.push#(1)!; var s=v.asSlice();\n'
+       'drop v; s[0] // BAD\n}', 's[0]', 'target lifetime has ended after drop')
+reject('boundary.vec-slice-use-after-owner-replacement','lifetime','PROVENANCE',
+       'import (coll)\nfunc tail(v:in coll.Vec<i32>) []const i32 {v.asSlice()[:]}\n'
+       'func f() !i32 {var v=coll.Vec<i32>(); v.push#(1)!; var s=tail(v);\n'
+       'v=coll.Vec<i32>(); s[0] // BAD\n}', 's[0]', 'projected storage position was invalidated')

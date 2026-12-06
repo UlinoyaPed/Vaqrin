@@ -16,8 +16,8 @@ for name,bad,good,reason in [
  ('old-deinit','class C { func deinit() void {} }','class C { deinit() {} }','deinit|destructor|method|expected'),
  ('old-mut-method','class C { mut func f() void {} }','class C { method# f() void {} }','method|mut|expected'),
  ('old-mut-reference','func f() void { var x = 1; ref mut r = x; }','func f() void { var x = 1; ref# r = x; }','ref|mut|expected'),
- ('direct-nested-type','func f() !?i32 { null }','type Lookup = !?i32; func f() Lookup { null }','wrapper|alias|nested|type'),
- ('direct-nested-field','class C { var value: !?i32; init(): value(null) {} }','type Lookup = !?i32; class C { var value: Lookup; init(): value(null) {} }','wrapper|alias|nested|type'),
+
+
  ('direct-singleton-value','func f() void { var x = (1,); }','func f() void { var x = (1); }','tuple|comma|expected|singleton'),
  ('old-binary-coalesce','func f(x: ?i32) i32 { x ?? 0 }','func f(x: ?i32) i32 { x? orelse 0 }',r'operator|expected|optional|unwrap|orelse|\?'),
  ('unknown-attribute','class C { #nonesuch: 7; init() {} }','class C { init() {} }','attribute|nonesuch|unknown'),
@@ -163,16 +163,10 @@ run('G01.value-aggregate-implies-element-copy','generics','G01',main(
     'var a=[2]i32{4,5}; out(first(a));',
     'type Items<T> = [2]T; func first<T>(a: Items<T>) T { a[0] }'),'4\n')
 run('G02.move-implicit-capability','generics','G02',main('var x = Resource(8); var y = forward(move x); out(y.id);',RESOURCE+'func forward<T>(x: move T) T { move x }'),'8\n')
-reject('G03.copyable-move-instantiation','generics','G03',RESOURCE+'func forward<T>(x: move T) T { move x }\nfunc f() void { var x = 1; var y = forward(move x); } // BAD','func f() void { var x = Resource(1); var y = forward(move x); }','copyable|move|ownership|constraint')
-reject('G03.contradictory-declaration','generics','G03','func f<T: Copyable>(x: move T) void {} // BAD','func f<T: Copyable>(x: T) void {}','copyable|move|contradict|constraint')
-reject('G03.contradictory-implicit-copy','generics','G03',
-       'type Pair<T> = (T,T); func f<T>(x: move T, y: Pair<T>) void {} // BAD',
-       'type Pair<T> = (T,T); func f<T>(x: in T, y: Pair<T>) void {}',
-       'copyable|move|contradict|constraint')
-reject('G03.contradictory-aggregate-move','generics','G03',
-       'class C<T> { comptime if meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } } // BAD',
-       'class C<T> { comptime if !meta.isCopyable<T>() { static func f(x: move (T,i32)) void {} } }',
-       'copyable|move|contradict|constraint',imports=('meta',))
+run('G03.copyable-move-instantiation','generics','G03',main('var x=1; var y=forward(move x); out(y); x=2; out(x);','func forward<T>(x: move T) T { move x }'),'1\n2\n')
+run('G03.copyable-and-movable','generics','G03',main('var x=1; out(f(move x));','func f<T: Copyable>(x: move T) T { move x }'),'1\n')
+run('G03.combined-implicit-capabilities','generics','G03',main('var x=1; out(f(move x,(2,3)));','type Pair<T> = (T,T); func f<T>(x: move T,y: Pair<T>) T { move x }'),'1\n')
+run('G03.copyable-aggregate-move','generics','G03',main('var p=(1,2); out(C<i32>.f(move p));','class C<T> { comptime if meta.isCopyable<T>() { pub static func f(x: move (T,i32)) i32 { x.1 } } }'),'2\n',imports=('meta',))
 run('G03.invalid-move-candidate-does-not-hide-valid-overload','generics','G03',main(
     'var x=Resource(3); out(route<i32>(move x));',
     RESOURCE+'func route<T>(x: move T) i32 { 0 }\nfunc route<T>(x: move Resource) i32 { x.id }'),
@@ -183,7 +177,7 @@ reject('G04.phantom-field-does-not-imply-copy','generics','G04',
        'class Handle<T> { var p: *const T; } func f<T: Copyable>(h: Handle<T>, x: in T) T { return x; }',
        'copyable|copy|constraint')
 run('G05.owned-repeatable-closure','generics','G05',main('var x = Resource(4); var f = [move x]() i32 => x.id; out(twice(move f));',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f() + f() }'),'8\n')
-reject('G05.copyable-closure-not-move','generics','G05',RESOURCE+'func twice<F: func() i32>(f: move F) i32 { f()+f() }\nfunc f() void { var c = () i32 => 2; var n = twice(move c); } // BAD','func f() void { var x = Resource(2); var c = [move x]() i32 => x.id; var n = twice(move c); }','copyable|move|constraint')
+run('G05.copyable-closure-move','generics','G05',main('var c=() i32=>2; out(twice(move c));','func twice<F: func() i32>(f: move F) i32 { f()+f() }'),'4\n')
 run('G06.alias-and-aggregate','generics','G06',main('var p: Pair<i32> = (2,3); var q = id(p); out(q.0+q.1);','type Pair<T> = (T,T); func id<T>(x: Pair<T>) Pair<T> { x }'),'5\n')
 reject('G06.hidden-noncopy-aggregate','generics','G06',RESOURCE+'type Pair<T> = (T,T); func id<T>(x: Pair<T>) Pair<T> { x }\nfunc f() void { var p = (Resource(1),Resource(2)); var q = id(p); } // BAD','func f() void { var p = (1,2); var q = id(p); }','copyable|copy|constraint')
 
@@ -244,7 +238,7 @@ for name,bad,good,reason in [
 ]:
     reject('parameters.'+name,'parameters','C03','func f(x: mut i32) void {}\nfunc g() void { var x=1; '+bad+' } // BAD','func g() void { var x=1; '+good+' }',reason)
 reject('parameters.in-marker-to-value','parameters','G01','func f(x: i32) void {}\nfunc g() void { var x=1; f(in x); } // BAD','func g() void { var x=1; f(x); }','in|mode|argument')
-reject('parameters.move-pointer','parameters','C04','func f() void { var n=1; var p=raw n; var q=move p; } // BAD','func f() void { var n=1; var p=raw n; var q=p; }','copyable|move|pointer')
+run('parameters.move-pointer','parameters','C04',main('var n=1; var p=raw n; var q=move p; *q=4; out(n); p=raw n; out(*p);'),'4\n4\n')
 run('parameters.in-temporary','parameters','C01',main('out(f(1+2)); out(f(in (3+4)));','func f(x: in i32) i32 { x }'),'3\n7\n')
 
 # Owning transfers, receiver consumption, partial construction, cleanup.
@@ -572,7 +566,7 @@ reject('syntax.hash-after-generic','syntax','R02','class C { pub init() {} pub m
 reject('syntax.bare-hash','syntax','R02','class C { pub init() {} pub method# f() void {} }\nfunc g() void { var c=C(); c.f#; } // BAD','func g() void { var c=C(); c.f#(); }','#|call|expected',phase='removed')
 reject('positions.raw-readonly-owned-field','positions','S08','class C { var x:i32; pub init():x(1) {} method address() *i32 { raw x } } // BAD','class C { var x:i32; pub init():x(1) {} method address() *const i32 { raw x } }','const|readonly|read.only|permission|type|pointer')
 run('positions.readonly-independent-pointer','positions','S05 C04',main('var n=1; var x=C(raw n); var p=x.address(); *p=4; out(n);','class C { var p:*i32; pub init(p:*i32):p(p) {} pub method address() *i32 {p} }'),'4\n')
-reject('parameters.move-copyable-int','parameters','G03','func f() void { var x=1; var y=move x; } // BAD','func f() void { var x=1; var y=x; }','move|copyable')
+run('parameters.move-copyable-int','parameters','G03',main('var x=1; var y=move x; out(y); x=2; out(x);'),'1\n2\n')
 reject('parameters.value-rejects-noncopy-temporary','parameters','G03',RESOURCE+'func sink<T>(x:T) void {}\nfunc f() void {sink(Resource(1));} // BAD','func f() void {sink(1);}','copy|constraint|value|argument')
 run('parameters.left-to-right','parameters','C05',main('var n=0; out(f(step(mut n),step(mut n))); out(n);','func step(n:mut i32) i32 { n++; n } func f(a:i32,b:i32) i32 {10*a+b}'),'12\n2\n')
 run('parameters.receiver-before-args','parameters','C09',main('var a=C(1); var b=C(2); var p=raw a; (*p).set#(redirect(mut p,raw b)); out(a.n); out(b.n);','class C { pub var n:i32; pub init(v:i32):n(v) {} pub method# set(v:i32) void {n=v;} }\nfunc redirect(p:mut *C,q:*C) i32 {p=q;9}'),'9\n2\n')
@@ -662,3 +656,48 @@ reject('control.for-nonbool','control','SYNTAX',
        'func f() void { for 1 {} } // BAD',
        'func f() void { for true {break;} }','bool|condition|type')
 run('syntax.while-ordinary-identifier','syntax','SYNTAX',main('var while=5; out(while);'),'5\n')
+
+
+# Approved A-E decisions: real moves of Copyable values, unrestricted finite
+# wrapper nesting, consuming Box receivers, pattern loops, binding catch-alls.
+run('move.copyable-custom-no-copy','ownership','G03 A02',main(
+    'var x=Counted(2); var y=move x; out(y.id+200);',COUNTED),'202\n2\n')
+run('move.copyable-self-no-copy','ownership','A02',main(
+    'var x=Counted(2); x=move x; out(x.id+200);',COUNTED),'202\n2\n')
+reject('move.copyable-source-invalid','ownership','G03',
+       'func f() i32 { var x=1; var y=move x; x } // BAD',
+       'func f() i32 { var x=1; var y=move x; y }','moved|uninitial|invalid|alive|ownership')
+reject('move.pointer-source-invalid','ownership','C04',
+       'func f() i32 { var x=1; var p=raw x; var q=move p; *p } // BAD',
+       'func f() i32 { var x=1; var p=raw x; var q=move p; *q }','moved|uninitial|invalid|alive|ownership')
+reject('move.pinned-copyable','ownership','G03 SW04',
+       'class P { #copy: enable; #move: disabled; pub init() {} }\nfunc f() void { var p=P(); var q=move p; } // BAD',
+       'func f() void { var p=P(); var q=p; }','movable|move|relocat|pinned')
+run('syntax.direct-wrapper-signature','syntax','SYNTAX',main(
+    'out(f()!? orelse 0 catch -1); var x:???i32=some(some(some(4))); out(x??? orelse 0);',
+    'func f() !?i32 { ok(some(3)) }'),'3\n4\n')
+run('syntax.direct-wrapper-field','syntax','SYNTAX',main(
+    'var c=C(); out(c.value!? orelse 0 catch -1);',
+    'class C { pub var value: !?i32; pub init():value(ok(some(5))) {} }'),'5\n')
+run('ownership.box-consume-explicit','ownership','S06 M01',main(
+    'var box=new Resource(3)!; var x=(move box).intoInner(); out(x.id+100);',TRACED,result='!void'),'103\n3\n')
+reject('ownership.box-consume-implicit','ownership','S06 M01',
+       'func f() !i32 { var box=new i32(3)!; box.intoInner() } // BAD',
+       'func f() !i32 { var box=new i32(3)!; (move box).intoInner() }','move|consum|owner|receiver')
+run('control.for-let-continue-cleanup','control','SYNTAX',main(
+    'var n=0; for let some(i)=next(mut n) { defer out(i); if i==2 {continue;} out(i+10); } out(n);',
+    'func next(n:mut i32) ?i32 {if n==3 {return null;} n++; some(n)}'),'11\n1\n2\n13\n3\n3\n')
+run('control.for-let-failed-match','control','SYNTAX',main(
+    'var n=0; for let some(x)=next(mut n) { out(x); } out(n);',
+    'func next(n:mut i32) ?i32 {n++; null}'),'1\n')
+reject('control.for-let-binding-scope','control','SYNTAX',
+       'func f(x:?i32) i32 { for let some(v)=x {break;} v } // BAD',
+       'func f(x:?i32) i32 { for let some(v)=x {return v;} 0 }','unknown|undefined|scope|name|binding')
+run('control.switch-binding-exhaustive','control','SYNTAX',main(
+    'out(f(0)); out(f(7));','func f(x:i32) i32 { switch x {0=>1, value=>value+2} }'),'1\n9\n')
+reject('syntax.comptime-var-global','syntax','SYNTAX',
+       'comptime var n=1; // BAD\nfunc f() i32 {n}',
+       'comptime const n=1;','comptime|const|var|expected',phase='removed')
+reject('syntax.comptime-var-local','syntax','SYNTAX',
+       'func f() i32 {comptime var n=1; n} // BAD',
+       'func f() i32 {comptime const n=1; n}','comptime|const|var|expected',phase='removed')

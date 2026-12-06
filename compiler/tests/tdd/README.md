@@ -4,7 +4,7 @@ Baseline: `c82ecd9597695f4ed8c504e86cfa7c87ee5cb4c9` (target design, not a relea
 
 ## Ratified syntax update
 
-The latest specification allows one-layer pointer/Box member selectors and uses `for` for condition-only loops as well as the other loop forms. The new target tests preserve permission and ownership rejection, distinguish multi-level dereference, and exercise loop control/cleanup; the independent audit now defines 82 cases. Historical counts below are snapshots, not a fresh run. No compiler results are asserted here.
+The latest specification allows one-layer pointer/Box member selectors and uses `for` for condition-only loops as well as the other loop forms. The new target tests preserve permission and ownership rejection, distinguish multi-level dereference, and exercise loop control/cleanup; the independent audit originally defined 82 cases; the latest A-E revision defines 88 cases (47 rejection, 41 execution). Historical counts below are snapshots, not a fresh run. Move is Movable-only (actual source invalidation, no copy hook); direct finite wrapper nesting, explicit Box consumption, for let, binding exhaustiveness and global/local comptime const-only syntax are target tests, not implementation claims. No compiler results are asserted here.
 
 ## Run and inspect
 

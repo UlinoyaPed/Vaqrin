@@ -279,7 +279,7 @@ class MiniVec {
     deinit() {
         if let some(p)=data {
             unsafe {
-                while len>0 {len--;mem.dropInPlace(p.offset(len));}
+                for len>0 {len--;mem.dropInPlace(p.offset(len));}
                 alloc.free(ptrCast<*u8>(p),mem.Layout.array<Resource>(cap)! catch {panic("layout");});
             }
         }

@@ -4,7 +4,7 @@
 
 | v0.1.x | v0.2.0 | 迁移要点 |
 | --- | --- | --- |
-| `in &const T` | `in T` | 显式解引用裸指针和 Box。安全引用可直接重借用 |
+| `in &const T` | `in T` | 整体目标传参显式解引用；固定别名可直接借用其位置 |
 | 用指针参数修改调用者对象 | `mut T` 或 `*T` | 安全借用用前者，ABI 和底层存储使用后者 |
 | `opt.take(raw slot)`、`opt.replace(raw slot, value)` | `opt.take(slot)`、`opt.Storage<T>.replace(slot, value)` | 传入可写的可选槽；不可复制的具名替换值须显式 `move`。仅持有裸指针时，`opt.takeRaw` 须在 `unsafe` 中满足独占、有效且已初始化的存储约定 |
 | `opt.filter`、`opt.inspect`、`result.inspect` 接收裸指针载荷回调 | 回调参数写作 `item: in T` | 载荷通过共享借用传入，可直接读取 `item`。需要借用具名观察回调环境时使用 `inspectMut` |
@@ -12,17 +12,17 @@
 | `iter.once(value)`、`iter.onceOptional(value)` | `iter.OnceIter<T>(value)`、`iter.OnceOptional<T>(value)` | 可复制元素按值传入，不可复制的具名元素或可选对象须显式 `move` |
 | `opt.toVec(value)`、`opt.intoIter(value)` | `opt.Collection<T>.toVec(value)`、`opt.Collection<T>.intoIter(value)` | 在类型上选择唯一的 Copy 或 Move 签名；可选载荷的嵌套层数保持不变 |
 | 非 Copy 形参写 `T` | `move T` | 移动具名对象须写 `move(expr)` |
-| `&T`、`&const T` | `ref mut T`、`ref T` | 对于安全位置用 `ref mut place` 或 `ref place` 建立借用 |
-| `&place` | `raw place` | 仅获取原始地址。任何裸指针解引用都须位于 `unsafe` |
-| `var &x = p`、`[&x]` | `ref x = place`、`[ref x]` 或 `[ref mut x]` | 只读与可写访问需显式区分；不承诺排他。 |
-| `some(&x)` | 引用载荷用 `some(x)`；Box 用 `some(ref box)`，再显式访问 `*box`；裸指针用 `some(pointer)`，保持裸指针的访问规则 | `some(ref x)` 借用载荷槽，不会自动借用指针指向的对象。可写槽位用 `some(ref mut x)`；非 Copyable 载荷的按值绑定需要消费判别式。 |
-| `for &x in items`、`for i, &x in enumerate(items)` | 有效集合用 `for ref x` / `for ref mut x`；需要索引时可按索引调用 `getMut`。裸指针迭代按值绑定指针，再显式使用 `*pointer`。 | 循环不再自动解引用迭代元素。 |
-| `#return_borrow`、`borrow(index)` | `from name` | 唯一明确来源可省略；标注描述来源，不证明生命周期 |
+| `&T`、`&const T` | `*T`、`*const T` 或 `in`/`mut` 参数 | 固定局部别名用 `ref r = place`、`ref# r = place`，无引用数据类型 |
+| `&place` | `raw place` | 仅获取原始地址。普通裸指针解引用无需 `unsafe` |
+| `var &x = p`、`[&x]` | `ref x = place`、`[ref x]` 或 `[ref# x]` | 只读与可写访问需显式区分；不承诺排他。 |
+| `some(&x)` | 引用载荷用 `some(x)`；Box 用 `some(ref box)`，再显式访问 `*box`；裸指针用 `some(pointer)`，保持裸指针的访问规则 | `some(ref x)` 借用载荷槽，不会自动借用指针指向的对象。可写槽位用 `some(ref# x)`；非 Copyable 载荷的按值绑定需要消费判别式。 |
+| `for &x in items`、`for i, &x in enumerate(items)` | 有效集合用 `for ref x` / `for ref# x`；需要索引时可按索引调用 `getMut`。裸指针迭代按值绑定指针，再显式使用 `*pointer`。 | 循环不再自动解引用迭代元素。 |
+| `#return_borrow`、`borrow(index)`、`from name` | 删除 | API 说明有效性；内部来源分析仍保留 |
 | `T: A & B` | `T: A + B` | Trait 交集与位与分开 |
 | `public:`、`private:` | 声明级 `pub` | 成员默认私有 |
 | 单表达式 `if`、历史 `while condition` | 块式 `if`、`for condition` | 所有循环统一用 for |
 | 多种类构造 | `T(args)`、`new T(args)!` | 字段初始化位于类内 |
-| 签名或字段直接写连续的 `!` / `?` 类型包装 | 具名别名，如 `core.ResultOptional<T>` 或 `type Found<T> = !?T;` | 包装层级保留，后缀传播顺序不变 |
+| 直接写连续的 `!` / `?` 类型包装 | 任意有限层数直接组合，别名可选 | 包装层级保留，后缀传播顺序不变 |
 | 窄整数隐式提升、饱和算符 | 原位宽与显式饱和方法 | 跨位宽计算显式转换 |
 | 匿名目录查找、文件路径入口选择 | 显式导入、包入口 | 单文件实验使用 `vaqc run` |
 
@@ -35,7 +35,18 @@
 | 强制 `(*p).field` / `(*box).method()` | `p.field` / `box.method()` 支持每个点号最多一层解引用，显式形式保留；Box 自身同名成员优先，不因匹配失败回退 |
 | `while condition {}` | `for condition {}`；保留迭代、三段式、无限循环、标签；条件括号可分组，禁止整个三段式头加括号 |
 
-以上改动仅涉及成员选择及循环拼写，不恢复整体值隐式解引用、隐式参数转换或部分移动。
+不恢复整体值隐式解引用、隐式参数转换或一般部分移动。新增定案：
+
+| 旧限制 | 当前目标 |
+| --- | --- |
+| Move 要求非 Copyable | 只要求 Movable；源仍未初始化，不调用复制钩子 |
+| 包装必须用具名别名、最多直写两层 | 所有类型位置任意有限层直写，别名可选 |
+| `box.intoInner()` 隐式消费 | `(move box).intoInner()`，与普通消费接收者一致 |
+| 仅 if let | 增加 `for let pattern = expression { ... }`，每轮重新求值匹配 |
+| `_` 是唯一通配 | `_` 与裸绑定均覆盖剩余值；只有裸绑定引入名称 |
+| 全局可写 `comptime var` 的文法遗漏 | 与局部规则一致，仅 `comptime const`；普通全局 var 保留 |
+
+一般部分移动暂不放开。
 
 | 旧目标/拼写 | 当前目标 |
 | --- | --- |
@@ -56,8 +67,8 @@
 | `from name` / `from self` | 删除（包括函数类型、Lambda、接口）；API 文档说明有效性 |
 | 独立条件访问 `?.` | 删除 token，`user?.name` 为 `(user?).name`；成功不重新包装 |
 | 二元 `??`、隐式解包的 `catch` | 删除 `??` 运算符及 token；`x? orelse y`、`r! catch y` 显式解包，处理器只捕获同类信号，正常包装原样保留；`x??` 表示连续两次解包；无局部处理器则传播至相容返回通道 |
-| 复杂包装堆叠 | 完整透明别名 `core.Optional<T>`、`core.Result<T>` 及既有组合别名 |
-| `switch` 中 `else` | 使用 `_`；显式具名常量模式 `=LIMIT`，裸名总是绑定 |
+| 复杂包装堆叠 | `!?T`、`???T` 等直写合法；完整透明别名同样合法 |
+| `switch` 中 `else` | `_` 不绑定地匹配剩余值，裸名绑定所有剩余值；具名常量模式 `=LIMIT` |
 | 位运算低于比较 | 位运算高于范围、比较；保留 AND 高于 OR |
 | 泛型与比较按名称解析回退 | 按完整语法提交，不因名字查找回退 |
 | 循环表达式 | 循环只作语句，非正常完成为 never 路径 |

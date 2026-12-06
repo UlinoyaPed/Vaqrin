@@ -2,6 +2,18 @@
 
 **状态：设计已定案，测试待实现/执行。** 基线 [`1038dc3`](https://github.com/UlinoyaPed/Vaqrin/commit/1038dc36f95e2910ab25688738efbe6e5e23fc71)。以下是验收要求，不是实测记录。以 [规范](specification-draft.md) 与 [EBNF](grammar.ebnf) 为准。片段须分别补足合法构造器、外围签名、导入，包装为独立最小程序；风险例不执行潜在 UB。
 
+## 最新基础语法专项（补充，不改变原 74 个矩阵 ID）
+
+| 场景 | 预期 |
+| --- | --- |
+| Copyable + Movable 标量、指针、聚合、闭包、自定义复制对象显式 move | 完整位置合法；无 copy/clone；源未初始化；同位置自移动仍为空操作 |
+| Copyable 但不可 Movable，或从借用/普通字段移出 | 拒绝；unsafe 不豁免 |
+| 任意有限层直接 ?/! 参数、返回、字段、枚举、Lambda、别名 | 合法，与透明别名的包装身份及逐层传播等价 |
+| `(move box).intoInner()` / `box.intoInner()` | 前者交付完整载荷且只清理一次；后者具名 Box 隐式消费拒绝 |
+| `for let some(x) = next()` | 每次求值一次，匹配失败退出；continue 先清理再重新匹配；绑定不逃出迭代 |
+| `switch x { 0 => ..., value => ... }` | 裸名穷尽且绑定；`_` 穷尽但不绑定；已覆盖臂仍按普通不可达规则处理 |
+| `comptime const` / `comptime var` | 前者允许；后者全局和局部均拒绝 |
+
 ## 最新成员选择与循环专项（补充，不改变原 74 个矩阵 ID）
 
 | 场景 | 预期 |
@@ -29,9 +41,9 @@
 | S09 | move x 后用旧 ref# 或 *p 赋值重建 | 拒绝，仅原拥有绑定可重建 |
 | G01 | `func identity<T>(x: T) T { x }` | 隐含 Copyable，i32 实例通过 |
 | G02 | `func forward<T>(x: move T) T { move x }` | 隐含 Move 资格，^Resource 实例通过 |
-| G03 | G02 实例化 i32；声明 `T: Copyable` 且 `x: move T` | 前者实例拒绝；后者声明期拒绝 |
+| G03 | G02 实例化 i32；声明 `T: Copyable` 且 `x: move T` | 均合法，Move 只要求 Movable；明确不可移动类型及移动后使用拒绝 |
 | G04 | 无 Copyable 约束的普通 `copySwapExample<T>(a: mut T, b: mut T)` 复制目标（不是 core.swap） | 声明拒绝；加 Copyable 后成功 |
-| G05 | `F: func() void`、`f: move F` 后重复 `f()` | 非 Copyable Movable 的只读闭包可重复调用，Copyable 实例拒绝 |
+| G05 | `F: func() void`、`f: move F` 后重复 `f()` | Movable 的只读闭包可重复调用，Copyable 实例同样合法 |
 | G06 | Value/Move 依赖透明别名、聚合及嵌套签名 | 完整形参约束检查，按结构规则才推出内部能力 |
 | C01 | `observe(in p, mut p, raw y)`：a: in *const i32，b: mut *i32，先修改 b 再读 *a | p 初指 x=10，y=20，返回 10，转换临时 |
 | C02 | C01 中 a 为 in *i32 | 返回 20，精确借同槽 |
@@ -54,7 +66,7 @@
 | M05 | 普通 move obj.field、move *p、move *box、消费内嵌套投影移动 | 拒绝一般部分移动 |
 | M06 | 消费 Lambda 移出拥有捕获，或先移动完整包装再解包 | 合法交付，剩余成员仅清理一次；原非拥有包装部分移动拒绝 |
 | A01 | Copyable 资源 `x=x`、`r=s` 同槽、`*p=*q` 动态同槽 | 合法时不调用 copy/deinit，动态投影求值一次 |
-| A02 | `ref# r = x; r = move x;`，合法非 Copyable Movable | 空操作，x Alive；move r 拒绝 |
+| A02 | `ref# r = x; r = move x;`，合法 Movable | 空操作，x Alive；move r 拒绝 |
 | A03 | 不可复制对象复制自赋值、只读槽自赋值、已移出对象自赋值 | 拒绝，不能绕过契约 |
 | A04 | `x = transform(move x)` | 正常返回重建 x；传播失败保持未初始化；副作用不回滚 |
 | A05 | 不同但重叠的位置、copy 钩子观察旧值 | 先取得新值再析构旧值，不能误判自赋值 |
@@ -95,7 +107,7 @@
 
 | ID | 场景 | 预期 |
 | --- | --- | --- |
-| SW01 | i32、裸指针、Copyable Movable 聚合 | 成功交换；普通 `move p` 仍拒绝 |
+| SW01 | i32、裸指针、Copyable Movable 聚合 | 成功交换；普通 `move p` 也合法，源指针槽未初始化 |
 | SW02 | 非 Copyable Movable 资源及有自定义 deinit 的对象 | 所有权互换；交换期间零析构，最终各资源恰好一次 |
 | SW03 | 自定义 copy/clone 计数类型、内联大数组 | 无 copy/clone/deinit 调用；内容交换 |
 | SW04 | Copyable 但不可 Movable、不可复制且不可移动，含自交换 | 编译拒绝，无复制回退 |

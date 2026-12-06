@@ -8,7 +8,7 @@ On the v0.2.0 development branch, use docs/v0.2.0/specification-draft.md and gra
 - Reuse one authority for each type capability, value category, place, ownership transfer, access permission and call contract. Distinguish internal relocation from source move. Keep LLVM generation separate from semantic decisions incrementally.
 - Do not restore removed source grammar (including explicit reference types, independent reference expressions and from) to keep old tests green. Migrate the standard library, examples, tooling, formatter and legacy tests to the ratified syntax while retaining their behavioral oracles.
 - No hidden global exclusivity, noalias, or mandatory proof of unknown raw pointer validity. Reject definite illegal accesses, ownership/type violations and known local escapes; unknown provenance may be audited separately. Do not weaken definite checks under unsafe.
-- Changes to the language contract require an explicit design decision, synchronized specification, grammar, examples and tests. Do not infer a new public constraint merely from a generic body operation.
+- Changes to the language contract require an explicit design decision, synchronized specification, grammar, examples and tests. Record approved decisions and their precise scope in docs/v0.2.0/decisions.md. Do not expand a scoped decision (for example no argument autodereference) into unrelated syntax restrictions. Historical snapshots and legacy implementation/tests cannot override current decisions. Do not infer a new public constraint merely from a generic body operation.
 
 ## Tests and evidence
 

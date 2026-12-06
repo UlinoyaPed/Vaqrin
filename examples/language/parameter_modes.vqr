@@ -13,11 +13,11 @@ func increment(n: mut i32) void {
 }
 
 func take(box: move ^i32) i32 {
-    box.intoInner()
+    (move box).intoInner()
 }
 
-func first(a: in i32, b: in i32) ref i32 from a {
-    a
+func first(a: in i32, b: in i32) *const i32 {
+    raw a
 }
 
 func main() !void {
@@ -35,5 +35,5 @@ func main() !void {
     io.println(take(move(box)))!;
 
     var choice = first(score, 0);
-    io.println(read(choice))!;
+    io.println(read(*choice))!;
 }

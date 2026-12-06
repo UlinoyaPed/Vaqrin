@@ -36,7 +36,7 @@ enum               = "enum", identifier, [ generic-parameters ], "{",
 enum-item         = identifier, [ "(", [ data-type-list ], ")" ], [ "=", expression ] ;
 error             = "error", identifier, "{", { attribute },
                     [ identifier, { ",", identifier }, [ "," ] ], "}", [ ";" ] ;
-global            = [ "comptime" ], ( "var" | "const" ), identifier, binding-spec, ";" ;
+global            = ( "var" | "const" | "comptime", "const" ), identifier, binding-spec, ";" ;
 binding-spec      = ":", data-type, [ "=", expression ] | "=", expression ;
 attribute         = "#", attribute-name, ":", attribute-value, attribute-end ;
 attribute-name    = identifier | "move" | "copy" ;
@@ -83,7 +83,7 @@ receiver-callable-constraint = [ "unsafe" ],
    expressions these forms are permitted only in constraint position. Parameter
    modes, result, unsafe contract, receiver permissions and Move eligibility
    are checked semantically. Value/move modes supply implicit Copyable or
-   Movable + non-Copyable constraints on the complete parameter type.
+   Movable constraints on the complete parameter type, independently of Copyable.
    method/method# may overload the same ordinary signature; receiver-marker
    filtering precedes overload selection. Consuming mode alone is not an overload key.
    See specification-draft.md section 5.1. *)
@@ -107,11 +107,10 @@ function-signature-tail = "(",
                     ")", data-type ;
 function-type-parameter = [ identifier, ":" ], parameter-type ;
 
-(* In a parameter, result or field type, including an enum payload and a
-   nested function or lambda signature, adjacent ? and ! of any combination
-   require a named alias. Grouping parentheses do not split a wrapper run.
-   A single type expression may spell at most two adjacent wrappers;
-   greater nesting composes aliases. > may consume parts of a longer
+(* Adjacent ? and ! compose recursively in every type position, including
+   parameters, results, fields, enum payloads, function and lambda signatures
+   and aliases. No named alias requirement or fixed nesting-depth limit;
+   ordinary finite type/layout rules apply. > may consume parts of a longer
    punctuation token in a type context. ? is an individual token in both
    type and expression contexts; there is no ?? token.
    The mode in/mut/move is not a data-type prefix. Standalone const T is
@@ -163,6 +162,7 @@ if-expression     = "if", ( header-expression | "let", pattern, "=", header-expr
 loop              = [ identifier, ":" ], for-loop ;
 for-loop          = "for", ( block
                           | iteration-binding, "in", header-expression, block
+                          | "let", pattern, "=", header-expression, block
                           | [ simple-statement ], ";", [ expression ], ";",
                             [ simple-statement ], block
                           | header-expression, block ) ;
@@ -185,7 +185,8 @@ value-pattern     = range-expression ;
 (* Bare identifiers always bind. Qualified enum cases and builtin wrapper
    constructors are case patterns. Value patterns starting with a name
    require an explicit = prefix; literal/range patterns are retained.
-   _ is the sole switch catch-all; else is reserved for if/select. *)
+   A bare binding and _ both match all remaining values; only the bare name
+   binds a value. Else is reserved for if/select. *)
 
 select-expression = "select", "{", select-arm, { ",", select-arm }, [ "," ], "}" ;
 select-arm        = ( "else"
@@ -198,7 +199,10 @@ select-arm        = ( "else"
    header may group a condition expression with parentheses, but cannot wrap
    the complete three-part header containing semicolons in parentheses.
    A leading block alone is an infinite loop; group a block-valued condition.
-   Conditions are bool; omitted three-part condition means true. An arm's comma
+   Conditions are bool; omitted three-part condition means true. For let
+   evaluates its scrutinee once per attempt, enters only on match, scopes
+   bindings to that iteration and cleans them on all exit paths. Continue
+   reevaluates the scrutinee. An arm's comma
    belongs to the arm/list syntax, not to an unparenthesized tuple return.
    ref/ref# iteration requires actual element places (initially arrays and slices),
    not a next result value. Ref patterns borrow the matched slot, not a pointee.
@@ -297,7 +301,9 @@ capture           = identifier | "ref", [ "#" ], identifier
    # is not a standalone expression or a post-generic marker. In an argument
    list in/mut are argument modes; in is optional for in parameters and mut
    is required for mut parameters. f(obj.update#()) and f(mut *obj.update#())
-   pass a pointer result and borrow its target respectively (if it returns *T). Move is prefix; group
+   pass a pointer result and borrow its target respectively (if it returns *T). Move requires Movable, not non-Copyable, and an eligible complete owning place.
+   Box.intoInner is a consuming receiver operation: (move box).intoInner().
+   Move is prefix; group
    it before subsequent calls or propagation: (move f)(x), (move value)!.
    A consuming method without custom deinit may move direct owned fields;
    general partial move is forbidden. Direct same-location copy/move is a no-op

@@ -171,25 +171,27 @@ out(x? orelse 0); out(a[0]); out(a[1]);''','4\n8\n8\n','Deleting old syntax must
 runtime('syntax.raw-whitespace','grammar','''var n=3; var p=raw n; var a=raw (*p); var b=raw(*p);
 *a=7; out(*b);''','7\n','Grouping and whitespace cannot change raw-address semantics.')
 
-# 3. Move vs relocation: no path-specific exemptions.
+# 3. Move vs relocation: Copyable does not prohibit explicit Move.
+for name,decl,body,expected in [
+ ('copyable-int-grouped','','var x=1; var y=move (x); out(y); x=3; out(x);','1\n3\n'),
+ ('copyable-pointer-grouped','','var n=1; var x=raw n; var y=move(x); *y=2; out(n);','2\n'),
+ ('copyable-tuple','','var x=(1,2); var y=move x; out(y.0+y.1);','3\n'),
+ ('copyable-array','','var x=[2]i32{1,2}; var y=move x; out(y[0]+y[1]);','3\n'),
+ ('copyable-optional','','var x:?i32=some(1); var y=move x; out(y? orelse 0);','1\n'),
+ ('copyable-custom',COUNTED,'var x=Counted(2); var y=move x; out(y.id+200);','202\n2\n'),
+ ('copyable-function','func value() i32 {1}','var x:func() i32=value; var y=move x; out(y());','1\n'),
+ ('move-self-copyable',COUNTED,'var x=Counted(2); x=move x; out(x.id+200);','202\n2\n'),
+ ]:
+    runtime('move.'+name,'ownership',body,expected,
+        'Explicit Move requires Movable, independently of Copyable; no copy hooks or duplicate destruction.',decl)
 for name,decl,setup,bad,good in [
- ('copyable-int-grouped','','var x=1;','var y=move (x);','var y=x;'),
- ('copyable-pointer-grouped','','var n=1; var x=raw n;','var y=move(x);','var y=x; *y=2;'),
- ('copyable-tuple','','var x=(1,2);','var y=move x;','var y=x;'),
- ('copyable-array','','var x=[2]i32{1,2};','var y=move x;','var y=x;'),
- ('copyable-optional','','var x:?i32=some(1);','var y=move x;','var y=x;'),
- ('copyable-custom',COUNTED,'var x=Counted(2);','var y=move x;','var y=x;'),
- ('copyable-function','func value() i32 {1}','var x:func() i32=value;','var y=move x;','var y=x;'),
  ('alias-noncopy',RESOURCE,'var x=Resource(1); ref# r=x;','var y=move r;','var y=move x;'),
  ('pointer-target',RESOURCE,'var x=Resource(1); var p=raw x;','var y=move (*p);','var y=move x;'),
- ('move-self-copyable','','var x=1;','x=move x;','x=x;'),
  ]:
     prefix=decl+'\nfunc f() void {\n'+setup+'\n'
-    nonowner = name in ('alias-noncopy', 'pointer-target')
     neg('move.'+name,'ownership',prefix+bad+' // BAD\n}',prefix+good+'\n}',
-        r'move.*requires.*(local|own)|source cannot be moved' if nonowner else r'copyable',
-        'Uniform Move legality, including aggregates, aliases, raw targets, and self-assignment.',
-        'ownership.move_nonowner' if nonowner else 'ownership.move_copyable',trace='Counted' in decl)
+        r'move.*requires.*(local|own)|source cannot be moved',
+        'Move still requires an eligible complete owning position.', 'ownership.move_nonowner')
 runtime('move.relocation-double-swap','ownership','''var a=Counted(3); var b=Counted(7);
 ref# left=a; ref# right=b; core.swap(mut left,mut right);
 out(a.id+200); out(b.id+200); core.swap(mut a,mut b);
@@ -326,10 +328,12 @@ neg('lifetime.zero-sized-dead-slot','lifetime',EMPTY+"""\nfunc f() i32 {
     return (*p).value(); // BAD
 }""",EMPTY+"""\nfunc f() i32 {var a=Empty(); var b=Empty(); var p=raw b; drop a; return (*p).value();}""",
     r'invalid|lifetime|ended|dangl|drop','Zero-size storage has a lifetime even if it has no data bytes.','lifetime.invalid_address',trace=True)
-neg('move.unsafe-copyable','ownership',"""func f() void {
-    var n=1;
+neg('move.unsafe-pinned','ownership',"""class P { #copy: enable; #move: disabled; pub init() {} }
+func f() void {
+    var n=P();
     var q=unsafe {move n}; // BAD
-}""","""func f() void {var n=1; var q=unsafe {n};}""",r'copyable|move.*requires|source cannot be moved','Unsafe cannot disable ordinary ownership rules.','ownership.move_copyable')
+}""","""class P { #copy: enable; #move: disabled; pub init() {} }
+func f() void {var n=P(); var q=unsafe {n};}""",r'movable|move|pinned|relocat','Unsafe cannot waive non-Movable eligibility.','ownership.move_nonmovable')
 neg('lifetime.unsafe-local-escape','lifetime',"""func f() *i32 {
     var n=1;
     return unsafe {raw n}; // BAD
@@ -448,6 +452,23 @@ def execute(case,compiler,timeout,strict,output):
     except AuditError as e: return 'FAIL',str(e)
     except (OSError,subprocess.TimeoutExpired) as e: return 'ERROR',str(e)
 
+# Independent coverage for the newly ratified contracts.
+runtime('move.box-consume-explicit','ownership','var b=new Resource(3)!; var x=(move b).intoInner(); out(x.id+100);',
+    '103\n3\n','Box consumes an explicitly moved named owner, without duplicate destruction.',TRACED,result='!void')
+runtime('syntax.direct-nested-wrappers','grammar','var x:???i32=some(some(some(4))); out(x??? orelse 0); out(f()!? orelse 0 catch -1);',
+    '4\n3\n','No type-position alias or wrapper-depth restriction.', 'func f() !?i32 {ok(some(3))}')
+runtime('syntax.for-let','grammar','var n=0; for let some(x)=next(mut n) {defer out(x); if x==2 {continue;} out(x+10);} out(n);',
+    '11\n1\n2\n13\n3\n3\n','Each iteration evaluates the scrutinee once and cleans up before continuing.',
+    'func next(n:mut i32) ?i32 {if n==3 {return null;} n++; some(n)}')
+runtime('syntax.switch-binding-exhaustive','grammar','out(f(0)); out(f(7));','1\n9\n',
+    'A bare binding is irrefutable and supplies exhaustiveness.','func f(x:i32) i32 {switch x {0=>1, value=>value+2}}')
+neg('move.copyable-source-invalid','ownership','func f() i32 {\n var x=1; var y=move x;\n x // BAD\n}',
+    'func f() i32 {var x=1; var y=move x; y}',r'moved|uninitial|invalid|alive|ownership',
+    'Copyable Move invalidates the source, rather than silently copying.','ownership.use_after_move')
+neg('move.box-implicit-consumption','ownership','func f() !i32 {\n var b=new i32(3)!;\n b.intoInner() // BAD\n}',
+    'func f() !i32 {var b=new i32(3)!; (move b).intoInner()}',r'move|consum|receiver|owner',
+    'Box obeys the same explicit consuming receiver contract.','ownership.consume_receiver')
+
 def validate():
     ids=set()
     for c in CASES:
@@ -466,8 +487,8 @@ def validate():
 
 class HarnessTests(unittest.TestCase):
     def test_manifest(self):
-        self.assertEqual(sum(validate().values()),82)
-        self.assertEqual(Counter(c.mode for c in CASES),{'reject':53,'run':29})
+        self.assertEqual(sum(validate().values()),88)
+        self.assertEqual(Counter(c.mode for c in CASES),{'reject':47,'run':41})
     def test_reject_oracle(self):
         c=next(c for c in CASES if c.id=='generic.copy.binding')
         p=Path('/tmp/main.vqr'); msg={'code':'E230','id':c.future_id,'phase':'semantic','path':str(p),'range':{'start':{'line':2},'end':{'line':2}},'message':'missing Copyable constraint'}

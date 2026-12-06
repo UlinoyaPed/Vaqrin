@@ -156,7 +156,7 @@ run('boundary.defer-in-replacement','cleanup','D01 S01',main('var x=Resource(1);
 # Generic constraints checked at declaration time, with no useful instance.
 reject('boundary.generic-missing-copy-unused','generics','G04 G06','func f<T>(x:in T) T {x} // BAD','func f<T:Copyable>(x:in T) T {x}','copy|constraint|generic')
 reject('boundary.generic-missing-callable-unused','generics','G06','func f<F>(callback:in F) i32 {callback()} // BAD','func f<F:func() i32>(callback:in F) i32 {callback()}','callable|constraint|call|generic')
-reject('boundary.generic-mode-via-alias','generics','G03 G06','type Alias<T> = T;\nfunc f<T:Copyable>(x:move Alias<T>) void {} // BAD','func f<T>(x:move Alias<T>) void {}','copy|move|constraint|contradict')
+run('boundary.generic-mode-via-alias','generics','G03 G06',main('var x=3; out(f(move x));','type Alias<T> = T; func f<T:Copyable>(x:move Alias<T>) T {move x}'),'3\n')
 run('boundary.generic-conditional-member','generics','G01 G06',main('var a=Store<i32>(); var b=Store<Resource>(); var r=Resource(3);out(a.put(4));out(b.put(move r));','''
 class Store<T> {
     pub init() {}
@@ -186,9 +186,9 @@ reject('boundary.comptime-runtime-local-shadows-global','control','CONTROL',
        'func f(other:i32) i32 {comptime const n=amount+1; n}',
        'runtime binding|compile.time')
 for name,source,control,reason in [
- ('nested-alias-too-deep','type T=???i32;','type Inner=??i32; type T=?Inner;','wrapper|alias|nest|type'),
- ('nested-function-type','type F=func() !?i32;','type R=!?i32; type F=func() R;','wrapper|alias|nest|type'),
- ('nested-enum-field','enum E {V(!?i32)}','type R=!?i32; enum E {V(R)}','wrapper|alias|nest|type'),
+
+
+
  ('attribute-target',' #copy: disabled; func f() void {}','func f() void {}','attribute|copy|target'),
  ('attribute-value','class C { #copy: maybe; }','class C { #copy: disabled; }','attribute|copy|value'),
  ('duplicate-attribute','class C { #copy: enable; #copy: disabled; }','class C { #copy: disabled; }','attribute|copy|conflict|duplicate'),
@@ -242,3 +242,10 @@ var caf\u00e9=1;
 var cafe\u0301=2; // BAD
 }''','var other=2;','duplicate|redecl|binding|already|normaliz')
 run('boundary.zero-sized-resource-swap','swap','SW02 SW05 SW12',main('var a=Empty();var b=Empty();core.swap(mut a,mut b);core.swap(mut a,mut a);out(99);','class Empty {#copy: disabled;pub init() {} deinit() {out(1);}}'),'99\n1\n1\n',imports=('core',))
+
+run('boundary.syntax-nested-alias','syntax','SYNTAX',main(
+    'var x:T=some(some(some(6))); out(x??? orelse 0);','type T=???i32;'),'6\n')
+run('boundary.syntax-nested-function-type','syntax','SYNTAX',main(
+    'var f:F=lookup; out(f()!? orelse 0 catch -1);','type F=func() !?i32; func lookup() !?i32 {ok(some(7))}'),'7\n')
+run('boundary.syntax-nested-enum-field','syntax','SYNTAX',main(
+    'var e=E.V(ok(some(8))); out(switch e {E.V(x)=>x!? orelse 0 catch -1});','enum E {V(!?i32)}'),'8\n')

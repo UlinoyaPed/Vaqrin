@@ -352,3 +352,34 @@ run('boundary.raw-pattern-does-not-own-untracked-target','positions','S04 S06',m
 reject('boundary.tail-diagnostic-in-scoped-block','ownership','M01 S06',
        'func f() i32 {\n{\nvar n=1; var kept=move n;\nn // BAD\n}\n}',
        'kept','uninitialized or moved')
+
+# Losing the identity of an individual slot must not erase the proof
+# that every possible address refers to local storage.
+reject('boundary.pointer-join-of-local-origins','positions','L05 PROVENANCE',
+       '''func f(flag:bool, external:*i32) *i32 {
+    var a=1; var b=2;
+    var p=if flag {raw a} else {raw b};
+    return p; // BAD
+}''','    return external;','address of local storage cannot escape')
+reject('boundary.pointer-join-from-switch-and-if','positions','L05 PROVENANCE',
+       '''func f(mode:i32, external:*i32) (*i32,i32) {
+    var a=1; var b=2; var c=(3,4);
+    var p=switch mode {0=>if mode==0 {raw a} else {raw b}, _=>raw c.1};
+    return (p,5); // BAD
+}''','    return (external,5);','address of local storage cannot escape')
+reject('boundary.pointer-join-from-orelse','positions','L05 PROVENANCE',
+       '''func f(flag:bool, external:*i32) *i32 {
+    var a=1; var b=2; var opt:?*i32=if flag {some(raw a)} else {null};
+    var p=opt? orelse raw b;
+    return p; // BAD
+}''','    return external;','address of local storage cannot escape')
+run('boundary.pointer-join-distinct-local-use','positions','L05 PROVENANCE',main(
+    'out(selectLocal(true)); out(selectLocal(false));',
+    '''func selectLocal(flag:bool) i32 {
+        var a=3; var b=7; var p=if flag {raw a} else {raw b};
+        *p
+    }'''),'3\n7\n')
+run('boundary.pointer-join-keeps-external-choices','positions','L05 PROVENANCE',main(
+    'var a=2; var b=5; out(*choose(true,mut a,mut b)); out(*choose(false,mut a,mut b)); out(*mixed(false,raw a));',
+    '''func choose(flag:bool,a:mut i32,b:mut i32) *i32 {if flag {raw a} else {raw b}}
+       func mixed(flag:bool, external:*i32) *i32 {var local=4; if flag {raw local} else {external}}'''),'2\n5\n2\n')

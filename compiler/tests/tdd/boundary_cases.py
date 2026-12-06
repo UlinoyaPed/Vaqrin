@@ -383,3 +383,12 @@ run('boundary.pointer-join-keeps-external-choices','positions','L05 PROVENANCE',
     'var a=2; var b=5; out(*choose(true,mut a,mut b)); out(*choose(false,mut a,mut b)); out(*mixed(false,raw a));',
     '''func choose(flag:bool,a:mut i32,b:mut i32) *i32 {if flag {raw a} else {raw b}}
        func mixed(flag:bool, external:*i32) *i32 {var local=4; if flag {raw local} else {external}}'''),'2\n5\n2\n')
+
+MARKED_SELECTOR = 'class Editor {pub var n:i32; pub init():n(1) {} pub method# edit() void {n++;}}\n'
+for name, sig in [('pointer','**Editor'), ('boxed-pointer','mut ^*Editor')]:
+    reject('boundary.marked-selector-one-layer-'+name,'positions','S04 S08',
+           MARKED_SELECTOR+f'func f(p:{sig}) void {{\np.edit#(); // BAD\n}}',
+           '(*p).edit#();','only one layer is dereferenced')
+reject('boundary.marked-selector-readonly-pointee','positions','S04 S08',
+       MARKED_SELECTOR+'func f(p:*const Editor) void {\np.edit#(); // BAD\n}',
+       'var n=p.n;','requires a writable receiver')

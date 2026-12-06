@@ -336,12 +336,13 @@ neg('lifetime.zero-sized-dead-slot','lifetime',EMPTY+"""\nfunc f() i32 {
     return (*p).value(); // BAD
 }""",EMPTY+"""\nfunc f() i32 {var a=Empty(); var b=Empty(); var p=raw b; drop a; return (*p).value();}""",
     r'invalid|lifetime|ended|dangl|drop','Zero-size storage has a lifetime even if it has no data bytes.','lifetime.invalid_address',trace=True)
+# Use an already-owned Copyable parameter, not a stack constructor requiring
+# a relocation. The negative then reaches the explicit move in the unsafe block.
 neg('move.unsafe-pinned','ownership',"""class P { #copy: enable; #move: disabled; pub init() {} }
-func f() void {
-    var n=P();
+func f(n:P) void {
     var q=unsafe {move n}; // BAD
 }""","""class P { #copy: enable; #move: disabled; pub init() {} }
-func f() void {var n=P(); var q=unsafe {n};}""",r'movable|move|pinned|relocat','Unsafe cannot waive non-Movable eligibility.','ownership.move_nonmovable')
+func f(n:P) void {var q=unsafe {raw n};}""",r'movable|move|pinned|relocat','Unsafe cannot waive non-Movable eligibility.','ownership.move_nonmovable')
 neg('lifetime.unsafe-local-escape','lifetime',"""func f() *i32 {
     var n=1;
     return unsafe {raw n}; // BAD

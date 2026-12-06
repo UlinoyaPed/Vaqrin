@@ -74,7 +74,7 @@ pub class TomlDomSerializer {
             root = some(move(value));
             return;
         }
-        var frame = frames.getMut#(frames.len() - 1).unwrap();
+        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
         if frame.mapMode {
             var key = opt.take<string>(mut frame.pendingKey)? orelse { return TomlSerdeError.InvalidState; };
             frame.table.insertUnique#(move(key), move(value))!;
@@ -202,7 +202,7 @@ pub class TomlDomDeserializer {
         var table = asTable(frame.parent).unwrap();
         if frame.index >= table.len() { current = null; return null; }
         var key = table.keyAt(frame.index).unwrap();
-        current = table.valuePtrAt(frame.index);
+        current = table.valueAt(frame.index);
         frame.index++;
         some(text.fromBytes(key.asBytes())!)
     }

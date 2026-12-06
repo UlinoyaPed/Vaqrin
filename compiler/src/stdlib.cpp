@@ -119,7 +119,8 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   if (key == "__vqr_owned_element_address") {
     arity(1);
     const int self = findLocal("self");
-    const bool supported = file.package == "coll" || file.package == "linalg" || file.package == "json";
+    const bool supported = file.package == "coll" || file.package == "linalg" ||
+                           file.package == "json" || file.package == "toml";
     if (!unsafeDepth || !file.standard || !supported || self < 0 ||
         locals[self].addressParameter != 0)
       fail(n->span, "owned element address requires a standard-library receiver", "E240");

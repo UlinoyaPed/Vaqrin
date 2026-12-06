@@ -2613,17 +2613,17 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var data = "# comment\r\ntext = \"a#b=c\\u0023\" # trailer\r\nitems = [\"a,b\", \"x=y\", 'hash#']\r\nanswer = 42\r\n";
                 var table = toml.parse(data)!;
-                var text: ref toml.Value = table.getRef("text").unwrap();
+                ref text = *table.get("text").unwrap();
                 switch text {
                     toml.Value.String(ref value) => { io.println(value)!; },
                     _ => panic("quoted text was not a string"),
                 }
-                var list: ref toml.Value = table.getRef("items").unwrap();
+                ref list = *table.get("items").unwrap();
                 switch list {
                     toml.Value.Array(ref values) => { io.println(values.len())!; },
                     _ => panic("quoted commas split the array incorrectly"),
                 }
-                var answer: ref toml.Value = table.getRef("answer").unwrap();
+                ref answer = *table.get("answer").unwrap();
                 switch answer {
                     toml.Value.Integer(value) => { io.println(value)!; },
                     _ => panic("scanner did not advance to the next statement"),
@@ -2650,7 +2650,7 @@ class StandardLibraryAcceptance(CompilerCase):
             func tableId(value: in toml.Value) i64 {
                 switch value {
                     toml.Value.Table(ref table) => {
-                        var id: ref toml.Value = table.getRef("id").unwrap();
+                        ref id = *table.get("id").unwrap();
                         switch id {
                             toml.Value.Integer(number) => number,
                             _ => panic("expected an integer id"),
@@ -2666,7 +2666,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 if document.keyAt(0).unwrap() != "root" || document.keyAt(1).unwrap() != "items" {
                     panic("top-level order changed");
                 }
-                var items: ref toml.Value = document.getRef("items").unwrap();
+                ref items = *document.get("items").unwrap();
                 switch items {
                     toml.Value.Array(ref array) => {
                         if array.len() != 2 || tableId(array.get(0).unwrap()) != 2 ||
@@ -2716,15 +2716,15 @@ class StandardLibraryAcceptance(CompilerCase):
                 document.insertUnique#("server group", toml.Value.Table(move(child)))!;
 
                 {
-                    var first: ref toml.Value = document.getRef("title").unwrap();
+                    ref first = *document.get("title").unwrap();
                     switch first {
                         toml.Value.String(ref name) => { if name.byteLen() != 14 { panic("wrong string length"); } },
                         _ => panic("wrong table entry"),
                     }
-                    var indexed: ref toml.Value = document.valueRefAt(2).unwrap();
+                    ref indexed = *document.valueAt(2).unwrap();
                     switch indexed {
                         toml.Value.Table(ref childView) => {
-                            var port: ref toml.Value = childView.getRef("port").unwrap();
+                            ref port = *childView.get("port").unwrap();
                             switch port {
                                 toml.Value.Integer(value) => { if value != 7 { panic("wrong port"); } },
                                 _ => panic("wrong port kind"),
@@ -2743,10 +2743,13 @@ class StandardLibraryAcceptance(CompilerCase):
         for case, statement, expected in (
             ("raw", "var rendered = toml.stringify(raw table)!;", b"no accessible overload"),
             ("owner", """
-                var selected: ref toml.Value = table.valueRefAt(0).unwrap();
-                table.insertUnique#("other", toml.Value.Bool(false))!;
-                switch selected { _ => {} }
-            """, b"access conflicts with active borrow"),
+                var selected = table.valueAt(0).unwrap();
+                drop table;
+                switch *selected {
+                    toml.Value.Integer(value) => { if value != 1 { panic("wrong value"); } },
+                    _ => panic("wrong type"),
+                }
+            """, b"target lifetime has ended after drop"),
         ):
             with self.subTest(case=case):
                 source = self.source(case + "/main.vqr", """
@@ -2756,8 +2759,7 @@ class StandardLibraryAcceptance(CompilerCase):
                         var table = toml.Document();
                         table.insertUnique#("item", toml.Value.Integer(1))!;
                 """ + statement + "}")
-                audit = ("--audit-borrows",) if b"active borrow" in expected else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(expected, result.stderr)
 
     def test_toml_dom_mutation_takes_value_ownership(self):

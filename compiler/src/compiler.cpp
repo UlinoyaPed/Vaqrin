@@ -2281,6 +2281,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
                       const GenericCopyFacts &facts, bool implicitReceiver) {
   struct CallableParameter {
     Ast signature;
+    Ast dataType;
     ParameterMode passing;
   };
   // A missing signature is a known generic value without callable evidence,
@@ -2300,7 +2301,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
       signature = bound;
     }
-    parameters.emplace(parameter.name, CallableParameter{signature, passing});
+    parameters.emplace(parameter.name, CallableParameter{signature, data, passing});
   }
   const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
       decl.type->children.empty() && facts.contains(decl.type->text);
@@ -2312,16 +2313,6 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       names.insert(pattern->text);
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
-  };
-  auto checkReturn = [&](const Ast &value, const Names &shadowed) {
-    if (!genericReturn || !value || value->kind != NodeKind::Name || shadowed.contains(value->text)) return;
-    auto input = std::ranges::find(decl.params, value->text, &Parameter::name);
-    if (input == decl.params.end()) return;
-    const auto mode = parameterMode(input->type);
-    const auto &type = mode == ParameterMode::Value ? input->type : input->type->children.front();
-    if (type->kind == NodeKind::TypeName && type->children.empty() &&
-        type->text == decl.type->text && lacksGenericCopy(facts.at(type->text)))
-      fail(value->span, "returning this parameter by value requires Copyable or an explicit owning move", "E230");
   };
   auto checkForwardedCallable = [&](const Ast &call, const Names &shadowed, const Callables &callables) {
     auto callee = call->children.front();
@@ -2389,9 +2380,43 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       fail(*missing, "generic call requires a declared callable constraint on the forwarded type", "E230");
   };
   bool unsafe = decl.unsafe;
-  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables) -> void {
-    if (!node) return;
-    if (node->kind == NodeKind::Lambda) return;
+  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables,
+                  bool valueUse = false, const Ast &expected = {}) -> void {
+    if (!node || node->kind == NodeKind::Lambda) return;
+    // Explicit legacy reference contexts borrow rather than reading a place.
+    if (expected && expected->kind == NodeKind::TypePrefix &&
+        (expected->text == "ref" || expected->text == "ref#"))
+      valueUse = false;
+    if (valueUse && node->kind == NodeKind::Name) {
+      auto known = callables.find(node->text);
+      if (known != callables.end()) {
+        ActiveCopyTypes active;
+        if (lacksGenericCopy(proveGenericCopy(program, file, known->second.dataType, facts, active)))
+          fail(node->span, "reading this generic place by value requires a declared Copyable proof", "E230");
+      }
+      return;
+    }
+    if (node->kind == NodeKind::Binding) {
+      if (!node->children.empty())
+        self(self, node->children.front(), shadowed, callables,
+             node->text != "ref" && node->text != "ref#", node->type);
+      return;
+    }
+    if (node->kind == NodeKind::Tuple) {
+      for (std::size_t i = 0; i < node->children.size(); ++i) {
+        const auto item = expected && expected->kind == NodeKind::TypeTuple &&
+                                  expected->children.size() == node->children.size()
+                            ? expected->children[i] : Ast{};
+        self(self, node->children[i], shadowed, callables, true, item);
+      }
+      return;
+    }
+    if (node->kind == NodeKind::If) {
+      self(self, node->children.front(), shadowed, callables);
+      for (std::size_t i = 1; i < node->children.size(); ++i)
+        self(self, node->children[i], shadowed, callables, valueUse, expected);
+      return;
+    }
     llvm::SaveAndRestore permission(unsafe, unsafe || node->kind == NodeKind::Unsafe);
     if (node->kind == NodeKind::Block) {
       auto lexical = shadowed;
@@ -2420,12 +2445,14 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         }
         if (contract) receivers.emplace(statement->names.front(), *contract);
       }
-      if (node == decl.body) checkReturn(node->tail, lexical);
-      self(self, node->tail, lexical, receivers);
+      self(self, node->tail, lexical, receivers, valueUse, expected);
       return;
     }
-    if (node->kind == NodeKind::Return && !node->children.empty())
-      checkReturn(node->children.front(), shadowed);
+    if (node->kind == NodeKind::Return) {
+      if (!node->children.empty())
+        self(self, node->children.front(), shadowed, callables, genericReturn, decl.type);
+      return;
+    }
     if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
       auto lexical = shadowed;
       self(self, node->children.front(), lexical, callables);
@@ -2472,7 +2499,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       if (consumes) callee = callee->children.front();
       if (callee->kind == NodeKind::Name) {
         if (auto found = callables.find(callee->text); found != callables.end()) {
-          auto [signature, passing] = found->second;
+          const auto &[signature, dataType, passing] = found->second;
           if (!signature)
             fail(callee->span, "generic call requires a declared callable constraint", "E230");
           if (signature->text.starts_with("unsafe") && !unsafe)
@@ -2514,7 +2541,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       if (child) self(self, child, shadowed, callables);
     self(self, node->tail, shadowed, callables);
   };
-  walk(walk, decl.body, {}, parameters);
+  walk(walk, decl.body, {}, parameters, genericReturn, decl.type);
 }
 
 void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,

@@ -1667,33 +1667,43 @@ class StandardLibraryAcceptance(CompilerCase):
 
     def test_process_output_views_follow_owner(self):
         prelude = """
-            import (coll, process)
+            import (coll, process, testing, time)
             func capture() process.Output {
                 process.Output(process.ExitStatus(0, 0), coll.Vec<u8>(), coll.Vec<u8>())
             }
-            func byteCount(bytes: in []const u8) usize { bytes.len() }
+            func byteCount(bytes: []const u8) usize { bytes.len() }
         """
         source = self.source("views.vqr", prelude + """
             func main() i32 {
                 var output = capture();
                 var stdout = output.stdout();
                 var stderr = output.stderr();
-                if byteCount(stdout) == 0 && byteCount(stderr) == 0 &&
-                   capture().stdout().len() == 0 { 0 } else { 1 }
+                var empty = testing.IsolatedResult("timeout", testing.IsolatedStatus.TimedOut,
+                                                   time.Duration.fromSeconds(1), null);
+                var recorded = testing.IsolatedResult("passed", testing.IsolatedStatus.Passed,
+                                                      time.Duration.fromSeconds(1), some(capture()));
+                if byteCount(stdout) == 0 && byteCount(stderr) == 0 && capture().stdout().len() == 0 &&
+                   empty.termination() == null && byteCount(empty.stdout()) == 0 &&
+                   recorded.termination().unwrap().success() && byteCount(recorded.stderr()) == 0 {
+                    0
+                } else { 1 }
             }
         """)
         self.process(VAQC, "run", source)
 
         cases = {
             "temporary": ("var view = capture().stdout();", "borrow from a temporary cannot escape"),
-            "move": ("var output = capture(); var view = output.stderr(); var moved = move(output);",
-                     "access conflicts with active borrow"),
+            "output_drop": ("var output = capture(); var view = output.stderr(); drop output; var _ = view[0];",
+                            "target lifetime has ended after drop"),
+            "isolated_drop": ('var output = testing.IsolatedResult("case", testing.IsolatedStatus.Passed,'
+                              " time.Duration.fromSeconds(1), some(capture())); "
+                              "var view = output.stdout(); drop output; var _ = view[0];",
+                              "target lifetime has ended after drop"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + f"func main() void {{ {body} }}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                failure = self.process(VAQC, "check", *audit, source, good=False)
+                failure = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), failure.stderr)
 
     def test_spawn_child_pipes_and_file_redirection(self):

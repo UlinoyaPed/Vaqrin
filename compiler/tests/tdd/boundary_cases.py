@@ -617,3 +617,23 @@ reject('boundary.vec-slice-use-after-owner-replacement','lifetime','PROVENANCE',
        'import (coll)\nfunc tail(v:in coll.Vec<i32>) []const i32 {v.asSlice()[:]}\n'
        'func f() !i32 {var v=coll.Vec<i32>(); v.push#(1)!; var s=tail(v);\n'
        'v=coll.Vec<i32>(); s[0] // BAD\n}', 's[0]', 'projected storage position was invalidated')
+
+reject('boundary.slice-return-keeps-owner-field-path','lifetime','PROVENANCE',
+       'import (coll)\nclass Holder {pub var left:coll.Vec<i32>; pub var right:coll.Vec<i32>;\n'
+       ' pub init():left(coll.Vec<i32>()),right(coll.Vec<i32>()) {}\n'
+       ' pub method view() []const i32 {left.asSlice()} }\n'
+       'func f() !i32 {var h=Holder(); h.left.push#(10)!; var s=h.view();\n'
+       'h.left=coll.Vec<i32>(); s[0] // BAD\n}',
+       'h.right=coll.Vec<i32>(); s[0]', 'projected storage position was invalidated')
+run('boundary.header-secret-value-slices','containers','PROVENANCE',main(
+    'var header=http2.HeaderBlock(); header.add#("a","b")!; '
+    'var bytes:[]const u8=header.encoded(); out(i32(bytes.len())!); '
+    'var secret=crypto.SecretBytes.new(bytes)!; '
+    'var view:[]const u8=secret.asSlice(); out(i32(view[8]));',
+    result='!void'), '10\n97\n',imports=('http2','crypto'))
+reject('boundary.header-encoded-owner-drop','lifetime','PROVENANCE',
+       'import (http2)\nfunc f() !u8 {var h=http2.HeaderBlock(); h.add#("a","b")!; var v=h.encoded();\n'
+       'drop h; v[8] // BAD\n}', 'v[8]', 'target lifetime has ended after drop')
+reject('boundary.secret-slice-owner-drop','lifetime','PROVENANCE',
+       'import (crypto)\nfunc f() !u8 {var key=crypto.SecretBytes.new("x".asBytes())!; var v=key.asSlice();\n'
+       'drop key; v[0] // BAD\n}', 'v[0]', 'target lifetime has ended after drop')

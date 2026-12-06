@@ -1621,7 +1621,12 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
     if (v.local >= 0 && !locals[v.local].reference && v.origin.raw && v.address == locals[v.local].slot) {
       v.origin = {v.local, -1};
     }
-    if (v.origin.root < 0 && !v.origin.untrackedSliceElement) v.origin.root = v.local;
+    // A local alias supplies an address, but it does not own the target.
+    // For a place reached through an untracked pointer, keep the origin
+    // unknown instead of tying the address to the alias's lexical lifetime.
+    if (v.origin.root < 0 && !v.origin.untrackedSliceElement &&
+        v.local >= 0 && !locals[v.local].reference && !locals[v.local].refCapture)
+      v.origin.root = v.local;
     v.origin.raw = true;
     v.origin.elements.reset();
     return {
@@ -2717,6 +2722,7 @@ ValueAt Body::loop(const Ast &n) {
     if (p.drops(v.type) && !v.borrowed) drop(v.type, asPointer(v, body->span).value);
   }
   leave();
+  const bool headerCanExit = !exits.empty();
   auto &current = loops.back();
   std::vector<BindingStates> backEdges;
   if (live()) {
@@ -2752,6 +2758,9 @@ ValueAt Body::loop(const Ast &n) {
         if (initial[i] && !initialized[i])
           fail(n->span, "loop back edge may reach an uninitialized local '" + locals[i].name + "'", "E230");
       }
+      // A later header exit can follow this back edge. Preserve positions
+      // acquired in an iteration, as well as any proved invalidations there.
+      if (headerCanExit) exits.push_back(initialized);
       ir.CreateBr(header);
     }
   }

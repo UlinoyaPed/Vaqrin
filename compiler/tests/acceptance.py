@@ -202,7 +202,8 @@ class Acceptance(CompilerCase):
                 {
                     var pick: func(left: in i32, right: in i32) ref i32 from left = first;
                     var selected: ref i32 = pick(value, 2);
-                    var pointer: *const i32 = raw *selected;
+                    ref position = selected;
+                    var pointer: *const i32 = raw position;
                     io.println(unsafe { *pointer })!;
                 }
                 io.println(*identity(42))!;

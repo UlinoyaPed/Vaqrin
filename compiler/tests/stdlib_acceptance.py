@@ -1716,7 +1716,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(child.tryWait#()! == null)!;
                 {
                     var input = child.stdin#().unwrap();
-                    io.writeAll(raw *input, "hello\n".asBytes())!;
+                    ref# pipe = input;
+                    io.writeAll(raw pipe, "hello\n".asBytes())!;
                     input.close#()!;
                 }
                 var captured = child.waitWithOutput#(20)!;
@@ -1753,7 +1754,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 {
                     var out = noInput.stdout#().unwrap();
                     var byte = [1]u8{0};
-                    io.readExact(raw *out, byte[:])!;
+                    ref# pipe = out;
+                    io.readExact(raw pipe, byte[:])!;
                 }
                 {
                     var input = noInput.stdin#().unwrap();

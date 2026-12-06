@@ -1949,10 +1949,10 @@ class StandardLibraryAcceptance(CompilerCase):
     def test_linalg_readonly_slices_track_the_matrix_and_vector(self):
         prelude = """
             import (linalg)
-            func elements(owner: in linalg.Matrix<f64>) []const f64 from owner {
+            func elements(owner: in linalg.Matrix<f64>) []const f64 {
                 owner.asSlice()
             }
-            func untracked(slice: []const f64) void {}
+            func first(slice: []const f64) f64 { slice[0] }
         """
         program = prelude + """
             func main() !void {
@@ -1967,6 +1967,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     io.println(linalg.dot<f64>(flat, data)! == 8.0)!;
                     io.println(linalg.norm2<f64>(flat) == 5.0)!;
                     io.println(linalg.outer<f64>(flat, data)!.at(1, 1) == 8.0)!;
+                    matrix.set#(0, 0, 6.0);
+                    io.println(first(flat) == 6.0)!;
                 }
                 matrix.set#(0, 1, 2.0);
                 vector.resize#(3, 1.0)!;
@@ -1975,12 +1977,15 @@ class StandardLibraryAcceptance(CompilerCase):
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "true\n" * 4, level)
+                self.hosted(program, "true\n" * 5, level)
+        # Ordinary slices may observe writes; the backing storage must
+        # still be live and read-only access must not manufacture write access.
         for name, code, diagnostic in (
-            ("write", "var view = elements(matrix); matrix.set#(0, 0, 1.0);", "active borrow"),
-            ("resize", "var view = vector.asSlice(); vector.resize#(4, 1.0)!;", "active borrow"),
-            ("move", "var view = matrix.asSlice(); var next = move(matrix);", "active borrow"),
-            ("untracked", "untracked(matrix.asSlice());", "untracked"),
+            ("matrix_drop", "var view = elements(matrix); drop matrix; var _ = view[0];", "target lifetime"),
+            ("vector_drop", "var view = vector.asSlice(); drop vector; var _ = view[0];", "target lifetime"),
+            ("replace", "var view = matrix.asSlice(); matrix = linalg.Matrix<f64>.zeros(2, 2)!; var _ = view[0];",
+             "projected storage position was invalidated"),
+            ("readonly", "var view = vector.asSlice(); view[0] = 1.0;", "assignment requires a writable location"),
         ):
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + """
@@ -1988,26 +1993,27 @@ class StandardLibraryAcceptance(CompilerCase):
                         var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                         var vector = linalg.Vector<f64>.zeros(2)!;
                 """ + code + "}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_linalg_nullable_row_keeps_owner(self):
         prelude = """
             import (linalg)
-            func rowOf(m: in linalg.Matrix<f64>, i: usize) ?[]const f64 from m {
+            func rowOf(m: in linalg.Matrix<f64>, i: usize) ?[]const f64 {
                 m.row(i)
             }
-            func untracked(row: ?[]const f64) void {}
+            func first(row: ?[]const f64) f64 { row.unwrap()[0] }
         """
         good = prelude + """
             func main() !void {
                 var m = linalg.Matrix<f64>.zeros(2, 2)!;
                 m.set#(0, 1, 2.0);
                 {
-                    var row = m.row(0);
+                    var row = rowOf(m, 0);
                     if let some(values) = row { io.println(values[1] == 2.0)!; }
                     io.println(m.row(2) == null)!;
+                    m.set#(0, 0, 3.0);
+                    io.println(first(row) == 3.0)!;
                 }
                 m.set#(0, 1, 4.0);
                 io.println(m.row(0).unwrap()[1] == 4.0)!;
@@ -2017,26 +2023,24 @@ class StandardLibraryAcceptance(CompilerCase):
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(good, "true\n" * 4, level)
+                self.hosted(good, "true\n" * 5, level)
+        # The legacy checker has separate coverage in
+        # test_checked_optional_view_joins_and_propagates. These cases
+        # exercise the new API's actual storage, not annotation restrictions.
         for name, code, diagnostic in (
-            ("write", "var r = m.row(0); m.set#(0, 0, 1.0); var _ = r.unwrap()[0];", "active borrow"),
-            ("move", "var r = m.row(0); var next = move(m);", "active borrow"),
-            ("unwrap", "var r = m.row(0).unwrap(); m.set#(0, 0, 1.0);", "active borrow"),
-            ("pattern", "if let some(r) = m.row(0) { m.set#(0, 0, 1.0); }", "active borrow"),
-            ("indirect", "var f = rowOf; var r = f(m, 0); m.set#(0, 0, 1.0);", "active borrow"),
-            ("untracked", "untracked(m.row(0));", "untracked"),
-            ("temporary", "var r = linalg.Matrix<f64>.zeros(2, 2)!.row(0);", "temporary"),
-            ("ref_pattern", "if let some(ref r) = m.row(0) {}", "untracked"),
-            ("tuple", "var pair = (m.row(0), 1);", "untracked"),
-            ("assignment", "var r: ?[]const f64 = null; r = m.row(0);", "untracked"),
+            ("drop_wrapped", "var r = m.row(0); drop m; var _ = r.unwrap()[0];", "target lifetime"),
+            ("drop_unwrapped", "var r = m.row(0).unwrap(); drop m; var _ = r[0];", "target lifetime"),
+            ("pattern_drop", "if let some(r) = rowOf(m, 0) { drop m; var _ = r[0]; }", "target lifetime"),
+            ("replace", "var r = rowOf(m, 0); m = linalg.Matrix<f64>.zeros(2, 2)!; var _ = r.unwrap()[0];",
+             "projected storage position was invalidated"),
+            ("escape", "var r = linalg.Matrix<f64>.zeros(2, 2)!.row(0);", "temporary"),
         ):
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + """
                     func main() !void {
                         var m = linalg.Matrix<f64>.zeros(2, 2)!;
                 """ + code + "}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_checked_optional_view_joins_and_propagates(self):

@@ -348,3 +348,7 @@ run('boundary.raw-pattern-does-not-own-untracked-target','positions','S04 S06',m
     '''func target(p:*?i32) *i32 {
         switch *p {some(ref# item)=>raw item, null=>panic("expected a value")}
     }'''),'8\n')
+
+reject('boundary.tail-diagnostic-in-scoped-block','ownership','M01 S06',
+       'func f() i32 {\n{\nvar n=1; var kept=move n;\nn // BAD\n}\n}',
+       'kept','uninitialized or moved')

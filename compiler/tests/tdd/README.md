@@ -2,6 +2,10 @@
 
 Baseline: `c82ecd9597695f4ed8c504e86cfa7c87ee5cb4c9` (target design, not a released implementation). This suite intentionally tests the target language, not the current compatibility parser. It does not implement any language features or silently bless old syntax.
 
+## Ratified syntax update
+
+The latest specification allows one-layer pointer/Box member selectors and uses `for` for condition-only loops as well as the other loop forms. The new target tests preserve permission and ownership rejection, distinguish multi-level dereference, and exercise loop control/cleanup; the independent audit now defines 82 cases. Historical counts below are snapshots, not a fresh run. No compiler results are asserted here.
+
 ## Run and inspect
 
 From a complete Vaqrin checkout:

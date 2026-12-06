@@ -152,7 +152,8 @@ reject('S09.reinitialization-does-not-revive-interior-address','positions','S09'
 reject('positions.ref-temporary','positions','S01','func f() void { ref r = 1+2; } // BAD','func f() void { var x = 1+2; ref r = x; }','place|temporary|lvalue|position|ref')
 reject('positions.ref-conditional','positions','S01','func f(a: in i32, b: in i32) void { ref r = if true { a } else { b }; } // BAD','func f(a: in i32, b: in i32) void { var v = if true { raw a } else { raw b }; ref r = *v; }','place|temporary|lvalue|position|ref')
 reject('positions.local-address-escape','positions','S04','func f() *i32 { var x = 1; return raw x; } // BAD','func f(x: mut i32) *i32 { raw x }','local|escape|dangl|lifetime|return')
-reject('positions.no-implicit-deref','positions','S05','func f(x: *Resource) i32 { x.id } // BAD\n'+RESOURCE,'func f(x: *Resource) i32 { (*x).id }','pointer|derefer|member')
+reject('positions.no-implicit-deref','positions','S05','func f(x: **Resource) i32 { x.id } // BAD\n'+RESOURCE,'func f(x: **Resource) i32 { (*x).id }','pointer|derefer|member')
+run('positions.single-layer-pointer-member','positions','S05',main('var x=Resource(1); var p=raw x; p.id=2; out(p.id); out((*p).id); ref# r=p.id; r++; out(x.id);',RESOURCE),'2\n2\n3\n')
 reject('positions.no-implicit-address','positions','S05','func f(a: i32) void { use(a); } // BAD\nfunc use(p: *const i32) void {}','func f(a: i32) void { use(raw a); }','pointer|convert|type|address|argument')
 reject('positions.readonly-box','positions','S06',RESOURCE+'func f(b: in ^Resource) void { (*b).id = 3; } // BAD','func f(b: in ^Resource) void { var id = (*b).id; }','read.only|writ|const|permission')
 
@@ -581,8 +582,8 @@ run('drop.borrowed-target-alias-survives','cleanup','D07',main(
     'var n=1; update(mut n); out(n);',
     'func update(x:mut i32) void { ref# a=x; var p=raw x; drop x; a+=1; *p+=2; }'),'4\n')
 reject('drop.loop-back-cannot-revive-outer-binding','cleanup','D07',
-       'func f(flag:bool) void { var x:i32; while flag { x=1; drop x; } } // BAD',
-       'func f(flag:bool) void { while flag { var x=1; drop x; } }','drop|ended|loop|binding')
+       'func f(flag:bool) void { var x:i32; for flag { x=1; drop x; } } // BAD',
+       'func f(flag:bool) void { for flag { var x=1; drop x; } }','drop|ended|loop|binding')
 run('drop.all-paths-end','cleanup','D07',main('f(true); f(false);','func f(flag:bool) void { var x=Resource(1); if flag {drop x;} else {drop x;} var x=Resource(2); }\n'+TRACED),'1\n2\n1\n2\n')
 reject('signals.discard-error-result','signals','E03','func f() void { failure(); } // BAD\nfunc failure() !i32 {ok(1)}','func f() void { var x=failure()! catch 0; }','discard|unused|error|result|handle')
 reject('signals.no-compatible-return-channel','signals','E03','func f(x:?i32) i32 {x?} // BAD','func f(x:?i32) ?i32 {x?}','missing|optional|return|propagat|signal')
@@ -611,3 +612,53 @@ class Edge {pub var distance:i32; pub init(d:i32):distance(d) {}}
 func cost<F:func(edge:in Edge) i32>(edge:in Edge,weight:in F) i32 {weight(in edge)}
 func f() void {var e=Edge(3);var n=cost(in e,in edge=>edge.distance);}
 '''),contexts=[{'argument':1,'receiver':'in','passing':'in','result':'i32','parameters':[{'name':'edge','type':'in Edge'}]}])
+
+
+# Ratified member-selector and unified for syntax. These target tests are
+# deliberately independent of the current implementation and preserve old
+# ownership, permission and cleanup oracles.
+DOT_CLASS = '''class DotCounter {
+    pub var n:i32;
+    pub init(n:i32):n(n) {}
+    pub method get() i32 { n }
+    pub method# edit() void { n++; }
+    pub method asPtr(extra:i32) i32 { n+extra }
+}'''
+run('positions.dot-pointer-methods','positions','S05 C04',main(
+    'var x=DotCounter(3); const p=raw x; p.edit#(); out(p.get()); out((*p).get()); var q=raw p.n; *q+=2; out(x.n);',DOT_CLASS),'4\n4\n6\n')
+run('positions.dot-pointer-evaluation-once','positions','S05',main(
+    'var x=DotCounter(3); var calls=0; once(mut calls,raw x).n+=2; out(calls); out(x.n);',
+    DOT_CLASS+'func once(c:mut i32,p:*DotCounter) *DotCounter { c++; p }'),'1\n5\n')
+run('positions.dot-box-own-member-and-payload','positions','S06 C04',main(
+    'var b=new DotCounter(3)!; b.edit#(); out(b.get()); out((*b).get()); out((*b).asPtr(2)); var p=b.asPtr(); out(p.get());',
+    DOT_CLASS,result='!void'),'4\n4\n6\n4\n')
+reject('positions.dot-box-shadow-no-fallback','positions','S06',
+       DOT_CLASS+'\nfunc f(b: in ^DotCounter) i32 { b.asPtr(2) } // BAD',
+       'func f(b: in ^DotCounter) i32 { (*b).asPtr(2) }','argument|overload|method|parameter|match')
+reject('positions.dot-readonly-pointer','positions','C04',
+       DOT_CLASS+'\nfunc f(p:*const DotCounter) void { p.n=3; } // BAD',
+       'func f(p:*const DotCounter) void { var n=p.n; }','read.only|writ|const|permission')
+reject('positions.dot-readonly-box','positions','C04',
+       DOT_CLASS+'\nfunc f(b:in ^DotCounter) void { b.edit#(); } // BAD',
+       'func f(b:in ^DotCounter) void { var n=b.get(); }','read.only|writ|const|permission')
+reject('positions.dot-no-whole-value-conversion','positions','S05',
+       DOT_CLASS+'\nfunc take(c:in DotCounter) void {}\nfunc f(p:*DotCounter) void { take(p); } // BAD',
+       'func f(p:*DotCounter) void { take(*p); }','type|convert|argument|pointer')
+run('positions.dot-field-borrow','positions','S05',main(
+    'var x=DotCounter(2); var p=raw x; inc(mut p.n); ref# r=p.n; r++; out(x.n);',
+    DOT_CLASS+'func inc(n:mut i32) void { n++; }'),'4\n')
+run('control.for-condition','control','SYNTAX',main(
+    'var n=0; for n<3 { n++; } for (n<5) { n++; } out(n);'),'5\n')
+run('control.for-step-on-continue','control','SYNTAX',main(
+    'var n=0; for var i=0; i<5; i++ { if i<3 { continue; } n+=i; } out(n);'),'7\n')
+run('control.for-omitted-header','control','SYNTAX',main(
+    'var n=0; for ;; { n++; if n==3 {break;} } for ;n<5; {n++;} for var i=0;;i++ {if i==2 {break;} n++;} out(n);'),'7\n')
+run('control.for-labelled-cleanup','control','SYNTAX',main(
+    'var n=0; outer: for n<3 { n++; defer out(n); for { continue outer; } } out(n);'),'1\n2\n3\n3\n')
+reject('syntax.removed-while-loop','syntax','SYNTAX',
+       'func f(flag:bool) void { while flag {} } // BAD',
+       'func f(flag:bool) void { for flag {} }','while|expected|syntax',phase='syntax')
+reject('control.for-nonbool','control','SYNTAX',
+       'func f() void { for 1 {} } // BAD',
+       'func f() void { for true {break;} }','bool|condition|type')
+run('syntax.while-ordinary-identifier','syntax','SYNTAX',main('var while=5; out(while);'),'5\n')

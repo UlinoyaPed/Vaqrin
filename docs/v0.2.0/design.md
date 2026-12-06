@@ -29,7 +29,7 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 调用点按签名检查参数传递模式，适用于函数、方法、构造器、接口、间接函数值、Lambda、泛型回调及延迟调用。`mut` 参数必须显式标记，具名 Move 必须显式移动；`in` 形参暂允许省略调用点 `in`，也允许 `f(in value)`，两者等义。显式 `in` 仅匹配 in 参数，普通 Value 不可加 `in`/`mut`。缺少必需的标记、错配标记、将引用冒充所有者或仅按模式重载必须诊断。先以 Dijkstra 回调和真实标准库代码检验是否应强制 `in`，本轮不设强制标注门槛。`in`/`mut` 是实参标记而非普通值表达式；`move` 是前缀所有权操作，统一写 `move value`、`dest = move source`、`[move resource]`、`(move callback)(args)`。`move` 是关键字前缀，不是函数调用；`move(x)` 仅按 `move (x)` 的普通分组解析，二者不因空格改变语义，formatter 对简单操作数输出 `move x`。后缀优先于 move，先移动再解包用 `(move value)!` 或 `(move value)?`。参数从左到右求值；接收者先于参数。LSP 展示签名、推导类型、参数模式与回调契约，包括省略的 `in`；不能替代源码中必需的可写借用/移动标记。formatter 不自动添加或删除显式 `in`。显式 `in` 的价值在于让借用关系及潜在引用来源可见：`maximum(in a, in b)` 可以返回指向调用者对象的地址，而按值参数的局部副本会在函数返回时销毁。只读借用本身不导致引用失效，也不证明返回引用一定来自这些参数；实际有效性及来源由 API 契约和程序员负责。
 
-普通位置和固定别名按实际位置类型借用；指针及 Box 不自动解引用，访问目标须显式 *p 或 *box。泛型不依据地址形状猜测目标类型。
+普通位置和固定别名按实际位置类型借用；指针及 Box 的整体值不自动解引用，取整体目标须显式 *p 或 *box；仅点号成员选择按单层规则处理。泛型不依据地址形状猜测目标类型。
 
 借用模式的泛型推导先看实参的目标位置类型。若形参的具体类型已经确定，则按其精确匹配规则处理。Value/Move 模式的能力保证由形参签名引入，实例化继续验证。不同参数模式参与函数类型身份，不能用类型转换改变调用契约。仅靠参数模式差异形成的同名重载将被拒绝。
 
@@ -63,7 +63,7 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 - `ref` / `ref#` 仅建立只读/可写固定别名，不构成类型，不延长目标寿命。
 - `in` 和 `mut` 分别限制当前访问路径为只读或允许写入，不表达全局只读或独占访问。不要求引用互不重叠；多个可写引用可以指向同一位置。不得仅据此生成 LLVM `noalias` 或其他排他/全局不变假设。API 可以另行声明不重叠等实际业务前提。
-- `raw place` 取得原始指针，可写位置产生 `*T`，只读位置产生 `*const T`；别名直接用 `raw alias` 取得目标地址。裸指针和 Box 均须显式解引用，`(*p).member` 访问目标成员。普通取址、解引用、读写与借用不要求 `unsafe`。实际地址、对齐、初始化、生命周期、数据竞争及 API 前提由程序员负责。
+- `raw place` 取得原始指针，可写位置产生 `*T`，只读位置产生 `*const T`；别名直接用 `raw alias` 取得目标地址。裸指针和 Box 的点号成员选择允许单层自动解引用；显式 `(*p).member` / `(*box).member` 同样有效。其他整体目标操作仍须显式解引用。普通取址、解引用、读写与借用不要求 `unsafe`。实际地址、对齐、初始化、生命周期、数据竞争及 API 前提由程序员负责。
 - `unsafe` 标识跨越类型、初始化或所有权契约的操作：整数造地址、未检查指针转换或偏移、去除只读权限、未经验证的初始化承诺、从裸地址重新接管所有权、未检查内存访问及危险函数调用等。`unsafe func` 的主体自身授权，调用者须在授权范围内；`unsafe { ... }` 仅授权词法执行体，独立 Lambda/生成器不继承。不得绕过类型、移动、初始化、权限及规定的 trap。普通裸指针风险审计可选。
 - Box 写作 `^T`，独占拥有堆分配；`*box` 显式访问载荷。禁止从引用、裸指针或 Box 的解引用结果移出所有权，消费 Box 取载荷须调用 `intoInner()`。`&` 为位与，Trait 交集用 `T: Comparable + Copyable`。
 - 保留所有者的初始化与移动状态检查，明确的非法复制、已移动值读取、无权限写入，以及可直接确定的返回局部所有者地址等错误必须拒绝。不要求完整区域、贷款集合、全局别名或跨过程有效性证明。对于不能确定是否悬垂、容器操作可能使引用失效等情形，提供诊断或可选分析，而非因缺乏证明强制拒绝。
@@ -82,12 +82,22 @@ func aliasExample() void {
 }
 ```
 
+### 成员选择的单层自动解引用
+
+成员选择 `base.name`（包括元组数字成员、字段、方法选择和随后的泛型/接收者调用标记）使用以下统一规则：
+
+- 普通值 T 按原成员查找规则处理。裸指针 `*T` / `*const T` 对该次点号自动解引用恰好一层，按目标类型查找成员，等价于 `(*p).name`。Box `^T` 优先查找 Box 自身声明的同名成员（如 asPtr、intoInner）；仅在自身完全没有同名成员时自动解引用一层，查找载荷成员，等价于 `(*box).name`。
+- Box 自身同名成员即使不可访问、参数/泛型实参不匹配或接收者权限不符，也不得回退到载荷。显式 `(*box).name` 可绕过 Box 成员遮蔽。对载荷的查找仍遵守普通可见性、embed、重载和泛型规则。成员查找不因运行时状态或重载失败改变所选层。
+- 每个点号最多消耗一个指针/Box 层，不递归穿透 `**T`、`^^T` 或混合包装；若解一层后目标仍为指针/Box，只能查找该目标自身声明的成员，不再自动解引用。例如 `pp.field`（pp: **T）拒绝，`(*pp).field` 合法；`p.next.field` 的两个点号各自独立处理。Optional/Result 不自动解包，`p?.field` 仍为后缀 ? 再接成员选择。
+- 自动选择与对应显式解引用的值类别、位置身份、求值顺序及权限完全相同，base 只求值一次。允许 `raw p.field`、`ref# r = p.field`、`f(mut p.field)` 等位置操作（须满足实际字段权限与初始化）。只读指针槽仍可写其独立可写目标；*const T 目标只读；const/in/ref/只读接收者的 Box 载荷沿拥有路径只读。方法的 #、危险调用授权、明确悬垂检查与所有权规则不变。
+- 这是点号选择规则，不是类型转换：不自动取址，不对赋值、实参适配、索引、直接调用、迭代绑定或 ref 绑定整体解引用；仍用 `*p` / `*box` 取得整体目标。自动成员选择不允许从非拥有位置或一般拥有子位置 move，也不允许消费经解引用取得的整个目标。Box 自身合法的消费操作仍按原 Move 契约调用。显式解引用拼写始终保留。
+
 ### 固定别名、指针与值类别
 
 引用只是一种非拥有的固定位置绑定，不是数据类型。删除 ref T、ref# T 类型构造、独立引用表达式及引用返回模式；ref/ref# 仅用于局部声明、模式、遍历与捕获。需要存储、复制、交换、返回非拥有对象地址时统一使用普通非空指针 *T / *const T；切片、str、动态接口视图保持独立表示。
 
 - `ref r = place;` 建立只读别名，`ref# r = place;` 建立可写别名。源须为已初始化的实际位置，可写形式要求该位置可写；地址及动态投影只求值一次。绑定不能重定向或延迟初始化，不拥有或延长目标寿命。别名的数据类型就是目标 T；再次绑定直接指向原目标。
-- `ref# slot = p` 绑定指针槽，`ref# item = *p` 绑定指针目标；Box 同理。禁止隐式解引用。var/const/:= 读取别名按 T 的 Copyable 规则复制目标；赋值写目标。`raw r` 取得目标地址，权限依当前访问路径，不暴露隐藏地址槽。删除引用专用 toRaw()。禁止 move 别名；drop 只结束该别名，其他别名和已取得的指针只要目标仍有效就可使用。
+- `ref# slot = p` 绑定指针槽，`ref# item = *p` 绑定指针目标；Box 同理；绑定整体指针/Box 不自动解引用，点号成员选择遵守下述单层规则。var/const/:= 读取别名按 T 的 Copyable 规则复制目标；赋值写目标。`raw r` 取得目标地址，权限依当前访问路径，不暴露隐藏地址槽。删除引用专用 toRaw()。禁止 move 别名；drop 只结束该别名，其他别名和已取得的指针只要目标仍有效就可使用。
 - 泛型、重载、反射和布局只处理实际数据类型。别名和参数模式没有独立 Copyable/Movable 属性。指针 Copyable，与目标是否 Copyable 无关，可用于字段、泛型、数组、元组、Optional/Result、Box、容器；赋值和复制操作地址值，改变指向使用指针，可空地址用 ?*T。
 - const、in、只读 method/func、ref 限制沿拥有字段、数组、元组、Box 载荷传播。跨独立指针或切片时按该句柄自身目标权限检查；只读 *T 槽可通过 *p 写外部目标，只读方法可返回已有 *T，但不得从自身只读拥有字段取得 *T。*T 到 *const T 及切片权限缩窄仅改变该层，目标类型保持一致；保留既有接口转换。mut 槽不允许借权限转换改变类型。无全局排他或 LLVM noalias 假设。
 - 普通变量、别名、合法字段、下标、显式解引用提供位置；? / ! 可投影已存在包装的活动载荷，不允许部分移动。普通调用返回值；if/switch/块/orelse/catch 汇合为值，不隐式合并位置。选择位置时先选择指针值再显式解引用。ref/ref# 与 mut 不接受普通临时值，in 可物化临时至完整表达式结束。
@@ -322,7 +332,7 @@ calRoute(in map, start, dest, in edge => edge.distance);
 
 ## 编译期能力与反射
 
-泛型尖括号的语法判定不依赖名字是否已声明或具有泛型能力：在允许实例化的后缀位置，只要完整实参表符合语法且紧接调用或成员访问即提交泛型解析；之后的名字、类别及参数错误必须诊断，不回退比较解析。比较歧义用分组或拆分逻辑比较消除，复杂编译期值实参用括号。raw/ref/in/mut/move/let/while 等为保留关键字，`raw (*p)` 和 `raw(*p)` 等义；空白不改变语法结构。
+泛型尖括号的语法判定不依赖名字是否已声明或具有泛型能力：在允许实例化的后缀位置，只要完整实参表符合语法且紧接调用或成员访问即提交泛型解析；之后的名字、类别及参数错误必须诊断，不回退比较解析。比较歧义用分组或拆分逻辑比较消除，复杂编译期值实参用括号。raw/ref/in/mut/move/let/for 等为保留关键字，`raw (*p)` 和 `raw(*p)` 等义；空白不改变语法结构。
 
 优先完善显式泛型约束、声明期检查、编译期求值、类型内省、条件分支及编译期遍历/代码特化。反射以编译期查询和生成代码为主，运行时类型元数据按需保留，不强制给普通值类型增加类型指针。注解驱动生成、AST 操作、运行时动态调用的具体机制分别评估；不作为 v0.2.0 新增硬性交付门槛。未确定的语法不进入正式文法。
 
@@ -355,7 +365,7 @@ func endExample() void {
 ```
 
 
-条件和循环体均为块。范围循环与三段式循环使用 `for`，条件循环使用 `while`，无条件循环可写 `for {}`。循环头不加外层圆括号，表达式内部仍可用圆括号分组。标签只绑定词法内的循环，带标签退出经过所有被离开的作用域。 `for ref x in items` 和 `for ref# x in items` 仅对实际元素位置建立别名，首版支持定长数组与切片；可写形式要求元素可写。普通 next#() 返回 ?Item 值，不能提供原集合位置；指针迭代用 `for p in items.iterMut#() { *p += 1; }`，不得隐式解引用或将每轮临时值冒充集合位置。自定义位置遍历需独立契约。
+条件分支和循环体均为块。循环统一使用 `for`：`for condition { ... }`（条件循环）、`for item in values { ... }`（迭代）、`for init; condition; step { ... }`（三段式）及 `for { ... }`（无限循环）。条件须为 bool；三段式的 init、condition、step 可独立省略，省略 condition 等价于 true，`for ;; {}` 等价于 `for {}`。条件表达式可正常分组（`for (condition) {}`），但禁止把带分号的整个三段式头套入括号。条件头的块表达式若与无限循环体起始歧义，须以括号分组。无独立 while/loop 语句，while 不再是语言关键字（旧 while 循环语法拒绝）。标签仅绑定 `outer: for ...`，`break outer` / `continue outer` 仍按词法循环目标和 RAII 清理规则处理。三段式 continue 在清理退出作用域后执行 step 再判断 condition；条件循环 continue 重新判断条件，迭代循环继续取下一元素，无限循环重新进入循环体。范围 `..`、`..=` 分别排除、包含上界。循环始终是语句，不支持 break value 或循环结果值。 `for ref x in items` 和 `for ref# x in items` 仅对实际元素位置建立别名，首版支持定长数组与切片；可写形式要求元素可写。普通 next#() 返回 ?Item 值，不能提供原集合位置；指针迭代用 `for p in items.iterMut#() { *p += 1; }`，迭代绑定本身不自动解引用，不得将每轮临时值冒充集合位置；点号成员选择仍可单层自动解引用。自定义位置遍历需独立契约。
 
 普通循环只作语句、不产生值；可证明永不正常退出的循环是 never 控制流路径，不支持 `break value`。if、switch 和块仍可产生尾值；`if let` 的绑定仅在成功分支有效。裸标识符模式总是绑定新名字，枚举成员必须限定（`Status.Ready`），内置包装构造仍可用 `some(x)`；字面量和范围直接匹配，具名常量或其他编译期值用 `=LIMIT` / `=(expression)` 显式值模式。switch 只以 `_` 作通配，删除 switch else；保留 if/select 的 else。属性来自正式登记表，未知属性、错误目标、非法值及冲突重复必须诊断，明确 `#implements`、`#copy`、`#move`、`#repr` 等属性的默认值、类型能力及 ABI 影响。方法名称查找以局部和参数优先于字段，`self.field` 消歧并提供遮蔽警告；自身可访问方法优先于同签名 embed 方法，唯一候选可提升，多个等优候选必须显式完整成员路径，字段不隐式提升。
 
@@ -420,7 +430,7 @@ var foundAge = findUser(1)!?.age? orelse 0 catch -1;
 parameter        = identifier ":" [ "in" | "mut" | "move" ] type ;
 raw-expression   = "raw" place ;
 reference-binding = "ref" [ "#" ] identifier "=" expression ";" ;
-(* Source must denote an existing initialized place; no implicit dereference. *)
+(* Source must denote an existing initialized place; no whole-value implicit dereference. *)
 result-type      = type ;
 argument         = [ "in" | "mut" ] expression ;
 move-expression  = "move" prefix-expression ;
@@ -439,5 +449,8 @@ defer-statement  = "defer" (call ";" | block) ;
 missing-handler  = or-expression [ "orelse" missing-handler ] ;
 error-handler    = missing-handler [ "catch" (error-binding block | error-handler) ] ;
 (* Postfix ? and ! unwrap; orelse/catch handle signals only. *)
-labeled-loop     = [ identifier ":" ] (for-loop | while-loop) ;
+labeled-loop     = [ identifier ":" ] for-loop ;
+for-loop         = "for" ( block | iteration-binding "in" expression block
+                   | [ simple-statement ] ";" [ expression ] ";" [ simple-statement ] block
+                   | expression block ) ;
 ```

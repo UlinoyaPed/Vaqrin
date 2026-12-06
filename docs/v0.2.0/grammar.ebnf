@@ -120,7 +120,8 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    No reference data type, reference return mode or independent ref expression.
    ref/ref# are binding, pattern, iteration and capture markers only.
    Non-owning addresses are ordinary pointer values. Pointer and slice
-   target permissions are shallow; no implicit dereference. *)
+   target permissions are shallow; no whole-value implicit dereference.
+   A member selector alone permits single-layer automatic dereference as below. *)
 
 (* ---------- Blocks, statements, and control ---------- *)
 
@@ -136,7 +137,7 @@ binding           = ( "var" | "const" | "comptime", "const" ),
                     identifier-or-ignore, binding-spec ;
 ref-binding       = "ref", [ "#" ], identifier, "=", expression ;
 (* Source must denote an initialized place of appropriate access.
-   Alias permanently binds that place; no implicit dereference. *)
+   Alias permanently binds that place; no whole-value implicit dereference. *)
 drop-statement    = "drop", identifier, ";" ;
 (* Only a live named local binding (including eligible parameters) may be
    dropped. drop is not an expression or a loop-header simple statement. *)
@@ -159,12 +160,12 @@ yield-statement   = "yield", expression, ";" ;
 block-expression  = block | if-expression | switch-expression | "unsafe", block ;
 if-expression     = "if", ( header-expression | "let", pattern, "=", header-expression ),
                     block, [ "else", ( block | if-expression ) ] ;
-loop              = [ identifier, ":" ], ( for-loop | while-loop ) ;
+loop              = [ identifier, ":" ], for-loop ;
 for-loop          = "for", ( block
                           | iteration-binding, "in", header-expression, block
                           | [ simple-statement ], ";", [ expression ], ";",
-                            [ simple-statement ], block ) ;
-while-loop        = "while", header-expression, block ;
+                            [ simple-statement ], block
+                          | header-expression, block ) ;
 iteration-binding = identifier-or-ignore, { ",", identifier-or-ignore }
                   | "ref", [ "#" ], identifier ;
 header-expression = expression ;
@@ -194,7 +195,10 @@ select-arm        = ( "else"
 
 (* Call targets, places and headers are contextual forms. A header must
    finish before the following block, not consume it as a literal. The loop
-   header cannot have a redundant outer pair of parentheses. An arm's comma
+   header may group a condition expression with parentheses, but cannot wrap
+   the complete three-part header containing semicolons in parentheses.
+   A leading block alone is an infinite loop; group a block-valued condition.
+   Conditions are bool; omitted three-part condition means true. An arm's comma
    belongs to the arm/list syntax, not to an unparenthesized tuple return.
    ref/ref# iteration requires actual element places (initially arrays and slices),
    not a next result value. Ref patterns borrow the matched slot, not a pointee.
@@ -235,6 +239,14 @@ postfix-suffix    = arguments | generic-call-suffix | writable-call-suffix
 generic-call-suffix = generic-arguments ;
 writable-call-suffix = "#", [ generic-arguments ], arguments ;
 member-name       = callable-name | "copy" | "clone" | unsigned-integer-token ;
+(* Each dot on *T or *const T selects a member through one dereference.
+   On ^T, names declared by Box itself shadow payload names, even on
+   access/overload/permission failure; otherwise select through one dereference.
+   Never recurse through more than one layer per dot. Ordinary field/tuple
+   projection and method contracts, place identity, receiver permissions,
+   single evaluation and ownership remain identical to explicit dereference.
+   No automatic dereference for assignment, argument adaptation, indexing,
+   direct calls, whole-value bindings or wrapper unwrapping. *)
 (* copy/clone selectors are reserved for the corresponding special member;
    no method# call marker on these read-only hooks. *)
 arguments         = "(", [ argument-list ], ")" ;
@@ -330,7 +342,8 @@ identifier-continue = "_" | unicode-xid-continue ;
    enclosing quote, and attribute token/boundary terminals are lexical
    categories. The c-abi string must decode to C. Reserved words and
    standalone _ are excluded from identifier. raw, ref, mut, move, in, method, init, deinit, copy, clone, drop,
-   let, while, orelse, catch and other grammar keywords are reserved. The explicit
+   let, for, orelse, catch and other grammar keywords are reserved. While is
+   no longer a keyword; there is no while or loop statement. The explicit
    callable-name exceptions select/new apply only in declared positions.
    from is no longer a return-source keyword. # is a punctuation token,
    used for writable refs, method/callable heads and call suffixes, or

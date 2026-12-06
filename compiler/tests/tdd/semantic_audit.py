@@ -222,10 +222,10 @@ var old=move x; x=Resource(2); r=move x; out(r.id+100); out((*p).id+200); out(ol
         '102\n202\n301\n1\n2\n','Self-move through a fixed alias retains the direct slot and avoids cleanup.',TRACED)
 
 neg('place.tuple-pointer-requires-explicit-deref','place',
-    'type Pair=(i32,i32);\nfunc f(p:*const Pair) i32 {p.0} // BAD',
-    'type Pair=(i32,i32);\nfunc f(p:*const Pair) i32 {(*p).0}',
-    r'raw pointer member access requires explicit dereference',
-    'Tuple projection does not implicitly select the target of a raw pointer.',
+    'type Pair=(i32,i32);\nfunc f(p:**const Pair) i32 {p.0} // BAD',
+    'type Pair=(i32,i32);\nfunc f(p:**const Pair) i32 {(*p).0}',
+    r'pointer|derefer|member|tuple',
+    'A dot selector may dereference one layer, not two, including tuple projection.',
     'place.implicit_dereference')
 
 runtime('place.tuple-pointer-btree-projection','place', """var tree=coll.BTreeMap<i32,i32>.withComparator(less);
@@ -265,11 +265,15 @@ func narrow(a:in *const i32,b:mut *i32,c:*i32) i32 {b=c; *a}''')
 runtime('place.alias-index-single-evaluation','place','''var a=[2]i32{10,20}; var i:usize=0;
 ref# r=a[index(mut i)]; r+=1; r+=2; out(i32(i)! catch -1); out(a[0]); out(a[1]);''','1\n13\n20\n',
         'A fixed alias evaluates a dynamic projection once, not once per use.', 'func index(i:mut usize) usize {var old=i; i++; old}')
-# Explicit method dereference and field dereference use the same rule.
+# Ratified: exactly one dereference per selector, with explicit spelling preserved.
 METHOD='''class C {pub var n:i32; pub init():n(1) {} pub method get() i32 {n} pub method# edit() void {n++;}}'''
 for name,bad,good in [('field','var n=p.n;','var n=(*p).n;'),('method','var n=p.get();','var n=(*p).get();'),('writable-method','p.edit#();','(*p).edit#();')]:
-    prefix=METHOD+'\nfunc f(p:*C) void {\n'
-    neg('place.no-implicit-deref.'+name,'place',prefix+bad+' // BAD\n}',prefix+good+'\n}',r'pointer|derefer|member|method','Every member access through a source pointer requires explicit dereference.','pointer.implicit_deref')
+    prefix=METHOD+'\nfunc f(p:**C) void {\n'
+    neg('place.no-implicit-deref.'+name,'place',prefix+bad+' // BAD\n}',prefix+good+'\n}',r'pointer|derefer|member|method','A selector cannot dereference two pointer layers; the positive control explicitly removes one layer.','pointer.implicit_deref')
+runtime('place.dot-member-equivalence','place','''var c=C(); var p=raw c; p.edit#(); out(p.n); out((*p).get());
+var pair=(3,4); var q=raw pair; out(q.0); out((*q).1);
+var box=new C()!; box.edit#(); out(box.get()); out((*box).n);''','2\n2\n3\n4\n2\n2\n',
+        'One-layer pointer and Box dot selectors preserve explicit projection behavior.',METHOD,result='!void')
 runtime('place.explicit-deref-defer','place','''var n=3; var p=raw n; {defer inc(mut *p); n=7;} out(n);''','8\n',
         'Ordinary valid explicit dereference in deferred registration does not require unsafe.','func inc(n:mut i32) void {n++;}')
 runtime('place.multiple-alias-call','place','''var n=1; ref# r=n; var p=raw n; edit(mut r,mut *p,mut n); out(n);''','16\n',
@@ -462,7 +466,7 @@ def validate():
 
 class HarnessTests(unittest.TestCase):
     def test_manifest(self):
-        self.assertEqual(sum(validate().values()),81)
+        self.assertEqual(sum(validate().values()),82)
         self.assertEqual(Counter(c.mode for c in CASES),{'reject':53,'run':28})
     def test_reject_oracle(self):
         c=next(c for c in CASES if c.id=='generic.copy.binding')

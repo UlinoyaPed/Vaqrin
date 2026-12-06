@@ -542,3 +542,13 @@ reject('boundary.btree-get-rejects-address-after-owner-drop','lifetime','PROVENA
        'tree.insert#(3,30)!; var p=tree.get(3).unwrap();\n'
        'drop tree; *p // BAD\n}\nfunc less(a:*const i32,b:*const i32) bool {*a < *b}',
        '*p','target lifetime has ended after drop')
+
+run('boundary.hash-map-get-marked-and-unmarked','positions','PROVENANCE',main(
+    'var m=coll.i32Map<i32>(); m.insert#(2,3)!; var a:*const i32=m.get(2).unwrap(); '
+    'var b:*i32=m.get#(2).unwrap(); *b=4; out(*a); '
+    'if m.get(7)==null && m.get#(7)==null {out(1);}', '',result='!void'),
+    '4\n1\n',imports=('coll',))
+reject('boundary.hash-map-get-rejects-address-after-owner-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>();\n'
+       'm.insert#(2,3)!; var p=m.get(2).unwrap();\n'
+       'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')

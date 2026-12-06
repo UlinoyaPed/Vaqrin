@@ -46,7 +46,7 @@ class CompilerCase(unittest.TestCase):
 
 
 class Acceptance(CompilerCase):
-    def test_v020_box_payload_requires_explicit_dereference(self):
+    def test_v020_box_allows_one_dot_but_no_other_implicit_dereference(self):
         setup = """
             class Item {
                 pub var number: i32;
@@ -66,13 +66,15 @@ class Acceptance(CompilerCase):
             func readBox(owner: in ^Item) i32 { (*owner).get() }
             func main() !void {
                 var owner = new Item(5)!;
-                (*owner).number++;
+                owner.number++;
+                io.println(owner.number)!;
+                io.println(owner.get())!;
                 {
                     var payload: ref Item = ref *owner;
                     io.println(payload.get())!;
                     io.println(readBox(owner))!;
                 }
-                io.println(owner.intoInner().get())!;
+                io.println((move owner).intoInner().get())!;
                 var items = new [2]i32([2]i32{8, 9})!;
                 io.println((*items)[0])!;
                 for item in *items { io.println(item)!; }
@@ -83,11 +85,8 @@ class Acceptance(CompilerCase):
                     break;
                 }
             }
-        """, "6\n6\n6\n8\n8\n9\n10\n11\n", "-O2")
+        """, "6\n6\n6\n6\n6\n8\n8\n9\n10\n11\n", "-O2")
         for name, body in {
-            "field": "var b = new Item(3)!; var x = b.number;",
-            "assignment": "var b = new Item(3)!; b.number = 4;",
-            "method": "var b = new Item(3)!; var x = b.get();",
             "index": "var b = new [1]i32([1]i32{3})!; var x = b[0];",
             "iterate": "var b = new [1]i32([1]i32{3})!; for x in b {}",
             "borrow": "var b = new Item(3)!; var x: ref Item = b;",
@@ -110,7 +109,7 @@ class Acceptance(CompilerCase):
                     io.println(value)!;
                 }
                 if let some(ref box) = input { io.println(*box)!; }
-                if let some(box) = move(input) { io.println(box.intoInner())!; }
+                if let some(box) = move(input) { io.println((move box).intoInner())!; }
             }
         """, "41\n41\n41\n")
         for pattern in ("some(&x)", "some(ref# &x)"):
@@ -186,7 +185,7 @@ class Acceptance(CompilerCase):
             func inspect<T: Copyable + Movable>(value: in T) T { value }
             func increment(value: mut i32) void { value++; }
             func first(a: in i32, b: in i32) ref i32 from a { a }
-            func take(owner: move ^i32) i32 { owner.intoInner() }
+            func take(owner: move ^i32) i32 { (move owner).intoInner() }
             func identity(x: in i32) ref i32 { x }
 
             func main() !void {
@@ -653,7 +652,7 @@ class Acceptance(CompilerCase):
                 }
                 func bad() !void {
                     var box = new i32(1)!;
-                    var callback = [move box]() void => { box.intoInner(); };
+                    var callback = [move box]() void => { (move box).intoInner(); };
                     apply(move(callback));
                 }
             """, "not initialized"),
@@ -711,7 +710,7 @@ class Acceptance(CompilerCase):
                 io.println(edit([number](value) => { number += value; number }))!;
                 io.println(number)!;
                 var owner = new i32(11)!;
-                io.println(once([move owner] () => owner.intoInner()))!;
+                io.println(once([move owner] () => (move owner).intoInner()))!;
             }
         """
         for optimization in ("-O0", "-O2"):
@@ -814,7 +813,7 @@ class Acceptance(CompilerCase):
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
-            "moved_box_borrow": ("var b = new i32(1)!; var r: ref i32 = ref *b; b.intoInner(); read(r);",
+            "moved_box_borrow": ("var b = new i32(1)!; var r: ref i32 = ref *b; (move b).intoInner(); read(r);",
                                  "borrowed owner is no longer initialized"),
             "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
             "exclusive_pattern": ("const n = some(1); if let some(ref# r) = n {}", "writable storage"),
@@ -955,7 +954,7 @@ class Acceptance(CompilerCase):
             func main() !void {
                 io.println(run(traced(2), (value: i32) i32 => traced(value * 2), traced(3)))!;
                 io.println(through((value: u16) u16 => value + 1u16, 7u16))!;
-                io.println(consuming((owner: move ^i32) i32 => owner.intoInner(), new i32(21)!))!;
+                io.println(consuming((owner: move ^i32) i32 => (move owner).intoInner(), new i32(21)!))!;
             }
         """, "2\n3\n10\n10\n8\n21\n")
         prelude = "func use<F: Copyable>(callback: F) i32 { 0 }\n"
@@ -1425,7 +1424,7 @@ class Acceptance(CompilerCase):
             func scalar<T: Copyable>(value: T) T { value }
             func read(owner: in ^i32) i32 { *owner }
             func edit(owner: mut ^i32, value: i32) void { *owner = value; }
-            func take(owner: move ^i32) i32 { owner.intoInner() }
+            func take(owner: move ^i32) i32 { (move owner).intoInner() }
             interface Dispatcher { method apply<T: Copyable>(value: T) T; }
             class Dispatch {
                 #implements: Dispatcher
@@ -1451,7 +1450,7 @@ class Acceptance(CompilerCase):
     def test_v020_consuming_captured_box_requires_moving_the_closure(self):
         setup = """
             var owner = new i32(9)!;
-            var take = [move owner]() i32 => owner.intoInner();
+            var take = [move owner]() i32 => (move owner).intoInner();
         """
         source = self.source("repeat.vqr", "func main() !void { " + setup + "take(); take(); }")
         self.assertIn(b"closure must be consumed with move",
@@ -1617,7 +1616,7 @@ class Acceptance(CompilerCase):
             func pair(left: i32, right: i32) void { record(left); record(right); }
             func observe(value: i32) i32 { record(value); value }
             func readBorrow(value: in i32) void { record(value); }
-            func consume(box: move ^i32) void { record(box.intoInner()); }
+            func consume(box: move ^i32) void { record((move box).intoInner()); }
             func failArgument() !i32 { Stop.Failure }
             func pendingFailure() !void {
                 defer record(30);
@@ -1919,7 +1918,7 @@ class Acceptance(CompilerCase):
                 }
                 {
                     var owned = new i32(23)!;
-                    var consuming = [move owned] () void => { var box = move(owned); record(box.intoInner()); };
+                    var consuming = [move owned] () void => { var box = move(owned); record((move box).intoInner()); };
                     defer (move consuming)();
                     record(22);
                 }
@@ -2207,7 +2206,7 @@ class Acceptance(CompilerCase):
                 pub method# write(extra: in i32) i32 { tag += extra; tag }
             }
             func consume(value: move ^Item) i32 {
-                var owned = value.intoInner();
+                var owned = (move value).intoInner();
                 owned.tag
             }
         """
@@ -2839,7 +2838,7 @@ class Acceptance(CompilerCase):
             with self.subTest(callee=callee):
                 source = self.source(f"{callee}.vqr", f"""
                     func read(value: in i32, unused: i32) i32 {{ value }}
-                    func take(owner: move ^i32) i32 {{ owner.intoInner() }}
+                    func take(owner: move ^i32) i32 {{ (move owner).intoInner() }}
                     func check() !i32 {{
                         var owner = new i32(1)!;
                         var indirect: func(in i32, i32) i32 = read;
@@ -6941,7 +6940,7 @@ func main() !void {
                 io.println(heap.releases)!;
                 {
                     var boxed = unsafe { new(heap) Guarded(41) }!;
-                    var taken = boxed.intoInner();
+                    var taken = (move boxed).intoInner();
                     io.println(heap.releases)!;
                     io.println(taken.get())!;
                 }
@@ -7728,7 +7727,7 @@ func main() !void {
             import (thread)
             func launch() !void {
                 var state = new i32(1)!;
-                var callback = [move state]() i32 => state.intoInner();
+                var callback = [move state]() i32 => (move state).intoInner();
                 var worker = thread.Thread<i32>.spawnOwned(callback)!;
             }
         """)

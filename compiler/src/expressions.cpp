@@ -2646,22 +2646,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         v.type->kind != Kind::Generator)
       rejectWritableMarker(n);
     if (v.type->kind == Kind::Box && member == "intoInner" && n->children.size() == 1 && types.empty()) {
+      if (v.borrowed)
+        fail(n->span, "Box.intoInner consumes its receiver; use '(move box).intoInner()' on a named Box", "E230");
       auto *inner = v.type->parts[0];
       if (!p.movable(inner)) fail(n->span, "Box.intoInner requires a movable payload", "E230");
-      if (v.borrowed && (v.local < 0 || locals[v.local].refCapture || !v.writable ||
-                         locals[v.local].slot != v.address || locals[v.local].type != v.type))
-        fail(n->span, "Box.intoInner requires a complete owning Box", "E230");
-      checkAccess(v, true, n->span);
       auto *box = read(v, n->span, false);
       auto *address = ir.CreateExtractValue(box, 0);
       auto *value = inner == p.voidTy ? nullptr : ir.CreateLoad(p.storage(inner), address);
-      if (v.borrowed) {
-        // This is an ownership transfer just like 'move capture'. Mark
-        // the closure consuming before clearing the captured Box's slot.
-        if (locals[v.local].captureFlag) closure->callableReceiver = ParameterMode::Move;
-        invalidateOwnedAddresses(v);
-        setAlive(v.local, false);
-      }
       releaseBox(address, ir.CreateExtractValue(box, 1));
       return value ? ValueAt{inner, value} : voidValue();
     }

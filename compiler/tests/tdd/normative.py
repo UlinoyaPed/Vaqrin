@@ -763,9 +763,15 @@ reject('control.for-let-binding-scope','control','SYNTAX',
        'func f(x:?i32) i32 { for let some(v)=x {return v;} 0 }','unknown|undefined|scope|name|binding')
 run('control.switch-binding-exhaustive','control','SYNTAX',main(
     'out(f(0)); out(f(7));','func f(x:i32) i32 { switch x {0=>1, value=>value+2} }'),'1\n9\n')
+run('syntax.raw-grouping-equivalent','syntax','SYNTAX',main(
+    'var n=3; var p=raw n; var tight=raw(*p); var spaced=raw (*p); '
+    '*tight=7; out(*spaced); *spaced=9; out(*tight);'),'7\n9\n')
+reject('syntax.raw-grouped-temporary','syntax','SYNTAX',
+       'func f() *const i32 { raw(1) } // BAD',
+       'func f(n: in i32) *const i32 { raw(n) }','existing storage location')
 reject('syntax.comptime-var-global','syntax','SYNTAX',
        'comptime var n=1; // BAD\nfunc f() i32 {n}',
-       'comptime const n=1;','comptime|const|var|expected',phase='removed')
+       'comptime const n=1;','compile-time bindings require',phase='syntax')
 reject('syntax.comptime-var-local','syntax','SYNTAX',
        'func f() i32 {comptime var n=1; n} // BAD',
        'func f() i32 {comptime const n=1; n}','comptime|const|var|expected',phase='removed')

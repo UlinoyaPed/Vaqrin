@@ -1772,20 +1772,20 @@ void Body::emitReturn(ValueAt value, Span span) {
     if (escapes(escapes, returned))
       fail(span, "the address of local storage cannot escape through a return", "E230");
     if (result->kind == Kind::Pointer || result->kind == Kind::Slice ||
-        (isWrappedPointer(result) && value.hasViewPayload())) {
+        (addressWrapperPayload(result) && value.hasViewPayload())) {
       // An absent Optional or failed Result contains no address and cannot
       // invalidate proof of the source for the present branch.
       // Summarize identities already proven by source analysis, rather than
       // guessing from a signature or looking for a specific return spelling.
       const int source = returned.raw && !returned.alternatives && !returned.captures &&
                          !returned.independentHeap &&
-                         (result->kind == Kind::Slice || isWrappedPointer(result) || returned.canProjectFields)
+                         (result->kind == Kind::Slice || addressWrapperPayload(result) || returned.canProjectFields)
                              ? (returned.root >= 0 ? locals[returned.root].addressParameter
                                                    : returned.addressValueParameter)
                              : -1;
       // A slice is not a projectable place, but its proven backing storage
       // may itself be a projection (for example, a container field).
-      const bool trackedSlice = result->kind == Kind::Slice && returned.subposition >= 0;
+      const bool trackedSlice = isDirectOrWrappedSlice(result) && returned.subposition >= 0;
       auto fields = source >= 0 && (trackedSlice || returned.canProjectFields)
                         ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {
@@ -2060,7 +2060,7 @@ void Body::build(FunctionEntry &entry) {
     } else {
       locals[id].origin = {id, -1, true};
       locals[id].borrowedParameter = true;
-      if (result->kind == Kind::Slice || isWrappedPointer(result)) locals[id].addressParameter = 0;
+      if (result->kind == Kind::Slice || addressWrapperPayload(result)) locals[id].addressParameter = 0;
     }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);
@@ -2091,10 +2091,10 @@ void Body::build(FunctionEntry &entry) {
             (t->parts[0] == result->parts[0] ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
-           result->kind == Kind::Slice))
+           isDirectOrWrappedSlice(result)))
         locals[id].addressParameter = static_cast<int>(index) - 1;
       if (t->kind == Kind::Pointer &&
-          (result->kind == Kind::Pointer || result->kind == Kind::Slice || isWrappedPointer(result))) {
+          (result->kind == Kind::Pointer || result->kind == Kind::Slice || addressWrapperPayload(result))) {
         locals[id].origin.raw = true;
         locals[id].origin.addressValueParameter = static_cast<int>(index) - 1;
       }

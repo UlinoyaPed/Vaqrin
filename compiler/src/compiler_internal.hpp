@@ -165,9 +165,15 @@ struct CapturedLoan {
   bool operator==(const CapturedLoan &) const = default;
 };
 
-inline bool isWrappedPointer(const Type *type) {
-  return (type->kind == Kind::Optional || type->kind == Kind::Result) &&
-         type->parts.front()->kind == Kind::Pointer;
+inline const Type *addressWrapperPayload(const Type *type) {
+  if (type->kind != Kind::Optional && type->kind != Kind::Result) return nullptr;
+  const auto *payload = type->parts.front();
+  return payload->kind == Kind::Pointer || payload->kind == Kind::Slice ? payload : nullptr;
+}
+
+inline bool isDirectOrWrappedSlice(const Type *type) {
+  const auto *payload = addressWrapperPayload(type);
+  return type->kind == Kind::Slice || (payload && payload->kind == Kind::Slice);
 }
 
 struct Borrow {

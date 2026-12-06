@@ -1818,7 +1818,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
-  const bool projectedResult = returnType->kind == Kind::Slice || isWrappedPointer(returnType);
+  const bool projectedResult = returnType->kind == Kind::Slice || addressWrapperPayload(returnType);
   if (entry && (returnType->kind == Kind::Pointer || projectedResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
@@ -2046,7 +2046,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),
                                    entry->returnedAddressFields.end());
         trackSubposition(returnOrigin);
-        if (returnType->kind == Kind::Slice) returnOrigin.canProjectFields = false;
+        if (isDirectOrWrappedSlice(returnType)) returnOrigin.canProjectFields = false;
       } else if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {

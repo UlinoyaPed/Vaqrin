@@ -643,6 +643,8 @@ run('positions.dot-field-borrow','positions','S05',main(
     DOT_CLASS+'func inc(n:mut i32) void { n++; }'),'4\n')
 run('control.for-condition','control','SYNTAX',main(
     'var n=0; for n<3 { n++; } for (n<5) { n++; } out(n);'),'5\n')
+run('control.for-block-condition','control','SYNTAX',main(
+    'var n=0; var checks=0; for ({ checks++; n<3 }) { n++; } out(n); out(checks);'),'3\n4\n')
 run('control.for-step-on-continue','control','SYNTAX',main(
     'var n=0; for var i=0; i<5; i++ { if i<3 { continue; } n+=i; } out(n);'),'7\n')
 run('control.for-omitted-header','control','SYNTAX',main(
@@ -650,8 +652,8 @@ run('control.for-omitted-header','control','SYNTAX',main(
 run('control.for-labelled-cleanup','control','SYNTAX',main(
     'var n=0; outer: for n<3 { n++; defer out(n); for { continue outer; } } out(n);'),'1\n2\n3\n3\n')
 reject('syntax.removed-while-loop','syntax','SYNTAX',
-       'func f(flag:bool) void { while flag {} } // BAD',
-       'func f(flag:bool) void { for flag {} }','while|expected|syntax',phase='syntax')
+       'func f(flag:bool) void {\n    while flag {} // BAD\n}',
+       '    for flag {}',"expected ';' after expression",phase='syntax')
 reject('control.for-nonbool','control','SYNTAX',
        'func f() void { for 1 {} } // BAD',
        'func f() void { for true {break;} }','bool|condition|type')

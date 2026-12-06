@@ -324,3 +324,13 @@ func pick<T>(value:in T) i32 {dispatch(9i32,in value)}'''),'9\n')
 run('boundary.generic-copy-forward-pointer-handle','generics','G04 G06',main(
     'var owner=Resource(5); out(inspect(in owner));',
     COPY_FORWARD+'\nfunc inspect<T>(value:in T) i32 {var address=raw value; var p=takeCopy<*const T>(in address); 5}\n'+RESOURCE),'5\n')
+
+reject('boundary.reference-to-raw-builtin-removed','positions','S04',
+       'func f(x:in i32) *const i32 {ref alias=x; alias.toRaw()} // BAD',
+       'func f(x:in i32) *const i32 {ref alias=x; raw alias}', 'toRaw|no member|unknown method')
+run('boundary.reference-to-raw-user-method','positions','S04',main(
+    'var cell=Cell(8); ref alias=cell; out(alias.toRaw());',
+    'class Cell { var value:i32; pub init(n:i32) : value(n) {} pub method toRaw() i32 {value} }'),'8\n')
+run('boundary.reference-to-raw-pattern-places','positions','S04',main(
+    'var value=some(3); switch value { some(ref# item)=> {var p:*i32=raw item; *p=8;}, null=>{} } '
+    'switch value { some(ref item)=> {var p:*const i32=raw item; out(*p);}, null=>{} }'),'8\n')

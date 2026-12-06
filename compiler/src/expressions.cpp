@@ -1818,7 +1818,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
-  if (entry && (returnType->kind == Kind::Pointer || returnType->kind == Kind::Slice))
+  const bool projectedResult = returnType->kind == Kind::Slice || isOptionalPointer(returnType);
+  if (entry && (returnType->kind == Kind::Pointer || projectedResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
   bool returnTemporary = false;
@@ -1865,7 +1866,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     } else {
       auto pointer = asPointer(*receiver, n->span);
       address = pointer.value;
-      if (!addressArguments.empty() && returnType->kind == Kind::Slice && best->definition.receiverPath.empty())
+      if (!addressArguments.empty() && projectedResult && best->definition.receiverPath.empty())
         addressArguments[0] = {pointer.origin, pointer.temporaryBorrow};
     }
     if (dynamic) {
@@ -2032,7 +2033,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     returnOrigin = origin;
     if (returnType->kind == Kind::Pointer || returnOrigin.root >= 0 || returnOrigin.raw) {
       returnOrigin.raw = true;
-      if (returnType->kind == Kind::Slice) {
+      if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {
           returnOrigin.fields.push_back(std::numeric_limits<unsigned>::max());

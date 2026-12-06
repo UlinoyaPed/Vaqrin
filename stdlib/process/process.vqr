@@ -199,20 +199,19 @@ pub class Child {
         : handle(token.address), inputPipe(ChildInput(token)), outputPipe(ChildOutput(token, 1)),
           errorPipe(ChildOutput(token, 2)) {}
     pub method id() u64 { unsafe { __vqr_process_child_id(handle) } }
-    pub method# stdin() ?ref# ChildInput from self {
+    // Non-owning addresses of the pipe fields. Do not use them after moving
+    // or destroying the child. A closed/unconfigured pipe returns null.
+    pub method# stdin() ?*ChildInput {
         if !hasPipe(handle, 0) { return null; }
-        var pipe: ref# ChildInput = inputPipe;
-        some(pipe)
+        some(raw inputPipe)
     }
-    pub method# stdout() ?ref# ChildOutput from self {
+    pub method# stdout() ?*ChildOutput {
         if !hasPipe(handle, 1) { return null; }
-        var pipe: ref# ChildOutput = outputPipe;
-        some(pipe)
+        some(raw outputPipe)
     }
-    pub method# stderr() ?ref# ChildOutput from self {
+    pub method# stderr() ?*ChildOutput {
         if !hasPipe(handle, 2) { return null; }
-        var pipe: ref# ChildOutput = errorPipe;
-        some(pipe)
+        some(raw errorPipe)
     }
     pub method# tryWait() core.ResultOptional<ExitStatus> { waitState(handle, 1) }
     pub method# wait() !ExitStatus { waitState(handle, 0)!.unwrap() }

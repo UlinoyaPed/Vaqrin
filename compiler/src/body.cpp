@@ -1771,12 +1771,15 @@ void Body::emitReturn(ValueAt value, Span span) {
                           result->kind == Kind::Array ? storedBorrow(value) : value.origin;
     if (escapes(escapes, returned))
       fail(span, "the address of local storage cannot escape through a return", "E230");
-    if (result->kind == Kind::Pointer || result->kind == Kind::Slice) {
+    if (result->kind == Kind::Pointer || result->kind == Kind::Slice ||
+        (isOptionalPointer(result) && value.hasBorrowPayload())) {
+      // The absent branch of an optional contains no address and cannot
+      // invalidate proof of the source for the present branch.
       // Summarize identities already proven by source analysis, rather than
       // guessing from a signature or looking for a specific return spelling.
       const int source = returned.raw && returned.root >= 0 && !returned.alternatives &&
                          !returned.captures && !returned.independentHeap &&
-                         (result->kind == Kind::Slice ||
+                         (result->kind == Kind::Slice || isOptionalPointer(result) ||
                           (returned.canProjectFields && returned.fields.empty()))
                              ? locals[returned.root].addressParameter : -1;
       if (!sawPointerReturn) returnedAddressParameter = source;
@@ -2046,7 +2049,7 @@ void Body::build(FunctionEntry &entry) {
     } else {
       locals[id].origin = {id, -1, true};
       locals[id].borrowedParameter = true;
-      if (result->kind == Kind::Slice) locals[id].addressParameter = 0;
+      if (result->kind == Kind::Slice || isOptionalPointer(result)) locals[id].addressParameter = 0;
     }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);

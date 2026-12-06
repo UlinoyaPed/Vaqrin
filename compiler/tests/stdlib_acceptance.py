@@ -1716,8 +1716,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 io.println(child.tryWait#()! == null)!;
                 {
                     var input = child.stdin#().unwrap();
-                    ref# pipe = input;
-                    io.writeAll(raw pipe, "hello\n".asBytes())!;
+                    io.writeAll(input, "hello\n".asBytes())!;
                     input.close#()!;
                 }
                 var captured = child.waitWithOutput#(20)!;
@@ -1754,8 +1753,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 {
                     var out = noInput.stdout#().unwrap();
                     var byte = [1]u8{0};
-                    ref# pipe = out;
-                    io.readExact(raw pipe, byte[:])!;
+                    io.readExact(out, byte[:])!;
                 }
                 {
                     var input = noInput.stdin#().unwrap();
@@ -1773,13 +1771,17 @@ class StandardLibraryAcceptance(CompilerCase):
             import (path, process)
             func f() !void {
                 var cmd = process.Command.new(path.fromString("/bin/cat")!);
+                cmd.stdin#(process.Stdio.Piped);
                 var child = cmd.spawn()!;
-                var input = child.stdin#();
+                var input = child.stdin#().unwrap();
                 var moved = move(child);
+                input.close#()!;
             }
         """)
-        result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
-        self.assertIn(b"active borrow", result.stderr)
+        # Raw handles can coexist with their owner. Access through the old
+        # field address after moving the owner is the prohibited operation.
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"the projected storage position was invalidated by replacement or move", result.stderr)
 
     def test_network_addresses_and_loopback(self):
         self.hosted(r"""

@@ -293,3 +293,15 @@ run('boundary.generic-callable-forward-overload','generics','G06',main(
     '''func dispatch<F:func() i32>(tag:bool, callback:in F) i32 {callback()}
 func dispatch<F>(tag:i32, callback:in F) i32 {tag}
 func forward<F>(callback:in F) i32 {dispatch(7i32,in callback)}'''),'7\n')
+
+copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
+    ref alias=input;
+    if flag {(alias,1)} else {(input,2)} // BAD
+}"""
+add('boundary.generic-copy-fixed-alias-tuple','generics','G04 G06','reject',
+    unit(copy_alias_tuple), control=unit(copy_alias_tuple.replace('<T>', '<T:Copyable>').replace('// BAD','')),
+    phase='semantic', diagnostic='requires a declared Copyable')
+run('boundary.generic-borrow-and-concrete-shadow','generics','G04 G06',main(
+    'var n=2; out(observe(in n)); out(shadow(in n));',
+    '''func observe<T>(input:in T) i32 {ref alias=input; var pointer=raw alias; 4}
+func shadow<T>(input:in T) i32 {ref alias=input; {var alias=3; var local=alias; local}}'''),'4\n3\n')

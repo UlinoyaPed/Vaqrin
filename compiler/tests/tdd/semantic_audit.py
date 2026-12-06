@@ -381,6 +381,16 @@ for name,expr,inputs,trap in [
             GET+f'\nfunc compute(x:u8) u8 {{{expr}}}',result='!void',
             trials=[Trial(bytes([v]), s or '', trap if s is None else '') for v,s in inputs])
 
+for name,expr,trials in [
+ ('signed-division','(-127i8 - 1i8)/(x-1i8)',[(0,'','IntegerOverflow'),(1,'','DivisionByZero'),(2,'-128\n','')]),
+ ('signed-remainder','(-127i8 - 1i8)%(x-1i8)',[(0,'0\n',''),(1,'','DivisionByZero'),(2,'0\n','')]),
+ ('shift-overflow','2i8<<x',[(5,'64\n',''),(6,'','IntegerOverflow'),(8,'','InvalidShift')]),
+]:
+    runtime('trap.'+name,'numeric','var x=i8(unsafe {getchar()})!; out(i32(compute(x)));','',
+            'Distinguish invalid operands from unrepresentable results at the same runtime entry.',
+            GET+f'\nfunc compute(x:i8) i8 {{{expr}}}',result='!void',
+            trials=[Trial(bytes([v]), s, trap) for v,s,trap in trials])
+
 # Runner: reject cases use only compiler check; never execute invalid or dangling inputs.
 class AuditError(Exception): pass
 

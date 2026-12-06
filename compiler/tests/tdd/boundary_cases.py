@@ -334,3 +334,17 @@ run('boundary.reference-to-raw-user-method','positions','S04',main(
 run('boundary.reference-to-raw-pattern-places','positions','S04',main(
     'var value=some(3); switch value { some(ref# item)=> {var p:*i32=raw item; *p=8;}, null=>{} } '
     'switch value { some(ref item)=> {var p:*const i32=raw item; out(*p);}, null=>{} }'),'8\n')
+
+run('boundary.raw-fresh-projection-after-loop','positions','S04 S06',main(
+    'var first=1; var pair=(8,9); var p=raw first; '
+    'for i in 0..1 {p=raw pair.0;} out(*p);'),'8\n')
+reject('boundary.raw-replaced-projection-after-loop','positions','S04 S06',
+       'func f() i32 {var first=1; var pair=(8,9); var p=raw first;\n'
+       'for i in 0..1 {p=raw pair.0;}\n'
+       'pair=(11,12);\n*p // BAD\n}',
+       'pair.0','projected storage position was invalidated')
+run('boundary.raw-pattern-does-not-own-untracked-target','positions','S04 S06',main(
+    'var box=some(6); var p=target(raw box); *p=8; out(box.unwrap());',
+    '''func target(p:*?i32) *i32 {
+        switch *p {some(ref# item)=>raw item, null=>panic("expected a value")}
+    }'''),'8\n')

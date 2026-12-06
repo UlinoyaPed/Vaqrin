@@ -2669,8 +2669,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 ref items = *document.get("items").unwrap();
                 switch items {
                     toml.Value.Array(ref array) => {
-                        if array.len() != 2 || tableId(array.get(0).unwrap()) != 2 ||
-                            tableId(array.get(1).unwrap()) != 3 {
+                        if array.len() != 2 || tableId(*array.get(0).unwrap()) != 2 ||
+                            tableId(*array.get(1).unwrap()) != 3 {
                             panic("array of tables order changed");
                         }
                     },

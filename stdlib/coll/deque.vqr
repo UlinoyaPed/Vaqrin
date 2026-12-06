@@ -184,13 +184,13 @@ pub class VecDeque<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub method# pushBack(value: T) !void {
             var index = preparePush#(false)!;
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             length++;
         }
 
         pub method# pushFront(value: T) !void {
             var index = preparePush#(true)!;
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             head = index;
             length++;
         }
@@ -199,7 +199,7 @@ pub class VecDeque<T: Movable> {
             var index = preparePush#(false)! catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -208,7 +208,7 @@ pub class VecDeque<T: Movable> {
             var index = preparePush#(true)! catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             head = index;
             length++;
             PushResult<T>.Stored()
@@ -216,13 +216,13 @@ pub class VecDeque<T: Movable> {
     } else {
         pub method# pushBack(value: move T) !void {
             var index = preparePush#(false)!;
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             length++;
         }
 
         pub method# pushFront(value: move T) !void {
             var index = preparePush#(true)!;
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             head = index;
             length++;
         }
@@ -231,7 +231,7 @@ pub class VecDeque<T: Movable> {
             var index = preparePush#(false)! catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -240,7 +240,7 @@ pub class VecDeque<T: Movable> {
             var index = preparePush#(true)! catch (reason) {
                 return PushResult<T>.Failed(reason, move(value));
             };
-            unsafe { slots.getMut#(index).unwrap().write#(move(value)); }
+            unsafe { slots.get#(index).unwrap().write#(move(value)); }
             head = index;
             length++;
             PushResult<T>.Stored()

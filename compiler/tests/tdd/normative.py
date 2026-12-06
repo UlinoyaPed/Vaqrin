@@ -325,6 +325,10 @@ func f() void {
     var n=x.id; // BAD
 }''','x=Resource(2);','moved|uninitial|alive|invalid')
 run('A05.copy-before-drop','ownership','A05',main('var x=Counted(1); var y=Counted(2); x=y; out(x.id+200);',COUNTED),'102\n1\n202\n2\n2\n')
+run('A05.result-map-relocates-argument-copy','ownership','A05',main(
+    'var input: !Counted=ok(Counted(2)); out(result.map<Counted,i32>(input,inspect)!);',
+    COUNTED+'func inspect(item:Counted) i32 {item.id+200}',result='!void'),
+    '102\n2\n202\n2\n',imports=('result',))
 run('A05.exchange-transfers-without-an-extra-copy','ownership','A05',main(
     'var x=Counted(1); var old=core.Exchange<Counted>.replace(mut x,Counted(2)); '
     'out(old.id+100); out(x.id+100);',

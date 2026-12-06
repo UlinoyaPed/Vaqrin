@@ -2276,11 +2276,9 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         if (id >= 0 && locals[id].type == l.type) {
           auto from = name(source);
           if (from.address == l.address || (p.validMoveParameter(l.type) && !locals[id].refCapture)) {
-            requireInit(from, rhs->span);
-            checkAccess(from, true, rhs->span);
-            if (!from.writable || locals[id].refCapture || patternBorrows.contains(id) ||
-                !p.validMoveParameter(l.type))
-              fail(rhs->span, "self move requires a writable, movable, non-Copyable owning binding", "E230");
+            verifyOwnedTransfer(id, from, rhs->span);
+            if (!p.validMoveParameter(l.type))
+              fail(rhs->span, "self move requires a movable, non-Copyable owning binding", "E230");
             if (from.address == l.address) return;
             comparePositions(from);
           }
@@ -2730,13 +2728,17 @@ ValueAt Body::loop(const Ast &n) {
   return voidValue();
 }
 
-ValueAt Body::takeOwnedLocal(int id, ValueAt source, Span span) {
+void Body::verifyOwnedTransfer(int id, ValueAt source, Span span) {
   requireInit(source, span);
   checkAccess(source, true, span);
   if (p.hasReference(source.type) && source.origin.root != id && !locals[id].reference)
     checkRootAccess(id, {id}, true, span);
   if (patternBorrows.contains(id) || !source.writable || locals[id].refCapture || !p.movable(source.type))
     fail(span, "source cannot be moved", "E230");
+}
+
+ValueAt Body::takeOwnedLocal(int id, ValueAt source, Span span) {
+  verifyOwnedTransfer(id, source, span);
   if (locals[id].captureFlag) closure->callableReceiver = ParameterMode::Move;
   ValueAt transferred{source.type, read(source, span, false), nullptr, false, -1, false,
                       source.temporaryBorrow, source.origin, source.noPayload};

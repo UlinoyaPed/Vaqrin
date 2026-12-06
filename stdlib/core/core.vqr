@@ -16,7 +16,7 @@ pub func isErr<T>(value: in !T) bool { !isOk(value) }
 
 // Copy the optional payload when present; invoke fallback only on absence.
 pub func unwrapOr<T: Copyable + Movable>(value: ?T, fallback: func() T) T {
-    (move value)? orelse fallback()
+    (unsafe { __vqr_slot_take<?T>(raw value) })? orelse fallback()
 }
 
 // Transfer the non-Copyable optional payload without evaluating fallback when present.
@@ -42,6 +42,6 @@ pub class Exchange<T: Movable> {
     }
 }
 
-pub func identity<T: Copyable + Movable>(value: T) T { move(value) }
+pub func identity<T: Copyable + Movable>(value: T) T { unsafe { __vqr_slot_take<T>(raw value) } }
 pub func unreachable() never { panic("unreachable") }
 pub unsafe func unreachableUnchecked() never { unsafe { __vqr_unreachable() } }

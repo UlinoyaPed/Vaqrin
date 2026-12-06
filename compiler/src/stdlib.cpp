@@ -114,6 +114,27 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (target->kind != Kind::Float) fail(n->span, "floating-point parsing requires f32 or f64");
     return {p.integer(32, true), ir.getInt32(target->bits)};
   }
+  // The calling library derives the pointer from the receiver's owned
+  // backing storage. This carries static provenance, not a reference or loan.
+  if (key == "__vqr_owned_element_address") {
+    arity(1);
+    const int self = findLocal("self");
+    if (!unsafeDepth || !file.standard || file.package != "linalg" || self < 0 ||
+        locals[self].addressParameter != 0)
+      fail(n->span, "owned element address requires a standard-library receiver", "E240");
+    auto pointer = expression(n->children[1]);
+    if (!live()) return neverValue();
+    if (pointer.type->kind != Kind::Pointer)
+      fail(n->span, "owned element address requires a raw pointer", "E230");
+    if (!pointer.type->readOnly && locals[self].type->readOnly)
+      fail(n->span, "read-only receiver cannot expose writable owned storage", "E230");
+    Borrow origin{self, -1, true};
+    // An element is a subposition, not the receiver slot itself.
+    origin.fields.push_back(std::numeric_limits<unsigned>::max());
+    trackSubposition(origin);
+    return {pointer.type, read(pointer, n->span), nullptr, false, -1, false,
+            pointer.temporaryBorrow, std::move(origin)};
+  }
   if (key == "__vqr_borrow_from_self") {
     arity(1);
     int self = findLocal("self");

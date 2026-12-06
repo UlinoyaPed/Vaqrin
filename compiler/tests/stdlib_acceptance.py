@@ -1898,11 +1898,11 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var vector = linalg.Vector<f64>.zeros(2)!;
                 {
-                    var slot: ref# f64 = vector.getMut#(1).unwrap();
+                    ref# slot = *vector.getMut#(1).unwrap();
                     slot = 7.0;
                 }
                 {
-                    var slot: ref f64 = vector.get(1).unwrap();
+                    ref slot = *vector.get(1).unwrap();
                     io.println(slot == 7.0)!;
                 }
                 vector.resize#(3, 2.0)!;
@@ -1910,30 +1910,32 @@ class StandardLibraryAcceptance(CompilerCase):
 
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                 {
-                    var slot: ref# f64 = matrix.getMut#(1, 1).unwrap();
+                    ref# slot = *matrix.getMut#(1, 1).unwrap();
                     slot = 3.0;
                 }
                 {
-                    var slot: ref f64 = matrix.get(1, 1).unwrap();
-                    io.println(slot == 3.0)!;
+                    var readOnly: *const f64 = matrix.get(1, 1).unwrap();
+                    matrix.set#(1, 1, 4.0);
+                    io.println(*readOnly == 4.0)!;
                 }
                 matrix.set#(0, 0, 5.0);
                 io.println(matrix.at(0, 0) == 5.0)!;
             }
         """, "true\n" * 4)
-        for case, program in (
-            ("resize", """
+        # Raw aliases do not impose exclusivity. Definite destruction still
+        # invalidates a known element address; const pointees stay read-only.
+        for case, program, diagnostic in (
+            ("drop", """
                 var vector = linalg.Vector<f64>.zeros(2)!;
-                var shared: ref f64 = vector.get(0).unwrap();
-                vector.resize#(4, 1.0)!;
-                io.println(shared)!;
-            """),
-            ("matrix_write", """
+                var ptr = vector.get(0).unwrap();
+                drop vector;
+                io.println(*ptr)!;
+            """, b"error[E230]: the target lifetime has ended after drop"),
+            ("readonly", """
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
-                var shared: ref f64 = matrix.get(1, 1).unwrap();
-                matrix.set#(1, 1, 2.0);
-                io.println(shared)!;
-            """),
+                var ptr = matrix.get(1, 1).unwrap();
+                *ptr = 2.0;
+            """, b"error[E200]: assignment requires a writable location"),
         ):
             with self.subTest(case=case):
                 source = self.source(case + "/main.vqr", """
@@ -1941,8 +1943,8 @@ class StandardLibraryAcceptance(CompilerCase):
                     import (io, linalg)
                     func main() !void {
                 """ + program + "}")
-                result = self.process(VAQC, "check", "--audit-borrows", source, good=False)
-                self.assertIn(b"error[E230]: access conflicts with active borrow", result.stderr)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic, result.stderr)
 
     def test_linalg_readonly_slices_track_the_matrix_and_vector(self):
         prelude = """

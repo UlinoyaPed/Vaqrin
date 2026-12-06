@@ -352,6 +352,17 @@ run('D01.alias-drop-defer-capture','cleanup','D01',main('var n=10; { ref# r=n; d
 run('D02.deferred-value-vs-block','cleanup','D02',main('var n=10; { defer out(n); defer { out(n); } n=20; }'),'20\n10\n')
 run('D03.deferred-projection','cleanup','D03',main('var a=[2]i32{10,20}; var i: usize=0; { defer observe(in a[i]); defer { observe(in a[i]); } i=1; }','func observe(x: in i32) void { out(x); }'),'20\n10\n')
 reject('D04.defer-temporary','cleanup','D04',RESOURCE+'func inspect(x: in Resource) void {}\nfunc f() void { defer inspect(in Resource(1)); } // BAD','func f() void { var x=Resource(1); defer inspect(in x); }','defer|temporary|lifetime|borrow')
+run('cleanup.defer-raw-position-and-snapshot','cleanup','D04',main('''
+    var a=1; var b=2; var p=raw a;
+    {
+        defer show(in p); defer snapshot(p); defer bump(mut *p);
+        p=raw b; a=7;
+    }
+    out(a);
+''','func show(p:in *i32) void {out(*p);}\nfunc snapshot(p:*i32) void {out(*p);}\nfunc bump(n:mut i32) void {n++;}'),'8\n2\n8\n')
+reject('cleanup.defer-raw-snapshot-ended-owner','cleanup','D04 D07',
+       'func show(p:*i32) void {var n=*p;}\nfunc f() void {\nvar x=1; var p=raw x; defer show(p);\ndrop x; // BAD\n}',
+       'x=2;','deferred cleanup|lifetime|target')
 reject('D04.defer-converted-in','cleanup','D04','func inspect(p: in *const i32) void {}\nfunc f() void { var x=1; var p=raw x; defer inspect(in p); } // BAD','func f() void { var x=1; var p: *const i32=raw x; defer inspect(in p); }','defer|temporary|lifetime|conversion|borrow')
 run('D05.defer-move-at-registration','cleanup','D05',main('var x=Resource(4); defer consume(move x); out(100);','func consume(x: move Resource) void { out(200+x.id); }\n'+TRACED),'100\n204\n4\n')
 reject('D06.defer-owner-ended','cleanup','D06',RESOURCE+'''func inspect(x: in Resource) void {}

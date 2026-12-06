@@ -424,3 +424,26 @@ run('boundary.box-allocation-liveness-is-not-loop-binding-state','ownership','L0
 reject('boundary.box-loop-still-checks-owner-binding','ownership','L05 PROVENANCE',
        'func f() !void {\nvar b=new i32(4)!;\nfor i in 0..2 {drop b;} // BAD\n}',
        'for i in 0..2 {var value=*b;}','loop back edge may reach a binding ended by drop')
+
+# A plain slice return can preserve a proven owner without public `from`.
+ARRAY_VIEW = '''
+class Buffer {
+    var data:[2]i32;
+    pub init() : data([2]i32{4,9}) {}
+    pub method tail() []const i32 {data[1..2]}
+}
+func view(data:in [2]i32) []const i32 {data[:]}
+func stable(data:[]const i32) []const i32 {data}
+'''
+run('boundary.plain-slice-return-live-owner','lifetime','PROVENANCE',main(
+    'var b=Buffer(); var v=b.tail(); var data=[2]i32{2,7}; var a=view(data); out(v[0]); out(a[1]);',
+    ARRAY_VIEW),'9\n7\n')
+reject('boundary.plain-slice-return-dead-receiver','lifetime','PROVENANCE',ARRAY_VIEW+
+       'func f() i32 {var b=Buffer(); var v=b.tail(); drop b;\nv[0] // BAD\n}',
+       '1','dangl|lifetime|invalid|ended|dead|drop')
+reject('boundary.plain-slice-return-dead-argument','lifetime','PROVENANCE',ARRAY_VIEW+
+       'func f() i32 {var data=[2]i32{2,7}; var v=view(data); drop data;\nv[0] // BAD\n}',
+       '1','dangl|lifetime|invalid|ended|dead|drop')
+reject('boundary.plain-slice-return-propagates-local-escape','lifetime','PROVENANCE',ARRAY_VIEW+
+       'func f(external:[]const i32) []const i32 {var b=Buffer();\nb.tail() // BAD\n}',
+       'stable(external)','address of local storage cannot escape')

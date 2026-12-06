@@ -4990,9 +4990,6 @@ func main() !void {
             "deferred_block": (
                 "func outer<F: func#() void>(f: mut F) void { defer { f#(); } }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
-            "copy": (
-                "func outer<F>(f: mut F) void { var value = f; }",
-                "outer(mut callback);", "only be invoked or reborrowed"),
             "move": (
                 "func outer<F>(f: mut F) void { var moved = move f; }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
@@ -5021,6 +5018,16 @@ func main() !void {
                 diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(expected.encode(), diagnostic)
         for name, source_code, expected in (
+            # A shared capture satisfies Copyable, so this reaches the
+            # scoped-loan restriction rather than failing the generic bound.
+            ("copy_scoped_copyable", """
+                func outer<F: Copyable>(f: mut F) void { var value = f; }
+                func main() void {
+                    var state = 0;
+                    var callback = [ref state]() void => { var observed = state; };
+                    outer(mut callback);
+                }
+            """, "only be invoked or reborrowed"),
             ("forward_as_value", """
                 func erase<F: Copyable>(callback: F) void {}
                 func outer<F: Copyable>(f: mut F) void { erase<F>(f); }

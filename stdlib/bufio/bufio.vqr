@@ -87,7 +87,7 @@ pub class BufferedReader {
         position--;
         lastByte = null;
     }
-    // Fill without consuming, before taking a checked view of the buffer.
+    // Fill without consuming, before taking a view of the buffer.
     pub method# preparePeek(count: usize) !void {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if count > capacity { return BufferError.BufferFull; }
@@ -98,13 +98,15 @@ pub class BufferedReader {
         }
         if count > filled - position { return BufferError.BufferFull; }
     }
-    pub method peekBuffered(count: usize) ?[]const u8 from self {
+    // The view borrows the buffer; a refill or compaction may overwrite it.
+    pub method peekBuffered(count: usize) ?[]const u8 {
         if !pending.isEmpty() || count > filled - position { return null; }
-        some(data.borrowSlice()[position..position + count])
+        some(data.asSlice()[position..position + count])
     }
-    pub method# peek(count: usize) ![]const u8 from self {
+    // Same view lifetime as peekBuffered; this call may refill first.
+    pub method# peek(count: usize) ![]const u8 {
         preparePeek#(count)!;
-        data.borrowSlice()[position..position + count]
+        data.asSlice()[position..position + count]
     }
     pub method# discard(count: usize) !usize {
         if !pending.isEmpty() { return BufferError.PendingRead; }
@@ -276,7 +278,7 @@ pub class ByteToken {
     pub var start: u64;
     pub var end: u64;
     pub init(data: move coll.Vec<u8>, start: u64, end: u64) : data(move(data)), start(start), end(end) {}
-    pub method bytes() []const u8 from self { data.borrowSlice() }
+    pub method bytes() []const u8 { data.asSlice() }
 }
 
 pub class Scanner {

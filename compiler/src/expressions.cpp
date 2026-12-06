@@ -558,7 +558,15 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     Borrow origin;
     if (t->kind == Kind::Array) {
       origin = v.origin;
-      origin.canProjectFields = false;
+      if (v.local >= 0 && v.address == locals[v.local].slot && !locals[v.local].reference &&
+          !p.hasReference(v.type))
+        origin = {v.local};
+      auto *constant = dyn_cast<ConstantInt>(i);
+      if (constant && constant->getValue().getActiveBits() <= 32 && origin.canProjectFields &&
+          !origin.alternatives)
+        origin.fields.push_back(static_cast<unsigned>(constant->getZExtValue()));
+      else
+        origin.canProjectFields = false;
     } else if (v.origin.raw) {
       origin = v.origin;
     } else if (t->readOnly && v.origin.checkedView && v.origin.root >= 0 && !v.origin.raw) {
@@ -664,6 +672,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
       fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
     if (closure && v.writable) checkAccess(v, true, n->span);
     auto pointer = asPointer(v, n->span);
+    if (v.writable) exposeBorrowContents(pointer.origin.root);
     trackSubposition(pointer.origin);
     return pointer;
   }
@@ -1925,6 +1934,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       }
     }
   }
+  forgetExposedBorrowContents();
   for (auto i : transfers)
     setAlive(i, false);
   if (d.consumingReceiver) {
@@ -2849,6 +2859,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     returnOrigin.raw = returnOrigin.root >= 0;
   }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
+  forgetExposedBorrowContents();
   for (auto i : drops)
     setAlive(i, false);
   auto *ret = parts.back();

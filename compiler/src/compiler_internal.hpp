@@ -182,6 +182,7 @@ struct Borrow {
   bool untrackedSliceElement = false;
   int subposition = -1;
   bool independentHeap = false;
+  std::shared_ptr<const std::map<unsigned, Borrow>> elements{};
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;
@@ -265,6 +266,7 @@ struct Local {
   ParameterMode callableContract = ParameterMode::Value;
   bool callableContractUnsafe = false;
   bool runtimeOnly = false;
+  bool addressExposed = false;
 };
 struct BindingState {
   enum class Life { Uninitialized, Alive, Ended, MaybeEnded, Invalidated };
@@ -388,6 +390,7 @@ private:
     bool completed = false;
   };
   std::vector<Local> locals;
+  std::vector<int> exposedBorrowContents;
   std::vector<DeferredCall> deferredCalls;
   bool deferredCleanup = false;
   bool registeringDefer = false;
@@ -456,6 +459,9 @@ private:
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
+  Borrow storedBorrow(const ValueAt &value) const;
+  void exposeBorrowContents(int owner);
+  void forgetExposedBorrowContents();
   void recordBorrow(int local, ValueAt v, Span span);
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);
   void holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, int captureIndex, Span span);

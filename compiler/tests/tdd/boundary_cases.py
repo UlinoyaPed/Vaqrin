@@ -33,6 +33,20 @@ for name,setup,use,good in [
     reject('boundary.escape-through-'+name,'positions','S04 L05 PROVENANCE',
            f'func f() void {{\nvar x=1; {setup}\ndrop x;\n{use} // BAD\n}}',good,
            'dangl|lifetime|invalid|ended|dead|drop|escape')
+run('boundary.aggregate-pointer-siblings-keep-distinct-origins','positions','S04 PROVENANCE',main(
+    'var n=1; var live=9; var values=([2]*i32{raw n,raw live},0); drop n; out(*values.0[1]);'),'9\n')
+run('boundary.pointer-chain-writable-slot-replacement','positions','S04 PROVENANCE',main(
+    'var n=1; var live=9; var p=raw n; var slot=raw p; *slot=raw live; drop n; out(**slot);'),'9\n')
+run('boundary.cmp-explicit-comparator-contract','generics','G06',main(
+    'out(cmp.minBy(7,3,less)); out(cmp.maxBy(7,3,less));',
+    'func less(a:*const i32,b:*const i32) bool {*a < *b}'),
+    '3\n7\n',imports=('cmp',))
+run('boundary.streaming-normalizer-writable-operations','toolchain','UNICODE',main(
+    "var n=unicode.StreamingNormalizer(unicode.NormalForm.NFC,16); "
+    "n.push#('a')!; n.push#('b')!; var bytes=[3]u8{0,0,0}; "
+    "out(i32(n.readOutput#(bytes[:]))!); out(i32(bytes[0])); "
+    "n.finish#()!; out(i32(n.readOutput#(bytes[:]))!); out(i32(bytes[0]));",
+    result='!void'),'1\n97\n1\n98\n',imports=('unicode',))
 reject('boundary.return-tuple-local-address','positions','S04 PROVENANCE','func f() (*i32,i32) {var n=1; (raw n,2)} // BAD','func f(n:mut i32) (*i32,i32) {(raw n,2)}','local|escape|return|lifetime|dangl')
 reject('boundary.return-local-slice','positions','S04 PROVENANCE','func f() []i32 {var a=[2]i32{1,2}; a[:]} // BAD','func f(a:mut [2]i32) []i32 {a[:]}','local|escape|return|lifetime|dangl')
 reject('boundary.return-local-subslice','positions','S04 PROVENANCE',

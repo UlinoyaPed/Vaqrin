@@ -2277,7 +2277,8 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
   auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
 }
 
-void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
+void checkGenericBody(Program &program, const File &file, const Decl &decl,
+                      const GenericCopyFacts &facts, bool implicitReceiver) {
   struct CallableParameter {
     Ast signature;
     ParameterMode passing;
@@ -2321,6 +2322,71 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
     if (type->kind == NodeKind::TypeName && type->children.empty() &&
         type->text == decl.type->text && lacksGenericCopy(facts.at(type->text)))
       fail(value->span, "returning this parameter by value requires Copyable or an explicit owning move", "E230");
+  };
+  auto checkForwardedCallable = [&](const Ast &call, const Names &shadowed, const Callables &callables) {
+    auto callee = call->children.front();
+    const auto explicitTypes = callee->kind == NodeKind::Generic ? callee : Ast{};
+    if (explicitTypes) callee = callee->children.front();
+    const auto target = path(callee);
+    if (target.empty()) return;
+    const auto dot = target.find('.');
+    const auto first = target.substr(0, dot);
+    if (shadowed.contains(first) || std::ranges::find(decl.params, first, &Parameter::name) != decl.params.end())
+      return;
+    if (dot == target.npos ? implicitReceiver
+                          : program.import(file, first).empty() || target.find('.', dot + 1) != target.npos)
+      return;
+
+    std::optional<Span> missing;
+    const auto explicitCount = explicitTypes ? explicitTypes->children.size() - 1 : 0;
+    auto genericType = [](const Ast &type, const std::vector<Parameter> &generics) -> const Parameter * {
+      if (!type || type->kind != NodeKind::TypeName || !type->children.empty()) return nullptr;
+      auto parameter = std::ranges::find(generics, type->text, &Parameter::name);
+      return parameter != generics.end() && !parameter->comptime ? &*parameter : nullptr;
+    };
+    auto callableBound = [](const Parameter &parameter) {
+      for (auto bound = parameter.type; bound; bound = bound->tail)
+        if (bound->kind == NodeKind::TypeFunction) return true;
+      return false;
+    };
+    for (const auto &def : program.resolve(file, target, callee->span)) {
+      const auto &destination = *def.decl;
+      if (destination.kind != DeclKind::Function || destination.params.size() + 1 != call->children.size() ||
+          explicitCount > destination.generics.size())
+        continue;
+      std::optional<Span> candidateMissing;
+      bool modeCompatible = true;
+      for (std::size_t i = 0; i < destination.params.size(); ++i) {
+        const auto &syntax = call->children[i + 1];
+        const auto &type = destination.params[i].type;
+        const auto mode = parameterMode(type);
+        if (!argumentModeMatches(syntax, mode)) {
+          modeCompatible = false;
+          break;
+        }
+        const auto *parameter = genericType(mode == ParameterMode::Value ? type : type->children.front(),
+                                            destination.generics);
+        if (!parameter || !callableBound(*parameter)) continue;
+        const auto index = static_cast<std::size_t>(parameter - destination.generics.data());
+        const auto &arg = argumentExpression(syntax);
+        if (index < explicitCount) {
+          const auto *source = genericType(explicitTypes->children[index + 1], decl.generics);
+          if (source && !callableBound(*source)) candidateMissing = arg->span;
+          continue;
+        }
+        const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
+        if (source->kind != NodeKind::Name) continue;
+        if (auto known = callables.find(source->text); known != callables.end() && !known->second.signature)
+          candidateMissing = source->span;
+      }
+      if (!modeCompatible) continue;
+      // This pass does not resolve overloads. Leave any candidate whose
+      // callable requirements are not provably missing to instantiation.
+      if (!candidateMissing) return;
+      missing = candidateMissing;
+    }
+    if (missing)
+      fail(*missing, "generic call requires a declared callable constraint on the forwarded type", "E230");
   };
   bool unsafe = decl.unsafe;
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables) -> void {
@@ -2400,6 +2466,7 @@ void checkGenericBody(const Decl &decl, const GenericCopyFacts &facts) {
       return;
     }
     if (node->kind == NodeKind::Call) {
+      checkForwardedCallable(node, shadowed, callables);
       auto callee = node->children.front();
       const bool consumes = callee->kind == NodeKind::Move;
       if (consumes) callee = callee->children.front();
@@ -2496,7 +2563,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   for (const auto &[name, value] : decl.initializers)
     auditGenericCopyExpression(program, file, value, facts);
   auditGenericCopyExpression(program, file, decl.body, facts);
-  checkGenericBody(decl, facts);
+  checkGenericBody(program, file, decl, facts, owner != nullptr);
   if (program.options.auditGenericCopy && !facts.empty()) {
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) {

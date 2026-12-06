@@ -68,7 +68,7 @@ pub func okValue<T>(value: *const !T) ?*const T { __vqr_result_pointer(value) }
 pub func errorOf<T>(value: in !T) ?ErrorId { __vqr_result_error(ref value) }
 
 pub func transpose<T: Copyable + Movable>(value: core.ResultOptional<T>) core.OptionalResult<T> {
-    var item = (unsafe { __vqr_slot_take<!T>(raw value) })! catch (errorId) {
+    var item = (unsafe { __vqr_slot_take<core.ResultOptional<T>>(raw value) })! catch (errorId) {
         var failure: !T = errorId;
         return some(unsafe { __vqr_slot_take<!T>(raw failure) });
     };

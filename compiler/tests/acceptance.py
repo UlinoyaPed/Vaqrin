@@ -6115,7 +6115,9 @@ func main() !void {
             package main
             import (std/cmp)
             func less(a: *const i32, b: *const i32) bool { unsafe { *a < *b } }
-            func exercise<T: Movable + Copyable, F: Movable + Copyable>(a: T, b: T, pred: F) !void {
+            func exercise<T: Movable + Copyable, F: func#(*const T, *const T) bool + Movable + Copyable>(
+                a: T, b: T, pred: F
+            ) !void {
                 if cmp.min(a, b) != b || cmp.max(a, b) != a ||
                    cmp.minBy(a, b, pred) != b || cmp.maxBy(a, b, pred) != a ||
                    cmp.clamp(a, b, b) != b { panic("order changed"); }

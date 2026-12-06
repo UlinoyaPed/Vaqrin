@@ -637,3 +637,31 @@ reject('boundary.header-encoded-owner-drop','lifetime','PROVENANCE',
 reject('boundary.secret-slice-owner-drop','lifetime','PROVENANCE',
        'import (crypto)\nfunc f() !u8 {var key=crypto.SecretBytes.new("x".asBytes())!; var v=key.asSlice();\n'
        'drop key; v[0] // BAD\n}', 'v[0]', 'target lifetime has ended after drop')
+
+run('boundary.wrapped-slice-optional-and-result', 'positions', 'PROVENANCE', main(
+    'var v=coll.Vec<i32>(); v.push#(7)!; '
+    'out(pick(v,true).unwrap()[0]); out(check(v,true)![0]); '
+    'if pick(v,false)==null {out(0);} '
+    'check(v,false)! catch (reason) {if reason!=TestError.Bad {return reason;} out(1); return;};',
+    ERROR + 'func pick(v:in coll.Vec<i32>, exists:bool) ?[]const i32 {'
+    'if exists {some(v.asSlice())} else {null}}\n'
+    'func check(v:in coll.Vec<i32>, valid:bool) ![]const i32 {'
+    'if !valid {return TestError.Bad;} v.asSlice()}', result='!void'),
+    '7\n7\n0\n1\n', imports=('coll',))
+reject('boundary.wrapped-slice-optional-after-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc pick(v:in coll.Vec<i32>, exists:bool) ?[]const i32 {'
+       'if !exists {return null;} some(v.asSlice())}\n'
+       'func f() !i32 {var v=coll.Vec<i32>(); v.push#(7)!; var s=pick(v,true).unwrap();\n'
+       'drop v; s[0] // BAD\n}', 's[0]', 'target lifetime has ended after drop')
+reject('boundary.wrapped-slice-result-after-replacement','lifetime','PROVENANCE',
+       'import (coll)\nerror TestError {Bad}\n'
+       'func check(v:in coll.Vec<i32>, valid:bool) ![]const i32 {'
+       'if !valid {return TestError.Bad;} v.asSlice()}\n'
+       'func f() !i32 {var v=coll.Vec<i32>(); v.push#(7)!; var s=check(v,true)!;\n'
+       'v=coll.Vec<i32>(); s[0] // BAD\n}', 's[0]', 'projected storage position was invalidated')
+
+reject('boundary.wrapped-slice-null-join-keeps-source','lifetime','PROVENANCE',
+       'import (coll)\nfunc pick(v:in coll.Vec<i32>, exists:bool) ?[]const i32 {'
+       'if exists {some(v.asSlice())} else {null}}\n'
+       'func f() !i32 {var v=coll.Vec<i32>(); v.push#(7)!; var s=pick(v,true).unwrap();\n'
+       'drop v; s[0] // BAD\n}', 's[0]', 'target lifetime has ended after drop')

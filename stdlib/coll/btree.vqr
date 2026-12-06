@@ -432,7 +432,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     // allocate before mutating an existing node; the owned pair remains intact
     // until a destination is selected.
     method# planInsertion(key: in K) !(*BTreeNode<K, V>, usize, bool) {
-        var address = key.toRaw();
+        var address = raw key;
         switch root {
             null => { return (allocateBTreeNode<K, V>(true)!, 0, false); },
             some(currentRoot) => {
@@ -525,7 +525,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     }
 
     pub method get(query: in K) ?ref V from self {
-        var key = query.toRaw();
+        var key = raw query;
         var current = root;
         for current != null {
             var node = current.unwrap();
@@ -542,7 +542,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
     }
 
     pub method# getMut(query: in K) ?ref# V from self {
-        var key = query.toRaw();
+        var key = raw query;
         var current = root;
         for current != null {
             var node = current.unwrap();
@@ -564,7 +564,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         switch root {
             null => return null,
             some(node) => {
-                var removed = removeFrom#(node, key.toRaw());
+                var removed = removeFrom#(node, raw key);
                 if removed != null { length--; }
                 contractRoot#();
                 move(removed)

@@ -432,7 +432,7 @@ func sample(value: i32) !i32 {
     ref# alias = total;
     for i in i64(0)..b { alias += a; }
     for j := i16(0); j < a; j++ { alias += j; }
-    var opt: ?*i16 = some(alias.toRaw());
+    var opt: ?*i16 = some(raw alias);
     switch opt { some(ptr) => { (*ptr)++; }, null => {}, }
     switch opt { some(ref borrowed) => { (*borrowed)++; }, null => {}, }
 }

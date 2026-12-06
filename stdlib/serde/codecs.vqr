@@ -75,7 +75,7 @@ pub class OptionalCodec<T> {
     pub method# encode(value: *const ?T, serializer: *Serializer) !void {
         switch *value {
             null => serializer.writeNull(),
-            some(ref item) => element.encode(item.toRaw(), serializer),
+            some(ref item) => element.encode(raw item, serializer),
         }
     }
     pub method# decode(deserializer: *Deserializer) core.ResultOptional<T> {

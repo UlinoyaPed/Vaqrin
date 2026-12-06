@@ -38,7 +38,7 @@ pub func decodeResponse<T>(value: move UnaryResponse, codec: *protobuf.Codec<T>,
 pub func encodeResponse<T>(value: move TypedResponse<T>, codec: *protobuf.Codec<T>, maxBytes: usize) !UnaryResponse {
     var data: ?coll.Vec<u8> = null;
     switch value.message {
-        some(ref message) => { data = some(protobuf.encode<T>(message.toRaw(), codec, maxBytes)!); },
+        some(ref message) => { data = some(protobuf.encode<T>(raw message, codec, maxBytes)!); },
         null => {},
     };
     UnaryResponse(

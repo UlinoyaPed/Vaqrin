@@ -28,6 +28,8 @@
 
 将 `core.swap<T: Movable>(a: *T, b: *T)` 迁移为 `core.swap<T: Movable>(a: mut T, b: mut T)`，调用点按实际位置区分交换地址值、目标值和拥有句柄，不机械去掉 raw 或隐式解引用。审计 core、mem、容器、排序等内部/公开使用及示例；调用处满足 Movable、精确类型、可写及初始化契约。通过编译器受控完整槽位交换原语实现，不调用 copy/clone/deinit，禁止普通借用移出、默认复制回退及新增复制版 API。处理同槽、动态别名、失效和非法重叠；独立分配按既有地址稳定性契约。待实现、验证并更新标准库 API 文档；详见 [设计](design.md#通用存储交换coreswap)。
 
+本批已删除引用专用 `toRaw()` 内建转换，库调用改用 `raw`；独立引用类型和 `from` 仍在迁移，旧类型值取其目标地址暂写 `raw *value`，固定位置别名写 `raw alias`。用户自定义的同名方法按普通成员规则解析。
+
 ## 符合性核对（历史）
 
 核对基线为 `feature/v0.2.0` 的 [`1e249ef`](https://github.com/UlinoyaPed/Vaqrin/commit/1e249ef1043085e30489ee512cca485d34bf6283)。**标准库尚未完全符合 v0.2.0 规划。** 本次依据[规范草案](specification-draft.md)及[实施记录](implementation-plan.md)核对所有权、借用、指针权限、生成代码及发布验收。开发分支仍报告 `0.1.5`。
@@ -51,7 +53,7 @@
 
 ## 已实现的迁移
 
-- `ParallelIterator.forEach` 和 `collectVec` 通过 `opt.asRef` 保持对源阶段的共享借用，直到工作任务汇合。传给任务的地址显式由 `toRaw()` 派生，任务只在 `unsafe` 中读取各自索引。跨任务的借用区域仍由汇合契约保证。 并行映射、扫描、折叠与查询通过 `in` 接受受检只读切片。调度器对共享原子状态的裸指针操作显式置于 `unsafe` 中。
+- `ParallelIterator.forEach` 和 `collectVec` 通过 `opt.asRef` 保持对源阶段的共享借用，直到工作任务汇合。传给任务的地址显式由 `raw *input` 派生，任务只在 `unsafe` 中读取各自索引。跨任务的借用区域仍由汇合契约保证。 并行映射、扫描、折叠与查询通过 `in` 接受受检只读切片。调度器对共享原子状态的裸指针操作显式置于 `unsafe` 中。
 
 | 模块 | 已实现的变化 | 实现来源 |
 | --- | --- | --- |

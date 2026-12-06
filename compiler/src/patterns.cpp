@@ -320,6 +320,7 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       auto &[key, t, mode, borrowed, temporary] = signature[j];
       auto id = bind(key, t, true, ir.CreateLoad(p.storage(t), slots[j]), arm->span);
       locals[id].declaration = declarations[j];
+      locals[id].fixedAlias = mode == NodeKind::PatternRef || mode == NodeKind::PatternMutRef;
       if (!subject.borrowed && (mode == NodeKind::PatternRef || mode == NodeKind::PatternMutRef)) {
         if (armOwner < 0)
           armOwner = bind(" <match storage>", p.voidTy, false, voidValue().value, arm->span);

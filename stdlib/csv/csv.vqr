@@ -74,7 +74,7 @@ pub class CsvReader {
     }
 
     pub method headers() ?*const coll.Vec<string> {
-        switch headerValues { null => null, some(ref value) => some(value.toRaw()) }
+        switch headerValues { null => null, some(ref value) => some(raw value) }
     }
     pub method position() (usize, usize) { (recordNumber, byteOffset) }
     pub method# close() void {}

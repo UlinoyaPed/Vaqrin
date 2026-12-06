@@ -410,7 +410,7 @@ pub class HashMap<K: Movable, V: Movable> {
     // Probing and possible allocation take place while the incoming key is
     // only borrowed. A failure leaves both arguments in their owned tuple.
     method# insertionPlan(key: in K) !(usize, usize, bool) {
-        var address = key.toRaw();
+        var address = raw key;
         var hash = hashKey(address);
         var location = probe(address, hash);
         switch location.0 {
@@ -536,12 +536,12 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     pub method get(key: in K) ?ref V from self {
-        var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
+        var index = findIndex(raw key, hashKey(raw key))?;
         unsafe { __vqr_borrow_from_self(buckets.getPtr(index).unwrap().valueRef()) }
     }
 
     pub method# getMut(key: in K) ?ref# V from self {
-        var index = findIndex(key.toRaw(), hashKey(key.toRaw()))?;
+        var index = findIndex(raw key, hashKey(raw key))?;
         unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(index).unwrap().valueMut#()) }
     }
 
@@ -610,12 +610,12 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     pub method containsKey(key: in K) bool {
-        findIndex(key.toRaw(), hashKey(key.toRaw())) != null
+        findIndex(raw key, hashKey(raw key)) != null
     }
 
     pub method# removeEntry(key: in K) ?(K, V) {
-        var hash = hashKey(key.toRaw());
-        switch findIndex(key.toRaw(), hash) {
+        var hash = hashKey(raw key);
+        switch findIndex(raw key, hash) {
             null => null,
             some(index) => {
                 var pair = buckets.getMutPtr#(index).unwrap().take#();

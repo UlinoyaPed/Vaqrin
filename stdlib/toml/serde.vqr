@@ -220,10 +220,10 @@ pub class TomlDomDeserializer {
 }
 
 func asArray(value: *const Value) ?*const coll.Vec<Value> {
-    switch *value { Value.Array(ref array) => some(array.toRaw()), _ => null }
+    switch *value { Value.Array(ref array) => some(raw array), _ => null }
 }
 func asTable(value: *const Value) ?*const Document {
-    switch *value { Value.Table(ref table) => some(table.toRaw()), _ => null }
+    switch *value { Value.Table(ref table) => some(raw table), _ => null }
 }
 func serdeIntegerText(value: i64) !string {
     var negative = value < 0;

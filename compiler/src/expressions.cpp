@@ -678,7 +678,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     const auto *reference = referenceHint(target);
     if (reference && reference->kind == Kind::Reference &&
         (local < 0 || (!locals[local].fixedAlias && !locals[local].borrowedParameter)))
-      fail(n->span, "use toRaw() to convert a safe reference", "E230");
+      fail(n->span, "address-of a reference value requires explicit dereference; use raw *value", "E230");
     if (!v.address) fail(n->span, "address-of requires an existing storage location");
     if (generatorItem && (v.local >= 0 || v.origin.root >= 0))
       fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
@@ -2655,18 +2655,6 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         setAlive(i, false);
       leave();
       return {t, value, nullptr, false, -1, false, false, origin, t->scopedBorrow && origin.root < 0};
-    }
-    if (callee->text == "toRaw" && n->children.size() == 1) {
-      auto *reference = referenceHint(base);
-      if (reference && reference->kind == Kind::Reference) {
-        rejectWritableMarker(n);
-        auto borrowed = expression(base, reference);
-        if (!live()) return neverValue();
-        auto location = dereference(borrowed, n->span);
-        if (generatorItem && (location.local >= 0 || location.origin.root >= 0))
-          fail(n->span, "raw addresses of generator locals cannot be exported; use a short checked borrow", "E230");
-        return asPointer(location, n->span);
-      }
     }
     auto v = expression(base);
     if (!live()) return neverValue();

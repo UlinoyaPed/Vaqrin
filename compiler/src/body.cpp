@@ -121,7 +121,7 @@ bool Borrow::operator==(const Borrow &other) const {
   if (root != other.root || via != other.via || raw != other.raw || fields != other.fields ||
       checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
       untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition ||
-      independentHeap != other.independentHeap)
+      independentHeap != other.independentHeap || allRawOriginsLocal != other.allRawOriginsLocal)
     return false;
   return (elements == other.elements || (elements && other.elements && *elements == *other.elements)) &&
          (alternatives == other.alternatives ||
@@ -451,6 +451,33 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, in
 }
 
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
+  if (value.type->kind == Kind::Pointer) {
+    const auto origin = storedBorrow(value);
+    const auto allLocal = [&](const Borrow &source) {
+      if (!source.raw) return false;
+      if (source.allRawOriginsLocal) return true;
+      // The lifetime of an independent allocation or a closure environment
+      // is not established by the lexical lifetime of its current handle.
+      if (source.independentHeap || source.captures) return false;
+      const auto local = [&](int id) {
+        return id >= 0 && !locals[id].borrowedParameter && !locals[id].refCapture &&
+               locals[id].lambdaCapture < 0;
+      };
+      return local(source.root) &&
+             (!source.alternatives || std::ranges::all_of(*source.alternatives, local));
+    };
+    if (!payload) combined = origin;
+    else if (combined != origin) {
+      const bool local = allLocal(combined) && allLocal(origin);
+      combined = {};
+      combined.raw = local;
+      combined.allRawOriginsLocal = local;
+    }
+    // An unknown incoming pointer must be counted: it is not proof of a
+    // local target and cannot be discarded, even when visited first.
+    payload = true;
+    return;
+  }
   auto mergeRaw = [&] {
     const auto origin = value.origin.raw ? value.origin : Borrow{};
     if (!payload) combined = origin;
@@ -1668,7 +1695,7 @@ void Body::emitReturn(ValueAt value, Span span) {
              !(captureAddress && root == value.origin.root);
     };
     auto escapes = [&](auto &&self, const Borrow &origin) -> bool {
-      if (origin.raw && (localStorage(origin.root) ||
+      if (origin.raw && (origin.allRawOriginsLocal || localStorage(origin.root) ||
           (origin.alternatives && std::ranges::any_of(*origin.alternatives, localStorage))))
         return true;
       return origin.elements && std::ranges::any_of(*origin.elements, [&](const auto &element) {

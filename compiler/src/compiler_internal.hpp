@@ -183,6 +183,9 @@ struct Borrow {
   int subposition = -1;
   bool independentHeap = false;
   std::shared_ptr<const std::map<unsigned, Borrow>> elements{};
+  // A value join can prove local storage without identifying one position.
+  // This is an escape proof only; it does not pin any root or prove overlap.
+  bool allRawOriginsLocal = false;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;

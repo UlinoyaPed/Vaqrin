@@ -1832,6 +1832,26 @@ void Body::emitReturn(ValueAt value, Span span) {
       sawPointerReturn = true;
     }
   }
+  if (result->kind == Kind::Class && !p.hasReference(result)) {
+    ReturnedFieldAddresses fields;
+    if (returnedOrigin.elements) {
+      for (const auto &[field, source] : *returnedOrigin.elements) {
+        if (!source.raw || !source.canProjectFields || source.alternatives ||
+            source.captures || source.independentHeap || source.elements) continue;
+        const int parameter = source.root >= 0 ? locals[source.root].addressParameter
+                                               : source.addressValueParameter;
+        if (parameter >= 0) fields.emplace(field, ReturnedFieldAddress{parameter, source.fields});
+      }
+    }
+    // Preserve only the same proof on every normal return. An unknown or
+    // different source is not interchangeable with a known caller slot.
+    if (!sawClassReturn) returnedFieldAddresses = std::move(fields);
+    else std::erase_if(returnedFieldAddresses, [&](const auto &item) {
+      auto next = fields.find(item.first);
+      return next == fields.end() || next->second != item.second;
+    });
+    sawClassReturn = true;
+  }
   if (checkedViewReturn) {
     const bool absent = p.wrappedReadonlyView(result) && !value.origin.checkedView && !value.hasViewPayload();
     if (!absent && (!value.origin.checkedView || value.origin.root != returnRoot || value.origin.alternatives))
@@ -2094,7 +2114,8 @@ void Body::build(FunctionEntry &entry) {
     } else {
       locals[id].origin = {id, -1, true};
       locals[id].borrowedParameter = true;
-      if (isStorageView(result) || addressWrapperPayload(result)) locals[id].addressParameter = 0;
+      if (isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class)
+        locals[id].addressParameter = 0;
     }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);
@@ -2125,10 +2146,11 @@ void Body::build(FunctionEntry &entry) {
             (t->parts[0] == result->parts[0] ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
-           isDirectOrWrappedStorageView(result)))
+           isDirectOrWrappedStorageView(result) || result->kind == Kind::Class))
         locals[id].addressParameter = static_cast<int>(index) - 1;
       if (t->kind == Kind::Pointer &&
-          (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result))) {
+          (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result) ||
+           result->kind == Kind::Class)) {
         locals[id].origin.raw = true;
         locals[id].origin.addressValueParameter = static_cast<int>(index) - 1;
       }
@@ -2192,6 +2214,7 @@ void Body::build(FunctionEntry &entry) {
   }
   entry.returnedAddressParameter = returnedAddressParameter;
   entry.returnedAddressFields = std::move(returnedAddressFields);
+  entry.returnedFieldAddresses = std::move(returnedFieldAddresses);
 }
 
 void Body::bindConstant(const std::string &name, Type *type, Constant *constant, Span span) {

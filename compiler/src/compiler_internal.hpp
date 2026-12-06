@@ -242,6 +242,13 @@ struct ValueAt {
   }
 };
 
+struct ReturnedFieldAddress {
+  int parameter;
+  std::vector<unsigned> projection;
+  bool operator==(const ReturnedFieldAddress &) const = default;
+};
+using ReturnedFieldAddresses = std::map<unsigned, ReturnedFieldAddress>;
+
 struct FunctionEntry {
   Definition def;
   Type *result;
@@ -257,6 +264,7 @@ struct FunctionEntry {
   // Source slot and (for direct pointer results) proven field path.
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
+  ReturnedFieldAddresses returnedFieldAddresses{};
 };
 struct GlobalEntry {
   Definition def;
@@ -390,8 +398,10 @@ private:
   Type *closure = nullptr;
   bool sawCaptureReturn = false;
   bool sawPointerReturn = false;
+  bool sawClassReturn = false;
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
+  ReturnedFieldAddresses returnedFieldAddresses{};
   Type *generatorItem = nullptr;
   Span generatorSpan{};
   Value *generatorState = nullptr;

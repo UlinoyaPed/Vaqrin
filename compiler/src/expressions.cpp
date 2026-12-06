@@ -1819,7 +1819,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
   const bool projectedResult = isStorageView(returnType) || addressWrapperPayload(returnType);
-  if (entry && (returnType->kind == Kind::Pointer || projectedResult))
+  const bool classResult = returnType->kind == Kind::Class && !p.hasReference(returnType);
+  if (entry && (returnType->kind == Kind::Pointer || projectedResult || classResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
   bool returnTemporary = false;
@@ -1871,7 +1872,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     } else {
       auto pointer = asPointer(*receiver, n->span);
       address = pointer.value;
-      if (!addressArguments.empty() && projectedResult && best->definition.receiverPath.empty())
+      if (!addressArguments.empty() && (projectedResult || classResult) && best->definition.receiverPath.empty())
         addressArguments[0] = {pointer.origin, pointer.temporaryBorrow};
     }
     if (dynamic) {
@@ -2058,6 +2059,25 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
     if (returnType->kind == Kind::Pointer || returnOrigin.raw) temporaryBorrow = temporary;
   }
+  if (entry && entry->lowered && classResult && !entry->returnedFieldAddresses.empty()) {
+    std::map<unsigned, Borrow> fields;
+    bool borrowedTemporary = false;
+    for (const auto &[field, source] : entry->returnedFieldAddresses) {
+      auto [origin, temporary] = addressArguments.at(source.parameter);
+      if (!source.projection.empty()) {
+        if (!origin.canProjectFields || origin.alternatives || origin.captures) continue;
+        origin.fields.insert(origin.fields.end(), source.projection.begin(), source.projection.end());
+        trackSubposition(origin);
+      }
+      if (origin.root < 0 && origin.addressValueParameter < 0 && !temporary) continue;
+      origin.raw = true;
+      fields.emplace(field, std::move(origin));
+      borrowedTemporary |= temporary;
+    }
+    if (!fields.empty())
+      returnOrigin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(fields));
+    temporaryBorrow = borrowedTemporary;
+  }
   if (d.comptime && !evaluating) {
     std::vector<Constant *> constants;
     for (auto *v : values) {
@@ -2091,7 +2111,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   returnOrigin.checkedView = viewResult;
   return trackView({returnType, called, nullptr, false, -1, false,
                     (p.hasReference(returnType) || viewResult) ? returnTemporary || returnOrigin.root < 0
-                                                              : temporaryBorrow && carriesBorrow(returnType),
+                                                              : temporaryBorrow && (carriesBorrow(returnType) || returnOrigin.elements),
                     returnOrigin}, n->span);
 }
 

@@ -192,7 +192,7 @@ int Program::borrowParameter(Definition def, const std::vector<Type *> &params, 
   if (view && (def.decl->external || def.decl->comptime))
     fail(def.decl->span, "checked view source requires a runtime Vaqrin function", "E230");
   if (!hasReference(result) && !view) {
-    if (!source.empty()) fail(def.decl->span, "borrow source requires a reference or checked readonly view result", "E230");
+    if (!source.empty()) fail(def.decl->span, "borrow source requires a reference or checked readonly view result for a 'from' clause", "E230");
     return -1;
   }
   if (receiver && source == "self") {

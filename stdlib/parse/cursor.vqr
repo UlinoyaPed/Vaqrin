@@ -48,9 +48,9 @@ pub class Cursor {
         true
     }
 
-    pub method# takeWhile<F: Copyable>(pred: F) str {
+    pub method# takeWhile<F: func#(char) bool + Copyable>(pred: F) str {
         var start = position;
-        while !isEnd() && pred(peek().unwrap()) { advanceScalar#(); }
+        while !isEnd() && pred#(peek().unwrap()) { advanceScalar#(); }
         unsafe { __vqr_text_borrow_utf8(source.asBytes()[start..position]) }
     }
 

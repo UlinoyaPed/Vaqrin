@@ -133,7 +133,8 @@ for name,decl,bad,good in [
  ('self','', 'class C {pub init() {} method# f() void {drop self;}}','class C {pub init() {} method# f() void {var n=1;drop n;}}'),
  ('capture','', 'func f() void {var x=1;var c=[ref# x]() void=>{drop x;};}','func f() void {var x=1;var c=[ref# x]() void=>{var y=x;drop y;};}'),
 ]:
-    reject('boundary.drop-'+name,'cleanup','D07 DROP.ELIGIBILITY',decl+'\n'+bad+' // BAD',good,'drop|local|binding|self|capture|global')
+    reject('boundary.drop-'+name,'cleanup','D07 DROP.ELIGIBILITY',decl+'\n'+bad+' // BAD',good,'drop|local|binding|self|capture|global',
+           phase='removed' if name == 'self' else 'semantic')
 run('boundary.drop-value-and-move-param','cleanup','D07 DROP.ELIGIBILITY',main('var x=Counted(1); takeCopy(x); takeOwner(Resource(2)); out(99);',COUNTED+TRACED+'''
 func takeCopy(x:Counted) void {drop x;out(10);}
 func takeOwner(x:move Resource) void {drop x;out(20);}
@@ -196,7 +197,17 @@ for name,decl,args in [
  ('wrap-shift-count-still-checked','func f(a:u8,b:u8) u8 {a<<%b}','1u8,8u8'),
 ]:
     add('boundary.trap-'+name,'numeric','NUMERIC BOUNDS','trap',unit(main(f'var n=f({args}); if n==0 {{return;}}',decl)),stdout='')
-run('boundary.checked-narrow-and-truncation','numeric','NUMERIC',main('out(i32(u8(255u16)!));out(i32(u8(256u16)! catch 7u8));out(i32(convert.truncBits<u8,u16>(511u16)));'),'255\n7\n255\n',imports=('convert',))
+run('boundary.parse-explicit-callback-contract','generics','G06',main(
+    'out(parse.parseWith<i32,func(str) !i32>("ignored",parser)!);',
+    'func parser(value:str) !i32 {4}',result='!void'),'4\n',imports=('parse',))
+run('boundary.sync-explicit-callback-contract','generics','G06',main(
+    'var lock=sync.Mutex<i32>.new(5); sync.withLock(raw lock,consume)!;',
+    'func consume(value:*i32) !void {out(*value);}',result='!void'),'5\n',imports=('sync',))
+run('boundary.checked-narrow-and-truncation','numeric','NUMERIC',main('out(i32(checked(255u16)));out(i32(checked(256u16)));out(i32(convert.truncBits<u8,u16>(511u16)));',
+         'func checked(n:u16) u8 {u8(n)! catch 7u8}'),'255\n7\n255\n',imports=('convert',))
+reject('boundary.checked-narrow-rejects-static-overflow','numeric','NUMERIC',
+       'func f() u8 {u8(256u16)! catch 7u8} // BAD',
+       'func f() u8 {u8(255u16)! catch 7u8}', 'statically known conversion is out of range')
 run('boundary.range-maximum-no-overflow','numeric','NUMERIC CONTROL',main('var n=0;for i in 254u8..=255u8 {n++;out(i32(i));}out(n);'),'254\n255\n2\n')
 run('boundary.generator-error-value-is-item','generator','GENERATOR E06',main('var g=f();out(g.next#()?! orelse -1 catch -2);out(g.next#()?! orelse -1 catch -2);out(g.next#()?! orelse -1 catch -2);',ERROR+'generator f() !i32 {yield TestError.Bad;yield ok(7);}'),'-2\n7\n-1\n')
 run('boundary.generator-close-after-final-yield','generator','GENERATOR D07',main('var g=f();out(g.next#()? orelse 0);out(g.next#()? orelse 0);g.close#();out(g.next#()? orelse 0);',TRACED+'generator f() i32 {var r=Resource(1);yield 7;out(99);}'),'7\n99\n1\n0\n0\n')

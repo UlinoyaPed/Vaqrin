@@ -57,8 +57,8 @@ pub class CondVar {
     }
 }
 
-pub func waitUntil<T, F: Copyable>(condition: *const CondVar, guard: move MutexGuard<T>, pred: F) !MutexGuard<T> {
-    while !pred(guard.get#()) { guard = condition.wait<T>(move(guard))!; }
+pub func waitUntil<T, F: func#(*T) bool + Copyable>(condition: *const CondVar, guard: move MutexGuard<T>, pred: F) !MutexGuard<T> {
+    while !pred#(guard.get#()) { guard = condition.wait<T>(move(guard))!; }
     move(guard)
 }
 

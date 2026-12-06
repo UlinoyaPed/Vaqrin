@@ -492,7 +492,9 @@ pub class Vec<T: Movable> {
     }
 
     pub method# asSlice() []T { unsafe { __vqr_slice<T>(data, length) } }
-    pub method asSlice() []const T { unsafe { __vqr_const_slice<T>(data, length) } }
+    // Track the owner without adding a checked-view loan. Buffer changes
+    // that invalidate this descriptor remain the caller's responsibility.
+    pub method asSlice() []const T { unsafe { __vqr_owned_const_slice<T>(data, length) } }
 
     // The consuming iterator has already moved every remaining slot.
     pub unsafe method# forgetMovedPrefix() void { length = 0; }

@@ -593,9 +593,11 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     phi->addIncoming(out, allocate);
     return {result, phi};
   }
-  if (key == "__vqr_slice" || key == "__vqr_const_slice" || key == "__vqr_borrow_slice_from_self") {
+  if (key == "__vqr_slice" || key == "__vqr_const_slice" ||
+      key == "__vqr_owned_const_slice" || key == "__vqr_borrow_slice_from_self") {
     arity(2);
     const bool checked = key == "__vqr_borrow_slice_from_self";
+    const bool owned = key == "__vqr_owned_const_slice";
     auto *slice = p.slice(element, key != "__vqr_slice");
     Borrow origin;
     if (checked) {
@@ -606,6 +608,16 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
       origin.root = self;
       origin.checkedView = true;
     }
+    if (owned) {
+      const int self = findLocal("self");
+      if (!unsafeDepth || !file.standard || file.package != "coll" ||
+          self < 0 || locals[self].addressParameter != 0)
+        fail(n->span, "owned storage slice requires a standard-library receiver", "E240");
+      origin = Borrow{self, -1, true};
+      origin.fields.push_back(std::numeric_limits<unsigned>::max());
+      trackSubposition(origin);
+      origin.canProjectFields = false;
+    }
     auto data = expression(n->children[1], p.aggregate(Kind::Optional, {ptr}));
     if (!live()) return neverValue();
     auto *raw = read(data, n->span);
@@ -613,7 +625,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     if (!live()) return neverValue();
     auto *base = ir.CreateInsertValue(Constant::getNullValue(slice->ir), ir.CreateExtractValue(raw, 1), 0);
     auto *descriptor = ir.CreateInsertValue(base, read(length, n->span), 1);
-    if (!checked) return {slice, descriptor};
+    if (!checked && !owned) return {slice, descriptor};
     return {slice, descriptor, nullptr, false, -1, false,
             data.temporaryBorrow || length.temporaryBorrow, std::move(origin)};
   }

@@ -2080,14 +2080,15 @@ void Body::build(FunctionEntry &entry) {
       if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
         locals[id].origin.root = id;
       locals[id].borrowedParameter = t->kind == Kind::Reference;
+      // A slice may come from borrowed container storage as well as an array.
+      // emitReturn summarizes the parameter only when the returned origin proves it.
       if (locals[id].borrowedParameter &&
           (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut) &&
           ((result->kind == Kind::Pointer &&
             (t->parts[0] == result->parts[0] ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
-           (result->kind == Kind::Slice && t->parts[0]->kind == Kind::Array &&
-            t->parts[0]->parts[0] == result->parts[0])))
+           result->kind == Kind::Slice))
         locals[id].addressParameter = static_cast<int>(index) - 1;
       if (t->kind == Kind::Pointer &&
           (result->kind == Kind::Pointer || result->kind == Kind::Slice || isWrappedPointer(result))) {

@@ -84,7 +84,7 @@ func main() !void {
 }
 ```
 
-Vec 对 Copyable 元素按值复制。不可复制的具名元素用 `move(...)` 交付。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。用 `borrowSlice()` 取得跟踪来源的只读切片。`asSlice()` 的视图会在重分配或相关元素移动后失效。
+Vec 对 Copyable 元素按值复制。不可复制的具名元素用 `move(...)` 交付。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。用 `borrowSlice()` 取得跟踪来源的只读切片。`asSlice()` 的只读视图可追踪已知的 Vec 来源，甚至跨直接函数调用；已知的所有者销毁、整体替换和局部逃逸会被拒绝。重分配或相关元素移动后视图会失效，这类缓冲区操作仍需调用者避免。
 
 `VecDeque` 使用循环缓冲槽数组，支持两端插入、移除和随机访问；`FixedDeque<T,N>` 使用内联固定槽，容量不足时以 `PushResult.Full(value)` 归还元素。两者均提供正反向借用迭代。Stack 以 Vec 尾部实现 LIFO，Queue 以 VecDeque 实现 FIFO。BinaryHeap 通过显式比较回调和 `HeapOrder.Min/Max` 构造最小堆或最大堆，也提供 `min()` / `max()` 使用 `<` 运算符；PriorityQueue 是同一实现的别名。
 

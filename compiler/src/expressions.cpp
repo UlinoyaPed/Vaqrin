@@ -2661,6 +2661,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto member = callee->text;
     const bool pointerOffset = member == "offset" && n->children.size() == 2 && types.empty();
     v = dotReceiver(v, member, callee->span, pointerOffset);
+    // Resolve a residual handle before checking receiver permissions: adding
+    // '#' cannot turn a second implicit dereference into a valid member.
+    if ((v.type->kind == Kind::Pointer && !pointerOffset) ||
+        (v.type->kind == Kind::Box && !ownBoxMember(v.type, member)))
+      fail(callee->span, "no method '" + member + "' on this pointer or Box; only one layer is dereferenced", "E230");
     if (n->text == "#" && v.type->kind != Kind::Class && v.type->kind != Kind::Interface &&
         v.type->kind != Kind::Generator)
       rejectWritableMarker(n);
@@ -2711,11 +2716,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
           ir.CreateIntCast(read(amount, n->span), p.integer(p.pointerBits(), true)->ir, amount.type->sign);
       return {v.type, ir.CreateGEP(p.storage(v.type->parts[0]), address, index)};
     }
-    if (v.type->kind == Kind::Box || v.type->kind == Kind::Pointer) {
-      if (ownBoxMember(v.type, member))
-        fail(n->span, "invalid arguments or generic parameters for handle method '" + member + "'", "E230");
-      fail(callee->span, "no method '" + member + "' on this pointer or Box; only one layer is dereferenced", "E230");
-    }
+    if (ownBoxMember(v.type, member))
+      fail(n->span, "invalid arguments or generic parameters for handle method '" + member + "'", "E230");
     if (v.type->kind != Kind::Class && v.type->kind != Kind::Interface && v.type->kind != Kind::Generator)
       fail(n->span, "unknown method '" + member + "'");
     if (v.type->kind == Kind::Class) p.ensureSized(v.type, n->span);

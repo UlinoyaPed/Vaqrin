@@ -180,7 +180,7 @@ pub class Server {
         for {
             var queuedWrite = false;
             if !pendingTlsWrite && drainDeadline == null && stop != null && stop.unwrap().requested()! {
-                opt.asMutRef<CompletionWatch>(mut watched).unwrap().stopWatchingShutdown#()!;
+                opt.asMutPtr<CompletionWatch>(raw watched).unwrap().stopWatchingShutdown#()!;
                 session.goAway#(lastProcessed, 0)!;
                 drainDeadline = some(time.Deadline.after(options.shutdownTimeout)!);
             }
@@ -220,7 +220,7 @@ pub class Server {
                         continue;
                     }
                     if interest != null {
-                        var wake = opt.asMutRef<CompletionWatch>(mut watched).unwrap();
+                        var wake = opt.asMutPtr<CompletionWatch>(raw watched).unwrap();
                         wake.wait#(calls.nextDeadline(idle))! catch (reason) {
                             if reason != io.IoError.DeadlineExceeded { return reason; }
                             if drainDeadline != null && drainDeadline.unwrap().expired()! { return RpcError.DeadlineExceeded; }

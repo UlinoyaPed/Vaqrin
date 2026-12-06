@@ -220,7 +220,10 @@ class PendingStream {
     pub method# advanceWrite(session: *http2.Connection) !bool {
         if !replyable || outbound == null { return false; }
         if sentBytes != 0 && session.hasPendingData(id)! { return false; }
-        var length = opt.asRef<coll.Vec<u8>>(outbound).unwrap().len();
+        var length = switch outbound {
+            some(ref payload) => payload.len(),
+            null => panic("outbound payload is missing"),
+        };
         if sentBytes == length {
             opt.take<coll.Vec<u8>>(mut outbound);
             sentBytes = 0;
@@ -230,9 +233,12 @@ class PendingStream {
         // Keep one DATA chunk per stream queued in nghttp2. A stalled peer
         // pauses this call until its WINDOW_UPDATE arrives.
         var end = if length - sentBytes > 16384 { sentBytes + 16384 } else { length };
-        var queued = {
-            var bytes = opt.asRef<coll.Vec<u8>>(outbound).unwrap().borrowSlice();
-            session.sendData#(id, bytes[sentBytes..end], false)
+        var queued = switch outbound {
+            some(ref payload) => {
+                var bytes = payload.borrowSlice();
+                session.sendData#(id, bytes[sentBytes..end], false)
+            },
+            null => panic("outbound payload is missing"),
         };
         queued! catch (reason) {
             if reason != http2.Http2Error.ResourceLimit { return reason; }

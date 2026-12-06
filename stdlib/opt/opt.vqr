@@ -102,20 +102,6 @@ pub func isNone<T>(value: in ?T) bool { !isSome<T>(value) }
 pub func asPtr<T>(value: *const ?T) ?*const T { __vqr_optional_pointer(value) }
 pub func asMutPtr<T>(value: *?T) ?*T { __vqr_optional_pointer(value) }
 
-pub func asRef<T>(value: in ?T) ?ref T {
-    switch value {
-        null => { return null; },
-        some(ref item) => { return item; },
-    }
-}
-
-pub func asMutRef<T>(value: mut ?T) ?ref# T {
-    switch value {
-        null => { return null; },
-        some(ref# item) => { return item; },
-    }
-}
-
 pub func filter<T: Copyable + Movable, F: func#(item: in T) bool + Copyable + Movable>(value: ?T, pred: F) ?T {
     switch move(value) {
         null => null,

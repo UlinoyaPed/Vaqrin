@@ -2054,11 +2054,11 @@ class Acceptance(CompilerCase):
     def test_v020_return_borrow_sources_require_actual_borrow_modes(self):
         self.hosted("""
             import (opt);
-            type MaybeAlias = ?ref# i32;
-            func borrowAlias(value: mut ?i32) !MaybeAlias { opt.asMutRef(mut value) }
+            type MaybeAddress = ?*i32;
+            func borrowAddress(value: mut ?i32) !MaybeAddress { opt.asMutPtr(raw value) }
             func main() !void {
                 var number: ?i32 = some(41);
-                (*borrowAlias(mut number)!.unwrap())++;
+                (*borrowAddress(mut number)!.unwrap())++;
                 io.println(number.unwrap())!;
             }
         """, "42\n")
@@ -5482,10 +5482,10 @@ func main() !void {
                 }
                 var item: ?i32 = some(41);
                 {
-                    var slot: ref# ?i32 = item;
-                    switch opt.asMutRef(mut slot) { some(n) => { n++; }, null => {} }
+                    ref# slot = item;
+                    switch slot { some(ref# n) => { n++; }, null => {} }
                 }
-                switch opt.asRef(item) { some(n) => { io.println(n)!; }, null => {} }
+                switch item { some(ref n) => { io.println(n)!; }, null => {} }
             }
         """, "42\n42\n42\n")
         self.hosted("""

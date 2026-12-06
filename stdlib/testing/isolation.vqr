@@ -1,5 +1,5 @@
 package testing
-import (atomic, coll, core, env, fmt, fs, io, opt, parse, path, process, thread, time)
+import (atomic, coll, core, env, fmt, fs, io, parse, path, process, thread, time)
 
 const caseVariable: str = "VAQRIN_TEST_CASE_INDEX";
 const reportVariable: str = "VAQRIN_TEST_CASE_REPORT";
@@ -26,17 +26,23 @@ pub class IsolatedResult {
         : name(move(name)), status(status), elapsed(elapsed), capture(move(capture)) {}
 
     pub method termination() ?process.ExitStatus {
-        var output = opt.asRef<process.Output>(capture)? orelse { return null; };
-        some(output.status())
+        switch capture {
+            some(ref output) => some(output.status()),
+            null => null,
+        }
     }
     // Even without captured output, derive the empty view from self.
     pub method stdout() []const u8 from self {
-        var output = opt.asRef<process.Output>(capture)? orelse { return name.asBytes()[0..0]; };
-        output.stdout()
+        switch capture {
+            some(ref output) => output.stdout(),
+            null => name.asBytes()[0..0],
+        }
     }
     pub method stderr() []const u8 from self {
-        var output = opt.asRef<process.Output>(capture)? orelse { return name.asBytes()[0..0]; };
-        output.stderr()
+        switch capture {
+            some(ref output) => output.stderr(),
+            null => name.asBytes()[0..0],
+        }
     }
 }
 

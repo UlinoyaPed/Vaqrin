@@ -198,7 +198,7 @@ pub class Property<T: Movable, G: Copyable, P: Copyable> {
 
     // The shrinker enumerates simpler candidates by index for the current
     // value. After accepting a candidate, restart its enumeration at zero.
-    pub method# findFailureShrunk<S>(iterations: usize, attempts: usize,
+    pub method# findFailureShrunk<S: func(*const T, usize) core.ResultOptional<T>>(iterations: usize, attempts: usize,
                                   shrink: mut S) core.ResultOptional<Counterexample<T>> {
         var example = findFailure#(iterations)!? orelse { return null; };
         var index = usize(0);

@@ -175,7 +175,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         move(result)
     }
 
-    pub method# retain<F: Movable + Copyable>(predicate: F) void {
+    pub method# retain<F: func(*const T) bool + Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
             if predicate(get(i).unwrap()) {

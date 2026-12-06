@@ -34,7 +34,7 @@ pub func collect<T: Movable, S>(source: mut S) !coll.Vec<T> {
     }
 }
 
-pub func forEach<T: Movable, S, F>(source: mut S, apply: mut F) !void {
+pub func forEach<T: Movable, S, F: func(move T) !void>(source: mut S, apply: mut F) !void {
     for {
         var item: T = source.next()!? orelse { return; };
         apply(move(item))!;

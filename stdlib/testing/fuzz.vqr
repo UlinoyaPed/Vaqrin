@@ -24,7 +24,7 @@ pub class F {
 
     // Corpus entries are checked in insertion order. Each subsequent
     // mutation has a deterministic ordinal for the seed and corpus.
-    pub method findFailure<P>(trials: usize, predicate: mut P)
+    pub method findFailure<P: func([]const u8) !bool>(trials: usize, predicate: mut P)
                                  core.ResultOptional<Counterexample<coll.Vec<u8>>> {
         var rng = random.Pcg64.seed(initialSeed);
         var input = coll.Vec<u8>();
@@ -46,7 +46,7 @@ pub class F {
         null
     }
 
-    pub method fuzz<P>(trials: usize, predicate: mut P) !void {
+    pub method fuzz<P: func([]const u8) !bool>(trials: usize, predicate: mut P) !void {
         var failure = findFailure(trials, mut predicate)!;
         if failure != null { return TestError.FuzzFailed; }
     }

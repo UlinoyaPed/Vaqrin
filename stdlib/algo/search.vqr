@@ -72,7 +72,7 @@ pub func adjacentFind<T, F: func#(left: in T, right: in T) bool + Movable + Copy
     null
 }
 
-func lowerIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
+func lowerIndex<T, K, F: func(*const T, *const K) bool>(values: []const T, key: *const K, less: *F) usize {
     var first: usize = 0;
     var end = values.len();
     for first < end {
@@ -82,7 +82,7 @@ func lowerIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
     first
 }
 
-func upperIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
+func upperIndex<T, K, F: func(*const K, *const T) bool>(values: []const T, key: *const K, less: *F) usize {
     var first: usize = 0;
     var end = values.len();
     for first < end {
@@ -92,11 +92,11 @@ func upperIndex<T, K, F>(values: []const T, key: *const K, less: *F) usize {
     first
 }
 
-pub func lowerBound<T, K, F: Movable + Copyable>(values: []const T, key: *const K, less: F) usize {
+pub func lowerBound<T, K, F: func(*const T, *const K) bool + Movable + Copyable>(values: []const T, key: *const K, less: F) usize {
     lowerIndex<T, K, F>(values, key, raw less)
 }
 
-pub func upperBound<T, K, F: Movable + Copyable>(values: []const T, key: *const K, less: F) usize {
+pub func upperBound<T, K, F: func(*const K, *const T) bool + Movable + Copyable>(values: []const T, key: *const K, less: F) usize {
     upperIndex<T, K, F>(values, key, raw less)
 }
 
@@ -104,7 +104,7 @@ pub func equalRange<T, K, F: Movable + Copyable>(values: []const T, key: *const 
     (lowerIndex<T, K, F>(values, key, raw less), upperIndex<T, K, F>(values, key, raw less))
 }
 
-pub func binarySearch<T, K, F: Movable + Copyable>(values: []const T, key: *const K, less: F) ?usize {
+pub func binarySearch<T, K, F: func(*const T, *const K) bool + Movable + Copyable>(values: []const T, key: *const K, less: F) ?usize {
     var index = lowerIndex<T, K, F>(values, key, raw less);
     if index != values.len() && !less(key, raw values[index]) { return some(index); }
     null

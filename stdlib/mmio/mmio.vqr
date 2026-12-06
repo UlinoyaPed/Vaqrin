@@ -6,7 +6,7 @@ pub error MmioError { OutsideRegion, Misaligned, AddressOverflow }
 pub unsafe func volatileLoad<T>(ptr: *const T) T { unsafe { __vqr_mmio_load(ptr) } }
 pub unsafe func volatileStore<T: Copyable>(ptr: *T, value: T) void { unsafe { __vqr_mmio_store(ptr, value); } }
 
-pub unsafe func volatileUpdate<T: Copyable + Movable, F: Copyable + Movable>(ptr: *T, transform: F) void {
+pub unsafe func volatileUpdate<T: Copyable + Movable, F: func(T) T + Copyable + Movable>(ptr: *T, transform: F) void {
     unsafe {
         var value = volatileLoad<T>(ptr);
         volatileStore<T>(ptr, transform(move(value)));
@@ -28,7 +28,7 @@ pub class Volatile<T: Copyable + Movable> {
     pub static func new(ptr: *T) Self { Volatile<T>(ptr) }
     pub unsafe method load() T { unsafe { volatileLoad<T>(location) } }
     pub unsafe method# store(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe method# update<F: Copyable + Movable>(transform: F) void {
+    pub unsafe method# update<F: func(T) T + Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 }
@@ -39,7 +39,7 @@ pub class Register<T: Copyable + Movable> {
     pub static func new(ptr: *T) Self { Register<T>(ptr) }
     pub unsafe method read() T { unsafe { volatileLoad<T>(location) } }
     pub unsafe method# write(value: T) void { unsafe { volatileStore<T>(location, move(value)); } }
-    pub unsafe method# modify<F: Copyable + Movable>(transform: F) void {
+    pub unsafe method# modify<F: func(T) T + Copyable + Movable>(transform: F) void {
         unsafe { volatileUpdate<T, F>(location, move(transform)); }
     }
 

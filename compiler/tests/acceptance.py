@@ -945,12 +945,12 @@ class Acceptance(CompilerCase):
     def test_v020_generic_call_infers_explicit_standalone_lambda(self):
         self.hosted("""
             func traced(value: i32) i32 { io.println(value)! catch {}; value }
-            func run<F: Copyable>(left: i32, callback: F, right: i32) i32 {
+            func run<F: func(i32) i32 + Copyable>(left: i32, callback: F, right: i32) i32 {
                 callback(left + right)
             }
             func run(left: i32, callback: func(i64) i64, right: i32) i32 { 99 }
             func through<T: Copyable>(callback: func(T) T, value: T) T { callback(value) }
-            func consuming<F: Copyable>(callback: F, value: move ^i32) i32 { callback(move(value)) }
+            func consuming<F: func(move ^i32) i32 + Copyable>(callback: F, value: move ^i32) i32 { callback(move(value)) }
             func main() !void {
                 io.println(run(traced(2), (value: i32) i32 => traced(value * 2), traced(3)))!;
                 io.println(through((value: u16) u16 => value + 1u16, 7u16))!;
@@ -2653,7 +2653,7 @@ class Acceptance(CompilerCase):
             func label(owner: in string, fail: bool) !str from owner {
                 if fail { Lookup.Missing } else { ok(owner) }
             }
-            func length<F: Copyable>(factory: F) !usize { factory()!.len() }
+            func length<F: func() ![]const u8 + Copyable>(factory: F) !usize { factory()!.len() }
             func main() !void {
                 var owner = [2]u8{12, 30};
                 var alternative = [2]u8{40, 50};
@@ -4934,8 +4934,8 @@ func main() !void {
                 pub var id: i32;
                 deinit() { io.println(id)! catch {}; }
             }
-            func apply<F>(callback: mut F, n: i32) i32 { callback#(n) }
-            func forward<F>(callback: mut F, n: i32) i32 {
+            func apply<F: func#(i32) i32>(callback: mut F, n: i32) i32 { callback#(n) }
+            func forward<F: func#(i32) i32>(callback: mut F, n: i32) i32 {
                 var direct = apply(mut callback, n);
                 var indirect: func(mut F, i32) i32 = (f: mut F, m: i32) i32 => apply(mut f, m);
                 var viaPointer = indirect(mut callback, n);
@@ -4966,7 +4966,7 @@ func main() !void {
 
     def test_scoped_mut_callable_prohibits_storage_aliasing_and_escape(self):
         callSetup = """
-            func use<F>(callback: mut F) void { callback(); }
+            func use<F: func#() void>(callback: mut F) void { callback#(); }
             func read<F>(callback: mut F, n: i32) void {}
             func two<F>(first: mut F, second: mut F) void {}
         """
@@ -4985,16 +4985,16 @@ func main() !void {
                 }
                 """, "outer(mut callback);", "cannot be saved for a deferred call"),
             "deferred_direct": (
-                "func outer<F>(f: mut F) void { defer f(); }",
+                "func outer<F: func#() void>(f: mut F) void { defer f#(); }",
                 "outer(mut callback);", "cannot be invoked through defer"),
             "deferred_block": (
-                "func outer<F>(f: mut F) void { defer { f(); } }",
+                "func outer<F: func#() void>(f: mut F) void { defer { f#(); } }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
             "copy": (
                 "func outer<F>(f: mut F) void { var value = f; }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
             "move": (
-                "func outer<F>(f: mut F) void { (move f)(); }",
+                "func outer<F>(f: mut F) void { var moved = move f; }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
             "raw": (
                 "func outer<F>(f: mut F) void { var ptr = unsafe { raw f }; }",
@@ -5031,7 +5031,7 @@ func main() !void {
                 }
             """, "only be invoked or reborrowed"),
             ("immutable", """
-                func use<F>(f: mut F) i32 { f() }
+                func use<F: func() i32>(f: mut F) i32 { f() }
                 func main() i32 {
                     var value = 1;
                     const callback = [ref value]() i32 => value;
@@ -5039,7 +5039,7 @@ func main() !void {
                 }
             """, "cannot borrow a read-only object mutably"),
             ("later_copy", """
-                func use<F>(f: mut F, n: i32) i32 { f() + n }
+                func use<F: func() i32>(f: mut F, n: i32) i32 { f() + n }
                 func main() i32 {
                     var value = 1;
                     var callback = [ref value]() i32 => value;
@@ -5048,7 +5048,7 @@ func main() !void {
             """, "active borrow"),
             ("consuming", """
                 class Owner { #copy: disabled; pub var label: i32; }
-                func use<F>(f: mut F) i32 { f() }
+                func use<F: func() i32>(f: mut F) i32 { f() }
                 func main() i32 {
                     var value = 1;
                     var owned = Owner{label: 2};
@@ -5058,7 +5058,7 @@ func main() !void {
                     };
                     use(mut callback)
                 }
-            """, "closure must be consumed with move"),
+            """, "no accessible overload"),
             ("foreign", """
                 type Foreign<F> = extern "C" func(mut F) void;
                 func use<F>(f: mut F) void { var foreign: ?Foreign<F> = null; }

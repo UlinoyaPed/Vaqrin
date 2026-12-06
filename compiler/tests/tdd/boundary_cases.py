@@ -489,3 +489,14 @@ reject('boundary.opt-insert-pointer-detects-source-on-return','lifetime','PROVEN
        'import (opt)\nfunc f(external:*i32) *i32 {var s:?i32=null;\n'
        'opt.getOrInsert(mut s,4) // BAD\n}',
        'external','address of local storage cannot escape')
+
+# Reference bindings remain available on the actual slot, but opt no longer
+# reifies them as independently returned values.
+reject('boundary.opt-removed-reference-accessors','positions','PROVENANCE',
+       'import (opt)\nfunc f(slot:mut ?i32) void {\n'
+       'var legacy=opt.asMutRef(mut slot); // BAD\n}',
+       'if let some(ref# item)=slot { item++; }','asMutRef|cannot resolve|unknown')
+reject('boundary.opt-removed-readonly-reference-accessor','positions','PROVENANCE',
+       'import (opt)\nfunc f(slot:in ?i32) void {\n'
+       'var legacy=opt.asRef(slot); // BAD\n}',
+       'if let some(ref item)=slot { var copy=item; }','asRef|cannot resolve|unknown')

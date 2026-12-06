@@ -320,6 +320,7 @@ public:
        bool constant = false, Type *owner = nullptr);
   void build(FunctionEntry &entry);
   void buildGenerator(FunctionEntry &entry);
+  ValueAt takeOwnedLocal(int id, ValueAt source, Span span);
   ValueAt expression(const Ast &node, Type *expected = nullptr);
   ValueAt coerce(ValueAt value, Type *expected, Span span);
   Value *read(ValueAt value, Span span, bool take = true);

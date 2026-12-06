@@ -2275,11 +2275,11 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         const int id = findLocal(source->text);
         if (id >= 0 && locals[id].type == l.type) {
           auto from = name(source);
-          if (from.address == l.address || (!p.copyable(l.type) && p.movable(l.type) && !locals[id].refCapture)) {
+          if (from.address == l.address || (p.validMoveParameter(l.type) && !locals[id].refCapture)) {
             requireInit(from, rhs->span);
             checkAccess(from, true, rhs->span);
             if (!from.writable || locals[id].refCapture || patternBorrows.contains(id) ||
-                p.copyable(l.type) || !p.movable(l.type))
+                !p.validMoveParameter(l.type))
               fail(rhs->span, "self move requires a writable, movable, non-Copyable owning binding", "E230");
             if (from.address == l.address) return;
             comparePositions(from);
@@ -2730,6 +2730,23 @@ ValueAt Body::loop(const Ast &n) {
   return voidValue();
 }
 
+ValueAt Body::takeOwnedLocal(int id, ValueAt source, Span span) {
+  requireInit(source, span);
+  checkAccess(source, true, span);
+  if (p.hasReference(source.type) && source.origin.root != id && !locals[id].reference)
+    checkRootAccess(id, {id}, true, span);
+  if (patternBorrows.contains(id) || !source.writable || locals[id].refCapture || !p.movable(source.type))
+    fail(span, "source cannot be moved", "E230");
+  if (locals[id].captureFlag) closure->callableReceiver = ParameterMode::Move;
+  ValueAt transferred{source.type, read(source, span, false), nullptr, false, -1, false,
+                      source.temporaryBorrow, source.origin, source.noPayload};
+  if (source.type->kind == Kind::Box) transferred.movedBoxFrom = id;
+  invalidateSubpositions(source, span);
+  if (p.drops(source.type) && id != consumedSelf) invalidateOwnedAddresses(source);
+  setAlive(id, false);
+  return transferred;
+}
+
 ValueAt Body::expression(const Ast &n, Type *expected) {
   setDebug(n->span);
   Type *literal = expected;
@@ -2802,7 +2819,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
           if (consumedFields.empty())
             fail(n->span, "cannot move a receiver field from a class that declares deinit", "E230");
           auto location = consumedField(*field, src->span);
-          if (!p.movable(location.type) || p.copyable(location.type))
+          if (!p.validMoveParameter(location.type))
             fail(n->span, "move of a receiver field requires an owning, movable, non-Copyable field", "E230");
           checkAccess(location, true, n->span);
           for (const auto &scope : scopes)
@@ -2822,18 +2839,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     }
     if (i < 0) fail(n->span, "move requires a complete local or parameter", "E230");
     auto l = name(src);
-    requireInit(l, n->span);
-    checkAccess(l, true, n->span);
-    if (p.hasReference(l.type) && l.origin.root != i && !locals[i].reference)
-      checkRootAccess(i, {i}, true, n->span);
-    if (patternBorrows.contains(i) || !l.writable || locals[i].refCapture || !p.movable(l.type))
-      fail(n->span, "source cannot be moved", "E230");
-    if (locals[i].captureFlag) closure->callableReceiver = ParameterMode::Move;
-    v = {l.type, read(l, n->span, false), nullptr, false, -1, false, l.temporaryBorrow, l.origin, l.noPayload};
-    if (l.type->kind == Kind::Box) v.movedBoxFrom = i;
-    invalidateSubpositions(l, n->span);
-    if (p.drops(l.type) && i != consumedSelf) invalidateOwnedAddresses(l);
-    setAlive(i, false);
+    v = takeOwnedLocal(i, l, n->span);
     break;
   }
   case NodeKind::Tuple:

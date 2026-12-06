@@ -33,11 +33,11 @@ pub func swap<T: Movable>(a: mut T, b: mut T) void {
 pub class Exchange<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub static func replace(dst: mut T, value: T) T {
-            unsafe { __vqr_slot_replace<T>(raw dst, move value) }
+            unsafe { __vqr_slot_replace<T>(raw dst, value) }
         }
     } else {
         pub static func replace(dst: mut T, value: move T) T {
-            unsafe { __vqr_slot_replace<T>(raw dst, move value) }
+            unsafe { __vqr_slot_replace<T>(raw dst, value) }
         }
     }
 }

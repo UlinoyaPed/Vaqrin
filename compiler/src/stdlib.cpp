@@ -597,8 +597,13 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     auto *a = read(left, n->span);
     auto *type = p.storage(element);
     if (key == "__vqr_slot_replace") {
-      auto next = expression(n->children[2], element);
-      if (!live()) return neverValue();
+      // The wrapper already owns the replacement. Relocate its value parameter
+      // directly rather than copying it or depending on a source-level move.
+      const auto &source = n->children[2];
+      const int id = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
+      if (id < 0 || locals[id].type != element)
+        fail(source->span, "slot replacement requires a local owner of the element type", "E230");
+      auto next = takeOwnedLocal(id, name(source), source->span);
       rejectViewEscape(next, n->span);
       auto *replacement = read(next, n->span);
       auto *previous = ir.CreateLoad(type, a);

@@ -73,7 +73,7 @@ pub class JsonDomSerializer {
             root = some(move(value));
             return;
         }
-        var frame = frames.getMut#(frames.len() - 1).unwrap();
+        var frame = frames.getMutPtr#(frames.len() - 1).unwrap();
         if frame.objectMode {
             var key = opt.take<string>(mut frame.pendingKey)? orelse { return JsonSerdeError.InvalidState; };
             if frame.object.containsKey(key) { return serde.SerdeError.DuplicateKey; }

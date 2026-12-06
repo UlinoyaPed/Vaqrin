@@ -26,6 +26,8 @@
 
 **已迁移：** HashMap、BTreeMap 的键查询使用 `get/get#`，返回普通只读/可写指针，无独占借用。编译器可拒绝已知的容器销毁、替换或局部地址外泄；键的增删、扩容和节点重排仍需调用方遵守地址失效契约。HashMap 的 `getOrInsert/getOrInsertWith` 成功返回 `*V`（返回类型为 `!*V`，错误传播不变）；旧 `getOrInsertPtr` 已合并。Vec 的同名合并尚未迁移。
 
+JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueAtMut` 返回指针，删去等价的 `getRef/valueRefAt`。序列化仍按 `in` 读取原位置，不拷贝元素；容器结构变化仍可能使旧地址失效。
+
 ### 通用交换迁移目标（待实现）
 
 将 `core.swap<T: Movable>(a: *T, b: *T)` 迁移为 `core.swap<T: Movable>(a: mut T, b: mut T)`，调用点按实际位置区分交换地址值、目标值和拥有句柄，不机械去掉 raw 或隐式解引用。审计 core、mem、容器、排序等内部/公开使用及示例；调用处满足 Movable、精确类型、可写及初始化契约。通过编译器受控完整槽位交换原语实现，不调用 copy/clone/deinit，禁止普通借用移出、默认复制回退及新增复制版 API。处理同槽、动态别名、失效和非法重叠；独立分配按既有地址稳定性契约。待实现、验证并更新标准库 API 文档；详见 [设计](design.md#通用存储交换coreswap)。

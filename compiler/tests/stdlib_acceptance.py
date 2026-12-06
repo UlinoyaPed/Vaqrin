@@ -2402,7 +2402,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var array = json.JsonArray();
                 array.push#(json.Value.Bool(true))!;
                 {
-                    var child: ref json.Value = array.getRef(0).unwrap();
+                    ref child = *array.get(0).unwrap();
                     io.println(json.stringify(child)!)!;
                 }
                 array.push#(json.Value.Null)!;
@@ -2411,7 +2411,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var object = json.JsonObject();
                 var previous = object.insert#("key", json.Value.Bool(false))!;
                 {
-                    var child: ref json.Value = object.valueRefAt(0).unwrap();
+                    ref child = *object.valueAt(0).unwrap();
                     io.println(json.stringify(child)!)!;
                 }
                 var removed = object.remove#("key").unwrap();
@@ -2420,20 +2420,20 @@ class StandardLibraryAcceptance(CompilerCase):
         """, "true\n[true,null]\nfalse\nfalse\n")
 
         for case, program, diagnostic in (
-            ("array_growth", """
+            ("array_replaced", """
                 var array = json.JsonArray();
                 array.push#(json.Value.Null)!;
-                var child: ref json.Value = array.getRef(0).unwrap();
-                array.reserve#(16)!;
-                io.println(json.stringify(child)!)!;
-            """, b"access conflicts with active borrow"),
-            ("object_removal", """
+                var child = array.get(0).unwrap();
+                array = json.JsonArray();
+                io.println(json.stringify(*child)!)!;
+            """, b"projected storage position was invalidated"),
+            ("object_dropped", """
                 var object = json.JsonObject();
                 var previous = object.insert#("key", json.Value.Null)!;
-                var child: ref json.Value = object.valueRefAt(0).unwrap();
-                var removed = object.remove#("key");
-                io.println(json.stringify(child)!)!;
-            """, b"access conflicts with active borrow"),
+                var child = object.valueAt(0).unwrap();
+                drop object;
+                io.println(json.stringify(*child)!)!;
+            """, b"target lifetime has ended after drop"),
             ("raw_value", """
                 var value = json.Value.Null;
                 var encoded = json.stringify(raw value)!;
@@ -2445,8 +2445,7 @@ class StandardLibraryAcceptance(CompilerCase):
                     import (io, json)
                     func main() !void {
                 """ + program + "}")
-                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic, result.stderr)
 
     def test_json_value_insert_and_serde_transfer_ownership(self):
@@ -2457,7 +2456,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var array = json.JsonArray();
                 array.push#(move(input))!;
                 {
-                    var element: ref json.Value = array.getRef(0).unwrap();
+                    ref element = *array.get(0).unwrap();
                     switch element {
                         json.Value.Bool(value) => { io.println(value)!; },
                         _ => panic("expected original owned boolean"),

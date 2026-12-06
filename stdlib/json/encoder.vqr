@@ -114,7 +114,7 @@ pub class Encoder {
             var entry = if keys.isEmpty() { index } else { keys[index].index };
             writeQuoted#(items.keyAt(entry).unwrap())!;
             io.writeString(writer, if options.indent == 0 { ":" } else { ": " })!;
-            writeValue#(items.valueRefAt(entry).unwrap(), depth + 1)!;
+            writeValue#(*items.valueAt(entry).unwrap(), depth + 1)!;
         }
         if count != 0 && options.indent != 0 { writeIndent#(depth)!; }
         io.writeString(writer, "}")
@@ -131,7 +131,7 @@ pub class Encoder {
                 io.writeString(writer, "[")!;
                 for index in usize(0)..items.len() {
                     writeItemPrefix#(index, depth + 1)!;
-                    writeValue#(items.getRef(index).unwrap(), depth + 1)!;
+                    writeValue#(*items.get(index).unwrap(), depth + 1)!;
                 }
                 if items.len() != 0 && options.indent != 0 { writeIndent#(depth)!; }
                 io.writeString(writer, "]")

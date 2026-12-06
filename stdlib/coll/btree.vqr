@@ -74,7 +74,7 @@ func btreeLowerIndex<K: Movable, V: Movable>(
 ) usize {
     var index: usize = 0;
     while index < node.entryCount() {
-        if !less(raw node.entryAt(index).0, key) { return index; }
+        if !less(raw (*node.entryAt(index)).0, key) { return index; }
         index++;
     }
     index
@@ -172,7 +172,7 @@ pub class BTreeIterRef<K: Movable, V: Movable> {
             some(saved) => { entry = saved.take#(reverse)? orelse { return null; }; },
             null => { entry = cursors.next#(reverse)? orelse { return null; }; },
         }
-        some((raw entry.0, raw entry.1))
+        some((raw (*entry).0, raw (*entry).1))
     }
 }
 
@@ -197,7 +197,7 @@ pub class BTreeIterMut<K: Movable, V: Movable> {
             some(saved) => { entry = saved.take#(reverse)? orelse { return null; }; },
             null => { entry = cursors.next#(reverse)? orelse { return null; }; },
         }
-        some((raw entry.0, raw entry.1))
+        some((raw (*entry).0, raw (*entry).1))
     }
 }
 
@@ -219,12 +219,12 @@ pub class BTreeRangeRef<K: Movable, V: Movable> {
         var entry = cursor.next#()? orelse { done = true; return null; };
         switch endKey {
             some(key) => {
-                var address: *const K = raw entry.0;
+                var address: *const K = raw (*entry).0;
                 if key == address { done = true; return null; }
             },
             null => {},
         }
-        some((raw entry.0, raw entry.1))
+        some((raw (*entry).0, raw (*entry).1))
     }
 }
 
@@ -376,7 +376,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         var index = btreeLowerIndex<K, V>(node, key, less);
         var found = false;
         if index < node.entryCount() {
-            var existing = raw node.entryAt(index).0;
+            var existing = raw (*node.entryAt(index)).0;
             found = !less(key, existing) && !less(existing, key);
         }
 
@@ -453,7 +453,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         for {
             var index = btreeLowerIndex<K, V>(node, address, less);
             if index < node.entryCount() {
-                var existing = raw node.entryAt(index).0;
+                var existing = raw (*node.entryAt(index)).0;
                 if !less(address, existing) && !less(existing, address) {
                     return (node, index, true);
                 }
@@ -462,7 +462,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             var child = node.childAt#(index);
             if child.entryCount() == btreeMaximumEntries {
                 splitChild#(node, index)!;
-                var promoted = raw node.entryAt(index).0;
+                var promoted = raw (*node.entryAt(index)).0;
                 if !less(address, promoted) && !less(promoted, address) {
                     return (node, index, true);
                 }
@@ -531,9 +531,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&
-               !less(key, raw node.entryAt(index).0) &&
-               !less(raw node.entryAt(index).0, key) {
-                return unsafe { __vqr_borrow_from_self(raw node.entryAt(index).1) };
+               !less(key, raw (*node.entryAt(index)).0) &&
+               !less(raw (*node.entryAt(index)).0, key) {
+                return unsafe { __vqr_borrow_from_self(raw (*node.entryAt(index)).1) };
             }
             if node.isLeaf() { return null; }
             current = some(node.childAt#(index));
@@ -548,9 +548,9 @@ pub class BTreeMap<K: Movable, V: Movable> {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&
-               !less(key, raw node.entryAt(index).0) &&
-               !less(raw node.entryAt(index).0, key) {
-                return unsafe { __vqr_borrow_from_self(raw node.entryAtMut(index).1) };
+               !less(key, raw (*node.entryAt(index)).0) &&
+               !less(raw (*node.entryAt(index)).0, key) {
+                return unsafe { __vqr_borrow_from_self(raw (*node.entryAtMut(index)).1) };
             }
             if node.isLeaf() { return null; }
             current = some(node.childAt#(index));
@@ -587,7 +587,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             null => null,
             some(node) => {
                 var entry = minimumEntry(node);
-                some((raw entry.0, raw entry.1))
+                some((raw (*entry).0, raw (*entry).1))
             },
         }
     }
@@ -597,7 +597,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             null => null,
             some(node) => {
                 var entry = maximumEntry(node);
-                some((raw entry.0, raw entry.1))
+                some((raw (*entry).0, raw (*entry).1))
             },
         }
     }
@@ -633,7 +633,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() {
-                candidate = some(raw node.entryAt(index).0);
+                candidate = some(raw (*node.entryAt(index)).0);
             }
             if node.isLeaf() { break; }
             current = some(node.childAt#(index));
@@ -648,12 +648,12 @@ pub class BTreeMap<K: Movable, V: Movable> {
             var node = current.unwrap();
             var index = btreeLowerIndex<K, V>(node, key, less);
             if index < node.entryCount() &&
-               !less(key, raw node.entryAt(index).0) &&
-               !less(raw node.entryAt(index).0, key) {
+               !less(key, raw (*node.entryAt(index)).0) &&
+               !less(raw (*node.entryAt(index)).0, key) {
                 index++;
             }
             if index < node.entryCount() {
-                candidate = some(raw node.entryAt(index).0);
+                candidate = some(raw (*node.entryAt(index)).0);
             }
             if node.isLeaf() { break; }
             current = some(node.childAt#(index));

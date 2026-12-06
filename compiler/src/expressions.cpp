@@ -457,7 +457,8 @@ ValueAt Body::member(const Ast &n) {
   } else
     v = expression(base);
   if (v.type == p.neverTy) return v;
-  if (base->kind == NodeKind::Unary && base->text == "post?" && v.type->kind == Kind::Pointer)
+  if (v.type->kind == Kind::Pointer &&
+      (v.type->parts[0]->kind == Kind::Tuple || (base->kind == NodeKind::Unary && base->text == "post?")))
     fail(n->span, "raw pointer member access requires explicit dereference", "E230");
   if (v.type->kind == Kind::Box)
     fail(n->span, "Box payload member access requires explicit dereference", "E230");

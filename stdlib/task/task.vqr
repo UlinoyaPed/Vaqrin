@@ -247,11 +247,12 @@ pub func sleep(duration: time.Duration) !void {
     sleepUntil(time.Instant.now()!.checkedAdd(duration)!)
 }
 
-pub func scope<F: Movable + Copyable>(callback: F) !void {
+pub func scope<F: func#(*TaskGroup) !void + Movable + Copyable>(callback: F) !void {
     var group = TaskGroup();
-    var outcome: !void = (move callback)(raw group);
+    var outcome = callback#(raw group);
+    drop callback;
     outcome!;
-    group.joinAll()
+    group.joinAll#()
 }
 
 pub func spawn<T: Movable + Sendable, F: Copyable + Movable + Sendable>(group: mut TaskGroup, callback: F) !Task<T> {

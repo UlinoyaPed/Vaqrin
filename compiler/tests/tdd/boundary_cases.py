@@ -37,6 +37,14 @@ run('boundary.aggregate-pointer-siblings-keep-distinct-origins','positions','S04
     'var n=1; var live=9; var values=([2]*i32{raw n,raw live},0); drop n; out(*values.0[1]);'),'9\n')
 run('boundary.pointer-chain-writable-slot-replacement','positions','S04 PROVENANCE',main(
     'var n=1; var live=9; var p=raw n; var slot=raw p; *slot=raw live; drop n; out(**slot);'),'9\n')
+run('boundary.scope-guard-writable-callback','callable','G06',main(
+    'var n=2; var run=[n]() void => {n++; out(n);}; '
+    'var guard=makeGuard(run); guard.runNow#(); guard.runNow#();',
+    'func makeGuard<F:func#() void + Copyable + Movable>(f:F) mem.ScopeGuard<F> {mem.ScopeGuard<F>(f)}'),
+    '3\n',imports=('mem',))
+run('boundary.task-scope-writable-callback','callable','G06',main(
+    'var n=4; var run=[n](group:*task.TaskGroup) !void => {n++; out(n);}; task.scope(run)!;',
+    result='!void'),'5\n',imports=('task',))
 run('boundary.cmp-explicit-comparator-contract','generics','G06',main(
     'out(cmp.minBy(7,3,less)); out(cmp.maxBy(7,3,less));',
     'func less(a:*const i32,b:*const i32) bool {*a < *b}'),

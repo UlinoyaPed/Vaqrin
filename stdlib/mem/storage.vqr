@@ -48,7 +48,7 @@ pub class ManuallyDrop<T: Movable> {
     pub unsafe method# dropInPlace() void { unsafe { slot.assumeInitDrop(); } }
 }
 
-pub class ScopeGuard<F: Movable> {
+pub class ScopeGuard<F: func#() void + Movable> {
     #copy: disabled
     var callback: F;
     var armed: bool;
@@ -63,7 +63,7 @@ pub class ScopeGuard<F: Movable> {
     pub method# runNow() void {
         if armed {
             armed = false;
-            callback();
+            callback#();
         }
     }
 

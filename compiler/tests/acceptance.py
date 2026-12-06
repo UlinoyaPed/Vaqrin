@@ -6491,7 +6491,7 @@ func main() !void {
                 pub var id: i32;
                 pub deinit() { io.println(id)! catch {}; }
             }
-            func guard<F: Movable>(callback: move F) mem.ScopeGuard<F> {
+            func guard<F: func#() void + Movable>(callback: move F) mem.ScopeGuard<F> {
                 mem.ScopeGuard<F>(move(callback))
             }
             func main() void {
@@ -6513,7 +6513,7 @@ func main() !void {
                 pub deinit() { io.println(number)! catch {}; }
             }
             func even(n: *const i32) bool { *n % 2 == 0 }
-            func cleanup<F: Movable + Copyable>(callback: F) mem.ScopeGuard<F> {
+            func cleanup<F: func#() void + Movable + Copyable>(callback: F) mem.ScopeGuard<F> {
                 mem.ScopeGuard<F>(move(callback))
             }
             func main() !void {

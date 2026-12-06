@@ -2267,6 +2267,7 @@ class Acceptance(CompilerCase):
     def test_v020_byte_token_view_lifetime(self):
         prelude = """
             import (bufio, bytes, coll)
+            func firstByte(data: []const u8) u8 { data[0] }
             func makeToken() !bufio.ByteToken {
                 var data = coll.Vec<u8>();
                 data.push#(97)!;
@@ -2274,21 +2275,25 @@ class Acceptance(CompilerCase):
             }
         """
         for name, body, diagnostic in (
-            ("moved_token", "var token = makeToken()!; var view = token.bytes(); var moved = move(token);",
-             b"active borrow"),
+            ("dropped_token", "var token = makeToken()!; var view = token.bytes(); drop token; var _ = view[0];",
+             b"target lifetime has ended after drop"),
+            ("returned_token_view", "var token = makeToken()!; return token.bytes();",
+             b"address of local storage cannot escape"),
             ("temporary_token", "var view = (makeToken()!).bytes();", b"temporary"),
         ):
             with self.subTest(name=name):
-                source = self.source(name + ".vqr", prelude + "func f() !void {" + body + "}")
-                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
-                error = self.process(VAQC, "check", *audit, source, good=False).stderr
+                result = "![]const u8" if name == "returned_token_view" else "!void"
+                source = self.source(name + ".vqr", prelude + f"func f() {result} {{" + body + "}")
+                error = self.process(VAQC, "check", source, good=False).stderr
                 self.assertIn(diagnostic, error)
         self.hosted(prelude + """
             func main() !void {
                 var token = makeToken()!;
                 {
                     var view = token.bytes();
-                    if !bytes.equal(view, "a".asBytes()) { panic("incorrect byte token"); }
+                    if !bytes.equal(view, "a".asBytes()) || firstByte(view) != 97 {
+                        panic("incorrect byte token");
+                    }
                 }
                 var moved = move(token);
                 if moved.bytes()[0] != 97 { panic("incorrect moved byte token"); }
@@ -2296,7 +2301,7 @@ class Acceptance(CompilerCase):
         """, "")
 
     def test_v020_peek_buffered_borrows_reader(self):
-        for peek in ("reader.peekBuffered(2)", "reader.peek#(2)!"):
+        for peek in ("reader.peekBuffered(2).unwrap()", "reader.peek#(2)!"):
             with self.subTest(peek=peek):
                 source = self.source("reader.vqr", f"""
                     import (bufio, io)
@@ -2304,21 +2309,20 @@ class Acceptance(CompilerCase):
                         var reader = bufio.BufferedReader(source, 4)!;
                         reader.preparePeek#(2)!;
                         var view = {peek};
-                        reader.discard#(1)!;
+                        drop reader;
+                        var _ = view[0];
                     }}
                 """)
-                error = self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr
-                self.assertIn(b"active borrow", error)
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"target lifetime has ended after drop", error)
         self.hosted("""
             import (bufio, bytes)
             func main() !void {
                 var input = io.MemoryReader("abcd".asBytes());
                 var reader = bufio.BufferedReader(raw input, 4)!;
                 if reader.peekBuffered(2) != null { panic("unexpected buffered bytes"); }
-                {
-                    var view = reader.peek#(2)!;
-                    if !bytes.equal(view, "ab".asBytes()) { panic("incorrect peek"); }
-                }
+                var view = reader.peek#(2)!;
+                if !bytes.equal(view, "ab".asBytes()) { panic("incorrect peek"); }
                 if reader.discard#(1)! != 1 { panic("incorrect discard"); }
                 if reader.peekBuffered(1).unwrap()[0] != 98 { panic("peek consumed input"); }
                 reader.peek#(5)! catch (reason) {

@@ -63,13 +63,13 @@ class ContainerAcceptance(CompilerCase):
                 rejected = self.process(VAQC, "check", entry, good=False)
                 self.assertIn(b"move parameter requires", rejected.stderr)
 
-    def test_vec_checked_slice_keeps_owner_live(self):
+    def test_vec_readonly_slice_keeps_owner_live(self):
         prelude = """
             import (coll)
-            func fromVec(owner: in coll.Vec<i32>) []const i32 from owner {
-                owner.borrowSlice()
+            func fromVec(owner: in coll.Vec<i32>) []const i32 {
+                owner.asSlice()
             }
-            func sum(view: in []const i32) i32 {
+            func sum(view: []const i32) i32 {
                 var total = 0;
                 for ref item in view { total += item; }
                 total
@@ -78,55 +78,53 @@ class ContainerAcceptance(CompilerCase):
         program = prelude + """
             func main() !void {
                 var owner = coll.Vec<i32>();
-                io.println(owner.borrowSlice().len())!;
+                io.println(owner.asSlice().len())!;
                 owner.push#(3)!;
                 owner.push#(5)!;
                 {
                     var all = fromVec(owner);
                     var tail = all[1..2];
-                    var element: ref i32 = ref all[0];
+                    ref element = all[0];
                     io.println(sum(tail) + element)!;
+                    owner[0]++;
+                    io.println(element)!;
+                    owner[0]--;
                 }
-                var copy = coll.Vec<i32>.fromSlice(owner.borrowSlice())!;
+                var copy = coll.Vec<i32>.fromSlice(owner.asSlice())!;
                 owner.reserve#(128)!;
                 io.println(owner.remove#(0).unwrap())!;
-                io.println(sum(owner.borrowSlice()))!;
-                io.println(sum(copy.borrowSlice()))!;
-                io.println(coll.Vec<i32>().borrowSlice().len())!;
+                io.println(sum(owner.asSlice()))!;
+                io.println(sum(copy.asSlice()))!;
+                io.println(coll.Vec<i32>().asSlice().len())!;
+                var composite = coll.Vec<(i32, i32)>();
+                composite.push#((7, 9))!;
+                io.println(composite.asSlice()[0].1)!;
             }
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "0\n8\n3\n5\n8\n0\n", level)
+                self.hosted(program, "0\n8\n4\n3\n5\n8\n0\n9\n", level)
 
+        # Borrowing the descriptor is not exclusive; known owner expiry
+        # and view permissions are independent of optional borrow auditing.
         cases = {
-            "growth": ("var view = owner.borrowSlice(); owner.reserve#(128)!;", "active borrow"),
-            "remove": ("var view = owner.borrowSlice(); owner.remove#(0);", "active borrow"),
-            "move": ("var view = owner.borrowSlice(); var moved = move(owner);", "active borrow"),
-            "mutable": ("var view = owner.borrowSlice(); var item: ref# i32 = ref# view[0];",
-                        "cannot borrow a read-only object mutably"),
-            "temporary": ("var view = coll.Vec<i32>().borrowSlice();", "bind the owner first"),
-            "wrong_return_source": ("return owner.borrowSlice();", "declared source"),
-            "untracked_callee": ("var view = owner.borrowSlice(); unchecked(view);", "untracked"),
-            "competing_call": ("conflict(owner.borrowSlice(), mut owner);", "active borrow"),
-            "mutating_index": ("var view = owner.borrowSlice(); owner[0]++;", "active borrow"),
-            "outlives_owner": ("var outer: []const i32; { var inner = coll.Vec<i32>(); "
-                               "outer = inner.borrowSlice(); }", "outlive"),
-            "non_scalar": ("var composite = coll.Vec<(i32, i32)>(); var view = composite.borrowSlice();",
-                           "checked readonly view"),
+            "drop": ("var view = fromVec(owner); drop owner; var n = view[0];",
+                     "target lifetime has ended after drop"),
+            "move": ("var view = owner.asSlice(); var moved = move owner; var n = view[0];",
+                     "projected storage position was invalidated"),
+            "replace": ("var view = owner.asSlice(); owner = coll.Vec<i32>(); var n = view[0];",
+                        "projected storage position was invalidated"),
+            "mutable": ("var view = owner.asSlice(); ref# item = view[0];",
+                        "ref# requires a writable location"),
+            "temporary": ("var view = coll.Vec<i32>().asSlice();", "temporary cannot escape"),
+            "return": ("return owner.asSlice();", "address of local storage cannot escape"),
         }
         for name, (code, diagnostic) in cases.items():
             with self.subTest(name=name):
-                if name == "wrong_return_source":
-                    body = "func rejected(other: in coll.Vec<i32>) []const i32 from other {"
-                else:
-                    body = "func rejected() !void {"
-                source = self.source(name + "/main.vqr", prelude + """
-                    func unchecked(view: []const i32) void {}
-                    func conflict(view: in []const i32, owner: mut coll.Vec<i32>) void {}
-                """ + body + "var owner = coll.Vec<i32>(); " + code + "}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                result_type = "[]const i32" if name == "return" else "!void"
+                code = f"func rejected() {result_type} {{var owner = coll.Vec<i32>(); " + code + "}"
+                source = self.source(name + "/main.vqr", prelude + code)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_container_append_requires_exclusive_source_storage(self):

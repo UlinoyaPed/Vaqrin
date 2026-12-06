@@ -2030,7 +2030,7 @@ void Body::build(FunctionEntry &entry) {
   }
   if (live()) {
     auto v = sequence(d.body, result, false);
-    if (live()) emitReturn(v, d.body->span);
+    if (live()) emitReturn(v, d.body->tail ? d.body->tail->span : d.body->span);
   }
   entry.returnedAddressParameter = returnedAddressParameter;
 }
@@ -2416,8 +2416,10 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped) {
   ValueAt v = neverValue();
   if (live()) {
     v = n->tail ? expression(n->tail, expected) : coerce(voidValue(), expected, n->span);
-    if (live() && scoped && v.address)
-      v = {v.type, read(v, n->span), nullptr, false, -1, false, v.temporaryBorrow, v.origin, v.noPayload};
+    if (live() && scoped && v.address) {
+      const auto tailSpan = n->tail ? n->tail->span : n->span;
+      v = {v.type, read(v, tailSpan), nullptr, false, -1, false, v.temporaryBorrow, v.origin, v.noPayload};
+    }
   }
   if (scoped) {
     leave();

@@ -1589,7 +1589,7 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
     return {t, read(v, span), nullptr, false, -1, false, v.temporaryBorrow,
             t->kind == Kind::Pointer ? storedBorrow(v) : v.origin};
   if (t == p.viewTy && v.type == p.textTy)
-    return trackView({t, textView(v, span), nullptr, false, -1, false, v.temporaryBorrow, viewOrigin(v, true)}, span);
+    return trackView({t, textView(v, span), nullptr, false, -1, false, v.temporaryBorrow, textViewOrigin(v)}, span);
   if (t->kind == Kind::Result && v.type == p.errorTy) return wrap(t, read(v, span), false);
   if (t->kind == Kind::Result || t->kind == Kind::Optional) {
     auto inner = coerce(v, t->parts[0], span);
@@ -1603,6 +1603,25 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
   if (t->kind == Kind::Generator && v.type->kind == Kind::Generator)
     fail(span, "different generator factories have different concrete types; use separate bindings", "E201");
   fail(span, "expected '" + t->name + "', found '" + v.type->name + "'", "E201");
+}
+
+Borrow Body::textViewOrigin(ValueAt source) {
+  if (source.type == p.viewTy) return source.origin.raw || source.origin.checkedView ? source.origin : Borrow{};
+  auto checked = viewOrigin(source, true);
+  if (checked.checkedView) return checked;
+  if (source.type != p.textTy || !source.address) return {};
+  auto origin = source.origin;
+  if (origin.root < 0 && !origin.raw) origin.root = source.local;
+  if (origin.root < 0 || !origin.canProjectFields || origin.alternatives || origin.captures) return {};
+  if (locals[origin.root].refCapture && !locals[origin.root].reference && locals[origin.root].name != "self")
+    return {};
+  // The view denotes the string's bytes, not the descriptor slot. Replacing
+  // the descriptor invalidates this projection even when the slot survives.
+  origin.fields.push_back(std::numeric_limits<unsigned>::max());
+  trackSubposition(origin);
+  origin.raw = true;
+  origin.canProjectFields = false;
+  return origin;
 }
 
 Borrow Body::viewOrigin(ValueAt source, bool ownsStorage, bool force) const {
@@ -1636,7 +1655,10 @@ void Body::rejectViewEscape(ValueAt value, Span span) {
 
 Value *Body::textView(ValueAt value, Span span) {
   auto *raw = read(value, span, false);
-  if (value.type == p.viewTy) return raw;
+  if (value.type == p.viewTy) {
+    if (value.origin.raw && value.origin.subposition >= 0) requireSubposition(value.origin, span);
+    return raw;
+  }
   if (!value.borrowed && p.heapAvailable()) {
     auto *constant = dyn_cast<Constant>(raw);
     auto *storage = constant ? constant->getAggregateElement(2u) : nullptr;
@@ -1771,7 +1793,7 @@ void Body::emitReturn(ValueAt value, Span span) {
                           result->kind == Kind::Array ? storedBorrow(value) : value.origin;
     if (escapes(escapes, returned))
       fail(span, "the address of local storage cannot escape through a return", "E230");
-    if (result->kind == Kind::Pointer || result->kind == Kind::Slice ||
+    if (result->kind == Kind::Pointer || isStorageView(result) ||
         (addressWrapperPayload(result) && value.hasViewPayload())) {
       // An absent Optional or failed Result contains no address and cannot
       // invalidate proof of the source for the present branch.
@@ -1779,14 +1801,14 @@ void Body::emitReturn(ValueAt value, Span span) {
       // guessing from a signature or looking for a specific return spelling.
       const int source = returned.raw && !returned.alternatives && !returned.captures &&
                          !returned.independentHeap &&
-                         (result->kind == Kind::Slice || addressWrapperPayload(result) || returned.canProjectFields)
+                         (isStorageView(result) || addressWrapperPayload(result) || returned.canProjectFields)
                              ? (returned.root >= 0 ? locals[returned.root].addressParameter
                                                    : returned.addressValueParameter)
                              : -1;
-      // A slice is not a projectable place, but its proven backing storage
+      // A storage view is not a projectable place, but its proven backing storage
       // may itself be a projection (for example, a container field).
-      const bool trackedSlice = isDirectOrWrappedSlice(result) && returned.subposition >= 0;
-      auto fields = source >= 0 && (trackedSlice || returned.canProjectFields)
+      const bool trackedView = isDirectOrWrappedStorageView(result) && returned.subposition >= 0;
+      auto fields = source >= 0 && (trackedView || returned.canProjectFields)
                         ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {
         returnedAddressParameter = source;
@@ -2060,7 +2082,7 @@ void Body::build(FunctionEntry &entry) {
     } else {
       locals[id].origin = {id, -1, true};
       locals[id].borrowedParameter = true;
-      if (result->kind == Kind::Slice || addressWrapperPayload(result)) locals[id].addressParameter = 0;
+      if (isStorageView(result) || addressWrapperPayload(result)) locals[id].addressParameter = 0;
     }
     if (borrowArgument == 0) returnRoot = id;
     debugLocal(id, d.span, runtime);
@@ -2083,7 +2105,7 @@ void Body::build(FunctionEntry &entry) {
       if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
         locals[id].origin.root = id;
       locals[id].borrowedParameter = t->kind == Kind::Reference;
-      // A slice may come from borrowed container storage as well as an array.
+      // A view may come from borrowed owning storage.
       // emitReturn summarizes the parameter only when the returned origin proves it.
       if (locals[id].borrowedParameter &&
           (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut) &&
@@ -2091,10 +2113,10 @@ void Body::build(FunctionEntry &entry) {
             (t->parts[0] == result->parts[0] ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
-           isDirectOrWrappedSlice(result)))
+           isDirectOrWrappedStorageView(result)))
         locals[id].addressParameter = static_cast<int>(index) - 1;
       if (t->kind == Kind::Pointer &&
-          (result->kind == Kind::Pointer || result->kind == Kind::Slice || addressWrapperPayload(result))) {
+          (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result))) {
         locals[id].origin.raw = true;
         locals[id].origin.addressValueParameter = static_cast<int>(index) - 1;
       }

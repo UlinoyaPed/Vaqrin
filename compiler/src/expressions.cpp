@@ -1818,7 +1818,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
-  const bool projectedResult = returnType->kind == Kind::Slice || addressWrapperPayload(returnType);
+  const bool projectedResult = isStorageView(returnType) || addressWrapperPayload(returnType);
   if (entry && (returnType->kind == Kind::Pointer || projectedResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
@@ -2034,7 +2034,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   if (entry) p.lower(*entry, evaluating);
   // Unknown, mixed, indirect and still-recursive returns keep the existing
-  // conservative check. A proven pointer or slice result depends on its
+  // conservative check. A proven pointer or storage-view result depends on its
   // actual source slot, not on unrelated materialized temporaries.
   if (entry && entry->lowered && entry->returnedAddressParameter >= 0 &&
       !addressArguments.empty()) {
@@ -2046,7 +2046,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),
                                    entry->returnedAddressFields.end());
         trackSubposition(returnOrigin);
-        if (isDirectOrWrappedSlice(returnType)) returnOrigin.canProjectFields = false;
+        if (isDirectOrWrappedStorageView(returnType)) returnOrigin.canProjectFields = false;
       } else if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {
@@ -2761,7 +2761,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     }
     if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1)
       return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
-                        v.temporaryBorrow, viewOrigin(v, v.type == p.textTy)}, n->span);
+                        v.temporaryBorrow, textViewOrigin(v)}, n->span);
     if (v.type->kind == Kind::Pointer && pointerOffset) {
       rejectWritableMarker(n);
       if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");

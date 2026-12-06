@@ -265,7 +265,9 @@ pub class Token {
     var last: u64;
     pub init(value: string, start: u64, end: u64)
         : contents(move(value)), first(start), last(end) {}
-    pub method text() str from self { contents }
+    // The bytes belong to this token; dropping, moving or replacing the
+    // owning token invalidates a previously returned view.
+    pub method text() str { contents }
     pub method start() u64 { first }
     pub method end() u64 { last }
 }

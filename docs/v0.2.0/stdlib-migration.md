@@ -48,7 +48,7 @@ JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueA
 | --- | --- |
 | 可见性、导入和旧拼写迁移 | 包级源码使用声明级 `pub`、逻辑包名及 `ref` / `ref mut`。163 个源码和示例文件中未匹配到 `public:` / `private:` 段落、`in &const`、`#return_borrow` 或 `for &`。安装版可解析全部包的导入。 |
 | 复制、转移和回调 | 已解析的普通按值参数要求 Copyable。Vec、HashMap、BTreeMap 可按元素或键值能力选择复制或移动，任务和生成器有拥有型消费入口。`--audit-generic-copy` 在全包导入时通过。默认语义编译检查泛型签名、字段、别名和函数体内显式类型中可判定的约束。调用约束的保守审计需显式开启，复杂推导、条件布局和间接调用仍有覆盖边界。 |
-| 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。`Token.text()` 和 `Receiver.drain()` 仍保留旧来源声明。Bufio 字节令牌与缓冲读取器返回普通只读切片，保留已知所有者来源；缓冲重填或整理可能覆盖此前的视图。通用迭代器、可写切片、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
+| 引用来源与失效 | Vec、HashMap、BTreeMap 和线代容器的已迁移查询返回随所有者存活的引用。`Receiver.drain()` 仍保留旧来源声明。`Token.text()` 返回普通 `str`，其字节由 Token 持有。Bufio 字节令牌与缓冲读取器返回普通只读切片，保留已知所有者来源；缓冲重填或整理可能覆盖此前的视图。通用迭代器、可写切片、Cell/Mutex 守卫及文件和流借用仍有由调用者维护的生命周期或结构失效条件。 |
 | 原始指针权限 | 受检借用和 defer 要求在 `unsafe` 中显式解引用。普通读写、字段及方法调用可通过 `--strict-raw-pointers` 启用同样的检查。默认启用仍需迁移遗留调用。 |
 | 生成代码、I/O 和平台 | 同步生成器的拥有型适配及 Serde、Protobuf、RPC 的代表路径已有验收。GNU/Linux 是宿主标准库参考平台，macOS 和 Windows 的支持随接口而异。跨平台范围见[平台说明](../platforms.md)。 |
 | 发布记录 | 仍需从最终源码生成正式的 v0.2.0 API 记录，同步版本号与 `vaqc --version`，并针对最终提交完成 Debug/Release、原生 DAP、平台安装及冷/热性能验收。 |
@@ -85,7 +85,7 @@ JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueA
 | `opt` 插入 API | `insert`、`getOrInsert` 和 `getOrInsertWith` 返回活动载荷的 `*T`，不转移所有权；覆盖、清空或移出原槽后，旧指针失效。存在值时不求值默认工厂。 移除了 `asRef`、`asMutRef`；需要别名时使用 `some(ref x)` / `some(ref# x)`，需要地址时使用 `asPtr` / `asMutPtr`。 | [opt.vqr](../../stdlib/opt/opt.vqr) |
 | `process.Child` | `stdin#()`、`stdout#()`、`stderr#()` 返回可空的非拥有指针；未配置或已关闭时返回 `null`。指针指向 Child 内部字段，移动或销毁 Child 后不得再访问。可直接传给接受指针的 I/O 接口。 | [process.vqr](../../stdlib/process/process.vqr) |
 | `process.Output` 和 `testing.IsolatedResult` | `stdout()`、`stderr()` 返回 `from self` 的字节视图。隔离结果通过 `some(ref output)` 查看可选的捕获输出，缺少捕获时返回同样受所有者约束的空视图。从报告 Vec 读取时用 `get(index).unwrap()` 保留借用来源。 | [process.vqr](../../stdlib/process/process.vqr)、[isolation.vqr](../../stdlib/testing/isolation.vqr) |
-| `bufio` 与 `bytes.equal` | Token 的文本和字节视图都绑定到各自的所有者。BufferedReader 的 `peek()` 在填充后返回受检视图。也可用 `preparePeek` 填充，再用 `peekBuffered` 借用已缓冲的字节。视图存活时禁止修改或移动所有者。`bytes.equal` 可短暂借用这些视图。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr)、[search.vqr](../../stdlib/bytes/search.vqr) |
+| `bufio` 与 `bytes.equal` | Token 的文本和字节视图都绑定到各自的所有者。BufferedReader 的 `peek#()` 在填充后返回普通视图。也可用 `preparePeek#()` 填充，再用 `peekBuffered()` 读取已缓冲的字节。请勿在 Token 移出、替换或销毁后读取旧视图；缓冲区重填也可能覆盖原字节。`bytes.equal` 可短暂借用这些视图。 | [bufio.vqr](../../stdlib/bufio/bufio.vqr)、[search.vqr](../../stdlib/bytes/search.vqr) |
 | `num`、`linalg` | 大整数和有理数的迁移运算，以及已迁移的矩阵乘法、LU、QR 和求解，使用 `in` 借用只读操作数，不再让调用方为了这些操作创建裸指针。矩阵和向量的 `get/getMut` 返回随本体存活的 `?ref T` / `?ref mut T`；标量 `asSlice()` 及 Matrix 的 `row()` 已保留只读借用；`row()` 越界仍返回 `null`。可写切片尚未迁移。 | [num](../../stdlib/num)、[linalg](../../stdlib/linalg) |
 | 容器 `append` | Vec、FixedVec、两种 deque 和 LinkedList 通过 `mut Self` 独占借用来源并转移元素。成功后来源清空，容量不足时保留两个容器，重叠的来源和目标在编译期拒绝。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |
 | `coll` | Vec 的追加、插入和替换，以及 HashMap、BTreeMap 的已迁移插入接口，按类型的 `Copyable` 能力选择复制或显式转移。单个实例不会仅靠参数模式区分多个同名入口。 | [coll](../../stdlib/coll)、[容器验收](../../compiler/tests/coll_acceptance.py) |

@@ -165,15 +165,19 @@ struct CapturedLoan {
   bool operator==(const CapturedLoan &) const = default;
 };
 
+inline bool isStorageView(const Type *type) {
+  return type->kind == Kind::Slice || type->kind == Kind::View;
+}
+
 inline const Type *addressWrapperPayload(const Type *type) {
   if (type->kind != Kind::Optional && type->kind != Kind::Result) return nullptr;
   const auto *payload = type->parts.front();
-  return payload->kind == Kind::Pointer || payload->kind == Kind::Slice ? payload : nullptr;
+  return payload->kind == Kind::Pointer || isStorageView(payload) ? payload : nullptr;
 }
 
-inline bool isDirectOrWrappedSlice(const Type *type) {
+inline bool isDirectOrWrappedStorageView(const Type *type) {
   const auto *payload = addressWrapperPayload(type);
-  return type->kind == Kind::Slice || (payload && payload->kind == Kind::Slice);
+  return isStorageView(type) || (payload && isStorageView(payload));
 }
 
 struct Borrow {
@@ -549,6 +553,7 @@ private:
   void freeAllocation(Value *address, bool aligned);
   void releaseBox(Value *address, Value *context);
   Value *textView(ValueAt value, Span span);
+  Borrow textViewOrigin(ValueAt source);
   Borrow viewOrigin(ValueAt source, bool ownsStorage, bool force = false) const;
   ValueAt trackView(ValueAt value, Span span);
   void rejectViewEscape(ValueAt value, Span span);

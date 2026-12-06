@@ -23,22 +23,14 @@ class IoV2Acceptance(CompilerCase):
                 io.println(scanner.nextString#()!.unwrap())!;
             }
         """, "true\n42\ntrue\ndone\n")
-        prelude = "package main; import (bufio, io);"
-        cases = {
-            "temporary": ("func main() !void { var scanner = bufio.newScanner(io.stdin())!; "
-                          "var view = scanner.next#()!.unwrap().text(); }", "borrow from a temporary"),
-            "moved": ('func main() void { var item = bufio.Token("word", 0, 4); '
-                      "var view = item.text(); var moved = move(item); }", "active borrow"),
-            "replaced": ('func main() void { var item = bufio.Token("word", 0, 4); '
-                         'var view = item.text(); item = bufio.Token("other", 0, 5); }' , "active borrow"),
-            "returned": ("func leak(item: in bufio.Token) str { item.text() } func main() void {}",
-                         "untracked storage or call"),
-        }
-        for name, (body, diagnostic) in cases.items():
-            with self.subTest(case=name):
-                source = self.source(name + "/main.vqr", prelude + body)
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+        source = self.source("temporary/main.vqr", """
+            package main; import (bufio, io);
+            func main() !void {
+                var scanner = bufio.newScanner(io.stdin())!;
+                var view = scanner.next#()!.unwrap().text();
+            }
+        """)
+        self.assertIn(b"borrow from a temporary", self.process(VAQC, "check", source, good=False).stderr)
 
     def test_ordinary_text_view_tracks_the_proven_backing_storage(self):
         prelude = "package main; import (bufio, io);"

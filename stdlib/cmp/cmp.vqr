@@ -44,8 +44,16 @@ pub func reverse(order: Ordering) Ordering {
 
 pub func min<T: Movable + Copyable>(a: T, b: T) T { if compare(a, b) == Ordering.Greater { move(b) } else { move(a) } }
 pub func max<T: Movable + Copyable>(a: T, b: T) T { if compare(a, b) == Ordering.Less { move(b) } else { move(a) } }
-pub func minBy<T: Movable + Copyable, F: Movable + Copyable>(a: T, b: T, less: F) T { if less(raw b, raw a) { move(b) } else { move(a) } }
-pub func maxBy<T: Movable + Copyable, F: Movable + Copyable>(a: T, b: T, less: F) T { if less(raw a, raw b) { move(b) } else { move(a) } }
+pub func minBy<T: Movable + Copyable, F: func#(*const T, *const T) bool + Movable + Copyable>(
+    a: T, b: T, less: F,
+) T {
+    if less#(raw b, raw a) { move(b) } else { move(a) }
+}
+pub func maxBy<T: Movable + Copyable, F: func#(*const T, *const T) bool + Movable + Copyable>(
+    a: T, b: T, less: F,
+) T {
+    if less#(raw a, raw b) { move(b) } else { move(a) }
+}
 
 pub func clamp<T: Movable + Copyable>(value: T, low: T, high: T) T {
     if compare(low, high) == Ordering.Greater { panic("inverted clamp interval"); }

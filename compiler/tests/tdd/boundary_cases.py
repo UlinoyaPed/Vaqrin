@@ -447,3 +447,34 @@ reject('boundary.plain-slice-return-dead-argument','lifetime','PROVENANCE',ARRAY
 reject('boundary.plain-slice-return-propagates-local-escape','lifetime','PROVENANCE',ARRAY_VIEW+
        'func f(external:[]const i32) []const i32 {var b=Buffer();\nb.tail() // BAD\n}',
        'stable(external)','address of local storage cannot escape')
+
+OPTIONAL_ADDRESS = '''
+class Pair {
+    var item:i32;
+    pub init() : item(4) {}
+    pub method# address(present:bool) ?*i32 {
+        if !present {return null;}
+        some(raw item)
+    }
+}
+'''
+run('boundary.optional-pointer-result-live-receiver','lifetime','PROVENANCE',main(
+    'var b=Pair(); out(if b.address#(false)==null {1} else {0}); var p=b.address#(true).unwrap(); *p=8; drop p; out(*b.address#(true).unwrap());',
+    OPTIONAL_ADDRESS),'1\n8\n')
+reject('boundary.optional-pointer-result-dead-receiver','lifetime','PROVENANCE',OPTIONAL_ADDRESS+
+       'func f() i32 {var b=Pair(); var p=b.address#(true).unwrap(); drop b;\n*p // BAD\n}',
+       '1','dangl|lifetime|invalid|ended|dead|drop')
+reject('boundary.optional-pointer-result-propagates-local-escape','lifetime','PROVENANCE',OPTIONAL_ADDRESS+
+       'func f() ?*i32 {var b=Pair();\nb.address#(true) // BAD\n}',
+       'null','address of local storage cannot escape')
+run('boundary.optional-pointer-mixed-return-does-not-invent-owner','lifetime','PROVENANCE',main(
+    'var a=4; var b=Buffer(); var p=b.select(true,raw a).unwrap(); drop b; out(*p);',
+    '''
+    class Buffer {
+        var item:i32;
+        pub init() : item(3) {}
+        pub method select(external:bool,p:*i32) ?*const i32 {
+            if external {return some(p);}
+            some(raw item)
+        }
+    }'''),'4\n')

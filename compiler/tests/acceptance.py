@@ -815,7 +815,7 @@ class Acceptance(CompilerCase):
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
             "moved_box_borrow": ("var b = new i32(1)!; var r: ref i32 = ref *b; (move b).intoInner(); read(r);",
-                                 "borrowed owner is no longer initialized"),
+                                 "the Box allocation lifetime has ended"),
             "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
             "exclusive_pattern": ("const n = some(1); if let some(ref# r) = n {}", "writable storage"),
             "temporary_pattern_escape": ("""
@@ -2832,6 +2832,23 @@ class Acceptance(CompilerCase):
             module.write_bytes(b"package probe\n// \xff\npub func value() i32 { 0 }\n")
             result = self.process(VAQC, "check", source, good=False)
             self.assertIn(b"error[E100]: invalid UTF-8", result.stderr)
+
+    def test_box_address_survives_propagation_and_handle_exchange(self):
+        source = self.source("box_flow.vqr", """
+            import (core)
+            func succeeds() !void {}
+            func main() !i32 {
+                var a = new i32(4)!;
+                var p = raw *a;
+                succeeds()!;
+                var b = new i32(7)!;
+                core.swap(mut a, mut b);
+                drop a;
+                if *p != 4 { return 1; }
+                return 0;
+            }
+        """)
+        self.process(VAQC, "run", source)
 
     def test_v020_call_rechecks_known_borrow_sources_after_arguments(self):
         for callee in ("read", "indirect"):
@@ -5522,7 +5539,7 @@ func main() !void {
             ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(raw n);"
              " var address = p? orelse raw b; var r: ref# i32 = unsafe { ref# *address }; }", "cannot prove the lifetime"),
             ("func f() !void { var box = new i32(1)!; var p = box.asPtr();"
-             " box = new i32(2)!; var r: ref i32 = unsafe { ref *p }; }", "cannot prove the lifetime"),
+             " box = new i32(2)!; var r: ref i32 = unsafe { ref *p }; }", "the Box allocation lifetime has ended"),
             ("func f() void { var n = 0; var b = 1; var p = raw n;"
              " for i in 0..2 { var r: ref i32 = unsafe { ref *p }; p = raw b; } }", "cannot prove the lifetime"),
         ]:

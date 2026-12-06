@@ -413,3 +413,7 @@ run('boundary.box-allocation-survives-aggregate-transfer','ownership','L05 PROVE
 run('boundary.box-allocation-unknown-mutation-keeps-program-legal','ownership','L05 PROVENANCE',main(
     'var a=new i32(4)!; var p=raw *a; var b=new i32(7)!; '
     'core.swap(mut a,mut b); drop a; out(*p);',result='!void'),'4\n',imports=('core',))
+
+run('boundary.box-propagation-failure-does-not-kill-success-owner','ownership','L05 PROVENANCE',main(
+    'var b=new i32(4)!; var p=raw *b; succeed()!; out(*p);',
+    'func succeed() !void {}',result='!void'),'4\n')

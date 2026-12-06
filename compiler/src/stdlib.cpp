@@ -640,6 +640,19 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
       guard(ir, ir.getFalse());
   } else if (key == "__vqr_slot_take") {
     if (!p.movable(element)) fail(n->span, "buffer element cannot be moved");
+    const auto &origin = data.origin;
+    // A direct address of an owning local has compiler-managed cleanup.
+    // Relocating from it must also end that slot's initialized lifetime.
+    if (origin.root >= 0 && origin.canProjectFields && origin.fields.empty() &&
+        !origin.alternatives && !origin.captures && !origin.independentHeap) {
+      const int id = origin.root;
+      const auto &source = locals[id];
+      if (source.slot == address && source.type == element && !source.refCapture) {
+        requireSubposition(origin, n->span);
+        return takeOwnedLocal(id, {element, nullptr, address, source.writable, id, true,
+                                   false, source.origin}, n->span);
+      }
+    }
     return {element, ir.CreateLoad(p.storage(element), address)};
   } else if (key == "__vqr_slot_drop") {
     drop(element, address);

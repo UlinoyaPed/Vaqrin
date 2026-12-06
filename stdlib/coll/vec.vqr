@@ -161,32 +161,32 @@ pub class Vec<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub method# push(value: T) !void {
             ensureRoomForOne#()!;
-            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), __vqr_slot_take<T>(raw value)); }
             length++;
         }
 
         // Returns the argument copy if allocation or capacity growth fails.
         pub method# pushPreserving(value: T) PushResult<T> {
             ensureRoomForOne#()! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
+                return PushResult<T>.Failed(reason, unsafe { __vqr_slot_take<T>(raw value) });
             };
-            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
     } else {
         pub method# push(value: move T) !void {
             ensureRoomForOne#()!;
-            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), __vqr_slot_take<T>(raw value)); }
             length++;
         }
 
         // Returns the original value if allocation or capacity growth fails.
         pub method# pushPreserving(value: move T) PushResult<T> {
             ensureRoomForOne#()! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
+                return PushResult<T>.Failed(reason, unsafe { __vqr_slot_take<T>(raw value) });
             };
-            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), move(value)); }
+            unsafe { __vqr_slot_write<T>(data.unwrap().offset(length), __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -215,30 +215,30 @@ pub class Vec<T: Movable> {
     comptime if meta.isCopyable<T>() {
         pub method# insert(index: usize, value: T) !void {
             var vacant = prepareInsertion#(index)!;
-            unsafe { __vqr_slot_write<T>(vacant, move(value)); }
+            unsafe { __vqr_slot_write<T>(vacant, __vqr_slot_take<T>(raw value)); }
             length++;
         }
 
         pub method# insertPreserving(index: usize, value: T) PushResult<T> {
             var vacant = prepareInsertion#(index)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
+                return PushResult<T>.Failed(reason, unsafe { __vqr_slot_take<T>(raw value) });
             };
-            unsafe { __vqr_slot_write<T>(vacant, move(value)); }
+            unsafe { __vqr_slot_write<T>(vacant, __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
     } else {
         pub method# insert(index: usize, value: move T) !void {
             var vacant = prepareInsertion#(index)!;
-            unsafe { __vqr_slot_write<T>(vacant, move(value)); }
+            unsafe { __vqr_slot_write<T>(vacant, __vqr_slot_take<T>(raw value)); }
             length++;
         }
 
         pub method# insertPreserving(index: usize, value: move T) PushResult<T> {
             var vacant = prepareInsertion#(index)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
+                return PushResult<T>.Failed(reason, unsafe { __vqr_slot_take<T>(raw value) });
             };
-            unsafe { __vqr_slot_write<T>(vacant, move(value)); }
+            unsafe { __vqr_slot_write<T>(vacant, __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -269,18 +269,18 @@ pub class Vec<T: Movable> {
             unsafe {
                 var slot = data.unwrap().offset(index);
                 var previous = __vqr_slot_take<T>(slot);
-                __vqr_slot_write<T>(slot, move(value));
+                __vqr_slot_write<T>(slot, __vqr_slot_take<T>(raw value));
                 some(move(previous))
             }
         }
 
         pub method# replacePreserving(index: usize, value: T) ReplaceResult<T> {
-            if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
+            if index >= length { return ReplaceResult<T>.InvalidIndex(unsafe { __vqr_slot_take<T>(raw value) }); }
             // Transfer the existing parameter copy directly to the slot.
             unsafe {
                 var slot = data.unwrap().offset(index);
                 var previous = __vqr_slot_take<T>(slot);
-                __vqr_slot_write<T>(slot, move(value));
+                __vqr_slot_write<T>(slot, __vqr_slot_take<T>(raw value));
                 ReplaceResult<T>.Replaced(move(previous))
             }
         }
@@ -290,14 +290,14 @@ pub class Vec<T: Movable> {
             unsafe {
                 var slot = data.unwrap().offset(index);
                 var previous = __vqr_slot_take<T>(slot);
-                __vqr_slot_write<T>(slot, move(value));
+                __vqr_slot_write<T>(slot, __vqr_slot_take<T>(raw value));
                 some(move(previous))
             }
         }
 
         pub method# replacePreserving(index: usize, value: move T) ReplaceResult<T> {
-            if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
-            var previous = replace#(index, move(value)).unwrap();
+            if index >= length { return ReplaceResult<T>.InvalidIndex(unsafe { __vqr_slot_take<T>(raw value) }); }
+            var previous = replace#(index, unsafe { __vqr_slot_take<T>(raw value) }).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     }

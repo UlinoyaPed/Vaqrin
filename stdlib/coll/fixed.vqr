@@ -34,18 +34,18 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub method# lastMut() ?*T { if length == 0 { null } else { getMut#(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
-        pub method# push(value: T) PushResult<T> { tryPush#(move(value)) }
+        pub method# push(value: T) PushResult<T> { tryPush#(unsafe { __vqr_slot_take<T>(raw value) }) }
         pub method# tryPush(value: T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { __vqr_slot_write<T>(address#(length), move(value)); }
+            if length == N { return PushResult<T>.Full(unsafe { __vqr_slot_take<T>(raw value) }); }
+            unsafe { __vqr_slot_write<T>(address#(length), __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
     } else {
-        pub method# push(value: move T) PushResult<T> { tryPush#(move(value)) }
+        pub method# push(value: move T) PushResult<T> { tryPush#(unsafe { __vqr_slot_take<T>(raw value) }) }
         pub method# tryPush(value: move T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { __vqr_slot_write<T>(address#(length), move(value)); }
+            if length == N { return PushResult<T>.Full(unsafe { __vqr_slot_take<T>(raw value) }); }
+            unsafe { __vqr_slot_write<T>(address#(length), __vqr_slot_take<T>(raw value)); }
             length++;
             PushResult<T>.Stored()
         }
@@ -59,22 +59,22 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
     comptime if meta.isCopyable<T>() {
         pub method# insert(index: usize, value: T) PushResult<T> {
-            if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
-            if length == N { return PushResult<T>.Full(move(value)); }
+            if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, unsafe { __vqr_slot_take<T>(raw value) }); }
+            if length == N { return PushResult<T>.Full(unsafe { __vqr_slot_take<T>(raw value) }); }
             unsafe {
                 for i := length; i > index; i-- { transfer#(i - 1, i); }
-                __vqr_slot_write<T>(address#(index), move(value));
+                __vqr_slot_write<T>(address#(index), __vqr_slot_take<T>(raw value));
             }
             length++;
             PushResult<T>.Stored()
         }
     } else {
         pub method# insert(index: usize, value: move T) PushResult<T> {
-            if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value)); }
-            if length == N { return PushResult<T>.Full(move(value)); }
+            if index > length { return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, unsafe { __vqr_slot_take<T>(raw value) }); }
+            if length == N { return PushResult<T>.Full(unsafe { __vqr_slot_take<T>(raw value) }); }
             unsafe {
                 for i := length; i > index; i-- { transfer#(i - 1, i); }
-                __vqr_slot_write<T>(address#(index), move(value));
+                __vqr_slot_write<T>(address#(index), __vqr_slot_take<T>(raw value));
             }
             length++;
             PushResult<T>.Stored()
@@ -101,14 +101,14 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             unsafe {
                 var slot = address#(index);
                 var previous = __vqr_slot_take<T>(slot);
-                __vqr_slot_write<T>(slot, move(value));
+                __vqr_slot_write<T>(slot, __vqr_slot_take<T>(raw value));
                 some(move(previous))
             }
         }
 
         pub method# replacePreserving(index: usize, value: T) ReplaceResult<T> {
-            if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
-            var previous = replace#(index, move(value)).unwrap();
+            if index >= length { return ReplaceResult<T>.InvalidIndex(unsafe { __vqr_slot_take<T>(raw value) }); }
+            var previous = replace#(index, unsafe { __vqr_slot_take<T>(raw value) }).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     } else {
@@ -117,14 +117,14 @@ pub class FixedVec<T: Movable, comptime N: usize> {
             unsafe {
                 var slot = address#(index);
                 var previous = __vqr_slot_take<T>(slot);
-                __vqr_slot_write<T>(slot, move(value));
+                __vqr_slot_write<T>(slot, __vqr_slot_take<T>(raw value));
                 some(move(previous))
             }
         }
 
         pub method# replacePreserving(index: usize, value: move T) ReplaceResult<T> {
-            if index >= length { return ReplaceResult<T>.InvalidIndex(move(value)); }
-            var previous = replace#(index, move(value)).unwrap();
+            if index >= length { return ReplaceResult<T>.InvalidIndex(unsafe { __vqr_slot_take<T>(raw value) }); }
+            var previous = replace#(index, unsafe { __vqr_slot_take<T>(raw value) }).unwrap();
             ReplaceResult<T>.Replaced(move(previous))
         }
     }

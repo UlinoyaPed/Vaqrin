@@ -472,6 +472,7 @@ private:
   void invalidateSubpositions(ValueAt destination, Span span);
   ValueAt dereference(ValueAt v, Span span, bool implicit = false);
   void checkUnwrap(Value *present, Span span);
+  Value *checkedNumber(std::string_view op, Value *a, Value *b, bool sign, bool rightSign);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);

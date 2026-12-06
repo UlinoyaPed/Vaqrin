@@ -754,7 +754,27 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
   auto *t = v.type;
   if (op == "~") return {t, ir.CreateNot(raw)};
   (void)expected;
-  return {t, binaryNumber(ir, "-", ConstantInt::get(t->ir, 0), raw, t->sign, t->sign)};
+  return {t, checkedNumber("-", ConstantInt::get(t->ir, 0), raw, t->sign, t->sign)};
+}
+
+Value *Body::checkedNumber(std::string_view op, Value *a, Value *b, bool sign, bool rightSign) {
+  if (evaluating || p.options.profile != "hosted") return binaryNumber(ir, op, a, b, sign, rightSign);
+  return binaryNumber(ir, op, a, b, sign, rightSign, [&](NumericTrap reason) {
+    StringRef message;
+    switch (reason) {
+    case NumericTrap::IntegerOverflow: message = "VAQRIN_TRAP:IntegerOverflow\n"; break;
+    case NumericTrap::DivisionByZero: message = "VAQRIN_TRAP:DivisionByZero\n"; break;
+    case NumericTrap::InvalidShift: message = "VAQRIN_TRAP:InvalidShift\n"; break;
+    }
+    // The report lives only in the failing block; the same LLVM trap remains
+    // the terminal operation, with no stack unwinding or behavior on success.
+    auto *ptr = PointerType::getUnqual(p.context);
+    auto puts = p.module->getOrInsertFunction("fputs", FunctionType::get(ir.getInt32Ty(), {ptr, ptr}, false));
+    auto flush = p.module->getOrInsertFunction("fflush", FunctionType::get(ir.getInt32Ty(), {ptr}, false));
+    auto *stream = p.standardStream(ir, true);
+    ir.CreateCall(puts, {p.bytes(message.str()), stream});
+    ir.CreateCall(flush, {stream});
+  });
 }
 
 ValueAt Body::operate(std::string_view op, ValueAt a, ValueAt b, Span span) {
@@ -785,7 +805,7 @@ ValueAt Body::operate(std::string_view op, ValueAt a, ValueAt b, Span span) {
       (at->kind != Kind::Int && at->kind != Kind::Float))
     fail(span,
          "incompatible operands '" + at->name + "' and '" + bt->name + "' for '" + std::string(op) + "'");
-  auto *r = binaryNumber(ir, op, av, bv, at->sign, bt->sign);
+  auto *r = checkedNumber(op, av, bv, at->sign, bt->sign);
   if (!r) fail(span, "operator '" + std::string(op) + "' is unavailable for '" + at->name + "'");
   bool compare = op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=";
   return {compare ? p.boolTy : at, r};

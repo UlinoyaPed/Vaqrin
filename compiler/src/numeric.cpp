@@ -93,7 +93,11 @@ void guard(IRBuilder<> &b, Value *valid, function_ref<void()> report) {
   b.SetInsertPoint(safe);
 }
 
-Value *binaryNumber(IRBuilder<> &b, std::string_view op, Value *a, Value *c, bool sign, bool rightSign) {
+Value *binaryNumber(IRBuilder<> &b, std::string_view op, Value *a, Value *c, bool sign, bool rightSign,
+                    function_ref<void(NumericTrap)> report) {
+  auto check = [&](Value *valid, NumericTrap reason) {
+    guard(b, valid, [&] { if (report) report(reason); });
+  };
   auto *t = a->getType();
   bool floating = t->isFloatingPointTy();
   if (op == "==") return floating ? b.CreateFCmpOEQ(a, c) : b.CreateICmpEQ(a, c);
@@ -125,22 +129,21 @@ Value *binaryNumber(IRBuilder<> &b, std::string_view op, Value *a, Value *c, boo
   if (shift) {
     unsigned countBits = std::max(32u, c->getType()->getIntegerBitWidth());
     auto *count = b.CreateIntCast(c, b.getIntNTy(countBits), rightSign);
-    guard(b, b.CreateICmpULT(count, ConstantInt::get(count->getType(), width)));
+    check(b.CreateICmpULT(count, ConstantInt::get(count->getType(), width)), NumericTrap::InvalidShift);
     c = b.CreateIntCast(count, integer, false);
     if (op == ">>") return sign ? b.CreateAShr(a, c) : b.CreateLShr(a, c);
     if (op == "<<%") return b.CreateShl(a, c);
   }
   if (op == "/" || op == "%") {
-    auto *valid = b.CreateICmpNE(c, zero);
+    check(b.CreateICmpNE(c, zero), NumericTrap::DivisionByZero);
     if (sign) {
       auto *badPair =
           b.CreateAnd(b.CreateICmpEQ(a, minimum), b.CreateICmpEQ(c, ConstantInt::getAllOnesValue(integer)));
       if (op == "/")
-        valid = b.CreateAnd(valid, b.CreateNot(badPair));
+        check(b.CreateNot(badPair), NumericTrap::IntegerOverflow);
       else
         c = b.CreateSelect(badPair, ConstantInt::get(integer, 1), c);
     }
-    guard(b, valid);
     if (op == "/") return sign ? b.CreateSDiv(a, c) : b.CreateUDiv(a, c);
     return sign ? b.CreateSRem(a, c) : b.CreateURem(a, c);
   }
@@ -170,7 +173,7 @@ Value *binaryNumber(IRBuilder<> &b, std::string_view op, Value *a, Value *c, boo
   auto *below = b.CreateICmpSLT(result, b.CreateIntCast(minimum, wide, sign));
   auto *above = b.CreateICmpSGT(result, b.CreateIntCast(maximum, wide, sign));
   auto *truncated = b.CreateTrunc(result, integer);
-  guard(b, b.CreateNot(b.CreateOr(below, above)));
+  check(b.CreateNot(b.CreateOr(below, above)), NumericTrap::IntegerOverflow);
   return truncated;
 }
 } // namespace vqr

@@ -108,8 +108,10 @@ struct Number {
 Number parseNumber(std::string_view text);
 std::optional<llvm::APInt> mathInteger(const Ast &node, bool diagnose = false);
 bool fits(const llvm::APInt &signedNumber, unsigned width, bool isSigned);
+enum class NumericTrap { IntegerOverflow, DivisionByZero, InvalidShift };
 llvm::Value *binaryNumber(llvm::IRBuilder<> &builder, std::string_view op, llvm::Value *left,
-                          llvm::Value *right, bool isSigned, bool rightSigned);
+                          llvm::Value *right, bool isSigned, bool rightSigned,
+                          llvm::function_ref<void(NumericTrap)> report = {});
 void guard(llvm::IRBuilder<> &builder, llvm::Value *valid, llvm::function_ref<void()> report = {});
 
 llvm::Constant *interpret(llvm::Function &function, std::vector<llvm::Constant *> args, Span span);

@@ -7,7 +7,7 @@ func main() !void {
     var freq = coll.i64Map<i64>();
     for _ in 0i64..n {
         var key = scan.readInt#<i64>()!;
-        count := freq.getOrInsert#(key, 0)!;
+        ref# count = *freq.getOrInsert#(key, 0)!;
         count++;
     }
     var answer: i64 = 0;

@@ -548,7 +548,7 @@ class ContainerAcceptance(CompilerCase):
                     inserted.id++;
                     if inserted.label != 12 { panic("wrong inserted value"); }
                 }
-                if map.getOrInsertPtr#(Owned(1, 13), Owned(1, 14))!.id != 2 {
+                if map.getOrInsert#(Owned(1, 13), Owned(1, 14))!.id != 2 {
                     panic("hit overwrote stored value");
                 }
                 {
@@ -584,7 +584,7 @@ class ContainerAcceptance(CompilerCase):
 
         for statement in (
             "map.getOrInsert#(key, Owned(2, 22))!;",
-            "map.getOrInsertPtr#(Owned(1, 21), value)!;",
+            "map.getOrInsert#(Owned(1, 21), value)!;",
             "unsafe { var result = map.entry#(key); }",
             "map.getOrInsertWith#(key, create)!;",
             "var result = unsafe { map.entry#(Owned(2, 21)) }; result.orInsert#(value)!;",
@@ -797,10 +797,10 @@ class ContainerAcceptance(CompilerCase):
                 var factory = () i32 => 700;
                 {
                     var newEntry = table.getOrInsertWith#(31, factory)!;
-                    io.println(newEntry == 700)!;
+                    io.println(*newEntry == 700)!;
                 }
                 var existing = table.getOrInsertWith#(31, factory)!;
-                io.println(existing == 700)!;
+                io.println(*existing == 700)!;
                 var pair = (5, 10);
                 var pointers = coll.Vec<(*const i32, *const i32)>();
                 pointers.push#((raw pair.0, raw pair.1))!;

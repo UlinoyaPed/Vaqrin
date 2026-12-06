@@ -1818,7 +1818,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
-  const bool projectedResult = returnType->kind == Kind::Slice || isOptionalPointer(returnType);
+  const bool projectedResult = returnType->kind == Kind::Slice || isWrappedPointer(returnType);
   if (entry && (returnType->kind == Kind::Pointer || projectedResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};

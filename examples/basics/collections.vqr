@@ -10,8 +10,8 @@ func main() !void {
     // These i32 keys are Copyable, so read each from the live Vec by index.
     for index in usize(0)..values.len() {
         var key: i32 = values[index];
-        // The returned map reference is live only during this iteration.
-        var count = counts.getOrInsert#(key, 0)!;
+        // Bind to the returned position only for the duration of this iteration.
+        ref# count = *counts.getOrInsert#(key, 0)!;
         count++;
     }
 

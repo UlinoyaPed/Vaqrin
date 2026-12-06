@@ -481,12 +481,9 @@ pub class HashMap<K: Movable, V: Movable> {
             pub method# insert(key: K, value: V) core.ResultOptional<V> {
                 insertValuePair#((move(key), move(value)))
             }
-            pub method# getOrInsert(key: K, initial: V) !ref# V from self {
+            pub method# getOrInsert(key: K, initial: V) !*V {
                 var address = getOrInsertPair#((move(key), move(initial)))!;
-                unsafe { __vqr_borrow_from_self(address) }
-            }
-            pub method# getOrInsertPtr(key: K, initial: V) !*V {
-                getOrInsertPair#((move(key), move(initial)))
+                unsafe { __vqr_owned_element_address(address) }
             }
         } else {
             pub method# insertPreserving(key: K, value: move V) InsertResult<K, V> {
@@ -495,12 +492,9 @@ pub class HashMap<K: Movable, V: Movable> {
             pub method# insert(key: K, value: move V) core.ResultOptional<V> {
                 insertValuePair#((move(key), move(value)))
             }
-            pub method# getOrInsert(key: K, initial: move V) !ref# V from self {
+            pub method# getOrInsert(key: K, initial: move V) !*V {
                 var address = getOrInsertPair#((move(key), move(initial)))!;
-                unsafe { __vqr_borrow_from_self(address) }
-            }
-            pub method# getOrInsertPtr(key: K, initial: move V) !*V {
-                getOrInsertPair#((move(key), move(initial)))
+                unsafe { __vqr_owned_element_address(address) }
             }
         }
     } else {
@@ -511,12 +505,9 @@ pub class HashMap<K: Movable, V: Movable> {
             pub method# insert(key: move K, value: V) core.ResultOptional<V> {
                 insertValuePair#((move(key), move(value)))
             }
-            pub method# getOrInsert(key: move K, initial: V) !ref# V from self {
+            pub method# getOrInsert(key: move K, initial: V) !*V {
                 var address = getOrInsertPair#((move(key), move(initial)))!;
-                unsafe { __vqr_borrow_from_self(address) }
-            }
-            pub method# getOrInsertPtr(key: move K, initial: V) !*V {
-                getOrInsertPair#((move(key), move(initial)))
+                unsafe { __vqr_owned_element_address(address) }
             }
         } else {
             pub method# insertPreserving(key: move K, value: move V) InsertResult<K, V> {
@@ -525,12 +516,9 @@ pub class HashMap<K: Movable, V: Movable> {
             pub method# insert(key: move K, value: move V) core.ResultOptional<V> {
                 insertValuePair#((move(key), move(value)))
             }
-            pub method# getOrInsert(key: move K, initial: move V) !ref# V from self {
+            pub method# getOrInsert(key: move K, initial: move V) !*V {
                 var address = getOrInsertPair#((move(key), move(initial)))!;
-                unsafe { __vqr_borrow_from_self(address) }
-            }
-            pub method# getOrInsertPtr(key: move K, initial: move V) !*V {
-                getOrInsertPair#((move(key), move(initial)))
+                unsafe { __vqr_owned_element_address(address) }
             }
         }
     }
@@ -562,33 +550,33 @@ pub class HashMap<K: Movable, V: Movable> {
     }
 
     comptime if meta.isCopyable<K>() {
-        pub method# getOrInsertWith<F: func() V + Movable + Copyable>(key: K, create: F) !ref# V from self {
+        pub method# getOrInsertWith<F: func() V + Movable + Copyable>(key: K, create: F) !*V {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(at).unwrap().valueMut#()) };
+                    return unsafe { __vqr_owned_element_address(buckets.getMutPtr#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
             var initial: V = create();
             var address = getOrInsertPair#((move(key), move(initial)))!;
-            unsafe { __vqr_borrow_from_self(address) }
+            unsafe { __vqr_owned_element_address(address) }
         }
 
         // Keep the map at this address and use this entry exclusively while it is live.
         pub unsafe method# entry(key: K) Entry<K, V> { unsafe { Entry<K, V>.fromRaw(self, move(key)) } }
     } else {
-        pub method# getOrInsertWith<F: func() V + Movable + Copyable>(key: move K, create: F) !ref# V from self {
+        pub method# getOrInsertWith<F: func() V + Movable + Copyable>(key: move K, create: F) !*V {
             var index = findIndex(raw key, hashKey(raw key));
             switch index {
                 some(at) => {
-                    return unsafe { __vqr_borrow_from_self(buckets.getMutPtr#(at).unwrap().valueMut#()) };
+                    return unsafe { __vqr_owned_element_address(buckets.getMutPtr#(at).unwrap().valueMut#()) };
                 },
                 null => {},
             }
             var initial: V = create();
             var address = getOrInsertPair#((move(key), move(initial)))!;
-            unsafe { __vqr_borrow_from_self(address) }
+            unsafe { __vqr_owned_element_address(address) }
         }
 
         // Keep the map at this address and use this entry exclusively while it is live.
@@ -707,9 +695,9 @@ pub class Entry<K: Movable, V: Movable> {
         self
     }
     comptime if meta.isCopyable<V>() {
-        pub method# orInsert(value: V) !*V { map.getOrInsertPtr(takeKey(), move(value)) }
+        pub method# orInsert(value: V) !*V { map.getOrInsert#(takeKey#(), move(value)) }
     } else {
-        pub method# orInsert(value: move V) !*V { map.getOrInsertPtr#(takeKey#(), move(value)) }
+        pub method# orInsert(value: move V) !*V { map.getOrInsert#(takeKey#(), move(value)) }
     }
     pub method# orInsertWith<F: func() V + Movable + Copyable>(create: F) !*V {
         switch getMut#() {
@@ -720,7 +708,7 @@ pub class Entry<K: Movable, V: Movable> {
             null => {},
         }
         var initial: V = create();
-        map.getOrInsertPtr#(takeKey#(), move(initial))
+        map.getOrInsert#(takeKey#(), move(initial))
     }
     pub method# removeEntry() ?(K, V) {
         var key = takeKey#();

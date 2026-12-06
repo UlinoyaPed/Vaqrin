@@ -165,8 +165,9 @@ struct CapturedLoan {
   bool operator==(const CapturedLoan &) const = default;
 };
 
-inline bool isOptionalPointer(const Type *type) {
-  return type->kind == Kind::Optional && type->parts.front()->kind == Kind::Pointer;
+inline bool isWrappedPointer(const Type *type) {
+  return (type->kind == Kind::Optional || type->kind == Kind::Result) &&
+         type->parts.front()->kind == Kind::Pointer;
 }
 
 struct Borrow {

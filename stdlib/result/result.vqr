@@ -25,7 +25,7 @@ pub func orElse<T: Copyable + Movable, F: func#(reason: ErrorId) !T + Copyable +
 pub func inspect<T: Copyable + Movable, F: func#(item: in T) void + Copyable + Movable>(
         value: !T, observer: F) !T {
     var item = (unsafe { __vqr_slot_take<!T>(raw value) })!;
-    observer#(ref item);
+    observer#(in item);
     ok(unsafe { __vqr_slot_take<T>(raw item) })
 }
 
@@ -41,7 +41,7 @@ pub func inspectErr<T: Copyable + Movable, F: func#(reason: ErrorId) void + Copy
 // Observe a copied Result through an immediate loan of the callback.
 pub func inspectMut<T: Copyable + Movable, F: func#(item: in T) void>(value: !T, observer: mut F) !T {
     var item = (unsafe { __vqr_slot_take<!T>(raw value) })!;
-    observer#(ref item);
+    observer#(in item);
     ok(unsafe { __vqr_slot_take<T>(raw item) })
 }
 
@@ -65,7 +65,7 @@ pub func expect<T: Copyable + Movable>(value: !T, message: str) T {
 }
 
 pub func okValue<T>(value: *const !T) ?*const T { __vqr_result_pointer(value) }
-pub func errorOf<T>(value: in !T) ?ErrorId { __vqr_result_error(ref value) }
+pub func errorOf<T>(value: in !T) ?ErrorId { __vqr_result_error(value) }
 
 pub func transpose<T: Copyable + Movable>(value: core.ResultOptional<T>) core.OptionalResult<T> {
     var item = (unsafe { __vqr_slot_take<core.ResultOptional<T>>(raw value) })! catch (errorId) {

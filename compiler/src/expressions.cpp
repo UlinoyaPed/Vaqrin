@@ -1933,8 +1933,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       fail(n->children[i]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     auto value = argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
     temporaryBorrow |= value.temporaryBorrow;
-    if (!addressArguments.empty() && t->kind == Kind::Reference)
-      addressArguments[i - 1 + offset] = {value.origin, value.temporaryBorrow};
+    if (!addressArguments.empty()) {
+      if (t->kind == Kind::Reference)
+        addressArguments[i - 1 + offset] = {value.origin, value.temporaryBorrow};
+      else if (t->kind == Kind::Pointer)
+        addressArguments[i - 1 + offset] = {storedBorrow(value), value.temporaryBorrow};
+    }
     if (!live()) {
       leave();
       return neverValue();

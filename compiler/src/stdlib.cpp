@@ -279,12 +279,13 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   }
   if (key == "__vqr_optional_present" || key == "__vqr_result_ok" || key == "__vqr_result_error") {
     arity(1);
-    auto reference = expression(n->children[1]);
+    auto wrapper = expression(n->children[1]);
     if (!live()) return neverValue();
     auto kind = key == "__vqr_optional_present" ? Kind::Optional : Kind::Result;
-    if (reference.type->kind != Kind::Reference || reference.type->parts[0]->kind != kind)
-      fail(n->span, "tag inspection requires a reference to the matching wrapper type");
-    auto wrapper = dereference(reference, n->span);
+    if (wrapper.type->kind == Kind::Reference) wrapper = dereference(wrapper, n->span);
+    if (wrapper.type->kind != kind || !wrapper.address)
+      fail(n->span, "tag inspection requires a place of the matching wrapper type");
+    requireInit(wrapper, n->span);
     checkAccess(wrapper, false, n->span);
     auto *tag = ir.CreateStructGEP(wrapper.type->ir, wrapper.address, 0);
     if (kind == Kind::Optional) return {p.boolTy, ir.CreateLoad(ir.getInt1Ty(), tag)};
@@ -311,13 +312,19 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     auto *wrapper = pointer.type->parts[0];
     auto *element = p.pointer(wrapper->parts[0], pointer.type->readOnly);
     auto *type = p.aggregate(Kind::Optional, {element});
-    auto *address = read(pointer, n->span);
+    ValueAt place{wrapper, nullptr, read(pointer, n->span), !pointer.type->readOnly, -1,
+                  true, pointer.temporaryBorrow, storedBorrow(pointer)};
+    checkAccess(place, false, n->span);
     auto *tag = ir.CreateLoad(optional ? ir.getInt1Ty() : ir.getInt32Ty(),
-                              ir.CreateStructGEP(wrapper->ir, address, 0));
+                              ir.CreateStructGEP(wrapper->ir, place.address, 0));
     auto *valid = optional ? tag : ir.CreateIsNull(tag);
-    auto *payload = ir.CreateStructGEP(wrapper->ir, address, 1);
-    return {type, ir.CreateSelect(valid, wrap(type, payload, true).value,
-                                  Constant::getNullValue(type->ir))};
+    auto *payload = ir.CreateStructGEP(wrapper->ir, place.address, 1);
+    if (place.origin.raw && place.origin.canProjectFields && !place.origin.alternatives) {
+      place.origin.fields.push_back(1);
+      trackSubposition(place.origin);
+    }
+    return {type, ir.CreateSelect(valid, wrap(type, payload, true).value, Constant::getNullValue(type->ir)),
+            nullptr, false, -1, false, place.temporaryBorrow, std::move(place.origin)};
   }
   if (key == "__vqr_char") {
     arity(1);

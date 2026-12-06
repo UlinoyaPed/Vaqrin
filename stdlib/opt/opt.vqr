@@ -105,7 +105,7 @@ pub func asMutPtr<T>(value: *?T) ?*T { __vqr_optional_pointer(value) }
 pub func filter<T: Copyable + Movable, F: func#(item: in T) bool + Copyable + Movable>(value: ?T, pred: F) ?T {
     switch move(value) {
         null => null,
-        some(item) => if pred#(ref item) { some(move(item)) } else { null },
+        some(item) => if pred#(in item) { some(move(item)) } else { null },
     }
 }
 
@@ -114,7 +114,7 @@ pub func inspect<T: Copyable + Movable, F: func#(item: in T) void + Copyable + M
     switch move(value) {
         null => null,
         some(item) => {
-            observer#(ref item);
+            observer#(in item);
             some(move(item))
         },
     }
@@ -125,7 +125,7 @@ pub func inspectMut<T: Copyable + Movable, F: func#(item: in T) void>(value: ?T,
     switch move(value) {
         null => null,
         some(item) => {
-            observer#(ref item);
+            observer#(in item);
             some(move(item))
         },
     }

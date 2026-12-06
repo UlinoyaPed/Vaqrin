@@ -122,7 +122,7 @@ bool Borrow::operator==(const Borrow &other) const {
       checkedView != other.checkedView || canProjectFields != other.canProjectFields ||
       untrackedSliceElement != other.untrackedSliceElement || subposition != other.subposition ||
       independentHeap != other.independentHeap || allRawOriginsLocal != other.allRawOriginsLocal ||
-      heapAllocation != other.heapAllocation)
+      heapAllocation != other.heapAllocation || addressValueParameter != other.addressValueParameter)
     return false;
   return (elements == other.elements || (elements && other.elements && *elements == *other.elements)) &&
          (alternatives == other.alternatives ||
@@ -1777,11 +1777,14 @@ void Body::emitReturn(ValueAt value, Span span) {
       // invalidate proof of the source for the present branch.
       // Summarize identities already proven by source analysis, rather than
       // guessing from a signature or looking for a specific return spelling.
-      const int source = returned.raw && returned.root >= 0 && !returned.alternatives &&
-                         !returned.captures && !returned.independentHeap &&
+      const int source = returned.raw && !returned.alternatives && !returned.captures &&
+                         !returned.independentHeap &&
                          (result->kind == Kind::Slice || isOptionalPointer(result) || returned.canProjectFields)
-                             ? locals[returned.root].addressParameter : -1;
-      auto fields = result->kind == Kind::Pointer && source >= 0 ? returned.fields : std::vector<unsigned>{};
+                             ? (returned.root >= 0 ? locals[returned.root].addressParameter
+                                                   : returned.addressValueParameter)
+                             : -1;
+      auto fields = result->kind != Kind::Slice && source >= 0 && returned.canProjectFields
+                        ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {
         returnedAddressParameter = source;
         returnedAddressFields = std::move(fields);
@@ -2086,6 +2089,11 @@ void Body::build(FunctionEntry &entry) {
            (result->kind == Kind::Slice && t->parts[0]->kind == Kind::Array &&
             t->parts[0]->parts[0] == result->parts[0])))
         locals[id].addressParameter = static_cast<int>(index) - 1;
+      if (t->kind == Kind::Pointer &&
+          (result->kind == Kind::Pointer || result->kind == Kind::Slice || isOptionalPointer(result))) {
+        locals[id].origin.raw = true;
+        locals[id].origin.addressValueParameter = static_cast<int>(index) - 1;
+      }
       locals[id].origin.checkedView = p.scopedViewInput(t);
       if (borrowArgument == static_cast<int>(index) - 1) returnRoot = id;
       debugLocal(id, param.span, runtime);

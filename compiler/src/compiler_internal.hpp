@@ -191,6 +191,8 @@ struct Borrow {
   // This is an escape proof only; it does not pin any root or prove overlap.
   bool allRawOriginsLocal = false;
   int heapAllocation = -1;
+  // Identity of a caller-supplied pointer value, distinct from its local slot.
+  int addressValueParameter = -1;
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;

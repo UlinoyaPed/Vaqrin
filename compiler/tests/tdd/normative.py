@@ -699,9 +699,20 @@ reject('move.copyable-source-invalid','ownership','G03',
 reject('move.pointer-source-invalid','ownership','C04',
        'func f() i32 { var x=1; var p=raw x; var q=move p; *p } // BAD',
        'func f() i32 { var x=1; var p=raw x; var q=move p; *q }','moved|uninitial|invalid|alive|ownership')
+PINNED_COPYABLE = 'class P { #copy: enable; #move: disabled; pub init() {} }\n'
+# Do not construct P on the stack: the current fixed-address constructor
+# requires new, which would mask the Move eligibility diagnostic.
 reject('move.pinned-copyable','ownership','G03 SW04',
-       'class P { #copy: enable; #move: disabled; pub init() {} }\nfunc f() void { var p=P(); var q=move p; } // BAD',
-       'func f() void { var p=P(); var q=p; }','movable|move|relocat|pinned')
+       PINNED_COPYABLE+'func f(p: move P) void {} // BAD',
+       'func f(p: in P) void {}','move parameter requires an owning, movable type')
+reject('move.pinned-copyable-instantiation','generics','G03',
+       PINNED_COPYABLE+'func take<T>(p: move T) void {}\nfunc f(p: in P) void { take<P>(move p); } // BAD',
+       'func f(p: in i32) void { var n=p; take<i32>(move n); }',
+       'move parameter requires an owning, movable type')
+run('move.copyable-consume-field','ownership','G03 M01',main(
+    'var h=Holder(7); out((move h).take()); h=Holder(9); out((move h).take());',
+    'class Holder { var n: i32; pub init(x: i32):n(x) {} pub move method take() i32 { move self.n } }'),
+    '7\n9\n')
 run('syntax.direct-wrapper-signature','syntax','SYNTAX',main(
     'out(f()!? orelse 0 catch -1); var x:???i32=some(some(some(4))); out(x??? orelse 0);',
     'func f() !?i32 { ok(some(3)) }'),'3\n4\n')

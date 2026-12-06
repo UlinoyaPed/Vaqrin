@@ -417,3 +417,10 @@ run('boundary.box-allocation-unknown-mutation-keeps-program-legal','ownership','
 run('boundary.box-propagation-failure-does-not-kill-success-owner','ownership','L05 PROVENANCE',main(
     'var b=new i32(4)!; var p=raw *b; succeed()!; out(*p);',
     'func succeed() !void {}',result='!void'),'4\n')
+
+run('boundary.box-allocation-liveness-is-not-loop-binding-state','ownership','L05 PROVENANCE',main(
+    'var b=new [2]i32([2]i32{3,4})!; var p=raw *b; '
+    'for x in *b {out(x);} out((*p)[1]);',result='!void'),'3\n4\n4\n')
+reject('boundary.box-loop-still-checks-owner-binding','ownership','L05 PROVENANCE',
+       'func f() !void {\nvar b=new i32(4)!;\nfor i in 0..2 {drop b;} // BAD\n}',
+       'for i in 0..2 {var value=*b;}','loop back edge may reach a binding ended by drop')

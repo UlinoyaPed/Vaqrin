@@ -204,7 +204,8 @@ pub class Decompressor {
     }
 
     // Available after the single-member decoder reaches its member boundary.
-    pub method bufferedTail() []const u8 from self {
+    // The view depends on this decoder; reading again may overwrite it.
+    pub method bufferedTail() []const u8 {
         if !atBoundary || concatenateGzip { return input[0..0]; }
         input[first..last]
     }

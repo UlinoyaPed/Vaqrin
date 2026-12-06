@@ -478,3 +478,14 @@ run('boundary.optional-pointer-mixed-return-does-not-invent-owner','lifetime','P
             some(raw item)
         }
     }'''),'4\n')
+
+run('boundary.opt-insert-pointer-writes-active-payload','positions','PROVENANCE',main(
+    'var s:?i32=null; var p:*i32=opt.insert(mut s,4); *p=9; out(s.unwrap());'),'9\n',imports=('opt',))
+reject('boundary.opt-insert-pointer-invalidated-by-new-payload','lifetime','PROVENANCE',
+       'import (opt)\nfunc f() i32 {var s:?i32=null; var p=opt.insert(mut s,4);\n'
+       's=null; s=some(7);\n*p // BAD\n}',
+       's.unwrap()','projected storage position was invalidated')
+reject('boundary.opt-insert-pointer-detects-source-on-return','lifetime','PROVENANCE',
+       'import (opt)\nfunc f(external:*i32) *i32 {var s:?i32=null;\n'
+       'opt.getOrInsert(mut s,4) // BAD\n}',
+       'external','address of local storage cannot escape')

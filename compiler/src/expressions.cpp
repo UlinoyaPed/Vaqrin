@@ -1463,28 +1463,57 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       }
     };
     if (args.size() < d.generics.size()) {
-      std::vector<std::pair<Ast, Type *>> untyped;
-      for (unsigned j = 0; j < d.params.size(); ++j) {
-        auto node = argumentExpression(n->children[j + 1]);
-        auto parameter = d.params[j].type;
-        auto *actual = referenceHint(node);
-        if (!actual)
-          actual = standaloneLambdaType(p, node, [&](const Ast &type) { return parseType(type); });
-        if (actual) {
-          infer(infer, parameter, actual);
-        } else if (mathInteger(node)) {
-          untyped.emplace_back(parameter, p.integer(32, true));
-        } else {
-          auto literal = node;
-          while (literal->kind == NodeKind::Unary && literal->text == "-") literal = literal->children[0];
-          if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating)
-            untyped.emplace_back(parameter, p.canonical.at("f64"));
+      std::vector<std::pair<std::string, Type *>> untyped;
+      auto inferArgument = [&](auto &&recurse, Ast pattern, const Ast &node, bool outer,
+                               const AliasPattern *alias = nullptr) -> void {
+        if (auto *actual = outer ? referenceHint(node) : hint(node)) {
+          infer(infer, pattern, actual, alias);
+          return;
         }
-      }
-      for (const auto &[parameter, t] : untyped)
-        if ((parameter->kind == NodeKind::TypeName && !subst.contains(parameter->text)) ||
-            parameterMode(parameter) != ParameterMode::Value)
-          infer(infer, parameter, t);
+        if (auto *actual = standaloneLambdaType(p, node, [&](const Ast &type) { return parseType(type); })) {
+          infer(infer, pattern, actual, alias);
+          return;
+        }
+        expandParameter(pattern, alias);
+        if (outer && parameterMode(pattern) != ParameterMode::Value)
+          pattern = pattern->children.front();
+        expandParameter(pattern, alias);
+        if (node->kind == NodeKind::Tuple && pattern->kind == NodeKind::TypeTuple) {
+          if (pattern->children.size() != node->children.size()) {
+            consistent = false;
+            return;
+          }
+          for (std::size_t k = 0; k < node->children.size(); ++k)
+            recurse(recurse, pattern->children[k], node->children[k], false, alias);
+          return;
+        }
+        if (pattern->kind != NodeKind::TypeName) return;
+        if (!alias && pattern->children.empty() && typeNames.contains(pattern->text)) {
+          if (mathInteger(node)) {
+            untyped.emplace_back(pattern->text, p.integer(32, true));
+          } else {
+            auto literal = node;
+            while (literal->kind == NodeKind::Unary && literal->text == "-") literal = literal->children[0];
+            if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating)
+              untyped.emplace_back(pattern->text, p.canonical.at("f64"));
+          }
+          return;
+        }
+        if (node->kind != NodeKind::Tuple) return;
+        const auto &patternFile = *(alias ? alias->definition.file : def.file);
+        auto matches = p.resolve(patternFile, pattern->text, pattern->span);
+        if (matches.size() != 1 || matches.front().decl->kind != DeclKind::Alias) return;
+        const auto &match = matches.front();
+        if (pattern->children.size() != match.decl->generics.size()) return;
+        for (auto *parent = alias; parent; parent = parent->parent)
+          if (parent->definition.decl == match.decl) return;
+        AliasPattern expansion{match, pattern->children, alias};
+        recurse(recurse, match.decl->type, node, false, &expansion);
+      };
+      for (std::size_t j = 0; j < d.params.size(); ++j)
+        inferArgument(inferArgument, d.params[j].type, argumentExpression(n->children[j + 1]), true);
+      // Untyped literals adapt to bindings from typed elements or other parameters.
+      for (const auto &[name, type] : untyped) subst.try_emplace(name, type);
     }
     if (!consistent) continue;
     auto typeReady = [&](auto &&self, const Ast &node) -> bool {

@@ -111,13 +111,21 @@ neg('generic.copy.pointer-not-target','generic','''func probe<T>(p:*T,x:in T) T 
 neg('generic.copy.tuple-of-pointer-not-target','generic','''func probe<T>(p:(*T,i32),x:in T) T {
     x // BAD
 }''','''func probe<T:Copyable>(p:(*T,i32),x:in T) T {x}''',r'copyable|cannot copy|copy.*constraint','Copyable((*T,i32)) cannot imply Copyable(T).','generic.missing_copyable')
-runtime('generic.copy.positive-composition','generic','''var n=4;
-out(through(in n)); out(branch(in n,false)); out(project((n,9)));
-var owner=Resource(8); var p=identity(raw owner); out((*p).id);''','4\n4\n4\n8\n',
-        'Positive controls must instantiate both copyable values and noncopyable pointer targets.',RESOURCE+'''
+runtime('generic.copy.positive-composition','generic','var n=4; out(through(in n)); out(branch(in n,false));',
+        '4\n4\n','Borrowed alias and branch results copy only with a declared proof.', '''
 func through<T:Copyable>(x:in T) T {ref alias=x; var y=alias; y}
-func branch<T:Copyable>(x:in T,b:bool) T {if b {x} else {x}}
-func project<T>(x:(T,i32)) T {x.0}
+func branch<T:Copyable>(x:in T,b:bool) T {if b {x} else {x}}''')
+for mode, body in [
+    ('explicit', 'var p:(i32,i32)=(4,9); out(project<i32>(p));'),
+    ('inferred', 'var p:(i32,i32)=(4,9); out(project(p));'),
+    ('literal', 'var n=4; out(project((n,9)));'),
+]:
+    runtime('generic.copy.tuple-'+mode,'generic',body,'4\n',
+            'A Value tuple guarantees structural Copyable; each call tests a distinct inference path.',
+            'func project<T>(x:(T,i32)) T {x.0}')
+runtime('generic.copy.pointer-noncopyable','generic',
+        'var owner=Resource(8); var p=identity(raw owner); out((*p).id);','8\n',
+        'A Copyable pointer does not require a Copyable target.', RESOURCE+'''
 func identity<T>(p:*T) *T {p}''')
 for name,body in [('direct','callback() // BAD'),('alias','ref call=callback;\n    call() // BAD'),
                   ('nested','{ callback() } // BAD')]:

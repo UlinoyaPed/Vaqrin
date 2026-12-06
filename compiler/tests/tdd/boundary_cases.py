@@ -156,6 +156,16 @@ run('boundary.defer-in-replacement','cleanup','D01 S01',main('var x=Resource(1);
 # Generic constraints checked at declaration time, with no useful instance.
 reject('boundary.generic-missing-copy-unused','generics','G04 G06','func f<T>(x:in T) T {x} // BAD','func f<T:Copyable>(x:in T) T {x}','copy|constraint|generic')
 reject('boundary.generic-missing-callable-unused','generics','G06','func f<F>(callback:in F) i32 {callback()} // BAD','func f<F:func() i32>(callback:in F) i32 {callback()}','callable|constraint|call|generic')
+reject('boundary.generic-unknown-through-alias-chain','generics','G06',
+       'func f<F>(callback:in F) i32 { ref first=callback; {ref second=first; second()} } // BAD',
+       'func f<F:func() i32>(callback:in F) i32 { ref first=callback; {ref second=first; second()} }',
+       'generic call requires a declared callable constraint')
+reject('boundary.generic-readonly-callback-alias','generics','G06',
+       'func f<F:func#() i32>(callback:mut F) i32 { ref handle=callback; handle#() } // BAD',
+       'func f<F:func#() i32>(callback:mut F) i32 { ref# handle=callback; handle#() }',
+       'mutable callable requires a writable receiver')
+run('boundary.generic-concrete-shadow-not-capability','generics','G06',main(
+    'out(f(0));', 'func f<F>(callback:in F) i32 { { var callback=() i32=>7; callback() } }'),'7\n')
 run('boundary.generic-mode-via-alias','generics','G03 G06',main('var x=3; out(f(move x));','type Alias<T> = T; func f<T:Copyable>(x:move Alias<T>) T {move x}'),'3\n')
 run('boundary.generic-conditional-member','generics','G01 G06',main('var a=Store<i32>(); var b=Store<Resource>(); var r=Resource(3);out(a.put(4));out(b.put(move r));','''
 class Store<T> {

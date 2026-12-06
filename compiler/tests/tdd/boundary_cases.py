@@ -564,3 +564,14 @@ reject('boundary.map-insertion-pointer-owner-return','lifetime','PROVENANCE',
 reject('boundary.map-insertion-pointer-owner-drop','lifetime','PROVENANCE',
        'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>(); var p=m.getOrInsert#(1,2)!;\n'
        'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')
+
+reject('boundary.json-object-value-address-follows-owner','lifetime','PROVENANCE',
+       'import (json)\nfunc f() !void {var obj=json.JsonObject(); obj.insert#("a",json.Value.Bool(true))!;\n'
+       'var p=obj.valueAt(0).unwrap();\n'
+       'drop obj; json.stringify(*p)!; // BAD\n}',
+       'json.stringify(*p)!;', 'target lifetime has ended after drop')
+reject('boundary.json-array-value-address-follows-owner','lifetime','PROVENANCE',
+       'import (json)\nfunc f() !void {var arr=json.JsonArray(); arr.push#(json.Value.Bool(true))!;\n'
+       'var p=arr.get(0).unwrap();\n'
+       'drop arr; json.stringify(*p)!; // BAD\n}',
+       'json.stringify(*p)!;', 'target lifetime has ended after drop')

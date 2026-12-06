@@ -1739,12 +1739,8 @@ class Acceptance(CompilerCase):
             func record(n: i32) void { io.println(n)! catch {}; }
         '''
         cases = (
-            ("defer record((*pointer).number);", b"raw pointer access in defer requires unsafe"),
             ("unsafe { defer pointer.report(); }", b"deferred borrow must have an owner"),
             ("unsafe { defer (*pointer).report(); }", b"deferred borrow must have an owner"),
-            ("defer { var n = 1; var p = raw n; record(*p); }", b"raw pointer access in defer requires unsafe"),
-            ("defer { var n = Probe{number: 1}; var p = raw n; "
-             "record(p.number); }", b"raw pointer access in defer requires unsafe"),
         )
         for body, diagnostic in cases:
             with self.subTest(body=body):
@@ -1773,20 +1769,23 @@ class Acceptance(CompilerCase):
                 var initialized = Initialized(13);
                 var probe = Probe{number: 7};
                 var pointer = raw probe;
-                defer record(unsafe { (*pointer).number });
+                defer record((*pointer).number);
                 probe.number = 9;
-                unsafe { defer (*pointer).report(); }
+                defer (*pointer).report();
                 probe.later();
                 defer {
                     var n = 11;
                     var p = raw n;
-                    record(unsafe { *p });
+                    record(*p);
+                    var other = Probe{number: 12};
+                    var address = raw other;
+                    record(address.number);
                 }
             }
         '''
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "21\n20\n13\n9\n9\n11\n7\n", level)
+                self.hosted(program, "21\n20\n13\n9\n11\n12\n9\n7\n", level)
 
     def test_v020_deferred_blocks_capture_lexical_bindings(self):
         program = """

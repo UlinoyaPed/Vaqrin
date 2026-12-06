@@ -1889,7 +1889,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (defer && p.scopedViewInput(t))
       fail(n->children[i]->span, "scoped view input cannot be saved for deferred calls", "E230");
     if (!p.scopedViewInput(t)) rejectViewEscape(value, n->children[i]->span);
-    if (defer) validateDeferredBorrow(value, n->children[i]->span, defer->scope);
+    if (defer)
+      if (auto saved = reserveDeferredArgument(value, n->children[i]->span, defer->scope); saved >= 0)
+        deferredLoans.push_back(saved);
     auto *raw = read(value, n->span);
     if (value.movedBoxFrom >= 0) transferredBoxes.push_back(value.movedBoxFrom);
     if (swapsStorage) swappedSlots[i - 1] = {t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
@@ -2819,7 +2821,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (defer && p.scopedViewInput(parts[i]))
       fail(n->children[i + 1]->span, "scoped view input cannot be saved for deferred calls", "E230");
     if (!p.scopedViewInput(parts[i])) rejectViewEscape(v, n->children[i + 1]->span);
-    if (defer) validateDeferredBorrow(v, n->children[i + 1]->span, defer->scope);
+    if (defer)
+      if (auto saved = reserveDeferredArgument(v, n->children[i + 1]->span, defer->scope); saved >= 0)
+        deferredLoans.push_back(saved);
     auto *value = read(v, n->span);
     if (v.movedBoxFrom >= 0) transferredBoxes.push_back(v.movedBoxFrom);
     temporaryBorrow |= v.temporaryBorrow;

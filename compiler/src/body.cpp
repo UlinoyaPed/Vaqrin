@@ -524,8 +524,6 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
       // A selected place is checked exactly like an explicit dereference.
     } else if (explicitBorrowDepth) {
       if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
-    } else if (registeringDefer || deferredCleanup) {
-      if (!unsafeDepth) fail(span, "raw pointer access in defer requires unsafe", "E240");
     } else if (p.options.strictRawPointers) {
       if (implicit)
         fail(span, "raw pointer member access requires explicit dereference in unsafe; use (*pointer).member", "E240");
@@ -699,7 +697,7 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
                     : !hinted && useTargetContext ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
-    const bool ordinary = !scopedView && !registeringDefer && !deferredCleanup && !p.options.strictRawPointers;
+    const bool ordinary = !scopedView && !p.options.strictRawPointers;
     llvm::SaveAndRestore borrowing(ordinaryBorrowPosition, ordinary);
     llvm::SaveAndRestore positions(positionContext, ordinary || positionContext);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
@@ -1278,6 +1276,26 @@ void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, b
     fail(span, "deferred borrow must have an owner that outlives the deferred call", "E230");
 }
 
+int Body::reserveDeferredArgument(ValueAt value, Span span, std::size_t scope) {
+  if (value.type->kind != Kind::Pointer || generatorItem) {
+    validateDeferredBorrow(value, span, scope);
+    return -1;
+  }
+  // A Value argument snapshots the pointer, not the slot that held it.
+  // Retain a known target for lifetime checks without granting exclusivity.
+  rejectTemporaryBorrow(value, span);
+  auto target = storedBorrow(value);
+  if (target.root < 0 || !target.raw) return -1;
+  requireSubposition(target, span);
+  requireLiveRoot(target.root, false, span);
+  if (locals[target.root].scope > scope)
+    fail(span, "deferred pointer target would outlive its storage", "E230");
+  auto id = borrowSlot(p.voidTy, scopes.size() - 1);
+  locals[id].origin = std::move(target);
+  locals[id].declaration = span;
+  return id;
+}
+
 void Body::retainDeferredLocal(int i, std::size_t scope) {
   // A fully evaluated owning capture transfers cleanup responsibility to
   // the destination scope. Leave it in the old scope on registration failure.
@@ -1293,6 +1311,12 @@ void Body::retainDeferredLocal(int i, std::size_t scope) {
 void Body::clean(std::size_t depth) {
   for (std::size_t s = scopes.size(); s-- > depth;) {
     auto &scope = scopes[s];
+    for (int id : scope) {
+      const auto &loan = locals[id];
+      if (!initialized[id] || !loan.deferredLoan || !loan.origin.raw || loan.origin.root < 0) continue;
+      requireSubposition(loan.origin, loan.declaration);
+      requireLiveRoot(loan.origin.root, false, loan.declaration);
+    }
     std::vector<int> managed;
     for (int i : scope)
       if (locals[i].order) managed.push_back(i);

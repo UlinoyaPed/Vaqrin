@@ -446,6 +446,7 @@ private:
   void registerDeferBlock(const Ast &block, Span span, DeferRegistration &registration);
   void holdDeferCapture(int local, bool write, Span span, std::size_t scope);
   void validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, bool closureEnvironment = false);
+  int reserveDeferredArgument(ValueAt value, Span span, std::size_t scope);
   void retainDeferredLocal(int index, std::size_t scope);
   void requireInit(ValueAt v, Span span);
   bool requireLiveRoot(int root, bool raw, Span span);

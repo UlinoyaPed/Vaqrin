@@ -552,3 +552,15 @@ reject('boundary.hash-map-get-rejects-address-after-owner-drop','lifetime','PROV
        'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>();\n'
        'm.insert#(2,3)!; var p=m.get(2).unwrap();\n'
        'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')
+
+run('boundary.map-insertion-pointer-keeps-lazy-and-hit-behavior','positions','PROVENANCE',main(
+    'var m=coll.i32Map<i32>(); var first:*i32=m.getOrInsert#(2,3)!; *first=4; '
+    'var hit:*i32=m.getOrInsertWith#(2,() i32 => 7)!; out(*hit); '
+    'var miss:*i32=m.getOrInsertWith#(5,() i32 => 6)!; out(*miss);',
+    '',result='!void'),'4\n6\n',imports=('coll',))
+reject('boundary.map-insertion-pointer-owner-return','lifetime','PROVENANCE',
+       'import (coll)\nfunc f(owner:mut coll.HashMap<i32,i32>) !*i32 {var m=coll.i32Map<i32>();\n'
+       'm.getOrInsert#(1,2) // BAD\n}', 'owner.getOrInsert#(1,2)','address of local storage cannot escape')
+reject('boundary.map-insertion-pointer-owner-drop','lifetime','PROVENANCE',
+       'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>(); var p=m.getOrInsert#(1,2)!;\n'
+       'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')

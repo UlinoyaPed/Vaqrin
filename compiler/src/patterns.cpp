@@ -328,7 +328,10 @@ ValueAt Body::match(const Ast &n, Type *expected) {
         borrowed.via = -1;
         borrowed.alternatives.reset();
       }
-      if (t->kind == Kind::Reference || p.hasReference(t) || borrowed.checkedView)
+      // Copying an address-bearing payload does not copy the backing storage.
+      // Preserve its source when a name pattern binds that payload by value.
+      if (t->kind == Kind::Reference || p.hasReference(t) || borrowed.checkedView ||
+          (borrowed.raw && carriesBorrow(t)))
         recordBorrow(id, {t, nullptr, nullptr, false, -1, false, temporary && borrowed.checkedView,
                           borrowed}, arm->span);
     }

@@ -692,6 +692,29 @@ run('control.for-let-continue-cleanup','control','SYNTAX',main(
 run('control.for-let-failed-match','control','SYNTAX',main(
     'var n=0; for let some(x)=next(mut n) { out(x); } out(n);',
     'func next(n:mut i32) ?i32 {n++; null}'),'1\n')
+run('control.for-let-label-and-owned-mismatch','control','SYNTAX D07',main('''
+    var attempts=0;
+    outer: for let Step.More(item)=next(mut attempts) {
+        defer out(item.id+200);
+        for { out(item.id+100); continue outer; }
+    }
+    out(attempts+300);
+''',TRACED+'''
+enum Step { More(Resource), End(Resource) }
+func next(attempts:mut i32) Step {
+    attempts++;
+    if attempts<=3 { return Step.More(Resource(attempts)); }
+    Step.End(Resource(90+attempts))
+}
+'''),'101\n201\n1\n102\n202\n2\n103\n203\n3\n94\n304\n')
+run('control.for-let-irrefutable','control','SYNTAX',main(
+    'var n=0; for let value={ n++; n } { out(value); if value==2 { break; } } out(n);'),
+    '1\n2\n2\n')
+run('control.for-let-reference-permission','control','SYNTAX',main('''
+    var item:?i32=some(2);
+    for let some(ref# value)=item { value++; break; }
+    for let some(ref value)=item { out(value); break; }
+'''),'3\n')
 reject('control.for-let-binding-scope','control','SYNTAX',
        'func f(x:?i32) i32 { for let some(v)=x {break;} v } // BAD',
        'func f(x:?i32) i32 { for let some(v)=x {return v;} 0 }','unknown|undefined|scope|name|binding')

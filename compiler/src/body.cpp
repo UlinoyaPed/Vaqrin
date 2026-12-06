@@ -2363,6 +2363,9 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         // here. Do not conflate allocations from different loop iterations.
         const int allocation = borrowSlot(p.voidTy, bindingScope);
         locals[allocation].allocationIdentity = true;
+        // This ID has no source binding or initialized storage slot.
+        // Only a definite Invalidated state is significant to address checks.
+        initialized[allocation] = false;
         initialized[id].ownedAllocations = std::make_shared<const std::vector<int>>(1, allocation);
       }
       if (generatorItem && !writable && !n->children.empty() && p.generatorBorrowed(v.type, n->span))

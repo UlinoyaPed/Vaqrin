@@ -975,6 +975,8 @@ GlobalVariable *Program::interfaceTable(Type *type, Type *interface, Span span) 
 }
 
 Function *Program::interfaceThunk(Type *type, const Definition &method, FunctionEntry &entry) {
+  if (entry.returnsInPlace)
+    fail(method.decl->nameSpan, "dynamic interface dispatch cannot return immovable values", "E290");
   if (method.receiverPath.empty()) return entry.ir;
   auto *thunk = Function::Create(entry.ir->getFunctionType(), GlobalValue::InternalLinkage,
                                  "vqr.interface.receiver", *module);
@@ -1429,8 +1431,13 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
                                !decl.comptime;
   auto *returnObject = ret->kind == Kind::Result ? ret->parts[0] : ret;
+  // Special members have additional lowering paths, including copy glue
+  // that calls the implementation outside the ordinary invocation pipeline.
+  const bool ordinaryNativeCall = !owner ? decl.name != "main"
+      : owner->kind == Kind::Class && decl.name != "copy" && decl.name != "clone" &&
+        decl.name != "init" && decl.name != "deinit" && !decl.name.starts_with("operator");
   const bool returnsInPlace = !movable(ret) && returnObject->kind == Kind::Class && nativeValueCopy &&
-                              !owner && decl.name != "main" && !hasReference(ret);
+                              ordinaryNativeCall && !hasReference(ret);
   if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {
         return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
       }))

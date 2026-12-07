@@ -255,6 +255,36 @@ reject('aggregate.return-fallible-requires-propagation','result-location','AGGRE
        'func f() !void { var value=make(); return; } // BAD',
        'func f() !void { var value=make()!; return; }','require postfix.*final construction slot',trace=True)
 
+METHOD_RETURN_FACTORY = RETURN_ANCHOR+ERROR+"""
+class Maker<T: Copyable> {
+    pub var base:T;
+    pub var counter:i32=1;
+    pub method# make<U: Copyable>(amount:i32, marker:U) !ReturnPacket {
+        counter++;
+        ReturnPacket{item:ReturnAnchor(counter+amount)}
+    }
+    pub static func build<U: Copyable>(amount:i32, marker:U) ReturnPacket {
+        ReturnPacket{item:ReturnAnchor(amount+4)}
+    }
+}
+func receiver(value:*Maker<i32>) *Maker<i32> { out(1); value }
+func argument() i32 { out(2); 5 }
+"""
+run('aggregate.return-static-method-receiver-order','result-location','AGGREGATE',main(
+    'var m=Maker<i32>{base:0}; var a=receiver(raw m).make#<i32>(argument(), 0)!; out(a.item.id());',
+    METHOD_RETURN_FACTORY,result='!void'),'1\n2\n7\n107\n')
+run('aggregate.return-associated-method','result-location','AGGREGATE',main(
+    'var a=Maker<i32>.build<i32>(argument(), 0); out(a.item.id());',
+    METHOD_RETURN_FACTORY),'2\n9\n109\n')
+reject('aggregate.return-method-requires-writable-marker','result-location','AGGREGATE',
+       METHOD_RETURN_FACTORY+'\nfunc f(m:mut Maker<i32>) !void { var p=m.make<i32>(5, 0)!; return; } // BAD',
+       'func f(m:mut Maker<i32>) !void { var p=m.make#<i32>(5, 0)!; return; }',
+       'writable receiver call must be marked',trace=True)
+reject('aggregate.return-dynamic-method','result-location','AGGREGATE',
+       RETURN_ANCHOR+'\ninterface Factory { method make() ReturnPacket; }\n'
+       'func f(m:*const Factory) void { var value=m.make(); } // BAD',
+       'func f(m:*const Factory) void {}','dynamic calls cannot return immovable values',trace=True)
+
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [
     ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),

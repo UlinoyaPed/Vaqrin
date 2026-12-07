@@ -325,6 +325,25 @@ run('boundary.generic-copy-forward-pointer-handle','generics','G04 G06',main(
     'var owner=Resource(5); out(inspect(in owner));',
     COPY_FORWARD+'\nfunc inspect<T>(value:in T) i32 {var address=raw value; var p=takeCopy<*const T>(in address); 5}\n'+RESOURCE),'5\n')
 
+COPY_TUPLE_FORWARD = """
+func inspect<U: Copyable>(value: in (U,i32)) i32 { value.1 }
+"""
+reject('boundary.generic-copy-forward-structural-alias','generics','G04 G06',
+       COPY_TUPLE_FORWARD+
+       'func forward<T>(pair:in (T,i32)) i32 { {ref local=pair; inspect(in local)} } // BAD',
+       'func forward<T:Copyable>(pair:in (T,i32)) i32 { {ref local=pair; inspect(in local)} }',
+       'generic call requires a declared Copyable proof')
+run('boundary.generic-copy-forward-structural-control','generics','G04 G06',main(
+    'var pair=(7,11); out(forward(in pair)); out(shadow(in pair));',
+    COPY_TUPLE_FORWARD+
+    """
+    func forward<T:Copyable>(pair:in (T,i32)) i32 { {ref local=pair; inspect(in local)} }
+    func shadow<T>(pair:in (T,i32)) i32 {
+        ref local=pair;
+        { var local=(4,13); inspect(in local) }
+    }
+    """),'11\n13\n')
+
 reject('boundary.reference-to-raw-builtin-removed','positions','S04',
        'func f(x:in i32) *const i32 {ref alias=x; alias.toRaw()} // BAD',
        'func f(x:in i32) *const i32 {ref alias=x; raw alias}', 'toRaw|no member|unknown method')

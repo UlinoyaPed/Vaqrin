@@ -2297,29 +2297,32 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
 
 void checkGenericBody(Program &program, const File &file, const Decl &decl,
                       const GenericCopyFacts &facts, bool implicitReceiver) {
-  struct CallableParameter {
+  struct BindingType {
     Ast signature;
     Ast dataType;
     ParameterMode passing;
+    bool genericAtom;
   };
-  // A missing signature is a known generic value without callable evidence,
-  // distinct from ordinary locals whose type this declaration audit does not infer.
-  using Callables = std::map<std::string, CallableParameter>;
-  Callables parameters;
+  // The binding environment preserves declared types through fixed aliases.
+  // Only direct generic atoms have a callable contract in this pass.
+  using Bindings = std::map<std::string, BindingType>;
+  Bindings parameters;
+  if (facts.empty()) return;
   for (const auto &parameter : decl.params) {
     if (parameter.comptime) continue;
     auto passing = parameterMode(parameter.type);
     const auto &data = passing == ParameterMode::Value ? parameter.type : parameter.type->children.front();
-    if (data->kind != NodeKind::TypeName || !data->children.empty()) continue;
-    auto generic = std::ranges::find(decl.generics, data->text, &Parameter::name);
-    if (generic == decl.generics.end() || generic->comptime) continue;
+    auto generic = data->kind == NodeKind::TypeName && data->children.empty()
+        ? std::ranges::find(decl.generics, data->text, &Parameter::name) : decl.generics.end();
+    const bool genericAtom = generic != decl.generics.end() && !generic->comptime;
     Ast signature;
-    for (auto bound = generic->type; bound; bound = bound->tail) {
-      if (bound->kind != NodeKind::TypeFunction) continue;
-      if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
-      signature = bound;
-    }
-    parameters.emplace(parameter.name, CallableParameter{signature, data, passing});
+    if (genericAtom)
+      for (auto bound = generic->type; bound; bound = bound->tail) {
+        if (bound->kind != NodeKind::TypeFunction) continue;
+        if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
+        signature = bound;
+      }
+    parameters.emplace(parameter.name, BindingType{signature, data, passing, genericAtom});
   }
   const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
       decl.type->children.empty() && facts.contains(decl.type->text);
@@ -2332,7 +2335,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
   };
-  auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Callables &callables) {
+  auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
     auto callee = call->children.front();
     const auto explicitTypes = callee->kind == NodeKind::Generic ? callee : Ast{};
     if (explicitTypes) callee = callee->children.front();
@@ -2374,6 +2377,10 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (lacksGenericCopy(proveGenericCopy(program, file, source, facts, active)))
           candidateMissing = MissingContract{where, true};
       };
+      std::set<std::string> inferNames;
+      for (std::size_t i = explicitCount; i < destination.generics.size(); ++i)
+        if (!destination.generics[i].comptime) inferNames.insert(destination.generics[i].name);
+      GenericCopyFacts inferred;
       bool modeCompatible = true;
       for (std::size_t i = 0; i < destination.params.size(); ++i) {
         const auto &syntax = call->children[i + 1];
@@ -2383,11 +2390,21 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           modeCompatible = false;
           break;
         }
-        const auto *parameter = genericType(mode == ParameterMode::Value ? type : type->children.front(),
-                                            destination.generics);
+        const auto &formal = mode == ParameterMode::Value ? type : type->children.front();
+        const auto &arg = argumentExpression(syntax);
+        // Borrowing a tuple uses its existing type. The shared inference
+        // walker can pair its elements without guessing conversions or
+        // deriving new public constraints from the caller's function body.
+        if ((mode == ParameterMode::In || mode == ParameterMode::Mut) &&
+            formal->kind == NodeKind::TypeTuple && arg->kind == NodeKind::Name) {
+          if (auto known = bindings.find(arg->text); known != bindings.end() &&
+              known->second.dataType->kind == NodeKind::TypeTuple)
+            inferGenericAuditCopy(program, *def.file, formal, file, known->second.dataType,
+                                  facts, inferNames, inferred);
+        }
+        const auto *parameter = genericType(formal, destination.generics);
         if (!parameter || (!callableBound(*parameter) && !requiresGenericCopy(*parameter))) continue;
         const auto index = static_cast<std::size_t>(parameter - destination.generics.data());
-        const auto &arg = argumentExpression(syntax);
         if (index < explicitCount) {
           const auto &typeArgument = explicitTypes->children[index + 1];
           const auto *source = genericType(typeArgument, decl.generics);
@@ -2398,13 +2415,17 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
         if (source->kind != NodeKind::Name) continue;
-        if (auto known = callables.find(source->text); known != callables.end()) {
+        if (auto known = bindings.find(source->text); known != bindings.end() && known->second.genericAtom) {
           checkCopy(*parameter, known->second.dataType, source->span);
           if (callableBound(*parameter) && !known->second.signature)
             candidateMissing = MissingContract{source->span, false};
         }
       }
       if (!modeCompatible) continue;
+      for (const auto &parameter : destination.generics)
+        if (requiresGenericCopy(parameter))
+          if (auto proof = inferred.find(parameter.name); proof != inferred.end() && lacksGenericCopy(proof->second))
+            candidateMissing = MissingContract{call->span, true};
       // This pass does not resolve overloads. Leave any candidate whose
       // capability requirements are not provably missing to instantiation.
       if (!candidateMissing) return;
@@ -2416,12 +2437,12 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
            "E230");
   };
   bool unsafe = decl.unsafe;
-  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables,
+  auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Bindings &bindings,
                   bool valueUse = false, const Ast &expected = {}) -> void {
     if (!node || node->kind == NodeKind::Lambda) return;
     if (valueUse && node->kind == NodeKind::Name) {
-      auto known = callables.find(node->text);
-      if (known != callables.end()) {
+      auto known = bindings.find(node->text);
+      if (known != bindings.end() && known->second.genericAtom) {
         ActiveCopyTypes active;
         if (lacksGenericCopy(proveGenericCopy(program, file, known->second.dataType, facts, active)))
           fail(node->span, "reading this generic place by value requires a declared Copyable proof", "E230");
@@ -2430,7 +2451,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     if (node->kind == NodeKind::Binding) {
       if (!node->children.empty())
-        self(self, node->children.front(), shadowed, callables,
+        self(self, node->children.front(), shadowed, bindings,
              node->text != "ref" && node->text != "ref#", node->type);
       return;
     }
@@ -2439,24 +2460,24 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         const auto item = expected && expected->kind == NodeKind::TypeTuple &&
                                   expected->children.size() == node->children.size()
                             ? expected->children[i] : Ast{};
-        self(self, node->children[i], shadowed, callables, true, item);
+        self(self, node->children[i], shadowed, bindings, true, item);
       }
       return;
     }
     if (node->kind == NodeKind::If) {
-      self(self, node->children.front(), shadowed, callables);
+      self(self, node->children.front(), shadowed, bindings);
       for (std::size_t i = 1; i < node->children.size(); ++i)
-        self(self, node->children[i], shadowed, callables, valueUse, expected);
+        self(self, node->children[i], shadowed, bindings, valueUse, expected);
       return;
     }
     llvm::SaveAndRestore permission(unsafe, unsafe || node->kind == NodeKind::Unsafe);
     if (node->kind == NodeKind::Block) {
       auto lexical = shadowed;
-      auto receivers = callables;
+      auto receivers = bindings;
       for (const auto &statement : node->children) {
         self(self, statement, lexical, receivers);
         if (statement->kind != NodeKind::Binding) continue;
-        std::optional<CallableParameter> contract;
+        std::optional<BindingType> contract;
         // A fixed alias inherits the target's signature, not its write permission.
         if ((statement->text == "ref" || statement->text == "ref#") &&
             statement->names.size() == 1 && !statement->children.empty()) {
@@ -2482,17 +2503,17 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     if (node->kind == NodeKind::Return) {
       if (!node->children.empty())
-        self(self, node->children.front(), shadowed, callables, genericReturn, decl.type);
+        self(self, node->children.front(), shadowed, bindings, genericReturn, decl.type);
       return;
     }
     if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
       auto lexical = shadowed;
-      self(self, node->children.front(), lexical, callables);
+      self(self, node->children.front(), lexical, bindings);
       if (node->kind == NodeKind::ForIn)
         lexical.insert(node->names.begin(), node->names.end());
       else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding)
         lexical.insert(init->names.begin(), init->names.end());
-      auto receivers = callables;
+      auto receivers = bindings;
       if (node->kind == NodeKind::ForIn) {
         for (const auto &name : node->names) receivers.erase(name);
       } else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding) {
@@ -2505,33 +2526,33 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (node->kind == NodeKind::Arm) {
       Names hidden(node->names.begin(), node->names.end());
       for (const auto &part : node->children) {
-        self(self, part, shadowed, callables);
+        self(self, part, shadowed, bindings);
         collectPatternNames(collectPatternNames, part, hidden);
       }
       auto lexical = shadowed;
       lexical.insert(hidden.begin(), hidden.end());
-      auto receivers = callables;
+      auto receivers = bindings;
       for (const auto &name : hidden) receivers.erase(name);
       self(self, node->tail, lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Binary && node->text == "catch" && !node->names.empty()) {
-      self(self, node->children.front(), shadowed, callables);
+      self(self, node->children.front(), shadowed, bindings);
       auto lexical = shadowed;
       lexical.insert(node->names.front());
-      auto receivers = callables;
+      auto receivers = bindings;
       receivers.erase(node->names.front());
       self(self, node->children.back(), lexical, receivers);
       return;
     }
     if (node->kind == NodeKind::Call) {
-      checkForwardedContracts(node, shadowed, callables);
+      checkForwardedContracts(node, shadowed, bindings);
       auto callee = node->children.front();
       const bool consumes = callee->kind == NodeKind::Move;
       if (consumes) callee = callee->children.front();
       if (callee->kind == NodeKind::Name) {
-        if (auto found = callables.find(callee->text); found != callables.end()) {
-          const auto &[signature, dataType, passing] = found->second;
+        if (auto found = bindings.find(callee->text); found != bindings.end() && found->second.genericAtom) {
+          const auto &[signature, dataType, passing, genericAtom] = found->second;
           if (!signature)
             fail(callee->span, "generic call requires a declared callable constraint", "E230");
           if (signature->text.starts_with("unsafe") && !unsafe)
@@ -2570,8 +2591,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       }
     }
     for (const auto &child : node->children)
-      if (child) self(self, child, shadowed, callables);
-    self(self, node->tail, shadowed, callables);
+      if (child) self(self, child, shadowed, bindings);
+    self(self, node->tail, shadowed, bindings);
   };
   walk(walk, decl.body, {}, parameters, genericReturn, decl.type);
 }

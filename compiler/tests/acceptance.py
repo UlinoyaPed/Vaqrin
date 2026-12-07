@@ -2344,24 +2344,24 @@ class Acceptance(CompilerCase):
                 source = self.source(name + "/main.vqr", prelude + "func main() !void { " + body + " }")
                 self.assertIn(b"active borrow", self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr)
 
-    def test_v020_checked_readonly_view_contracts(self):
+    def test_v020_readonly_views_of_caller_storage(self):
         source = self.source("views.vqr", """
             package main;
             import (io);
-            func word(value: in string) str from value { value }
-            func bytes(value: in [3]u8) []const u8 from value { value[0..3] }
-            func wordAgain(value: in string) str from value {
+            func word(value: in string) str { value }
+            func bytes(value: in [3]u8) []const u8 { value[0..3] }
+            func wordAgain(value: in string) str {
                 if true { word(value) } else { value }
             }
             class Label {
                 var contents: string;
                 pub init(value: string) : contents(move(value)) {}
-                pub method text() str from self { contents }
-                pub method bytes() []const u8 from self { contents.asBytes() }
+                pub method text() str { contents }
+                pub method bytes() []const u8 { contents.asBytes() }
             }
             func main() !void {
                 var message: string = "label";
-                var indirect: func(source: in string) str from source = wordAgain;
+                var indirect: func(source: in string) str = wordAgain;
                 {
                     var view = indirect(message);
                     var forwarded = view;
@@ -2384,8 +2384,8 @@ class Acceptance(CompilerCase):
         """)
         for level in ("-O0", "-O2"):
             with self.subTest(optimization=level):
-                self.process(VAQC, "build", level, source, "-o", "checked-view")
-                self.assertEqual(self.process("./checked-view").stdout,
+                self.process(VAQC, "build", level, source, "-o", "caller-view")
+                self.assertEqual(self.process("./caller-view").stdout,
                                  b"label\n3\n7\n2\nowned\n111\n9\n")
 
     def test_v020_byte_token_view_lifetime(self):
@@ -2457,15 +2457,15 @@ class Acceptance(CompilerCase):
             }
         """, "")
 
-    def test_v020_checked_explicit_and_implicit_self_share_receiver_provenance(self):
+    def test_v020_explicit_and_implicit_self_share_receiver_provenance(self):
         prelude = """
             class Owner {
                 var data: [2]i32;
                 pub init() : data([2]i32{2, 3}) {}
-                pub method view() []const i32 from self { self.data[:] }
-                pub method explicitView() []const i32 from self { self.view() }
-                pub method implicitView() []const i32 from self { view() }
-                pub method first() ref i32 from self { ref self.data[0] }
+                pub method view() []const i32 { self.data[:] }
+                pub method explicitView() []const i32 { self.view() }
+                pub method implicitView() []const i32 { view() }
+                pub method first() *const i32 { raw self.data[0] }
                 pub method# setFirst(value: i32) void { self.data[0] = value; }
             }
             class Enclosing {
@@ -2489,26 +2489,28 @@ class Acceptance(CompilerCase):
                         var pointer = raw enclosing.inner;
                         io.println(pointer.explicitView()[1])!;
                         io.println((*pointer).implicitView()[0])!;
+                        var retained = pointer.view();
+                        enclosing.inner.setFirst#(9);
+                        io.println(retained[0])!;
                     }
-                """, "7\n8\n3\n2\n", level)
+                """, "7\n8\n3\n2\n9\n", level)
         for index, (code, diagnostic) in enumerate((
-            ("var owner = Owner(); var liveView = owner.explicitView(); owner.setFirst#(4);",
-             "active borrow"),
-            ("var owner = Owner(); var pointer = raw owner; var v = unsafe { (*pointer).view() };",
-             "proven owner"),
-            ("var owner = Owner(); var pointer = raw owner; var v = pointer.view();",
-             "proven owner"),
+            ("var owner = Owner(); var v = owner.explicitView(); drop owner; var n = v[0];",
+             "lifetime"),
+            ("var owner = Owner(); var p = raw owner; var v = (*p).view(); drop owner; var n = v[0];",
+             "lifetime"),
+            ("var v = Owner().implicitView();", "temporary"),
         )):
             with self.subTest(code=code):
                 source = self.source(f"self-negative/{index}.vqr", prelude + "func main() void {" + code + "}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+                self.process(VAQC, "check", "--syntax-only", source)
+                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
-    def test_v020_checked_slice_element_references(self):
+    def test_v020_slice_element_aliases_and_addresses(self):
         prelude = """
-            func bytes(owner: in [3]u8) []const u8 from owner { owner[0..3] }
-            func byteAt(owner: in [3]u8, index: usize) ref u8 from owner {
-                ref bytes(owner)[index]
+            func bytes(owner: in [3]u8) []const u8 { owner[0..3] }
+            func byteAt(owner: in [3]u8, index: usize) *const u8 {
+                raw bytes(owner)[index]
             }
         """
         program = prelude + """
@@ -2516,9 +2518,11 @@ class Acceptance(CompilerCase):
                 var owner = [3]u8{3, 5, 8};
                 {
                     var view = bytes(owner)[1..3];
-                    var a: ref u8 = ref view[0];
+                    ref a = view[0];
                     var b = byteAt(owner, 2);
-                    io.println(a + b)!;
+                    io.println(a + *b)!;
+                    owner[1] = 7;
+                    io.println(a)!;
                 }
                 owner[1] = 10;
                 io.println(*byteAt(owner, 1))!;
@@ -2527,30 +2531,33 @@ class Acceptance(CompilerCase):
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "13\n10\n1\n", level)
+                self.hosted(program, "13\n7\n10\n1\n", level)
 
+        # Descriptor input is legal even without a proven owner; these
+        # controls do not read through an invalid pointer.
+        unknown = self.source("unknown.vqr", prelude + """
+            func first(view: []const u8) u8 { ref item = view[0]; item }
+            func address(view: in []const u8) *const u8 { raw view[0] }
+            func chosen(owner: in [3]u8, other: []const u8, choose: bool) u8 {
+                var slice = if choose { bytes(owner) } else { other };
+                ref item = slice[0];
+                item
+            }
+        """)
+        self.process(VAQC, "check", unknown)
         cases = {
-            "untracked": ("func bad(view: []const u8) void { var r: ref u8 = ref view[0]; }",
-                          "cannot prove the lifetime"),
-            "descriptor": ("func bad(view: in []const u8) ref u8 { ref view[0] }",
-                           "cannot prove the lifetime"),
-            "mixed_source": ("func bad(owner: in [3]u8, other: in []const u8, choose: bool) void { "
-                             "var slice = if choose { bytes(owner) } else { other }; "
-                             "var r: ref u8 = ref slice[0]; }", "cannot prove the lifetime"),
-            "exclusive": ("func bad(owner: in [3]u8) void { var r: ref# u8 = ref# bytes(owner)[0]; }",
-                          "cannot borrow a read-only object mutably"),
-            "temporary": ("func bad() void { var r: ref u8 = ref bytes([3]u8{1, 2, 3})[0]; }",
-                          "bind the owner first"),
-            "owner_write": ("func bad() void { var owner = [3]u8{1, 2, 3}; var r: ref u8 = ref bytes(owner)[0]; "
-                            "owner[0]++; }", "active borrow"),
-            "local_escape": ("func bad(owner: in [3]u8) ref u8 { var inner = [3]u8{1, 2, 3}; "
-                             "ref bytes(inner)[0] }", "declared source"),
+            "readonly": ("func bad(owner: in [3]u8) void { ref# item = bytes(owner)[0]; }", "ref# requires a writable location"),
+            "temporary": ("func bad() void { ref item = bytes([3]u8{1, 2, 3})[0]; }", "temporary"),
+            "local_escape": ("func bad() *const u8 { var inner = [3]u8{1, 2, 3}; "
+                             "raw bytes(inner)[0] }", "local storage"),
+            "invalidated": ("func bad() void { var owner = [3]u8{1, 2, 3}; ref item = bytes(owner)[0]; "
+                            "drop owner; var byte = item; }", "lifetime"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body)
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_checked_slice_reference_iteration(self):

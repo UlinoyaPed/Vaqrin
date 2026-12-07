@@ -140,11 +140,12 @@ func transfer(box: move ^i32) ^i32 { move box }
 func origin() Point {
 return {x :1};
 }
+func main() i32 { origin().x }
 """)
         self.process(VAQC, "fmt", "--write", source)
         self.assertIn("    return {x: 1};", source.read_text())
         self.process(VAQC, "fmt", "--check", source)
-        symbols = json.loads(self.process(VAQC, "check", "--editor-symbols", source).stdout)
+        symbols = json.loads(self.process(VAQC, "check", "--editor-workspace-symbols", source).stdout)
         data = source.read_bytes()
         declaration = data.index(b"x: i32")
         use = data.index(b"x: 1")

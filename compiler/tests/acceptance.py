@@ -941,6 +941,59 @@ class Acceptance(CompilerCase):
                 source = self.source(name + "/main.vqr", "package main\n" + setup + body)
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_nested_aggregate_retains_field_address_origins(self):
+        definitions = """
+            class View { pub var address: *const i32; }
+            class Outer { pub var inner: View; }
+        """
+        for level in ("-O0", "-O2"):
+            self.hosted(definitions + """
+                func main() !void {
+                    var value = 31;
+                    var outer = Outer{inner: {address: raw value}};
+                    var copy = outer;
+                    io.println(*copy.inner.address)!;
+                }
+            """, "31\n", level)
+        source = self.source("invalid-nested/main.vqr", definitions + """
+            func main() void {
+                var value = 31;
+                var outer = Outer{inner: {address: raw value}};
+                var copy = outer;
+                drop value;
+                var dead = *copy.inner.address;
+            }
+        """)
+        result = self.process(VAQC, "check", source, good=False)
+        self.assertIn(b"target lifetime has ended after drop", result.stderr)
+
+    def test_v020_aggregate_defaults_use_declaration_scope(self):
+        self.source("models/config.vqr", """
+            package models
+            func defaultValue<T>(value: T) T { value }
+            const seed: i32 = 17;
+            pub class Config<T: Copyable, comptime Extra: i32> {
+                pub var value: T = defaultValue<T>(seed);
+                pub var extra: i32 = Extra;
+                pub var other: i32;
+            }
+        """)
+        source = self.source("main.vqr", """
+            package main
+            import (models, io)
+            func defaultValue(value: i32) i32 { value + 1 }
+            func main() !void {
+                var seed = 25;
+                var config = models.Config<i32, 4>{other: defaultValue(seed)};
+                io.println(config.value)!;
+                io.println(config.other)!;
+                io.println(config.extra)!;
+            }
+        """)
+        for level in ("-O0", "-O2"):
+            self.process(VAQC, level, source, "-o", "program")
+            self.assertEqual(self.process("./program").stdout, b"17\n26\n4\n")
+
     def test_v020_class_results_link_known_fields_to_callers(self):
         setup = """
             class Handle { pub var address: *const i32; }

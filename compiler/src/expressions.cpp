@@ -74,7 +74,7 @@ Type *Body::explicitAggregateType(const Ast &n) {
     args.assign(target->children.begin() + 1, target->children.end());
     target = target->children.front();
   }
-  return p.named(path(target), file, target->span, generics, args, visibleConstants(), target->span);
+  return p.named(path(target), lexicalFile(), target->span, generics, args, visibleConstants(), target->span);
 }
 
 Type *Body::hint(const Ast &n) {
@@ -82,7 +82,7 @@ Type *Body::hint(const Ast &n) {
   switch (n->kind) {
   case NodeKind::Number: {
     auto number = parseNumber(n->text);
-    return number.suffix.empty() ? nullptr : p.named(number.suffix, file, n->span);
+    return number.suffix.empty() ? nullptr : p.named(number.suffix, lexicalFile(), n->span);
   }
   case NodeKind::Boolean:
     return p.boolTy;
@@ -93,10 +93,13 @@ Type *Body::hint(const Ast &n) {
   case NodeKind::Name: {
     int local = findLocal(n->text);
     if (local >= 0) return locals[local].type;
+    if (defaultInitializerConstants)
+      if (auto constant = defaultInitializerConstants->find(n->text);
+          constant != defaultInitializerConstants->end()) return constant->second.first;
     if (owner && findLocal("self") >= 0)
       for (const auto &field : owner->fields)
         if (field.decl->name == n->text) return field.type;
-    auto defs = p.resolve(file, n->text, n->span);
+    auto defs = p.resolve(lexicalFile(), n->text, n->span);
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) return p.global(defs[0]).type;
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty() &&
         !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
@@ -174,7 +177,7 @@ Type *Body::hint(const Ast &n) {
     // the overload solver without executing or lowering argument expressions.
     auto factoryName = path(callee);
     if (!factoryName.empty() && findLocal(factoryName.substr(0, factoryName.find('.'))) < 0) {
-      auto defs = p.resolve(file, factoryName, n->span);
+      auto defs = p.resolve(lexicalFile(), factoryName, n->span);
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                       std::nullopt, nullptr, false, nullptr, true).type;
@@ -246,7 +249,7 @@ Type *Body::hint(const Ast &n) {
           return result;
         }
       }
-      auto ds = p.resolve(file, key, n->span);
+      auto ds = p.resolve(lexicalFile(), key, n->span);
       Type *result = nullptr;
       for (auto def : ds) {
         const auto &candidate = *def.decl;
@@ -264,7 +267,7 @@ Type *Body::hint(const Ast &n) {
       if (typeArguments.empty() && (generics.contains(key) || key == "bool" || key == "char" || key == "usize" || key == "isize" || key == "f32" ||
           key == "f64" ||
           (key.size() > 1 && (key[0] == 'i' || key[0] == 'u') && key[1] >= '0' && key[1] <= '9'))) {
-        auto *target = p.named(key, file, n->span, generics);
+        auto *target = p.named(key, lexicalFile(), n->span, generics);
         if (n->children.size() == 2 && mathInteger(n->children[1])) return target;
       }
     }
@@ -309,6 +312,10 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
     if (l.reference || p.hasReference(l.type)) origin.via = i;
     return {l.type, nullptr, l.slot, l.writable, i, true, false, origin, l.noBorrowPayload};
   }
+  if (defaultInitializerConstants)
+    if (auto constant = defaultInitializerConstants->find(n->text);
+        constant != defaultInitializerConstants->end())
+      return {constant->second.first, constant->second.second};
   if (owner)
     for (const auto &f : owner->fields) {
       if (f.decl->name != n->text) continue;
@@ -340,7 +347,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
               false,
               std::move(origin)};
     }
-  auto defs = p.resolve(file, n->text, n->span);
+  auto defs = p.resolve(lexicalFile(), n->text, n->span);
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) {
     if (auto *hints = p.options.editorHints; hints && hints->workspace && !defs[0].file->standard)
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
@@ -368,7 +375,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
 ValueAt Body::numeric(const Ast &n, Type *t) {
   auto number = parseNumber(n->text);
   if (!number.suffix.empty())
-    t = p.named(number.suffix, file, n->span);
+    t = p.named(number.suffix, lexicalFile(), n->span);
   else if (!t || (number.floating ? t->kind != Kind::Float : t->kind != Kind::Int))
     t = number.floating ? p.canonical.at("f64") : p.integer(32, true);
   if (!number.floating) {
@@ -430,7 +437,7 @@ ValueAt Body::member(const Ast &n) {
   auto target = base->kind == NodeKind::Generic ? base->children[0] : base;
   auto basePath = path(target);
   if (!basePath.empty() && findLocal(basePath.substr(0, basePath.find('.'))) < 0) {
-    auto defs = p.resolve(file, basePath, n->span);
+    auto defs = p.resolve(lexicalFile(), basePath, n->span);
     if (target == base && defs.size() == 1 && defs[0].decl->kind == DeclKind::Error) {
       if (auto *hints = p.options.editorHints; hints && hints->workspace && !defs[0].file->standard)
         indexSymbol(target->span, defs[0].decl->nameSpan, false);
@@ -439,7 +446,7 @@ ValueAt Body::member(const Ast &n) {
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Enum) {
       std::vector<Ast> args;
       if (target != base) args.assign(base->children.begin() + 1, base->children.end());
-      auto *t = p.named(basePath, file, n->span, generics, args, visibleConstants(), target->span);
+      auto *t = p.named(basePath, lexicalFile(), n->span, generics, args, visibleConstants(), target->span);
       p.ensureSized(t, n->span);
       auto v = std::ranges::find(t->variants, n->text, &Variant::name);
       if (v == t->variants.end() || !v->fields.empty())
@@ -447,8 +454,8 @@ ValueAt Body::member(const Ast &n) {
       return {t, ir.CreateInsertValue(Constant::getNullValue(t->ir), ConstantInt::get(p.context, v->tag), 0),
               nullptr, false, -1, false, false, {}, t->scopedBorrow};
     }
-    if (target == base && !p.import(file, basePath).empty()) {
-      auto full = p.resolve(file, basePath + "." + n->text, n->span);
+    if (target == base && !p.import(lexicalFile(), basePath).empty()) {
+      auto full = p.resolve(lexicalFile(), basePath + "." + n->text, n->span);
       if (full.size() == 1 && full[0].decl->kind == DeclKind::Global) {
         if (auto *hints = p.options.editorHints; hints && hints->workspace && !full[0].file->standard)
           indexSymbol(n->span, full[0].decl->nameSpan, false);
@@ -1558,7 +1565,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       if (t->kind != Kind::Int && t->kind != Kind::Bool && t->kind != Kind::Float && t->kind != Kind::Char)
         fail(g.span, "comptime generic values currently require scalar types", "E290");
       if (i < args.size()) {
-        constants[g.name] = p.genericValue(args[i], file, t, generics, visibleConstants());
+        constants[g.name] = p.genericValue(args[i], lexicalFile(), t, generics, visibleConstants());
       } else if (auto it = inferredValues.find(g.name); it != inferredValues.end()) {
         if (it->second.first == t) constants[g.name] = it->second;
         else if (t->kind == Kind::Int && it->second.first->kind == Kind::Int) {
@@ -1811,7 +1818,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!param.comptime) continue;
     if (t->kind != Kind::Int && t->kind != Kind::Float && t->kind != Kind::Char && t->kind != Kind::Bool)
       fail(param.span, "comptime value parameters currently require scalar types", "E290");
-    best->constants[param.name] = p.evaluate(n->children[i + 1], file, t, generics, visibleConstants(), this);
+    best->constants[param.name] = p.evaluate(n->children[i + 1], lexicalFile(), t, generics, visibleConstants(), this);
   }
   auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
   bool dynamic = declaring && declaring->kind == Kind::Interface;
@@ -2229,9 +2236,27 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     auto *fieldAddress = ir.CreateStructGEP(t->ir, address, f.index);
     LocalConstruction placement{initializer.get(), f.type, nullptr, fieldAddress};
     llvm::SaveAndRestore place(localConstruction, &placement);
-    auto v = f.type->kind == Kind::Reference
+    auto initialize = [&] {
+      return f.type->kind == Kind::Reference
                  ? borrowExpression(initializer, f.type)
                  : expression(initializer, f.type);
+    };
+    ValueAt v;
+    if (value != explicitValues.end()) {
+      v = initialize();
+    } else {
+      // Default expressions belong to the concrete class declaration. Keep
+      // lowering in the current CFG so partial construction still unwinds.
+      llvm::SaveAndRestore declarationFile(defaultInitializerFile, t->def.file);
+      llvm::SaveAndRestore substitutions(generics, p.classTypes(t));
+      llvm::SaveAndRestore constants(defaultInitializerConstants,
+                                    static_cast<const Constants *>(&t->comptimeArguments));
+      llvm::SaveAndRestore localScope(firstVisibleScope, scopes.size());
+      llvm::SaveAndRestore declaringClass(owner, t);
+      llvm::SaveAndRestore noReceiver(consumedSelf, -1);
+      llvm::SaveAndRestore safeDefault(unsafeDepth, 0u);
+      v = initialize();
+    }
     if (!live()) {
       leave();
       return neverValue();
@@ -2260,6 +2285,7 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   if (direct) localConstruction->address = address;
   ValueAt result{t, direct ? nullptr : ir.CreateLoad(t->ir, address), direct ? address : nullptr,
                  false, -1, false, temporaryBorrow, origin};
+  result.constructedInPlace = direct;
   if (!ownedAllocations.empty())
     result.ownedAllocations = std::make_shared<const std::vector<int>>(std::move(ownedAllocations));
   return result;
@@ -2391,7 +2417,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   auto *function = Function::Create(FunctionType::get(result ? result->ir : p.voidTy->ir, irArgs, false),
                                     GlobalValue::InternalLinkage, name, *p.module);
   function->setDoesNotThrow();
-  Body body(p, file, function, result, generics, evaluating);
+  Body body(p, lexicalFile(), function, result, generics, evaluating);
   body.functionName = functionName.empty() ? "lambda" : functionName + " (lambda)";
   body.closure = t;
   if (hasCaptures)
@@ -2642,7 +2668,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
                       owner, false, defer);
       }
     }
-    auto ds = p.resolve(file, key, n->span);
+    auto ds = p.resolve(lexicalFile(), key, n->span);
     if (!ds.empty()) {
       auto *d = ds.front().decl;
       if (d->kind == DeclKind::Function) {
@@ -2663,7 +2689,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       }
       if (d->kind == DeclKind::Class || d->kind == DeclKind::Alias) {
         rejectWritableMarker(n);
-        auto *t = p.named(key, file, n->span, generics, types, visibleConstants(), callee->span);
+        auto *t = p.named(key, lexicalFile(), n->span, generics, types, visibleConstants(), callee->span);
         if (t->kind == Kind::Class) return construct(n, t, p.methods(t, "init", false));
         if (n->children.size() != 2) fail(n->span, "conversion requires one value");
         return castNumber(t, n->children[1], n->span);
@@ -2679,7 +2705,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     }
     if (dot == key.npos && key.starts_with("__vqr_")) {
       rejectWritableMarker(n);
-      if (!file.standard) fail(n->span, "intrinsic is private to the Vaqrin standard library");
+      if (!lexicalFile().standard) fail(n->span, "intrinsic is private to the Vaqrin standard library");
       if (key == "__vqr_println") return builtin("io.println", n, types, expected);
       return standardIntrinsic(key, n, types);
     }
@@ -2689,13 +2715,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
          generics.contains(key))) {
       rejectWritableMarker(n);
       if (n->children.size() != 2 || !types.empty()) fail(n->span, "conversion requires one value");
-      return castNumber(p.named(key, file, n->span, generics), n->children[1], n->span);
+      return castNumber(p.named(key, lexicalFile(), n->span, generics), n->children[1], n->span);
     }
   }
   if (callee->kind == NodeKind::Member) {
     auto base = callee->children[0];
     if ((key == "Box.intoRaw" || key == "Box.intoRawParts") && findLocal("Box") < 0 &&
-        p.resolve(file, "Box", n->span).empty()) {
+        p.resolve(lexicalFile(), "Box", n->span).empty()) {
       rejectWritableMarker(n);
       if (n->children.size() != 2) fail(n->span, "Box raw conversion takes one Box value");
       auto box = expression(n->children[1]);
@@ -2715,7 +2741,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     }
     if (base->kind == NodeKind::Generic && path(base->children[0]) == "Box" &&
         (callee->text == "fromRaw" || callee->text == "fromRawParts") &&
-        findLocal("Box") < 0 && p.resolve(file, "Box", n->span).empty()) {
+        findLocal("Box") < 0 && p.resolve(lexicalFile(), "Box", n->span).empty()) {
       rejectWritableMarker(n);
       bool withContext = callee->text == "fromRawParts";
       if (!unsafeDepth) fail(n->span, "Box reconstruction requires an unsafe block", "E240");
@@ -2747,13 +2773,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     }
     auto ds = basePath.empty() || findLocal(basePath.substr(0, basePath.find('.'))) >= 0
                   ? std::vector<Definition>{}
-                  : p.resolve(file, basePath, n->span);
+                  : p.resolve(lexicalFile(), basePath, n->span);
     if (ds.size() == 1 && (ds[0].decl->kind == DeclKind::Class || ds[0].decl->kind == DeclKind::Enum ||
                            ds[0].decl->kind == DeclKind::Alias)) {
       rejectWritableMarker(n);
       std::vector<Ast> args;
       if (target != base) args.assign(base->children.begin() + 1, base->children.end());
-      auto *t = p.named(basePath, file, n->span, generics, args, visibleConstants(), target->span);
+      auto *t = p.named(basePath, lexicalFile(), n->span, generics, args, visibleConstants(), target->span);
       p.ensureSized(t, n->span);
       if (t->kind == Kind::Class) return invoke(n, p.methods(t, callee->text, true), types, std::nullopt, t, false, defer);
       if (t->kind != Kind::Enum) fail(n->span, "associated functions require a class or enum type");

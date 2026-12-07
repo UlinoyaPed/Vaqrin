@@ -8,7 +8,7 @@ ValueAt Body::taskIntrinsic(std::string_view op, const Ast &n, const std::vector
   auto *pointer = ir.getPtrTy();
   auto *raw = p.pointer(p.integer(8, false), false);
   if (op == "validate" && n->children.size() == 1 && types.empty()) return voidValue();
-  if (op.starts_with("channel_") && file.standard && file.package == "channel" && types.empty()) {
+  if (op.starts_with("channel_") && lexicalFile().standard && lexicalFile().package == "channel" && types.empty()) {
     const bool wait = op == "channel_wait", notify = op == "channel_notify";
     if ((!wait && !notify && op != "channel_cancelled") ||
         n->children.size() != (wait ? 5U : notify ? 2U : 1U))

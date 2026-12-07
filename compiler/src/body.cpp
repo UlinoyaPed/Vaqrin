@@ -41,7 +41,7 @@ AllocaInst *Body::cleanupOrder() {
 }
 
 int Body::findLocal(std::string_view name) const {
-  for (auto s = scopes.rbegin(); s != scopes.rend(); ++s)
+  for (auto s = scopes.rbegin(), end = scopes.rend() - firstVisibleScope; s != end; ++s)
     for (auto i : llvm::reverse(*s))
       if (locals[i].name == name) return i;
   return -1;
@@ -382,7 +382,7 @@ void Body::invalidateOwnedAddresses(ValueAt owner) {
 }
 
 Borrow Body::storedBorrow(const ValueAt &value) const {
-  if (!value.address) return value.origin;
+  if (!value.address || value.constructedInPlace) return value.origin;
   if (value.local >= 0 && value.address == locals[value.local].slot &&
       !locals[value.local].reference)
     return locals[value.local].origin;
@@ -879,7 +879,7 @@ std::string bindingType(Type *type, const Source *source) {
 
 void Body::indexSymbol(Span occurrence, Span declaration, bool definition) {
   auto *hints = p.options.editorHints;
-  if (hints && hints->symbols && (!hints->workspace || !file.standard || (occurrence.source && occurrence.source->path == hints->source)))
+  if (hints && hints->symbols && (!hints->workspace || !lexicalFile().standard || (occurrence.source && occurrence.source->path == hints->source)))
     hints->index(occurrence, declaration, definition);
 }
 
@@ -1269,7 +1269,7 @@ void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &r
   auto *function = Function::Create(FunctionType::get(p.voidTy->ir, parameters, false),
                                     GlobalValue::InternalLinkage, name, *p.module);
   function->setDoesNotThrow();
-  Body cleanup(p, file, function, p.voidTy, generics, false, owner);
+  Body cleanup(p, lexicalFile(), function, p.voidTy, generics, false, owner);
   cleanup.functionName = functionName + " (defer)";
   cleanup.deferredCleanup = true;
   cleanup.unsafeDepth = unsafeDepth;
@@ -1722,7 +1722,8 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
         source.local >= 0 && !locals[source.local].refCapture &&
         source.address == locals[source.local].slot) {
       origin = {source.local, -1, false, {}, {i}};
-    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer && !trackedClassSlot &&
+    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer &&
+               !trackedClassSlot && !storedBorrow(source).elements &&
                !(source.type == owner && origin.root >= 0 && origin.fields.empty() &&
                  locals[origin.root].name == "self" && locals[origin.root].borrowedParameter)) {
       origin = {};
@@ -2257,18 +2258,21 @@ void Body::bindConstant(const std::string &name, Type *type, Constant *constant,
 Constants Body::visibleConstants() const {
   Constants constants;
   std::set<std::string> seen;
-  for (auto s = scopes.rbegin(); s != scopes.rend(); ++s)
+  for (auto s = scopes.rbegin(), end = scopes.rend() - firstVisibleScope; s != end; ++s)
     for (int i : llvm::reverse(*s)) {
       const auto &local = locals[i];
       if (seen.insert(local.name).second && local.constant)
         constants.emplace(local.name, std::pair{local.type, local.constant});
     }
+  if (defaultInitializerConstants)
+    for (const auto &[name, value] : *defaultInitializerConstants)
+      if (!seen.contains(name)) constants.try_emplace(name, value);
   return constants;
 }
 
 void Body::importRuntimeNames(const Body &context) {
   std::set<std::string> seen;
-  for (const auto &scope : llvm::reverse(context.scopes))
+  for (const auto &scope : llvm::reverse(ArrayRef(context.scopes).drop_front(context.firstVisibleScope)))
     for (int id : llvm::reverse(scope)) {
       const auto &local = context.locals[id];
       if (local.name.empty() || local.name.front() == ' ' || !seen.insert(local.name).second || local.constant)
@@ -2280,7 +2284,7 @@ void Body::importRuntimeNames(const Body &context) {
 }
 
 Type *Body::parseType(const Ast &n) {
-  return p.type(n, file, generics, visibleConstants());
+  return p.type(n, lexicalFile(), generics, visibleConstants());
 }
 
 ValueAt Body::conditional(const Ast &n, Type *expected) {
@@ -2347,7 +2351,7 @@ void Body::statement(const Ast &n) {
   setDebug(n->span);
   if (n->kind == NodeKind::Binding && n->text == "comptime" && !n->children.empty()) {
     auto *type = n->type ? parseType(n->type) : nullptr;
-    auto [ct, value] = p.evaluate(n->children[0], file, type, generics, visibleConstants(), this);
+    auto [ct, value] = p.evaluate(n->children[0], lexicalFile(), type, generics, visibleConstants(), this);
     bindConstant(n->names[0], ct, value, n->span);
     if (!n->type) hintBinding(n->bindingSpans[0], ct);
     return;
@@ -2782,7 +2786,7 @@ ValueAt Body::loop(const Ast &n) {
     } else {
       if (range->kind == NodeKind::Call && path(range->children[0]) == "enumerate" &&
           range->children.size() == 2 && findLocal("enumerate") < 0 &&
-          p.resolve(file, "enumerate", n->span).empty()) {
+          p.resolve(lexicalFile(), "enumerate", n->span).empty()) {
         enumerate = true;
         range = range->children[1];
       }

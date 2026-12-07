@@ -227,6 +227,7 @@ struct ValueAt {
   int movedBoxFrom = -1;
   OwnedAllocations ownedAllocations{};
   int receiverPointerField = -1;
+  bool constructedInPlace = false;
 
   bool hasBorrowPayload() const {
     auto *constant = dyn_cast_or_null<Constant>(value);
@@ -382,6 +383,10 @@ public:
 private:
   Program &p;
   const File &file;
+  const File *defaultInitializerFile = nullptr;
+  const File &lexicalFile() const { return defaultInitializerFile ? *defaultInitializerFile : file; }
+  std::size_t firstVisibleScope = 0;
+  const Constants *defaultInitializerConstants = nullptr;
   Function *fn;
   std::string functionName;
   Type *result;

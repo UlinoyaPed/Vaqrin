@@ -175,7 +175,7 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
     auto value = ValueAt{t, read(subject, pat->span, false)};
     const auto &syntax = pat->children.front();
     auto condition = [&](std::string_view op, const Ast &bound) {
-      auto [type, constant] = p.evaluate(bound, file, t, generics, visibleConstants(), this);
+      auto [type, constant] = p.evaluate(bound, lexicalFile(), t, generics, visibleConstants(), this);
       return operate(op, value, {type, constant}, bound->span).value;
     };
     if (syntax->kind == NodeKind::Binary && (syntax->text == ".." || syntax->text == "..=")) {
@@ -204,7 +204,7 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
   }
   auto dot = pat->text.rfind('.');
   if (dot != std::string::npos) {
-    auto ds = p.resolve(file, pat->text.substr(0, dot), pat->span);
+    auto ds = p.resolve(lexicalFile(), pat->text.substr(0, dot), pat->span);
     if (ds.size() == 1 && ds[0].decl->kind == DeclKind::Error && t == p.errorTy && pat->children.empty()) {
       assertCondition(ir.CreateICmpEQ(read(subject, pat->span, false), ir.getInt32(p.errorCode(ds[0], tag))),
                       failure);

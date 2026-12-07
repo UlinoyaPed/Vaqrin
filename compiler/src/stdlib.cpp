@@ -119,9 +119,9 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   if (key == "__vqr_owned_element_address") {
     arity(1);
     const int self = findLocal("self");
-    const bool supported = file.package == "coll" || file.package == "linalg" ||
-                           file.package == "json" || file.package == "toml";
-    if (!unsafeDepth || !file.standard || !supported || self < 0 ||
+    const bool supported = lexicalFile().package == "coll" || lexicalFile().package == "linalg" ||
+                           lexicalFile().package == "json" || lexicalFile().package == "toml";
+    if (!unsafeDepth || !lexicalFile().standard || !supported || self < 0 ||
         locals[self].addressParameter != 0)
       fail(n->span, "owned element address requires a standard-library receiver", "E240");
     auto pointer = expression(n->children[1]);
@@ -140,8 +140,8 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   if (key == "__vqr_borrow_from_self") {
     arity(1);
     int self = findLocal("self");
-    if (!unsafeDepth || !file.standard || self < 0 || self != returnRoot ||
-        (file.package != "coll" && file.package != "cell" && file.package != "sync"))
+    if (!unsafeDepth || !lexicalFile().standard || self < 0 || self != returnRoot ||
+        (lexicalFile().package != "coll" && lexicalFile().package != "cell" && lexicalFile().package != "sync"))
       fail(n->span, "storage borrow requires an unsafe standard-library receiver contract", "E240");
     auto address = expression(n->children[1]);
     if (!live()) return neverValue();
@@ -601,7 +601,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     Borrow origin;
     if (owned) {
       const int self = findLocal("self");
-      if (!unsafeDepth || !file.standard || file.package != "coll" ||
+      if (!unsafeDepth || !lexicalFile().standard || lexicalFile().package != "coll" ||
           self < 0 || locals[self].addressParameter != 0)
         fail(n->span, "owned storage slice requires a standard-library receiver", "E240");
       origin = Borrow{self, -1, true};
@@ -621,7 +621,7 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
             data.temporaryBorrow || length.temporaryBorrow, std::move(origin)};
   }
   if (key == "__vqr_slot_swap" || key == "__vqr_slot_replace") {
-    if (!file.standard || file.package != "core")
+    if (!lexicalFile().standard || lexicalFile().package != "core")
       fail(n->span, "slot exchange is an internal core intrinsic", "E240");
     arity(2);
     if (!p.movable(element)) fail(n->span, "slot exchange requires a Movable element", "E230");

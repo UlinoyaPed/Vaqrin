@@ -1,0 +1,14 @@
+var line = Line{
+    start: {
+ // ^ property
+        x: 1
+     // ^ property
+    },
+    end: Point{x: 2}
+ // ^ property
+            // ^ property
+};
+var numbers = [2]i32{1, 2};
+if ready {}
+{ outer: for {} }
+// ^ variable

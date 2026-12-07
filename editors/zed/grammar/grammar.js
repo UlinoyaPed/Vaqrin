@@ -2,13 +2,35 @@ module.exports = grammar({
   name: "vaqrin",
   extras: $ => [/\s/, $.line_comment, $.block_comment],
   word: $ => $.identifier,
+  conflicts: $ => [[$.bracket, $.aggregate_fields], [$._atom, $.loop_label], [$._atom, $.loop_label, $.aggregate_field], [$.loop_label, $.keyword]],
 
   rules: {
     source_file: $ => repeat(choice(
-      $.package_declaration, $.import_declaration,
-      $.identifier, $.keyword, $.boolean, $.null_literal,
-      $.attribute, $.number, $.string, $.character, $.operator, $.delimiter, $.bracket
+      $.package_declaration, $.import_declaration, $.aggregate_fields, $.loop_label, $._token
     )),
+
+    _atom: $ => choice(
+      $.identifier, $.keyword, $.boolean, $.null_literal,
+      $.attribute, $.number, $.string, $.character
+    ),
+    _token: $ => choice($._atom, $.operator, $.delimiter, $.bracket),
+
+    // The syntax compiler selects the type. For highlighting, a nonempty
+    // identifier-colon list identifies fields without classifying bare {}.
+    aggregate_fields: $ => prec.dynamic(1, seq("{", $.aggregate_field,
+      repeat(seq(",", $.aggregate_field)), optional(","), "}")),
+    loop_label: $ => prec.dynamic(2, seq(field("name", $.identifier),
+      alias(":", $.delimiter), alias("for", $.keyword))),
+    aggregate_field: $ => seq(field("name", $.identifier), ":",
+      field("value", $.field_value)),
+    field_value: $ => repeat1(choice($._atom, $.operator, alias(".", $.delimiter),
+      $.aggregate_fields, $.field_group)),
+    field_group: $ => choice(
+      seq("(", repeat($._group_item), ")"),
+      seq("[", repeat($._group_item), "]"),
+      seq("{", repeat($._group_item), "}")
+    ),
+    _group_item: $ => choice($._atom, $.operator, $.delimiter, $.aggregate_fields, $.field_group, $.loop_label),
 
     package_declaration: $ => prec.right(seq("package", optional(field("name", $.identifier)))),
     import_declaration: $ => seq(

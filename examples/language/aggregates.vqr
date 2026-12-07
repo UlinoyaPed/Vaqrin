@@ -1,0 +1,22 @@
+package main
+import (io)
+
+class Point {
+    pub var x: i32;
+    pub var y: i32 = 0;
+}
+
+class Segment {
+    pub var start: Point;
+    pub var end: Point;
+}
+
+func total(point: in Point) i32 { point.x + point.y }
+
+func main() !void {
+    var start: Point = {x: 4};
+    var segment = Segment{start: start, end: {x: 8, y: 3}};
+    io.println(total(segment.start))!;
+    io.println(total({x: 5, y: 2}))!;
+    io.println(total(segment.end))!;
+}

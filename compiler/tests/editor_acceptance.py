@@ -361,6 +361,14 @@ func sample(value: i32) !i32 {
     number + value + fromCall + parsed
 }
 """
+            source += """class Point { pub var x: i32; }
+class Line { pub var start: Point; }
+func total(p: in Point) i32 { p.x }
+func aggregates() i32 {
+    var line=Line{start:{x :1}};
+    line.start.x + total({x :2})
+}
+"""
             send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2},
                                            "contentChanges": [{"text": source}]})
             clean = receive()["params"]
@@ -396,6 +404,9 @@ func sample(value: i32) !i32 {
             self.assertIn("method greet() i32", hover["contents"]["value"])
             hover = request("hover", position=position(13, "parsed"))
             self.assertIn("parsed: i32", hover["contents"]["value"])
+            go("definition", 19, "x :", 15)
+            go("definition", 20, "x :", 15)
+            go("typeDefinition", 20, "line", 16)
             imported = request("definition", position=position(12, "parseInt"))
             self.assertTrue(imported and all(item["uri"].endswith("/stdlib/parse/integer.vqr") for item in imported))
             signatures = request("signatureHelp", position=position(12, '"7"'))
@@ -412,6 +423,7 @@ func sample(value: i32) !i32 {
                              {9: ": i32", 10: ": GreeterImpl", 11: ": i32", 12: ": i32"})
             formatting = request("formatting", options={"tabSize": 2, "insertSpaces": False})
             self.assertIn("\tvar number = 3;", formatting[0]["newText"])
+            self.assertIn("Line{start: {x: 1}}", formatting[0]["newText"])
             self.assertEqual(original.read_text(), "func f() void {}\n")
 
             cursor = position(9, "number")

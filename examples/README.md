@@ -19,6 +19,7 @@ Zed 的 `run code` 任务可直接启动单文件和各项目的入口文件。
 | [hello.vqr](hello.vqr) | 导入、`main`、传播输出错误 | `Hello, Vaqrin!` |
 | [basics/control_flow.vqr](basics/control_flow.vqr) | 常量、数组、`if`、`for`、函数末尾表达式 | `excellent`、`retry`、`pass`、`2` |
 | [basics/collections.vqr](basics/collections.vqr) | `Vec` 的索引读取和 `HashMap` 频次统计 | `2`、`1`、`0` |
+| [language/aggregates.vqr](language/aggregates.vqr) | 类聚合初始化，展示显式类名、嵌套字段和由唯一参数类型确定的字面量。输出 `4`、`7`、`11` |
 | [language/optional.vqr](language/optional.vqr) | `?` 传播空值，`!` 传播错误，`??` 提供后备值 | `42`、`0`、`-1` |
 | [language/generators.vqr](language/generators.vqr) | 同步生成器、元组解包再产出、显式关闭 | Fibonacci 前 8 项，数对 (2, 20)、(3, 40)，最后 42、closed |
 | [language/generics.vqr](language/generics.vqr) | 类型参数和函数类型 | `42`、`true` |

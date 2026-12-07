@@ -11,6 +11,13 @@
 (bracket) @punctuation.bracket
 (identifier) @variable
 
+(source_file (identifier) @type . (aggregate_fields))
+(field_value (identifier) @type . (aggregate_fields))
+(aggregate_fields ["{" "}"] @punctuation.bracket)
+(aggregate_fields "," @punctuation.delimiter)
+(aggregate_field name: (identifier) @property ":" @punctuation.delimiter)
+(field_group ["(" ")" "[" "]" "{" "}"] @punctuation.bracket)
+
 (package_declaration "package" @keyword name: (identifier) @variable.special)
 (import_declaration "import" @keyword ["(" ")"] @punctuation.bracket)
 (import_declaration "," @punctuation.delimiter)

@@ -1,0 +1,58 @@
+==================
+Aggregate fields, nested context, arrays and a labeled loop
+==================
+var p=Line{start:{x:1},end:Point{x:pick(2,3)},codes:[2]i32{1,2}};
+if ready {}
+{ outer: for {} }
+---
+
+(source_file
+  (keyword)
+  (identifier)
+  (operator)
+  (identifier)
+  (aggregate_fields
+    (aggregate_field
+      (identifier)
+      (field_value
+        (aggregate_fields
+          (aggregate_field
+            (identifier)
+            (field_value
+              (number))))))
+    (aggregate_field
+      (identifier)
+      (field_value
+        (identifier)
+        (aggregate_fields
+          (aggregate_field
+            (identifier)
+            (field_value
+              (identifier)
+              (field_group
+                (number)
+                (delimiter)
+                (number)))))))
+    (aggregate_field
+      (identifier)
+      (field_value
+        (field_group
+          (number))
+        (identifier)
+        (field_group
+          (number)
+          (delimiter)
+          (number)))))
+  (delimiter)
+  (keyword)
+  (identifier)
+  (bracket)
+  (bracket)
+  (bracket)
+  (loop_label
+    (identifier)
+    (delimiter)
+    (keyword))
+  (bracket)
+  (bracket)
+  (bracket))

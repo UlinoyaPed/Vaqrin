@@ -964,6 +964,41 @@ class Acceptance(CompilerCase):
                 source = self.source(name + "/main.vqr", "package main\n" + setup + body)
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
 
+    def test_v020_direct_methods_check_definite_reads_of_pointer_fields(self):
+        setup = """
+            class Handle {
+                pub const addr: *const i32;
+                pub method value() i32 { *addr }
+                pub method describe() i32 { 42 }
+                pub method maybe(read: bool) i32 { if read { *addr } else { 8 } }
+                pub method addressOnly() *const i32 { raw *addr }
+            }
+            func hold(value: in i32) Handle { Handle{addr: raw value} }
+        """
+        program = setup + """
+            func main() !void {
+                var number = 17;
+                var handle = hold(number);
+                io.println(handle.value())!;
+                drop number;
+                io.println(handle.describe())!;
+                io.println(handle.maybe(false))!;
+                var pointer = handle.addressOnly();
+            }
+        """
+        for level in ("-O0", "-O2"):
+            self.hosted(program, "17\n42\n8\n", level)
+        source = self.source("read-after-drop/main.vqr", "package main\n" + setup + """
+            func main() void {
+                var number = 17;
+                var handle = hold(number);
+                drop number;
+                var dead = handle.value();
+            }
+        """)
+        self.assertIn(b"target lifetime has ended after drop",
+                      self.process(VAQC, "check", source, good=False).stderr)
+
     def test_v020_strict_raw_pointer_access(self):
         prelude = """
             interface Readable { method get() i32; }

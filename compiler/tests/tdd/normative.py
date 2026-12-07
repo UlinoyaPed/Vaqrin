@@ -181,12 +181,13 @@ run('aggregate.return-final-slot-local-error','result-location','AGGREGATE',main
 for name,bad,good,reason in [
     ('named-local','func bad() ReturnPacket { var p:ReturnPacket={item:ReturnAnchor(1)}; p }',
      'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','aggregate construction in the final return slot'),
-    ('function-value','func bad() void { var callable=make; }',
-     'func bad() void { var object=make(); }','require a direct call'),
+    ('fallible-function-value',
+     'func fallible() !ReturnPacket { ReturnPacket{item:ReturnAnchor(1)} } func bad() void { var callable=fallible; }',
+     'func bad() void { var object=make(); }','fallible immovable aggregate returns require a direct call'),
     ('call-no-slot','func bad() void { make(); }',
      'func bad() void { var object=make(); }','requires a final construction slot'),
-    ('indirect','func bad(f:func() ReturnPacket) void { var object=f(); }',
-     'func bad() void { var object=make(); }','indirect calls cannot return immovable values'),
+    ('indirect-no-slot','func bad(f:func() ReturnPacket) void { f(); }',
+     'func bad(f:func() ReturnPacket) void { var object=f(); }','requires a final construction slot'),
     ('c-abi','extern "C" func bad() ReturnPacket;',
      'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','immovable returns'),
     ('wrapped','func bad() !ReturnPacket { {item:ReturnAnchor(1)} }',
@@ -358,6 +359,16 @@ reject('aggregate.branch-rejects-existing-immovable-value','result-location','AG
        BRANCH_RETURN_PACKET+'\nfunc bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { existing }; } // BAD',
        'func bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { create(3) }; }',
        'branch must construct.*final slot',trace=True)
+
+run('aggregate.return-function-value-final-address','result-location','AGGREGATE',main(
+    'var first=choose()(argument()); var second=forward(make); out(first.item.id()); out(second.item.id());',
+    RETURN_ANCHOR+
+    """
+    func make(n:i32) ReturnPacket { ReturnPacket{item:ReturnAnchor(n)} }
+    func choose() func(i32) ReturnPacket { out(1); make }
+    func argument() i32 { out(2); 7 }
+    func forward(callback:func(i32) ReturnPacket) ReturnPacket { callback(8) }
+    """),'1\n2\n7\n8\n108\n107\n')
 
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [

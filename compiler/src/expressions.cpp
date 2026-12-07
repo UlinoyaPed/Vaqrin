@@ -3038,9 +3038,18 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   Value *address = closureCall ? target.type->callEntry : read(target, n->span);
   auto &parts = closureCall ? target.type->callable : target.type->parts;
   if (parts.size() != n->children.size()) fail(n->span, "wrong argument count");
-  p.ensureSized(parts.back(), n->span);
-  if (!p.movable(parts.back())) fail(n->span, "indirect calls cannot return immovable values", "E290");
-  if (defer && parts.back() != p.voidTy)
+  auto *ret = parts.back();
+  p.ensureSized(ret, n->span);
+  const bool inPlace = !closureCall && !target.type->cAbi && ret->kind == Kind::Class && p.inPlaceReturnObject(ret);
+  if (!inPlace && !p.movable(ret)) fail(n->span, "indirect calls cannot return this immovable type", "E290");
+  Value *resultSlot = nullptr;
+  if (inPlace) {
+    if (evaluating || !localConstruction || localConstruction->initializer != n.get() ||
+        (localConstruction->expected && localConstruction->expected != ret))
+      fail(n->span, "immovable aggregate call requires a final construction slot", "E290");
+    resultSlot = localConstruction->destination ? localConstruction->destination : slot(ret, "call.result");
+  }
+  if (defer && ret != p.voidTy)
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   if (defer && target.type->cAbi)
     fail(n->span, "deferred indirect calls currently require a Vaqrin function value", "E290");
@@ -3171,7 +3180,6 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   forgetExposedBorrowContents();
   for (auto i : drops)
     setAlive(i, false);
-  auto *ret = parts.back();
   if (target.type->cAbi) {
     auto params = ArrayRef<Type *>(parts).drop_back();
     p.validateCAbi(ret, params, n->span);
@@ -3181,7 +3189,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       return ret == p.voidTy ? voidValue() : ValueAt{ret, value};
     }
   }
-  auto *f = ir.CreateCall(FunctionType::get(ret->ir, irTypes, false), address, values);
+  if (resultSlot) {
+    if (temporaryBorrow)
+      fail(n->span, "indirect immovable aggregate call cannot borrow a temporary argument", "E230");
+    values.push_back(resultSlot);
+  }
+  auto *f = ir.CreateCall(p.loweredFunctionType(ret, std::move(irTypes), inPlace), address, values);
   if (target.type->cAbi && p.extendCNarrowInteger()) {
     if (ret->kind == Kind::Int && ret->bits < 32)
       f->addRetAttr(ret->sign ? llvm::Attribute::SExt : llvm::Attribute::ZExt);
@@ -3202,6 +3215,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     return neverValue();
   }
   if (ret == p.voidTy) return voidValue();
+  if (resultSlot) {
+    localConstruction->address = resultSlot;
+    ValueAt out{ret, nullptr, resultSlot};
+    out.constructedInPlace = true;
+    return out;
+  }
   const bool viewResult = target.type->count && p.checkedViewResult(ret);
   returnOrigin.checkedView = viewResult;
   return trackView({ret, f, nullptr, false, -1, false,

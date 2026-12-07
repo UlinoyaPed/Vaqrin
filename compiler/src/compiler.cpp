@@ -1368,6 +1368,17 @@ std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *
   return params;
 }
 
+Type *Program::inPlaceReturnObject(Type *result) {
+  auto *object = result->kind == Kind::Result ? result->parts[0] : result;
+  return object->kind == Kind::Class && !movable(object) && !hasReference(result) ? object : nullptr;
+}
+
+FunctionType *Program::loweredFunctionType(Type *result, std::vector<llvm::Type *> parameters, bool inPlace) {
+  if (!inPlace) return FunctionType::get(result->ir, parameters, false);
+  parameters.push_back(PointerType::getUnqual(context));
+  return FunctionType::get(result->kind == Kind::Result ? errorTy->ir : voidTy->ir, parameters, false);
+}
+
 FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner, Constants values) {
   CompileTimings::Scope timer(options.compileTimings, CompileTimings::Instantiation);
   auto &decl = *d.decl;
@@ -1430,14 +1441,12 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   // that path needs destination-passed construction before it can be pinned.
   const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
                                !decl.comptime;
-  auto *returnObject = ret->kind == Kind::Result ? ret->parts[0] : ret;
   // Special members have additional lowering paths, including copy glue
   // that calls the implementation outside the ordinary invocation pipeline.
   const bool ordinaryNativeCall = !owner ? decl.name != "main"
       : owner->kind == Kind::Class && decl.name != "copy" && decl.name != "clone" &&
         decl.name != "init" && decl.name != "deinit" && !decl.name.starts_with("operator");
-  const bool returnsInPlace = !movable(ret) && returnObject->kind == Kind::Class && nativeValueCopy &&
-                              ordinaryNativeCall && !hasReference(ret);
+  const bool returnsInPlace = nativeValueCopy && ordinaryNativeCall && inPlaceReturnObject(ret);
   if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {
         return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
       }))
@@ -1478,9 +1487,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   if (offset) args.push_back(storage(params[0]));
   for (unsigned i = 0; i < decl.params.size(); ++i)
     if (!decl.params[i].comptime) args.push_back(storage(params[offset + i]));
-  if (returnsInPlace) args.push_back(PointerType::getUnqual(context));
-  auto *nativeResult = returnsInPlace ? (ret->kind == Kind::Result ? errorTy->ir : voidTy->ir) : ret->ir;
-  auto *signature = FunctionType::get(nativeResult, args, false);
+  auto *signature = loweredFunctionType(ret, std::move(args), returnsInPlace);
   bool c = decl.external || decl.exported;
   bool publiclyLinked = c || (options.emit != "exe" && decl.visible && !owner && (!d.file->standard || d.file->package == root));
   bool aggregateC = c && hasAggregateCAbi(ret, params);
@@ -1517,8 +1524,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
 }
 
 Type *Program::signature(FunctionEntry &entry, Span use) {
-  if (entry.returnsInPlace)
-    fail(use, "immovable aggregate returns require a direct call", "E290");
+  if (entry.returnsInPlace && entry.result->kind == Kind::Result)
+    fail(use, "fallible immovable aggregate returns require a direct call", "E290");
   if (entry.generatorItem)
     fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))

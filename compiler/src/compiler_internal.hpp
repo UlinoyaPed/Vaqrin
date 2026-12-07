@@ -746,6 +746,8 @@ public:
   FunctionEntry &function(Definition d, Types substitutions = {}, Type *owner = nullptr,
                           Constants values = {});
   void lower(FunctionEntry &entry, bool needBody = false);
+  Type *inPlaceReturnObject(Type *result);
+  FunctionType *loweredFunctionType(Type *result, std::vector<llvm::Type *> parameters, bool inPlace);
   Type *signature(FunctionEntry &entry, Span use);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,
                                          const Types &generics, const Constants &values = {},

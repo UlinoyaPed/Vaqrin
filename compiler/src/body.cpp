@@ -1830,9 +1830,13 @@ ValueAt Body::returnExpression(const Ast &n) {
   if (constructingReturn)
     fail(n->span, "cannot return another immovable aggregate during return-slot construction", "E290");
   llvm::SaveAndRestore constructingResult(constructingReturn, true);
-  LocalConstruction placement{n.get(), result, nullptr, returnDestination};
+  const bool fallible = result->kind == Kind::Result;
+  auto *object = fallible ? result->parts[0] : result;
+  LocalConstruction placement{n.get(), object, nullptr, returnDestination};
   llvm::SaveAndRestore target(localConstruction, &placement);
-  return expression(n, result);
+  if (fallible && n->kind == NodeKind::Fields && n->children.size() == n->names.size())
+    fail(n->span, "aggregate literal needs an explicit class type for a wrapped return", "E201");
+  return expression(n, fallible ? nullptr : result);
 }
 
 void Body::emitReturn(ValueAt value, Span span) {
@@ -1844,6 +1848,17 @@ void Body::emitReturn(ValueAt value, Span span) {
   }
   if (value.type == p.neverTy) return;
   if (result == p.neverTy) fail(span, "never function cannot return normally");
+  const bool fallibleInPlace = returnDestination && result->kind == Kind::Result;
+  if (fallibleInPlace && value.type == p.errorTy) {
+    auto *error = read(value, span);
+    llvm::SaveAndRestore restore(initialized);
+    clean(0);
+    ir.CreateRet(error);
+    return;
+  }
+  // Validate the successful object with the same ownership and escape checks
+  // as a plain in-place return. The status is the only value returned in SSA.
+  llvm::SaveAndRestore successType(result, fallibleInPlace ? result->parts[0] : result);
   value = coerce(value, result, span);
   rejectTemporaryBorrow(value, span);
   std::optional<CaptureAddress> captureAddress;
@@ -1963,7 +1978,9 @@ void Body::emitReturn(ValueAt value, Span span) {
     ir.CreateBr(done);
     ir.SetInsertPoint(done);
   }
-  if (result == p.voidTy || returnDestination)
+  if (fallibleInPlace)
+    ir.CreateRet(ir.getInt32(0));
+  else if (result == p.voidTy || returnDestination)
     ir.CreateRetVoid();
   else
     ir.CreateRet(returned);

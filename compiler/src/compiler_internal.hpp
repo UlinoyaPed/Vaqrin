@@ -445,6 +445,8 @@ private:
     Type *expected;
     Value *address = nullptr;
     Value *destination = nullptr;
+    bool acceptsErrorStatus = false;
+    Value *errorStatus = nullptr;
   };
   LocalConstruction *localConstruction = nullptr;
   Value *returnDestination = nullptr;

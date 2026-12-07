@@ -675,9 +675,16 @@ ValueAt Body::index(const Ast &n, Type *expected) {
 
 ValueAt Body::unary(const Ast &n, Type *expected) {
   const auto &op = n->text;
+  auto *destination = localConstruction;
+  const auto &operand = n->children.front();
+  const bool constructing = op == "post!" && destination && destination->initializer == n.get() &&
+                            operand->kind == NodeKind::Call;
+  LocalConstruction callPlacement{operand.get(), constructing ? destination->expected : nullptr,
+                                  nullptr, constructing ? destination->destination : nullptr, true};
   auto v = [&] {
     llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
-    return expression(n->children.front(), op == "!" ? p.boolTy : nullptr);
+    llvm::SaveAndRestore construction(localConstruction, constructing ? &callPlacement : localConstruction);
+    return expression(operand, op == "!" ? p.boolTy : nullptr);
   }();
   if (v.type == p.neverTy) return v;
   if (op == "raw") {
@@ -731,11 +738,12 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
       if (!(positionContext || bindingAlias) && v.borrowed && !p.copyable(v.type->parts[0]))
         fail(n->span, "cannot copy the Optional payload; use '(move value)?' to consume a movable owner",
              "E230");
-    } else if (v.type->kind != Kind::Result || (!handler && (!result || result->kind != Kind::Result))) {
+    } else if ((!callPlacement.errorStatus && v.type->kind != Kind::Result) ||
+               (!handler && (!result || result->kind != Kind::Result))) {
       fail(n->span, "error propagation requires a result and a fallible function");
     }
-    auto *raw = read(v, n->span, false);
-    auto *tag = ir.CreateExtractValue(raw, 0);
+    auto *tag = callPlacement.errorStatus;
+    if (!tag) tag = ir.CreateExtractValue(read(v, n->span, false), 0);
     auto *success = block("try.ok"), *failure = block(optional ? "try.null" : "try.error");
     ir.CreateCondBr(optional ? tag : ir.CreateICmpEQ(tag, ir.getInt32(0)), success, failure);
     ir.SetInsertPoint(failure);
@@ -748,6 +756,10 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
       emitReturn({p.errorTy, tag}, n->span);
     }
     ir.SetInsertPoint(success);
+    if (callPlacement.errorStatus) {
+      destination->address = callPlacement.address;
+      return v;
+    }
     auto out = payload(v, 1, v.type->parts[0]);
     if ((positionContext || bindingAlias) && out.address) {
       if (out.origin.canProjectFields && !out.origin.alternatives) out.origin.fields.push_back(1);
@@ -1828,11 +1840,16 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
   if (typeOnly) return {returnType};
   Value *resultSlot = nullptr;
-  if (entry && entry->returnsInPlace) {
+  const bool inPlace = entry && entry->returnsInPlace;
+  const bool fallibleInPlace = inPlace && returnType->kind == Kind::Result;
+  auto *returnedObject = fallibleInPlace ? returnType->parts[0] : returnType;
+  if (inPlace) {
     if (evaluating || !localConstruction || localConstruction->initializer != n.get() ||
-        (localConstruction->expected && localConstruction->expected != returnType))
+        (localConstruction->expected && localConstruction->expected != returnedObject))
       fail(n->span, "immovable aggregate call requires a final construction slot", "E290");
-    resultSlot = localConstruction->destination ? localConstruction->destination : slot(returnType, "call.result");
+    if (fallibleInPlace && !localConstruction->acceptsErrorStatus)
+      fail(n->span, "fallible immovable aggregate calls require postfix '!' in a final construction slot", "E290");
+    resultSlot = localConstruction->destination ? localConstruction->destination : slot(returnedObject, "call.result");
   } else if (dynamic && !p.movable(returnType)) {
     fail(n->span, "dynamic calls cannot return immovable values", "E290");
   }
@@ -1842,7 +1859,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   const bool viewResult = borrowFrom >= 0 && p.checkedViewResult(returnType);
   std::vector<std::pair<Borrow, bool>> addressArguments;
   const bool projectedResult = isStorageView(returnType) || addressWrapperPayload(returnType);
-  const bool classResult = returnType->kind == Kind::Class && !p.hasReference(returnType);
+  const bool classResult = returnedObject->kind == Kind::Class && !p.hasReference(returnedObject);
   if (entry && (returnType->kind == Kind::Pointer || projectedResult || classResult))
     addressArguments.resize(best->parameters.size());
   Borrow returnOrigin{};
@@ -2152,8 +2169,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   returnOrigin.checkedView = viewResult;
   if (resultSlot) {
     localConstruction->address = resultSlot;
-    ValueAt out{returnType, nullptr, resultSlot, false, -1, false,
-                temporaryBorrow && (carriesBorrow(returnType) || returnOrigin.elements), returnOrigin};
+    if (fallibleInPlace) localConstruction->errorStatus = called;
+    ValueAt out{returnedObject, nullptr, resultSlot, false, -1, false,
+                temporaryBorrow && (carriesBorrow(returnedObject) || returnOrigin.elements), returnOrigin};
     out.constructedInPlace = true;
     return trackView(out, n->span);
   }

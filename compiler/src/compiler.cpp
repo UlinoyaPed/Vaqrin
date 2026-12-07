@@ -1428,7 +1428,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   // that path needs destination-passed construction before it can be pinned.
   const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
                                !decl.comptime;
-  const bool returnsInPlace = !movable(ret) && ret->kind == Kind::Class && nativeValueCopy &&
+  auto *returnObject = ret->kind == Kind::Result ? ret->parts[0] : ret;
+  const bool returnsInPlace = !movable(ret) && returnObject->kind == Kind::Class && nativeValueCopy &&
                               !owner && decl.name != "main" && !hasReference(ret);
   if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {
         return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
@@ -1471,7 +1472,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   for (unsigned i = 0; i < decl.params.size(); ++i)
     if (!decl.params[i].comptime) args.push_back(storage(params[offset + i]));
   if (returnsInPlace) args.push_back(PointerType::getUnqual(context));
-  auto *signature = FunctionType::get(returnsInPlace ? voidTy->ir : ret->ir, args, false);
+  auto *nativeResult = returnsInPlace ? (ret->kind == Kind::Result ? errorTy->ir : voidTy->ir) : ret->ir;
+  auto *signature = FunctionType::get(nativeResult, args, false);
   bool c = decl.external || decl.exported;
   bool publiclyLinked = c || (options.emit != "exe" && decl.visible && !owner && (!d.file->standard || d.file->package == root));
   bool aggregateC = c && hasAggregateCAbi(ret, params);

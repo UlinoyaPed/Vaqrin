@@ -190,7 +190,7 @@ for name,bad,good,reason in [
     ('c-abi','extern "C" func bad() ReturnPacket;',
      'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','immovable returns'),
     ('wrapped','func bad() !ReturnPacket { {item:ReturnAnchor(1)} }',
-     'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','immovable returns'),
+     'func bad() !ReturnPacket { ReturnPacket{item:ReturnAnchor(1)} }','explicit class type for a wrapped return'),
     ('reentrant','func bad() ReturnPacket { {item:ReturnAnchor({ return {item:ReturnAnchor(1)}; })} }',
      'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','during return-slot construction'),
 ]:
@@ -214,6 +214,46 @@ reject('aggregate.return-local-address','result-location','AGGREGATE',
        'const global:i32=1;\n'
        'func f() P { var n=1; return {address:raw n}; } // BAD',
        'func f() P { return {address:raw global}; }','address of local storage cannot escape')
+
+run('aggregate.return-fallible-final-slot','result-location','AGGREGATE',main(
+    'use(true)! catch { out(90); }; use(false)! catch { out(91); };',
+    RETURN_ANCHOR+ERROR+
+    """
+    class FalliblePacket {
+        pub var first: ReturnAnchor;
+        pub var second: ReturnAnchor;
+        deinit() { out(50); }
+    }
+    func attempt(fail:bool) !i32 {
+        if fail { return TestError.Bad; }
+        8
+    }
+    func make(fail:bool) !FalliblePacket {
+        FalliblePacket{first:ReturnAnchor(7), second:ReturnAnchor(attempt(fail)!)}
+    }
+    func forward(fail:bool) !FalliblePacket { return make(fail)!; }
+    func use(fail:bool) !void {
+        var packet=forward(fail)!;
+        out(packet.first.id());
+        out(packet.second.id());
+        return;
+    }
+    """),'107\n90\n7\n8\n50\n108\n107\n')
+run('aggregate.return-fallible-explicit-error','result-location','AGGREGATE',main(
+    'use()! catch { out(92); };',
+    RETURN_ANCHOR+ERROR+
+    """
+    func make() !ReturnPacket { return TestError.Bad; }
+    func use() !void {
+        var packet=make()!;
+        out(packet.item.id());
+        return;
+    }
+    """),'92\n')
+reject('aggregate.return-fallible-requires-propagation','result-location','AGGREGATE',
+       RETURN_ANCHOR+'\nfunc make() !ReturnPacket { ReturnPacket{item:ReturnAnchor(1)} }\n'
+       'func f() !void { var value=make(); return; } // BAD',
+       'func f() !void { var value=make()!; return; }','require postfix.*final construction slot',trace=True)
 
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [

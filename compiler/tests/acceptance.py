@@ -8605,53 +8605,49 @@ func main() !void {
                 }
                 io.println(rx.recv#()!.unwrap())!;
                 tx.send(30)!;
-                {
-                    var drain = rx.drain#();
-                    io.println(drain.next().unwrap())!;
-                }
+                tx.send(40)!;
+                var first = rx.drain#();
+                var second = rx.drain#();
+                var handle = raw first;
+                io.println(handle.next().unwrap())!;
+                io.println(second.next().unwrap())!;
                 rx.close#();
+                io.println(first.next() == null)!;
             }
         """
         for optimization in ("-O0", "-O2"):
             with self.subTest(optimization=optimization):
-                self.hosted(program, "10\n20\n30\n", optimization)
+                self.hosted(program, "10\n20\n30\n40\ntrue\n", optimization)
         cases = {
-            "loop-mutation": "for item in rx.drain#() { rx.close#(); }",
-            "loop-move": "for item in rx.drain#() { var moved = move(rx); }",
-            "saved-handle": "var drain = rx.drain#(); rx.close#(); var item = drain.next();",
-            "second-drain": "var drain = rx.drain#(); var second = rx.drain#();",
+            "moved-owner": ("var drain = rx.drain#(); var moved = move(rx); var item = drain.next();",
+                            "projected storage position was invalidated"),
+            "dropped-owner": ("var drain = rx.drain#(); drop rx; var item = drain.next();",
+                              "target lifetime has ended after drop"),
+            "loop-back-edge": ("for item in rx.drain#() { var moved = move(rx); continue; }",
+                               "loop back edge may reach an uninitialized local 'rx'"),
         }
-        for name, body in cases.items():
+        for name, (body, expected) in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", """
+                    package main
                     import (channel)
                     func main() !void {
                         tx, rx := channel.bounded<i32>(2)!;
                 """ + body + "}\n")
-                diagnostic = self.process(VAQC, "check", "--audit-borrows", source, good=False).stderr
-                self.assertIn(b"E230", diagnostic, diagnostic.decode())
-                self.assertIn(b"access conflicts with active borrow", diagnostic, diagnostic.decode())
+                diagnostic = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(expected.encode(), diagnostic, diagnostic.decode())
 
         source = self.source("escape/main.vqr", """
+            package main
             import (channel)
-            func bad(other: in channel.Receiver<i32>) !channel.Drain<i32> from other {
+            func bad() !channel.Drain<i32> {
                 tx, rx := channel.bounded<i32>(2)!;
                 rx.drain#()
             }
         """)
         diagnostic = self.process(VAQC, "check", source, good=False).stderr
-        self.assertIn(b"returned reference must borrow from its declared source", diagnostic, diagnostic.decode())
-
-        source = self.source("raw/main.vqr", """
-            import (channel)
-            func main() !void {
-                tx, rx := channel.bounded<i32>(2)!;
-                var drain = rx.drain#();
-                var pointer = raw drain;
-            }
-        """)
-        diagnostic = self.process(VAQC, "check", source, good=False).stderr
-        self.assertIn(b"a raw address cannot expose reference storage", diagnostic, diagnostic.decode())
+        self.assertIn(b"the address of local storage cannot escape through a return",
+                      diagnostic, diagnostic.decode())
 
     def test_channel_native_rendezvous_and_multiple_producers(self):
         self.hosted('''

@@ -2667,25 +2667,28 @@ class Acceptance(CompilerCase):
                 audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
 
-    def test_v020_checked_optional_text_view_contracts(self):
+    def test_v020_ordinary_optional_text_views(self):
         prelude = """
-            func word(owner: in string) str from owner { owner }
-            func maybeWord(owner: in string, take: bool) ?str from owner {
+            func word(owner: in string) str { owner }
+            func maybeWord(owner: in string, take: bool) ?str {
                 if take { some(word(owner)) } else { null }
             }
-            func propagate(owner: in string, take: bool) ?str from owner {
+            func propagate(owner: in string, take: bool) ?str {
                 maybeWord(owner, take)?
             }
-            func pick(owner: in string, take: bool) str from owner {
+            func pick(owner: in string, take: bool) str {
                 maybeWord(owner, take)? orelse word(owner)
             }
-            func sink(view: ?str) void {}
+            func sink(view: ?str) ?str { view }
+            func mixed(a: in string, b: str, take: bool) ?str {
+                if take { maybeWord(a, true) } else { some(b) }
+            }
         """
         program = prelude + """
             func main() !void {
                 var owner: string = "text";
                 {
-                    var f: func(value: in string, take: bool) ?str from value = maybeWord;
+                    var f: func(value: in string, take: bool) ?str = maybeWord;
                     var optional = f(owner, true);
                     if let some(view) = optional { io.println(view)!; }
                     io.println(propagate(owner, false) == null)!;
@@ -2695,101 +2698,94 @@ class Acceptance(CompilerCase):
                 }
                 owner = "next";
                 io.println(maybeWord(owner, true).unwrap())!;
+                var assigned: ?str = null;
+                assigned = sink(maybeWord(owner, true));
+                io.println(assigned.unwrap())!;
+                io.println(mixed(owner, "literal", false).unwrap())!;
+                if let some(view) = assigned {
+                    io.println(view)!;
+                }
                 var empty: string = "";
                 io.println(maybeWord(empty, true).unwrap().byteLen())!;
             }
         """
         for level in ("-O0", "-O2"):
             with self.subTest(level=level):
-                self.hosted(program, "text\ntrue\n4\ntext\ntext\nnext\n0\n", level)
+                self.hosted(program, "text\ntrue\n4\ntext\ntext\nnext\nnext\nliteral\nnext\n0\n", level)
 
+        # v0.2 spec §4 requires proven escapes to be rejected, not unknown
+        # caller sources or overlapping access without an actual invalidation.
         cases = {
-            "owner_write": ('func bad() void { var s: string = "text"; var v = maybeWord(s, true); '
-                            's = "next"; }', "active borrow"),
-            "owner_move": ('func bad() void { var s: string = "text"; var v = maybeWord(s, true); '
-                           'var t = move(s); }', "active borrow"),
-            "empty_owner": ('func bad() void { var s: string = ""; var v = maybeWord(s, true); '
-                            's = "next"; }', "active borrow"),
-            "pattern": ('func bad() void { var s: string = "text"; '
-                        'if let some(v) = maybeWord(s, true) { s = "next"; } }', "active borrow"),
             "temporary": ('func bad() void { var v = maybeWord("temp", true); }', "temporary"),
-            "untracked_call": ('func bad(s: in string) void { sink(maybeWord(s, true)); }', "untracked"),
-            "untracked_return": ('func bad(s: in string) ?str { maybeWord(s, true) }', "untracked"),
-            "assignment": ('func bad(s: in string) void { var v: ?str = null; v = maybeWord(s, true); }',
-                           "untracked"),
-            "wrong_source": ('func bad(a: in string, b: in string, take: bool) ?str from a { '
-                             'if take { maybeWord(a, true) } else { maybeWord(b, true) } }',
-                             "declared source"),
-            "mixed": ('func bad(a: in string, b: str, take: bool) ?str from a { '
-                      'if take { maybeWord(a, true) } else { some(b) } }', "untracked"),
-            "fallback": ('func bad(a: in string, b: str) str from a { maybeWord(a, false)? orelse b }',
-                         "untracked"),
+            "local": ('func bad() ?str { var s: string = "text"; maybeWord(s, true) }',
+                      "local storage"),
+            "replacement": ('func bad() void { var s: string = "text"; var v = maybeWord(s, true); '
+                            's = "next"; var byte = v.unwrap().asBytes()[0]; }', "invalidat"),
+            "pattern": ('func bad() void { var s: string = "text"; '
+                        'if let some(v) = maybeWord(s, true) { drop s; var byte = v.asBytes()[0]; } }', "lifetime"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_v020_readonly_view_reborrows_mut_parameter(self):
+    def test_v020_readonly_view_from_mut_parameter_is_non_owning(self):
         prelude = """
-            func prepare(owner: mut [2]u8) []const u8 from owner {
+            func prepare(owner: mut [2]u8) []const u8 {
                 owner[0]++;
                 owner[:]
             }
+            func snapshot(source: mut []u8) []const u8 { source }
         """
         self.hosted(prelude + """
             func main() !void {
                 var owner = [2]u8{10, 30};
-                {
-                    var first = prepare(mut owner);
-                    io.println(first[0])!;
-                }
-                var prepareAgain: func(value: mut [2]u8) []const u8 from value = prepare;
-                {
-                    var second = prepareAgain(mut owner);
-                    io.println(second[0])!;
-                }
+                var first = prepare(mut owner);
+                io.println(first[0])!;
+                var prepareAgain: func(value: mut [2]u8) []const u8 = prepare;
+                var second = prepareAgain(mut owner);
+                io.println(second[0])!;
                 owner[0] = 100;
-                io.println(owner[0])!;
+                io.println(first[0])!;
+                var descriptor = owner[:];
+                io.println(snapshot(mut descriptor)[1])!;
             }
-        """, "11\n12\n100\n")
+        """, "11\n12\n100\n30\n")
 
         cases = {
-            "overwrite": ("""func bad() void {
-                var owner = [2]u8{1, 2};
-                var view = prepare(mut owner);
-                owner[0]++;
-            }""", "access conflicts with active borrow"),
-            "descriptor": ("""func bad(source: mut []u8) []const u8 from source {
-                source
-            }""", "requires a valid borrow source"),
             "readonly": ("""func bad() void {
                 const owner = [2]u8{1, 2};
                 var view = prepare(mut owner);
             }""", "read-only"),
+            "lifetime": ("""func bad() void {
+                var owner = [2]u8{1, 2};
+                var view = prepare(mut owner);
+                drop owner;
+                var byte = view[0];
+            }""", "lifetime"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + body)
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_v020_result_view_contracts(self):
+    def test_v020_ordinary_result_views(self):
         prelude = """
             error Lookup { Missing }
-            func view(owner: in [2]u8, fail: bool) ![]const u8 from owner {
+            func view(owner: in [2]u8, fail: bool) ![]const u8 {
                 if fail { return Lookup.Missing; }
                 ok(owner[:])
             }
-            func forward(owner: in [2]u8, fail: bool) ![]const u8 from owner {
-                var lookup: func(source: in [2]u8, fail: bool) ![]const u8 from source = view;
-                lookup(owner, fail)!
+            func forward(owner: in [2]u8, fail: bool) ![]const u8 {
+                view(owner, fail)!
             }
         """
         self.hosted(prelude + """
-            func label(owner: in string, fail: bool) !str from owner {
+            func label(owner: in string, fail: bool) !str {
                 if fail { Lookup.Missing } else { ok(owner) }
             }
             func length<F: func() ![]const u8 + Copyable>(factory: F) !usize { factory()!.len() }
@@ -2806,36 +2802,38 @@ class Acceptance(CompilerCase):
                     forward(alternative, false)!
                 };
                 io.println(fallback[1])!;
+                var lookup: func(source: in [2]u8, fail: bool) ![]const u8 = view;
+                io.println(lookup(owner, false)![0])!;
+                io.println((view(owner, true)! catch { "literal".asBytes() }).len())!;
                 io.println(forward([2]u8{4, 9}, false)![1])!;
                 io.println(length(() ![]const u8 => ok("other".asBytes()))!)!;
                 var message: string = "shared";
                 io.println(label(message, false)!)!;
                 io.println(label(message, true)! catch { label(message, false)! })!;
             }
-        """, "12\n50\n9\n5\nshared\nshared\n")
+        """, "12\n50\n12\n7\n9\n5\nshared\nshared\n")
 
         cases = {
-            "unchecked_success": ("""func bad(source: in [2]u8) ![]const u8 from source {
-                ok("literal".asBytes())
-            }""", "returned view must borrow from its declared source"),
+            "local_result": ("""func bad() ![]const u8 {
+                var local = [2]u8{4, 5};
+                return ok(local[:]);
+            }""", "local storage"),
             "temporary": ("""func bad() !void {
                 var bytes = forward([2]u8{2, 3}, false)!;
             }""", "borrow from a temporary cannot escape"),
-            "write": ("""func bad() !void {
+            "invalidated_after_drop": ("""func bad() !void {
                 var owner = [2]u8{2, 3};
                 var result = forward(owner, false);
-                owner = [2]u8{4, 5};
-                result!;
-            }""", "access conflicts with active borrow"),
-            "untracked_fallback": ("""func bad(source: in [2]u8) void {
-                var bytes = view(source, false)! catch { "literal".asBytes() };
-            }""", "checked and untracked views cannot be merged"),
+                drop owner;
+                var byte = result![0];
+            }""", "lifetime"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + ".vqr", prelude + body)
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_checked_view_consumers_are_scoped(self):
         self.hosted("""

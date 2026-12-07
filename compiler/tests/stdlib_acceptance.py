@@ -2053,40 +2053,68 @@ class StandardLibraryAcceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_checked_optional_view_joins_and_propagates(self):
+    def test_optional_slice_joins_preserve_live_storage(self):
+        # v0.2 spec §4: ordinary wrapped slices carry known lifetimes, but
+        # choosing between caller-provided sources needs no source annotation.
         prelude = """
-            func selectRow(a: in [2]i32, take: bool) ?[]const i32 from a {
+            func selectRow(a: in [2]i32, take: bool) ?[]const i32 {
                 if take { some(a[:]) } else { null }
             }
-            func propagate(a: in [2]i32, take: bool) ?[]const i32 from a {
+            func propagate(a: in [2]i32, take: bool) ?[]const i32 {
                 selectRow(a, take)?
             }
-            func pick(a: in [2]i32, take: bool) []const i32 from a {
+            func pick(a: in [2]i32, take: bool) []const i32 {
                 selectRow(a, take)? orelse a[:]
+            }
+            func joined(a: in [2]i32, b: []const i32, take: bool) ?[]const i32 {
+                if take { some(a[:]) } else { some(b) }
+            }
+            func fallback(a: in [2]i32, b: []const i32, take: bool) []const i32 {
+                selectRow(a, take)? orelse b
+            }
+            func arrays(a: in [2]i32, b: in [2]i32, take: bool) ?[]const i32 {
+                if take { some(a[:]) } else { some(b[:]) }
             }
         """
         self.hosted(prelude + """
             func main() !void {
                 var a = [2]i32{3, 5};
+                var b = [2]i32{7, 11};
                 io.println(propagate(a, true).unwrap()[1])!;
                 io.println(propagate(a, false) == null)!;
                 io.println(pick(a, false)[0])!;
                 io.println(pick(a, true)[1])!;
+                io.println(joined(a, b[:], true).unwrap()[1])!;
+                io.println(joined(a, b[:], false).unwrap()[1])!;
+                io.println(fallback(a, b[:], true)[0])!;
+                io.println(fallback(a, b[:], false)[0])!;
+                io.println(arrays(a, b, true).unwrap()[1])!;
+                io.println(arrays(a, b, false).unwrap()[1])!;
             }
-        """, "5\ntrue\n3\n5\n")
+        """, "5\ntrue\n3\n5\n5\n11\n3\n7\n5\n11\n")
         for name, declaration, diagnostic in (
-            ("mixed", """func mixed(a: in [2]i32, b: []const i32, take: bool) ?[]const i32 from a {
-                if take { some(a[:]) } else { some(b) }
-            }""", "untracked"),
-            ("fallback", """func mixed(a: in [2]i32, b: []const i32) []const i32 from a {
-                selectRow(a, false)? orelse b
-            }""", "untracked"),
-            ("wrong_source", """func mixed(a: in [2]i32, b: in [2]i32, take: bool) ?[]const i32 from a {
-                if take { some(a[:]) } else { some(b[:]) }
-            }""", "declared source"),
+            ("local", """func bad() ?[]const i32 {
+                var a = [2]i32{3, 5};
+                return some(a[:]);
+            }""", "local storage"),
+            ("fallback", """func bad(take: bool) []const i32 {
+                var a = [2]i32{3, 5};
+                var b = [2]i32{7, 11};
+                return selectRow(a, take)? orelse b[:];
+            }""", "local storage"),
+            ("wrapped_join", """func bad(take: bool) ?[]const i32 {
+                var a = [2]i32{3, 5};
+                var b = [2]i32{7, 11};
+                return if take { some(a[:]) } else { some(b[:]) };
+            }""", "local storage"),
+            ("temporary", """func main() void {
+                var view = propagate([2]i32{3, 5}, true);
+            }""", "temporary"),
         ):
             with self.subTest(name=name):
-                source = self.source(name + "/main.vqr", prelude + declaration + "\nfunc main() void {}")
+                tail = "" if name == "temporary" else "\nfunc main() void {}"
+                source = self.source(name + "/main.vqr", prelude + declaration + tail)
+                self.process(VAQC, "check", "--syntax-only", source)
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 

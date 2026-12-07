@@ -1046,7 +1046,8 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   bool temporaryBorrow = false;
   auto complete = [&](ValueAt value, bool cleanAlternative) {
     if (!live()) return;
-    if (value.type->kind == Kind::Pointer || p.hasReference(value.type) || p.checkedViewResult(value.type)) {
+    if (value.type->kind == Kind::Pointer || p.hasReference(value.type) ||
+        isDirectOrWrappedStorageView(value.type)) {
       mergeValueBorrow(origin, borrowPayload, value, n->span);
     } else if (edges.empty()) {
       origin = value.origin;

@@ -496,39 +496,35 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, in
 }
 
 void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
-  if (value.type->kind == Kind::Pointer) {
-    const auto origin = storedBorrow(value);
-    const auto allLocal = [&](const Borrow &source) {
-      if (!source.raw) return false;
-      if (source.allRawOriginsLocal) return true;
-      // The lifetime of an independent allocation or a closure environment
-      // is not established by the lexical lifetime of its current handle.
-      if (source.independentHeap || source.captures) return false;
-      const auto local = [&](int id) {
-        return id >= 0 && !locals[id].borrowedParameter && !locals[id].refCapture &&
-               locals[id].lambdaCapture < 0;
-      };
-      return local(source.root) &&
-             (!source.alternatives || std::ranges::all_of(*source.alternatives, local));
+  const auto allLocal = [&](const Borrow &source) {
+    if (!source.raw) return false;
+    if (source.allRawOriginsLocal) return true;
+    // The lifetime of an independent allocation or a closure environment
+    // is not established by the lexical lifetime of its current handle.
+    if (source.independentHeap || source.captures) return false;
+    const auto local = [&](int id) {
+      return id >= 0 && !locals[id].borrowedParameter && !locals[id].refCapture &&
+             locals[id].lambdaCapture < 0;
     };
+    return local(source.root) &&
+           (!source.alternatives || std::ranges::all_of(*source.alternatives, local));
+  };
+  auto mergeRaw = [&](const Borrow &origin, bool preserveEscapeProof) {
     if (!payload) combined = origin;
     else if (combined != origin) {
-      const bool local = allLocal(combined) && allLocal(origin);
+      const bool local = preserveEscapeProof && allLocal(combined) && allLocal(origin);
       combined = {};
       combined.raw = local;
       combined.allRawOriginsLocal = local;
     }
-    // An unknown incoming pointer must be counted: it is not proof of a
-    // local target and cannot be discarded, even when visited first.
-    payload = true;
-    return;
-  }
-  auto mergeRaw = [&] {
-    const auto origin = value.origin.raw ? value.origin : Borrow{};
-    if (!payload) combined = origin;
-    else if (combined != origin) combined = {};
+    // Count unknown incoming addresses as possible values, not absent payloads.
     payload = true;
   };
+  if (value.type->kind == Kind::Pointer) {
+    mergeRaw(storedBorrow(value), true);
+    return;
+  }
+  const auto rawOrigin = [&] { return value.origin.raw ? value.origin : Borrow{}; };
   if (p.checkedViewResult(value.type)) {
     // Null and error branches carry no view. A successful empty slice still has an owner.
     if (p.wrappedReadonlyView(value.type) && !value.origin.checkedView && !value.hasViewPayload()) return;
@@ -538,12 +534,12 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
       combined = payload ? joinBorrow(combined, value.origin, value.type, span) : value.origin;
       payload = true;
     } else {
-      mergeRaw();
+      mergeRaw(rawOrigin(), true);
     }
     return;
   }
   if (!p.hasReference(value.type) && carriesBorrow(value.type) && value.hasBorrowPayload()) {
-    mergeRaw();
+    mergeRaw(rawOrigin(), isDirectOrWrappedStorageView(value.type));
     return;
   }
   if (!p.hasReference(value.type) || !value.hasBorrowPayload()) return;

@@ -1787,6 +1787,16 @@ ValueAt Body::asPointer(ValueAt v, Span span) {
   return {p.pointer(v.type, true), t};
 }
 
+ValueAt Body::returnExpression(const Ast &n) {
+  if (!returnDestination) return expression(n, result);
+  if (constructingReturn)
+    fail(n->span, "cannot return another immovable aggregate during return-slot construction", "E290");
+  llvm::SaveAndRestore constructingResult(constructingReturn, true);
+  LocalConstruction placement{n.get(), result, nullptr, returnDestination};
+  llvm::SaveAndRestore target(localConstruction, &placement);
+  return expression(n, result);
+}
+
 void Body::emitReturn(ValueAt value, Span span) {
   if (generatorItem) {
     if (value.type != p.voidTy)
@@ -1896,7 +1906,9 @@ void Body::emitReturn(ValueAt value, Span span) {
   if (p.hasReference(result) && value.hasBorrowPayload() &&
       (returnRoot < 0 || value.origin.root != returnRoot || value.origin.alternatives))
     fail(span, "returned reference must borrow from its declared source", "E230");
-  auto *returned = read(value, span);
+  if (returnDestination && (!value.constructedInPlace || value.address != returnDestination))
+    fail(span, "immovable returns require aggregate construction in the final return slot", "E290");
+  auto *returned = returnDestination ? nullptr : read(value, span);
   {
     // Return has no successor in this path. In particular, cleanup emitted
     // for postfix propagation must not invalidate the success edge's state.
@@ -1913,7 +1925,7 @@ void Body::emitReturn(ValueAt value, Span span) {
     ir.CreateBr(done);
     ir.SetInsertPoint(done);
   }
-  if (result == p.voidTy)
+  if (result == p.voidTy || returnDestination)
     ir.CreateRetVoid();
   else
     ir.CreateRet(returned);
@@ -2098,6 +2110,10 @@ void Body::debugLocal(int id, Span span, unsigned argument) {
 
 void Body::build(FunctionEntry &entry) {
   const auto &d = *entry.def.decl;
+  if (entry.returnsInPlace) {
+    returnDestination = fn->getArg(fn->arg_size() - 1);
+    returnDestination->setName("result.destination");
+  }
   unsafeDepth = d.unsafe;
   functionName = owner ? owner->name + "." + d.name : d.name;
   if (p.debug) {
@@ -2245,7 +2261,7 @@ void Body::build(FunctionEntry &entry) {
     if (!values.empty()) fail(d.span, "unknown constructor field '" + values.begin()->first + "'");
   }
   if (live()) {
-    auto v = sequence(d.body, result, false);
+    auto v = sequence(d.body, result, false, true);
     if (live()) emitReturn(v, d.body->tail ? d.body->tail->span : d.body->span);
   }
   entry.returnedAddressParameter = returnedAddressParameter;
@@ -2688,7 +2704,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
   }
 }
 
-ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped) {
+ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionBody) {
   if (scoped) enter();
   for (const auto &s : n->children) {
     if (!live()) break;
@@ -2696,7 +2712,10 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped) {
   }
   ValueAt v = neverValue();
   if (live()) {
-    v = n->tail ? expression(n->tail, expected) : coerce(voidValue(), expected, n->span);
+    if (n->tail)
+      v = functionBody ? returnExpression(n->tail) : expression(n->tail, expected);
+    else
+      v = coerce(voidValue(), expected, n->span);
     if (live() && scoped && v.address) {
       const auto tailSpan = n->tail ? n->tail->span : n->span;
       v = {v.type, read(v, tailSpan), nullptr, false, -1, false, v.temporaryBorrow, v.origin, v.noPayload};
@@ -3335,7 +3354,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     if (!result) fail(n->span, "return is unavailable in this constant initializer");
     if (generatorItem && !n->children.empty())
       fail(n->span, "generator return cannot have a value; use 'yield (a, b); return;' to yield a final tuple", "E231");
-    auto out = n->children.empty() ? voidValue() : expression(n->children[0], result);
+    auto out = n->children.empty() ? voidValue() : returnExpression(n->children[0]);
     if (live()) emitReturn(out, n->span);
     return neverValue();
   }

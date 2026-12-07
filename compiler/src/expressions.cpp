@@ -103,7 +103,7 @@ Type *Body::hint(const Ast &n) {
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) return p.global(defs[0]).type;
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty() &&
         !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
-      return p.signature(p.function(defs[0]));
+      return p.signature(p.function(defs[0]), n->span);
     return nullptr;
   }
   case NodeKind::Fields:
@@ -366,7 +366,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
     auto &f = p.function(defs[0]);
     p.lower(f, evaluating);
-    return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
+    return {p.signature(f, n->span), f.cBridge ? f.cBridge : f.ir};
   }
   if (defs.size() > 1) fail(n->span, "overloaded name requires a call with arguments");
   fail(n->span, "unknown value '" + n->text + "'");
@@ -474,7 +474,7 @@ ValueAt Body::member(const Ast &n) {
           indexSymbol(n->span, full[0].decl->nameSpan, false);
         auto &f = p.function(full[0]);
         p.lower(f, evaluating);
-        return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
+        return {p.signature(f, n->span), f.cBridge ? f.cBridge : f.ir};
       }
       fail(n->span, "unresolved imported symbol '" + basePath + "." + n->text + "'");
     }
@@ -1827,6 +1827,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
   if (typeOnly) return {returnType};
+  Value *resultSlot = nullptr;
+  if (entry && entry->returnsInPlace) {
+    if (evaluating || !localConstruction || localConstruction->initializer != n.get() ||
+        (localConstruction->expected && localConstruction->expected != returnType))
+      fail(n->span, "immovable aggregate call requires a final construction slot", "E290");
+    resultSlot = localConstruction->destination ? localConstruction->destination : slot(returnType, "call.result");
+  } else if (dynamic && !p.movable(returnType)) {
+    fail(n->span, "dynamic calls cannot return immovable values", "E290");
+  }
   if (defer && (returnType != p.voidTy || d.comptime))
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
@@ -2127,6 +2136,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     called = ir.CreateCall(FunctionType::get(returnType->ir, parameters, false), callee, values);
     called->setDoesNotThrow();
   } else {
+    if (resultSlot) values.push_back(resultSlot);
     called = ir.CreateCall(entry->ir, values);
     called->setAttributes(entry->ir->getAttributes());
   }
@@ -2140,6 +2150,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   leave();
   if (returnType == p.voidTy) return voidValue();
   returnOrigin.checkedView = viewResult;
+  if (resultSlot) {
+    localConstruction->address = resultSlot;
+    ValueAt out{returnType, nullptr, resultSlot, false, -1, false,
+                temporaryBorrow && (carriesBorrow(returnType) || returnOrigin.elements), returnOrigin};
+    out.constructedInPlace = true;
+    return trackView(out, n->span);
+  }
   return trackView({returnType, called, nullptr, false, -1, false,
                     (p.hasReference(returnType) || viewResult) ? returnTemporary || returnOrigin.root < 0
                                                               : temporaryBorrow && (carriesBorrow(returnType) || returnOrigin.elements),
@@ -2160,6 +2177,8 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   };
   if (pinned && !direct)
     fail(n->span, "immovable construction needs a final local binding or new", "E290");
+  if (!aggregate && direct && returnDestination && localConstruction->destination == returnDestination)
+    fail(n->span, "immovable returns require aggregate construction in the final return slot", "E290");
   if (n->kind == NodeKind::Call && !defs.empty()) {
     auto *address = destination();
     auto result = invoke(n, defs, {}, ValueAt{t, nullptr, address, true}, t);
@@ -2413,7 +2432,10 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   for (const auto &param : n->parameters)
     if (!names.insert(param.name).second)
       fail(param.span, "parameter conflicts with another parameter or capture");
-  if (result) p.ensureSized(result, n->span);
+  if (result) {
+    p.ensureSized(result, n->span);
+    if (!p.movable(result)) fail(n->span, "lambdas cannot return immovable values", "E290");
+  }
   auto *function = Function::Create(FunctionType::get(result ? result->ir : p.voidTy->ir, irArgs, false),
                                     GlobalValue::InternalLinkage, name, *p.module);
   function->setDoesNotThrow();
@@ -2444,6 +2466,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   auto returned = body.expression(n->tail, result);
   if (!result) {
     result = returned.type == p.neverTy ? p.voidTy : returned.type;
+    if (!p.movable(result)) fail(n->span, "lambdas cannot return immovable values", "E290");
     if (result != p.voidTy) {
       auto *typed = Function::Create(FunctionType::get(result->ir, irArgs, false),
                                      GlobalValue::InternalLinkage, name + ".typed", *p.module);
@@ -2960,6 +2983,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   Value *address = closureCall ? target.type->callEntry : read(target, n->span);
   auto &parts = closureCall ? target.type->callable : target.type->parts;
   if (parts.size() != n->children.size()) fail(n->span, "wrong argument count");
+  p.ensureSized(parts.back(), n->span);
+  if (!p.movable(parts.back())) fail(n->span, "indirect calls cannot return immovable values", "E290");
   if (defer && parts.back() != p.voidTy)
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   if (defer && target.type->cAbi)

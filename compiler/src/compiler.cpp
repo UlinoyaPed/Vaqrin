@@ -1428,7 +1428,9 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   // that path needs destination-passed construction before it can be pinned.
   const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
                                !decl.comptime;
-  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) {
+  const bool returnsInPlace = !movable(ret) && ret->kind == Kind::Class && nativeValueCopy &&
+                              !owner && decl.name != "main" && !hasReference(ret);
+  if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {
         return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
       }))
     fail(decl.span, "immovable returns and non-structural immovable Value parameters need final-slot lowering",
@@ -1468,7 +1470,8 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   if (offset) args.push_back(storage(params[0]));
   for (unsigned i = 0; i < decl.params.size(); ++i)
     if (!decl.params[i].comptime) args.push_back(storage(params[offset + i]));
-  auto *signature = FunctionType::get(ret->ir, args, false);
+  if (returnsInPlace) args.push_back(PointerType::getUnqual(context));
+  auto *signature = FunctionType::get(returnsInPlace ? voidTy->ir : ret->ir, args, false);
   bool c = decl.external || decl.exported;
   bool publiclyLinked = c || (options.emit != "exe" && decl.visible && !owner && (!d.file->standard || d.file->package == root));
   bool aggregateC = c && hasAggregateCAbi(ret, params);
@@ -1491,6 +1494,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
       .emplace(instance, FunctionEntry{d, ret, params, std::move(substitutions), std::move(values), fn, owner})
       .first->second;
   entry.cBridge = bridge;
+  entry.returnsInPlace = returnsInPlace;
   if (item) {
     entry.generatorItem = item;
     ret->generatorFactory = &entry;
@@ -1503,7 +1507,9 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   return entry;
 }
 
-Type *Program::signature(FunctionEntry &entry) {
+Type *Program::signature(FunctionEntry &entry, Span use) {
+  if (entry.returnsInPlace)
+    fail(use, "immovable aggregate returns require a direct call", "E290");
   if (entry.generatorItem)
     fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))

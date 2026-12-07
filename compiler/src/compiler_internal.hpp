@@ -263,6 +263,7 @@ struct FunctionEntry {
   bool lowered = false;
   Function *cBridge = nullptr;
   Type *generatorItem = nullptr;
+  bool returnsInPlace = false;
   // Source slot and (for direct pointer results) proven field path.
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
@@ -434,6 +435,9 @@ private:
     Value *destination = nullptr;
   };
   LocalConstruction *localConstruction = nullptr;
+  Value *returnDestination = nullptr;
+  bool constructingReturn = false;
+  ValueAt returnExpression(const Ast &n);
   SmallVector<int, 4> initializingBindings;
   std::optional<std::size_t> repeatedHeaderScope;
   bool positionContext = false;
@@ -544,7 +548,7 @@ private:
   void merge(const std::vector<BindingStates> &edges, std::size_t size);
   void statement(const Ast &n);
   void statementContents(const Ast &n, std::size_t bindingScope);
-  ValueAt sequence(const Ast &n, Type *expected, bool scoped);
+  ValueAt sequence(const Ast &n, Type *expected, bool scoped, bool functionBody = false);
   ValueAt name(const Ast &n, bool useScopedCallable = false);
   ValueAt numeric(const Ast &n, Type *expected);
   ValueAt dotReceiver(ValueAt value, std::string_view member, Span span, bool pointerOffset = false);
@@ -720,7 +724,7 @@ public:
   FunctionEntry &function(Definition d, Types substitutions = {}, Type *owner = nullptr,
                           Constants values = {});
   void lower(FunctionEntry &entry, bool needBody = false);
-  Type *signature(FunctionEntry &entry);
+  Type *signature(FunctionEntry &entry, Span use);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,
                                          const Types &generics, const Constants &values = {},
                                          const Body *lexicalContext = nullptr);

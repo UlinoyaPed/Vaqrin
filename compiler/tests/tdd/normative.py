@@ -142,6 +142,68 @@ for name,bad,good,reason in [
            PINNED_AGGREGATE.replace('out(n+100);', '')+
            '\nfunc f(flag:bool) void {\n'+bad+' // BAD\n}',good,reason)
 
+# ADR-010: the address captured by a nested constructor must agree with the
+# address in the caller, including while running the destructor.
+RETURN_ANCHOR = """
+class ReturnAnchor {
+    #copy: disabled;
+    #move: disabled;
+    var n:i32;
+    var address:?*const i32;
+    pub init(value:i32): n(value), address(null) { address=some(raw n); }
+    pub method id() i32 { if address.unwrap() == raw n { n } else { -1 } }
+    deinit() { out(self.id()+100); }
+}
+class ReturnPacket { pub var item:ReturnAnchor; }
+"""
+run('aggregate.return-final-address','result-location','AGGREGATE',main(
+    'var a=make(true); var b:ReturnPacket=forward(); out(a.item.id()); out(b.item.id());',
+    RETURN_ANCHOR+
+    """
+    func make(first:bool) ReturnPacket {
+        if first { return {item:ReturnAnchor(7)}; }
+        ReturnPacket{item:ReturnAnchor(9)}
+    }
+    func forward() ReturnPacket { make(false) }
+    """),'7\n9\n109\n107\n')
+run('aggregate.return-nested-call-destination','result-location','AGGREGATE',main(
+    'var p=Envelope{entry:make()}; out(p.entry.item.id());',RETURN_ANCHOR+
+    'class Envelope { pub var entry:ReturnPacket; } '
+    'func make() ReturnPacket { {item:ReturnAnchor(6)} }'),'6\n106\n')
+run('aggregate.return-final-slot-local-error','result-location','AGGREGATE',main(
+    'var p=make(); out(p.item.id());',RETURN_ANCHOR+ERROR+
+    """
+    func attempt() !i32 { return TestError.Bad; }
+    func make() ReturnPacket {
+        {item:ReturnAnchor(attempt()! catch { out(3); 8 })}
+    }
+    """),'3\n8\n108\n')
+for name,bad,good,reason in [
+    ('named-local','func bad() ReturnPacket { var p:ReturnPacket={item:ReturnAnchor(1)}; p }',
+     'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','aggregate construction in the final return slot'),
+    ('function-value','func bad() void { var callable=make; }',
+     'func bad() void { var object=make(); }','require a direct call'),
+    ('call-no-slot','func bad() void { make(); }',
+     'func bad() void { var object=make(); }','requires a final construction slot'),
+    ('indirect','func bad(f:func() ReturnPacket) void { var object=f(); }',
+     'func bad() void { var object=make(); }','indirect calls cannot return immovable values'),
+    ('c-abi','extern "C" func bad() ReturnPacket;',
+     'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','immovable returns'),
+    ('wrapped','func bad() !ReturnPacket { {item:ReturnAnchor(1)} }',
+     'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','immovable returns'),
+    ('reentrant','func bad() ReturnPacket { {item:ReturnAnchor({ return {item:ReturnAnchor(1)}; })} }',
+     'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','during return-slot construction'),
+]:
+    reject('aggregate.return-'+name,'result-location','AGGREGATE',
+           RETURN_ANCHOR+'\nfunc make() ReturnPacket { {item:ReturnAnchor(1)} }\n'+bad+' // BAD',
+           good,reason,trace=True)
+
+reject('aggregate.return-local-address','result-location','AGGREGATE',
+       'class P { #move: disabled; pub var address:*const i32; }\n'
+       'const global:i32=1;\n'
+       'func f() P { var n=1; return {address:raw n}; } // BAD',
+       'func f() P { return {address:raw global}; }','address of local storage cannot escape')
+
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [
     ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),

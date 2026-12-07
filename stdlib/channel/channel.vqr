@@ -375,7 +375,9 @@ pub class Receiver<T: Movable + Sendable> {
     pub method# tryRecv() TryRecv<T> { shared.asPtr().tryReceive() }
 
     pub method# close() void { shared.asPtr().close(); }
-    pub method# drain() Drain<T> from self { Drain<T>.fromShared(shared) }
+    // The iterator borrows this receiver's mailbox handle; it does not
+    // retain another shared owner.
+    pub method# drain() Drain<T> { Drain<T>.fromShared(shared) }
     pub method isClosed() bool {
         var guard = shared.asPtr().lock();
         guard.get().closed
@@ -407,12 +409,12 @@ pub class Receiver<T: Movable + Sendable> {
 }
 
 pub class Drain<T: Movable + Sendable> {
-    #borrowed: scoped
-    var source: ref mem.Shared<State<T>>;
+    const source: *const mem.Shared<State<T>>;
 
-    // Only Receiver can supply its encapsulated mailbox handle.
-    pub static func fromShared(source: in mem.Shared<State<T>>) Drain<T> from source {
-        Drain<T>{source: ref source}
+    // Only Receiver can supply its encapsulated mailbox handle. Its field
+    // must remain in place until the last call to next().
+    pub static func fromShared(source: in mem.Shared<State<T>>) Drain<T> {
+        Drain<T>{source: raw source}
     }
 
     pub method next() ?T {

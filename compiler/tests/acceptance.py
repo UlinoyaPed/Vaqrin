@@ -55,6 +55,7 @@ class Acceptance(CompilerCase):
             }
             type Callback = func(i32) i32;
             func identity(n: i32) i32 { n }
+            func funcBorrow(item: in Item) void {}
             class Boxes {
                 pub init() {}
                 pub method# next() ?^Item {
@@ -89,7 +90,7 @@ class Acceptance(CompilerCase):
         for name, body in {
             "index": "var b = new [1]i32([1]i32{3})!; var x = b[0];",
             "iterate": "var b = new [1]i32([1]i32{3})!; for x in b {}",
-            "borrow": "var b = new Item(3)!; var x: ref Item = b;",
+            "borrow": "var b = new Item(3)!; funcBorrow(b);",
             "pattern": "var b = some(new Item(3)!); if let some(&x) = b {}",
             "indirect_iteration_item": "for &item in Boxes() {}",
             "call": "var b = new Callback(identity)!; var x = b(7);",
@@ -97,7 +98,7 @@ class Acceptance(CompilerCase):
             with self.subTest(name=name):
                 entry = self.source(name + ".vqr", setup + "func main() !void { " + body + " }")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"explicit", diagnostic)
+                self.assertIn(b"no accessible overload" if name == "borrow" else b"explicit", diagnostic)
 
     def test_v020_pattern_borrow_and_explicit_box_dereference(self):
         self.hosted("""
@@ -857,7 +858,7 @@ class Acceptance(CompilerCase):
         source = self.source("move_scalar.vqr", "func f(n: move i32) void {}")
         self.process(VAQC, "check", source)
 
-    def test_v020_checked_borrows_require_explicit_raw_dereference(self):
+    def test_v020_fixed_aliases_follow_pointer_position_and_permission(self):
         prelude = '''
             class Record {
                 pub var number: i32;
@@ -865,23 +866,26 @@ class Acceptance(CompilerCase):
             }
             func read(n: in i32) i32 { n }
             func bump(n: mut i32) void { n++; }
-            class View { #borrowed: scoped; pub var number: ref i32; }
-            enum Match { #borrowed: scoped; Found(ref i32), Empty, }
         '''
+        self.hosted(prelude + '''
+            func through(pointer: *Record) i32 {
+                ref loan = *pointer;
+                var field = raw loan.number;
+                read(*field)
+            }
+            func main() !void {
+                var record = Record{number: 42};
+                io.println(through(raw record))!;
+            }
+        ''', "42\n")
         for body, diagnostic in (
-            ("var loan: ref Record = pointer;", b"requires explicit dereference in unsafe"),
-            ("unsafe { var loan: ref Record = pointer; }", b"requires explicit dereference in unsafe"),
-            ("var loan: ref Record = *pointer;", b"requires unsafe"),
-            ("unsafe { var loan: ref Record = *pointer; }", b"cannot prove the lifetime"),
-            ("var items = [_]ref i32{(*pointer).number};", b"requires unsafe"),
-            ("var view = View{number: (*pointer).number};", b"requires unsafe"),
-            ("var found = Match.Found((*pointer).number);", b"requires unsafe"),
+            ("read(pointer);", b"no accessible overload"),
+            ("var field: *i32 = raw pointer.number; *field = 1;", b"found '*const i32'"),
         ):
-            with self.subTest(body=body):
-                source = self.source("raw-borrow.vqr", prelude + '''
-                    func check(pointer: *Record) void { BODY }
-                '''.replace("BODY", body))
-                self.assertIn(diagnostic, self.process(VAQC, "check", source, good=False).stderr)
+            argument = "*Record" if body.startswith("read") else "*const Record"
+            source = self.source("pointer-permission.vqr",
+                prelude + "func check(pointer: " + argument + ") void { " + body + " }")
+            self.assertIn(diagnostic, self.process(VAQC, "check", source, good=False).stderr)
         self.hosted(prelude + '''
             func main() !void {
                 var record = Record{number: 41};
@@ -1123,7 +1127,7 @@ class Acceptance(CompilerCase):
             func copyMovable<T: Movable>(value: T) T { value }
             func borrow<T>(value: in T) void {}
             func consume<T: Movable>(value: move T) void {}
-            func descriptor<T>(p: *const T, s: []const T, r: ref T) void {}
+            func descriptor<T>(p: *const T, s: []const T, r: in T) void {}
             func optional<T>(value: ?T) void {}
             func result<T>(value: !T) void {}
             func tuple<T>(value: (T, [2]T)) void {}
@@ -1717,8 +1721,8 @@ class Acceptance(CompilerCase):
                                b"cannot copy"),
             "escaping": ("var f = { var n = 0; [ref n]() i32 => n };",
                          b"reference would outlive its owner"),
-            "escaping_environment": ("var n = 0; var f = { var g = [ref n]() i32 => n; ref g };",
-                                     b"reference would outlive its owner"),
+            "escaping_environment": ("var n = 0; var f = { var g = [ref n]() i32 => n; raw g };",
+                                     b"a raw address cannot expose reference storage"),
             "move_borrowed_environment": ("var n = 0; var f = [ref n]() i32 => n; "
                                           "ref alias = f; var moved = move(f);",
                                           b"access conflicts with active borrow of 'f'"),
@@ -1739,8 +1743,9 @@ class Acceptance(CompilerCase):
             "owned_raw_bypass": ("var n = 0; var p = raw n; var f = [ref n, p]() i32 => n + *p;",
                                  b"owned captures in a scoped closure cannot carry untracked borrows"),
             "carrier_projection_escapes": ("var n = 0; var f = [ref n]() i32 => n; "
-                                           "var alias = { var inner = (f, 1); ref inner.1 };",
-                                           b"cannot borrow a projection through a scoped closure carrier"),
+                                           "var alias = { var inner = (f, 1); ref slot = inner.1; raw slot }; "
+                                           "var expired = *alias;",
+                                           b"error[E230]: reference would outlive its owner"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
@@ -1847,7 +1852,7 @@ class Acceptance(CompilerCase):
             func read(x: in i32) void {}
             func borrowProbe(x: in Probe) void {}
             func mutate(x: mut i32) void {}
-            func mixed(x: (ref i32, str)) void {}
+            func mixed(x: (*const i32, str)) void {}
             func fallible() !void {}
             func value() i32 { 1 }
         """
@@ -1864,7 +1869,7 @@ class Acceptance(CompilerCase):
                 "active borrow",
             ),
             "mixed_aggregate": (
-                'var x = 1; var pair: (ref i32, str) = (ref x, "view"); defer mixed(pair);',
+                'var x = 1; var pair: (*const i32, str) = (raw x, "view"); defer mixed(pair);',
                 "untracked borrows",
             ),
             "unhandled_error": ("defer fallible();", "defer requires a runtime void call"),
@@ -2157,19 +2162,15 @@ class Acceptance(CompilerCase):
 
     def test_v020_closure_environment_mutation_preserves_shared_referents(self):
         self.hosted("""
-            class View {
-                #borrowed: scoped
-                pub var number: ref i32;
-            }
             func record(value: i32) void { io.println(value)! catch {}; }
             func main() void {
                 var referent = 10;
                 {
-                    var view = View{number: ref referent};
+                    ref view = referent;
                     var counter = 0;
-                    var first = [view, counter]() void => {
+                    var first = [ref view, counter]() void => {
                         counter++;
-                        record(*view.number + counter);
+                        record(view + counter);
                     };
                     var second = first;
                     first#();
@@ -2182,15 +2183,11 @@ class Acceptance(CompilerCase):
         """, "11\n11\n12\n11\n")
 
         invalid = self.source("closure_environment_reserved.vqr", """
-            class View {
-                #borrowed: scoped
-                pub var number: ref i32;
-            }
             func main() void {
                 var referent = 1;
-                var view = View{number: ref referent};
+                ref view = referent;
                 var counter = 0;
-                var update = [view, counter]() void => { counter += *view.number; };
+                var update = [ref view, counter]() void => { counter += view; };
                 defer update#();
                 update#();
             }
@@ -4487,10 +4484,10 @@ func main() !void {
             ("for ref item in values { values[0]++; }", "conflicts with active borrow"),
             ("for ref# item in values { values[0]++; }", "conflicts with active borrow"),
             ("for ref# item in values { for ref other in values {} }", "conflicts with active borrow"),
-            ("var saved: ?ref i32 = null; for ref item in values { saved = some(ref item); }",
-             "assignment cannot replace reference storage"),
-            ("for ref item in values { var callback = [ref item](argument: in i32) ref i32 => item; }",
-             "returned reference must borrow from its declared source"),
+            ("var saved: ?*i32 = null; for ref item in values { saved = some(raw item); }",
+             "found '*const i32'"),
+            ("for ref item in values { var callback = [ref item](argument: in i32) *i32 => raw item; }",
+             "found '*const i32'"),
         )
         for code, diagnostic in cases:
             with self.subTest(code=code):
@@ -4542,8 +4539,8 @@ func main() !void {
                              "conflicts with active borrow"),
             "callback_escape": ("func check() void { var values = [2]i32{1, 2}; "
                                 "ref alias = values; for ref item in alias { "
-                                "var callback = [ref item](input: in i32) ref i32 => item; } }",
-                                "returned reference must borrow from its declared source"),
+                                "var callback = [ref item](input: in i32) *i32 => raw item; } }",
+                                "found '*const i32'"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
@@ -4882,7 +4879,7 @@ func main() !void {
             }
             func record(counter: *i32) ?i32 { (*counter)++; null }
             func once(counter: *i32) ?i32 { record(counter)? }
-            func borrowed(value: in ?ref i32) core.ResultOptional<ref i32> { value? }
+            func borrowed(value: in ?*const i32) core.ResultOptional<*const i32> { value? }
             comptime func atCompileTime(value: ?i32) ?i32 { value? + 1 }
             comptime const answer = atCompileTime(some(40));
             func main() !void {
@@ -4949,8 +4946,8 @@ func main() !void {
             ("type Maybe = ?i32; type StackedError = !!Maybe; func f(v: ?i32) StackedError { v? }", "requires '?U' or '!?U'"),
             ("func f(v: move ?^i32) ?^i32 { v? }", "(move value)?"),
             ("comptime const n = some(2)?;", "error[E220]"),
-            ("func read(x: in i32) ?ref i32 { x } "
-             "func leak() ?i32 { var view = read(5)?; view }", "temporary"),
+            ("func read(x: in i32) ?*const i32 { some(raw x) } "
+             "func leak() ?i32 { var view = read(5)?; *view }", "temporary"),
             ("import (opt) func f(v: ?i32, wrong: func() i32) !i32 { opt.okOrElse(v, wrong) }",
              "no accessible overload matches the argument types and receiver"),
         ]:
@@ -5003,125 +5000,91 @@ func main() !void {
         for symbol in ("@fprintf", "@fflush", "@stderr"):
             self.assertNotIn(symbol, ir)
 
-    def test_readonly_reference_joins_pin_all_sources(self):
-        self.hosted(r"""
-            func choose(a, b: i32, first: bool) !void {
-                var left: ref i32 = a;
-                var right: ref i32 = b;
-                var selected: ref i32 = if first { left } else { right };
-                var switched: ref i32 = switch first { true => right, false => selected };
-                io.println(selected)!;
-                io.println(switched)!;
+    def test_readonly_address_joins_keep_permissions_and_known_lifetimes(self):
+        self.hosted("""
+            func choose(a: in i32, b: in i32, first: bool) !void {
+                var left = raw a;
+                var right = raw b;
+                var selected = if first { left } else { right };
+                var switched = switch first { true => right, false => selected };
+                io.println(*selected)!;
+                io.println(*switched)!;
             }
             func main() !void {
                 choose(7, 42, true)!;
                 choose(7, 42, false)!;
             }
         """, "7\n42\n42\n42\n")
-        for target in ("a", "b"):
-            source = self.source("borrow.vqr", f"""
-                func invalid(flag: bool) i32 {{
-                    var a = 1;
-                    var b = 2;
-                    var view: ref i32 = if flag {{
-                        var left: ref i32 = a;
-                        left
-                    }} else {{
-                        var right: ref i32 = b;
-                        right
-                    }};
-                    {target} = 3;
-                    view
-                }}
-            """)
-            error = self.process(VAQC, "check", "--audit-borrows", source, good=False)
-            self.assertIn(b"access conflicts with active borrow", error.stderr)
+        for join in ("if flag { raw a } else { raw b }",
+                     "switch flag { true => raw a, false => raw b }"):
+            code = ("func bad(flag: bool) *const i32 { const a = 1; const b = 2; " + join + " }")
+            error = self.process(VAQC, "check", self.source("join.vqr", code), good=False).stderr
+            self.assertIn(b"address of local storage cannot escape", error)
 
-    def test_scoped_borrow_fields(self):
-        self.hosted(r"""
+    def test_nonowning_pointer_fields_keep_provenance_through_wrappers(self):
+        self.hosted("""
             class View<T> {
-                #borrowed: scoped
-                pub var first: ref T;
-                pub var second: ref T;
+                pub var first: *const T;
+                pub var second: *const T;
                 pub var tag: i32;
             }
             func pair(value: in i32) View<i32> {
-                View<i32>{first: value, second: value, tag: 1}
+                View<i32>{first: raw value, second: raw value, tag: 1}
             }
-            func first(value: in View<i32>) ref i32 { value.first }
+            func first(value: in View<i32>) *const i32 { value.first }
             func main() !void {
                 var number = 11;
                 var alternate = 30;
                 {
-                    var both = View<i32>{first: ref number, second: ref alternate, tag: 99};
+                    var both = View<i32>{first: raw number, second: raw alternate, tag: 99};
                     io.println(*both.first + *both.second + both.tag)!;
                     var included: ?View<i32> = some(both);
-                    var first: ref i32 = included?.first orelse { return; };
-                    io.println(first)!;
+                    var first = included?.first orelse { return; };
+                    io.println(*first)!;
+                    both.first = raw alternate;
+                    io.println(*both.first)!;
                 }
                 number++;
-                var borrow: ref i32 = number;
+                ref borrow = number;
                 var held = pair(borrow);
                 io.println(*first(held))!;
             }
-        """, "140\n11\n12\n")
-
+        """, "140\n11\n30\n12\n")
         view = """
-            import (coll)
             class Owner {
                 #copy: disabled
                 pub var number: i32;
                 deinit() {}
             }
             class View {
-                #borrowed: scoped
-                pub var owner: ref Owner;
+                pub var owner: *const Owner;
                 pub var tag: i32;
             }
             func consume(value: move Owner) i32 { value.number }
-            func inspect(view: View, tag: i32) i32 { view.tag + tag }
         """
         cases = {
-            "move": """func bad() i32 {
+            "move_owner": ("""func bad() i32 {
                 var x = Owner{number: 1};
-                var saved = View{owner: ref x, tag: 3};
-                consume(move(x))
-            }""",
-            "temporary": """func bad() i32 {
+                var saved = View{owner: raw x, tag: 3};
+                var next = move x;
+                saved.owner.number
+            }""", b"borrowed owner is no longer initialized"),
+            "initializer_reorders_owner": ("""func bad() i32 {
                 var x = Owner{number: 1};
-                inspect(View{owner: ref x, tag: 3}, consume(move(x)))
-            }""",
-            "initializer": """func bad() void {
+                var view = View{owner: raw x, tag: consume(move x)};
+                view.owner.number
+            }""", b"borrowed owner is no longer initialized"),
+            "escape": ("""func bad(source: in Owner) View {
                 var x = Owner{number: 1};
-                var view = View{owner: ref x, tag: consume(move(x))};
-            }""",
-            "address": """func bad() void {
-                var x = Owner{number: 1};
-                var view = View{owner: ref x, tag: 3};
-                var pointer = raw view;
-            }""",
-            "escape": """func bad(source: in Owner) View {
-                var x = Owner{number: 1};
-                View{owner: ref x, tag: 3}
-            }""",
-            "container": "func bad() void { var values = coll.Vec<View>(); }",
-            "pointer_type": "type Invalid = *View;",
-            "rebind": """func bad() void {
-                var owner = Owner{number: 1};
-                var other = Owner{number: 2};
-                var view = View{owner: ref owner, tag: 3};
-                var next: ref Owner = other;
-                view.owner = next;
-            }""",
-            "mutable": "class Invalid { #borrowed: scoped; pub var owner: ref# Owner; }",
+                View{owner: raw x, tag: 3}
+            }""", b"address of local storage cannot escape"),
+            "readonly_target": ("""func bad(v: in View) void { v.owner.number++; }""",
+                               b"writable"),
         }
-        for name, body in cases.items():
+        for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(f"{name}/main.vqr", view + body)
-                audit = ("--audit-borrows",) if name in ("move", "temporary") else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
-                diagnostic = {"rebind": b"assignment requires a writable location",
-                              "mutable": b"error[E110]: writable reference types have been removed"}.get(name, b"E230")
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic, result.stderr, result.stderr.decode())
 
     def test_scoped_mut_callable_reborrows_the_environment_without_consuming_it(self):
@@ -5281,19 +5244,15 @@ func main() !void {
 
     def test_scoped_closure_captures_pin_referents(self):
         self.hosted(r"""
-            class View {
-                #borrowed: scoped
-                pub var item: ref i32;
-            }
             func forward<T: Copyable>(value: in T) T { value }
             func main() !void {
                 var left = 10;
                 var right = 20;
                 {
-                    var view = View{item: ref left};
-                    var other: ref i32 = right;
+                    ref view = left;
+                    ref other = right;
                     var bias = 3;
-                    var reader = [view, ref other, bias]() i32 => *view.item + other + bias;
+                    var reader = [ref view, ref other, bias]() i32 => view + other + bias;
                     var get = forward(reader);
                     var copy = get;
                     io.println(get() + copy())!;
@@ -5307,28 +5266,28 @@ func main() !void {
             "value_return_source": """func forward<T: Copyable>(value: T) T { value }
                 func bad() void {
                     var number = 10;
-                    var view = View{item: ref number};
-                    var callback = [view]() i32 => *view.item;
+                    ref view = number;
+                    var callback = [ref view]() i32 => view;
                     var copied = forward(callback);
                 }""",
             "owner_change": """func bad() i32 {
                 var number = 10;
-                var view = View{item: ref number};
-                var callback = [view]() i32 => *view.item;
+                ref view = number;
+                var callback = [ref view]() i32 => view;
                 number++;
                 callback()
             }""",
             "escaping_owner": """func bad() void {
                 var callback = {
                     var number = 10;
-                    var loan: ref i32 = number;
+                    ref loan = number;
                     [ref loan]() i32 => loan
                 };
             }""",
             "captured_return": """func bad() void {
                 var number = 10;
-                var loan: ref i32 = number;
-                var callback = [ref loan](argument: in i32) ref i32 => loan;
+                ref loan = number;
+                var callback = [ref loan](argument: in i32) *i32 => raw loan;
             }""",
             "mutable_capture": """func bad() void {
                 var number = 10;
@@ -5338,75 +5297,49 @@ func main() !void {
             }""",
             "mixed_capture": """func bad() void {
                 var number = 10;
-                var loan: ref i32 = number;
+                ref loan = number;
                 var callback = [ref loan, ref# number]() i32 => loan + number;
             }""",
         }
-        view = "class View { #borrowed: scoped; pub var item: ref i32; }\n"
         for name, body in cases.items():
             with self.subTest(name=name):
-                source = self.source(f"{name}/main.vqr", view + body)
+                source = self.source(f"{name}/main.vqr", body)
                 audit = ("--audit-borrows",) if name in ("owner_change", "mutable_capture", "mixed_capture") else ()
                 result = self.process(VAQC, "check", *audit, source, good=False)
-                self.assertIn(b"E230", result.stderr, result.stderr.decode())
+                self.assertIn(b"found '*const i32'" if name == "captured_return" else b"E230", result.stderr, result.stderr.decode())
 
-    def test_readonly_reference_tuples(self):
-        self.hosted(r"""
-            type Same = (ref i32, ref i32);
-            func twice(value: in i32) Same { (value, value) }
+    def test_readonly_addresses_in_tuples(self):
+        self.hosted("""
+            type Same = (*const i32, *const i32);
+            func twice(value: in i32) Same { (raw value, raw value) }
             func main() !void {
                 var first = 17;
                 var second = 25;
-                {
-                    var pair: (ref i32, ref i32, i32) = (ref first, ref second, 1);
-                    io.println(*pair.0 + *pair.1 + pair.2)!;
-                }
+                var pair: (*const i32, *const i32, i32) = (raw first, raw second, 1);
+                io.println(*pair.0 + *pair.1 + pair.2)!;
                 first++;
-                var input: ref i32 = first;
+                ref input = first;
                 a, b := twice(input);
-                io.println(a + b)!;
+                io.println(*a + *b)!;
+                second++;
+                io.println(*pair.1)!;
             }
-        """, "43\n36\n")
-        cases = [
-            """func bad() i32 {
-                var left = 10;
-                var right = 20;
-                var pair: (ref i32, ref i32) = (ref left, ref right);
-                right++;
-                *pair.1
-            }""",
-            """func bad() void {
-                var first = 1;
-                var second = 2;
-                var pair: (ref# i32, ref# i32) = (ref# first, ref# second);
-            }""",
-            """func bad() void {
-                var outer = 1;
-                var pair = {
-                    var inner = 2;
-                    var value: (ref i32, ref i32) = (ref outer, ref inner);
-                    value
-                };
-            }""",
-            """func bad() void {
-                var first = 1;
-                var pair: (ref i32, string) = (ref first, "owned");
-            }""",
-        ]
-        for index, source in enumerate(cases):
-            with self.subTest(index=index):
-                path = self.source(f"tuple-{index}/main.vqr", source)
-                audit = ("--audit-borrows",) if index == 0 else ()
-                result = self.process(VAQC, "check", *audit, path, good=False)
-                expected = b"error[E110]: writable reference types have been removed" if index == 1 else b"E230"
-                self.assertIn(expected, result.stderr, result.stderr.decode())
+        """, "43\n36\n26\n")
+        for code, diagnostic in (
+            ("func bad() (i32, *const i32) { var local = 1; (2, raw local) }",
+             b"address of local storage cannot escape"),
+            ("func bad() void { const a = 1; var pair = (raw a, 2); *pair.0 = 3; }",
+             b"writable"),
+        ):
+            error = self.process(VAQC, "check", self.source("tuple-bad.vqr", code), good=False).stderr
+            self.assertIn(diagnostic, error)
 
-    def test_local_reference_tuple_scalar_slot_provenance(self):
+    def test_tuple_scalar_slots_are_independent_of_pointer_payloads(self):
         self.hosted("""
             func main() !void {
                 var owner = 40;
                 {
-                    var pair = (ref owner, 1, 2);
+                    var pair = (raw owner, 1, 2);
                     {
                         ref# count = pair.1;
                         pair.2++;
@@ -5421,102 +5354,86 @@ func main() !void {
             }
         """, "45\n5\n41\n")
         cases = {
-            "short_lived_tuple_slot": ("var number = 1; var escaped = { "
-                                      "var pair = (ref number, 2); ref pair.1 };",
-                                      "reference would outlive its owner"),
-            "whole_tuple_read": ("var number = 1; var pair = (ref number, 2); "
-                                 "ref# count = pair.1; var copied = pair;",
-                                 "active borrow of 'pair'"),
-            "whole_tuple_move": ("var number = 1; var pair = (ref number, 2); "
-                                 "ref count = pair.1; var relocated = move(pair);",
-                                 "active borrow of 'pair'"),
-            "whole_tuple_loan": ("var number = 1; var pair = (ref number, 2); "
-                                 "ref whole = pair; pair.1++;",
-                                 "active borrow of 'pair'"),
-            "referent_loan": ("var number = 1; var pair = (ref number, 2); number++;",
-                              "active borrow of 'number'"),
+            "short_lived_tuple_slot": ("func bad() *const i32 { var n = 1; "
+                                      "var pair = (raw n, 2); raw pair.1 }",
+                                      b"address of local storage cannot escape"),
+            "whole_tuple_read": ("func bad() void { var n = 1; var pair = (raw n, 2); "
+                                 "ref# count = pair.1; var copied = pair; }",
+                                 b"active borrow of 'pair'"),
+            "whole_tuple_move": ("func bad() void { var n = 1; var pair = (raw n, 2); "
+                                 "ref count = pair.1; var relocated = move(pair); }",
+                                 b"active borrow of 'pair'"),
+            "whole_tuple_loan": ("func bad() void { var n = 1; var pair = (raw n, 2); "
+                                 "ref whole = pair; pair.1++; }",
+                                 b"active borrow of 'pair'"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
-                source = self.source(name + "/main.vqr", "func f() void { " + body + " }")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+                source = self.source(name + "/main.vqr", body)
+                audit = ("--audit-borrows",) if b"active borrow" in diagnostic else ()
+                error = self.process(VAQC, "check", *audit, source, good=False).stderr
+                self.assertIn(diagnostic, error)
 
-    def test_readonly_reference_arrays_index_and_iterate(self):
-        self.hosted(r"""
-            func twice(number: in i32) [2]ref i32 {
-                [_]ref i32{number, number}
+    def test_nonowning_addresses_in_arrays_support_reads_and_iteration(self):
+        self.hosted("""
+            func twice(number: in i32) [2]*const i32 {
+                [_]*const i32{raw number, raw number}
             }
             func main() !void {
                 var left = 20;
                 var right = 22;
                 {
-                    var items = [_]ref i32{ref left, ref right};
+                    var items = [_]*const i32{raw left, raw right};
                     var total = 0;
-                    for item in items { total += item; }
+                    for item in items { total += *item; }
                     io.println(total)!;
                     io.println(*items[1])!;
+                    var slice = items[:];
+                    io.println(*slice[1])!;
                 }
                 left++;
-                var input: ref i32 = left;
+                ref input = left;
                 io.println(*twice(input)[0] + *twice(input)[1])!;
             }
-        """, "42\n22\n42\n")
+        """, "42\n22\n22\n42\n")
         cases = {
-            "mutation": """func bad() void {
+            "readonly_target": ("""func bad() void {
+                const number = 42;
+                var values = [_]*const i32{raw number};
+                *values[0] = 1;
+            }""", b"writable"),
+            "local_escape": ("""func bad() [1]*const i32 {
                 var number = 42;
-                var values = [_]ref i32{ref number};
-                number++;
-            }""",
-            "write_in_loop": """func bad() void {
+                [_]*const i32{raw number}
+            }""", b"address of local storage cannot escape"),
+            "move_during_loop": ("""func bad() void {
                 var number = 42;
-                for value in [_]ref i32{ref number} { number += value; }
-            }""",
-            "move_during_loop": """func bad() void {
-                var number = 42;
-                var references = [_]ref i32{ref number};
-                for _ in references { move(references); }
-            }""",
-            "move_during_index": """func take(items: [1]ref i32) usize { 0 }
+                var addresses = [_]*const i32{raw number};
+                for ref item in addresses { move(addresses); }
+            }""", b"fixed array without borrowed elements"),
+            "move_during_index": ("""func take(items: move [1]*const i32) usize { 0 }
                 func bad() i32 {
                     var number = 42;
-                    var references = [_]ref i32{ref number};
-                    *references[take(move(references))]
-                }""",
-            "mutable_reference": """func bad() void {
-                var number = 42;
-                var values = [_]ref# i32{ref# number};
-            }""",
-            "raw_slice": """func bad() void {
-                var number = 42;
-                var values = [_]ref i32{ref number};
-                var slice = values[:];
-            }""",
-            "index_side_effect": """class Owner { #copy: disabled; pub var number: i32; }
-                func take(value: Owner) usize { 0 }
-                func bad() void {
-                    var owner = Owner{number: 42};
-                    ([_]ref Owner{ref owner})[take(move(owner))];
-                }""",
+                    var addresses = [_]*const i32{raw number};
+                    *addresses[take(move(addresses))]
+                }""", b"not initialized"),
         }
-        for name, text in cases.items():
+        for name, (code, diagnostic) in cases.items():
             with self.subTest(name=name):
-                source = self.source(f"array-{name}/main.vqr", text)
-                audit = ("--audit-borrows",) if name in ("mutation", "write_in_loop") else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
-                expected = b"error[E110]: writable reference types have been removed" if name == "mutable_reference" else b"E230"
-                self.assertIn(expected, result.stderr, result.stderr.decode())
+                source = self.source(name + "/main.vqr", code)
+                audit = ("--audit-borrows",) if name == "move_during_loop" else ()
+                error = self.process(VAQC, "check", *audit, source, good=False).stderr
+                self.assertIn(diagnostic, error)
 
-    def test_scoped_enums_and_empty_borrow_branches(self):
-        self.hosted(r"""
+    def test_pointer_payload_enums_and_empty_branches(self):
+        self.hosted("""
             enum Hit {
-                #borrowed: scoped
                 Empty = 7,
-                Match(ref i32, i32),
+                Match(*const i32, i32),
             }
             func find(value: in i32, found: bool) Hit {
                 var empty = Hit.Empty;
-                if found { Hit.Match(value, 3) } else { empty }
+                if found { Hit.Match(raw value, 3) } else { empty }
             }
             func fallback(hit: in ?Hit) Hit {
                 var empty = Hit.Empty;
@@ -5531,42 +5448,31 @@ func main() !void {
             func print(hit: Hit) !void {
                 switch hit {
                     Hit.Empty => { io.println("empty")!; },
-                    Hit.Match(number, count) => { io.println(number + count)!; },
+                    Hit.Match(number, count) => { io.println(*number + count)!; },
                 }
             }
             func main() !void {
                 var number = 40;
-                var view: ref i32 = number;
+                ref view = number;
                 var match = find(view, true);
                 print(increment(match))!;
                 var empty = find(view, false);
                 print(increment(empty))!;
-                var wrapped = some(Hit.Match(view, 3));
+                var wrapped = some(Hit.Match(raw view, 3));
                 print(fallback(wrapped))!;
             }
         """, "44\nempty\n43\n")
-        cases = [
-            """enum Hit { #borrowed: scoped; Empty, Match(ref i32), }
-               func bad() i32 {
-                   var number = 42;
-                   var selected = Hit.Match(ref number);
-                   number++;
-                   switch selected { Hit.Empty => 0, Hit.Match(result) => result, }
-               }""",
-            """enum Hit { #borrowed: scoped; Empty, Match(ref i32), }
-               func bad(source: in i32) Hit {
-                   var number = 42;
-                   Hit.Match(ref number)
-               }""",
-            """enum Hit { #borrowed: scoped; Match(ref# i32), }""",
-        ]
-        for index, text in enumerate(cases):
-            with self.subTest(index=index):
-                source = self.source(f"enum-{index}/main.vqr", text)
-                audit = ("--audit-borrows",) if index == 0 else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
-                expected = b"error[E110]: writable reference types have been removed" if index == 2 else b"E230"
-                self.assertIn(expected, result.stderr, result.stderr.decode())
+        for code, diagnostic in (
+            ("""enum Hit { Empty, Match(*const i32), }
+                func bad() Hit { var local = 1; Hit.Match(raw local) }""",
+             b"address of local storage cannot escape"),
+            ("""enum Hit { Empty, Match(*const i32), }
+                func bad(hit: Hit) void {
+                    switch hit { Hit.Empty => {}, Hit.Match(number) => { *number = 3; } }
+                }""", b"writable"),
+        ):
+            error = self.process(VAQC, "check", self.source("enum-bad.vqr", code), good=False).stderr
+            self.assertIn(diagnostic, error)
 
     def test_indirect_address_calls_use_permission_not_source_identity(self):
         self.hosted(r"""
@@ -5718,13 +5624,13 @@ func main() !void {
             ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
              " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "writable reference types have been removed"),
             ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = raw n;"
-             " var r: ref i32 = unsafe { ref *p }; set(p); }", "active borrow"),
+             " ref r = *p; set(p); }", "active borrow"),
             ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(raw n);"
              " var address = p? orelse raw b; var r = {ref# *address}; }", "writable reference expressions have been removed"),
             ("func f() !void { var box = new i32(1)!; var p = box.asPtr();"
-             " box = new i32(2)!; var r: ref i32 = unsafe { ref *p }; }", "the Box allocation lifetime has ended"),
-            ("func f() void { var n = 0; var b = 1; var p = raw n;"
-             " for i in 0..2 { var r: ref i32 = unsafe { ref *p }; p = raw b; } }", "cannot prove the lifetime"),
+             " box = new i32(2)!; ref r = *p; }", "the Box allocation lifetime has ended"),
+            ("func f() i32 { var n = 0; var b = 1; var p = raw n;"
+             " for i in 0..2 { ref r = *p; p = raw b; r++; } 0 }", "writable"),
         ]:
             with self.subTest(code=code):
                 bad = self.source("bad-reference.vqr", "import (coll)\n" + code)
@@ -5912,14 +5818,14 @@ func main() !void {
             func f() void {
                 var observed = 0;
                 var observer = [ref# observed](value: in i32) void => {
-                    var retained = new ref i32(ref value)! catch { panic("allocation failed"); };
+                    var retained = new *i32(raw value)! catch { panic("allocation failed"); };
                     observed = value;
                 };
                 opt.inspectMut<i32>(1, mut observer);
             }
         """)
         diagnostic = self.process(VAQC, "check", escape, good=False).stderr
-        self.assertIn(b"references cannot be stored in Box allocations", diagnostic)
+        self.assertIn(b"found '*const i32'", diagnostic)
 
     def test_optional_insertion_returns_provenanced_pointer(self):
         program = """
@@ -6256,12 +6162,12 @@ func main() !void {
         self.assertIn(b"error[E202]: no accessible overload matches", result.stderr)
         self.assertIn(b"candidate compare(a: in, b: in)", result.stderr)
 
-    def test_v020_reference_type_names_use_canonical_source_spelling(self):
+    def test_v020_address_type_names_use_canonical_source_spelling(self):
         self.hosted("""
             import (meta)
-            const shared = meta.typeName<ref i32>();
+            const shared = meta.typeName<*const i32>();
             const writablePointer = meta.typeName<*i32>();
-            const maybe = meta.typeName<?ref i32>();
+            const maybe = meta.typeName<?*const i32>();
             const rawReadonly = meta.typeName<*const i32>();
             func main() !void {
                 io.println(shared)!;
@@ -6269,7 +6175,7 @@ func main() !void {
                 io.println(maybe)!;
                 io.println(rawReadonly)!;
             }
-        """, "ref i32\n*i32\n?ref i32\n*const i32\n")
+        """, "*const i32\n*i32\n?*const i32\n*const i32\n")
 
     def test_layout_ordering_and_vec_contracts(self):
         self.hosted("""

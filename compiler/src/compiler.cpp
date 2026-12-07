@@ -543,8 +543,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
         !(mode == ParameterMode::In && inner->kind != Kind::Reference && copyable(inner) && !drops(inner)))
       fail(n->span, "indirect storage of a reference-bearing type is not supported", "E230");
     if (n->text == "*" || n->text == "*const") return pointer(inner, n->text == "*const");
-    if (n->text == "ref" ||
-        mode == ParameterMode::In || mode == ParameterMode::Mut) {
+    if (mode == ParameterMode::In || mode == ParameterMode::Mut) {
       if (inner == voidTy || inner == neverTy) fail(n->span, "reference requires an object type");
       return reference(inner, mode != ParameterMode::Mut, mode);
     }
@@ -2104,9 +2103,6 @@ Ast genericAuditActual(const Ast &argument, const Ast &parameter,
     actual = actual->children.front();
   } else if (mode == ParameterMode::Move) {
     actual = actual->children.front();
-  } else if (actual->kind == NodeKind::TypePrefix &&
-             actual->text == "ref") {
-    return {};
   }
   return actual;
 }
@@ -2119,8 +2115,7 @@ std::vector<Definition> genericAuditInstanceMethods(Program &program, const File
   if (base->kind != NodeKind::Name || !bindings.visibleReceivers.contains(base->text)) return {};
   auto syntax = bindings.typeOf(base->text);
   if (!syntax) return {};
-  if (parameterMode(syntax) != ParameterMode::Value ||
-      (syntax->kind == NodeKind::TypePrefix && syntax->text == "ref"))
+  if (parameterMode(syntax) != ParameterMode::Value)
     syntax = syntax->children.front();
   if (syntax->kind != NodeKind::TypeName || syntax->text == "Self" || facts.contains(syntax->text))
     return {};
@@ -2401,10 +2396,6 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Callables &callables,
                   bool valueUse = false, const Ast &expected = {}) -> void {
     if (!node || node->kind == NodeKind::Lambda) return;
-    // Explicit legacy reference contexts borrow rather than reading a place.
-    if (expected && expected->kind == NodeKind::TypePrefix &&
-        expected->text == "ref")
-      valueUse = false;
     if (valueUse && node->kind == NodeKind::Name) {
       auto known = callables.find(node->text);
       if (known != callables.end()) {

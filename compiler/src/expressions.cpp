@@ -105,7 +105,6 @@ Type *Body::hint(const Ast &n) {
                                                                                             : nullptr;
     if (n->text == "post!") return t->kind == Kind::Result ? t->parts[0] : nullptr;
     if (n->text == "post?") return t->kind == Kind::Optional ? t->parts[0] : nullptr;
-    if (n->text == "ref") return p.reference(t, true);
     if (n->text == "raw" && n->children[0]->kind == NodeKind::Name) {
       int i = findLocal(n->children[0]->text);
       if (i >= 0) return p.pointer(t, !locals[i].writable);
@@ -656,17 +655,6 @@ ValueAt Body::index(const Ast &n, Type *expected) {
 
 ValueAt Body::unary(const Ast &n, Type *expected) {
   const auto &op = n->text;
-  if (op == "ref") {
-    struct Guard {
-      unsigned &depth;
-      ~Guard() { --depth; }
-    } guard{explicitBorrowDepth};
-    ++explicitBorrowDepth;
-    auto place = expression(n->children[0]);
-    if (!live()) return place;
-    if (!place.address) fail(n->span, "ref requires an existing storage location", "E230");
-    return borrow(place, p.reference(place.type, true), n->span, false);
-  }
   auto v = [&] {
     llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
     return expression(n->children.front(), op == "!" ? p.boolTy : nullptr);
@@ -1476,7 +1464,6 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
                  parameterMode(pattern) == ParameterMode::Mut)
           recurse(recurse, pattern->children[0], actual->kind == Kind::Reference ? actual->parts[0] : actual, alias);
         else if (!actual->parts.empty() && (((op == "*" || op == "*const") && actual->kind == Kind::Pointer) ||
-                 (op == "ref" && actual->kind == Kind::Reference) ||
                  ((op == "[]" || op == "[]const") && actual->kind == Kind::Slice) ||
                  (op == "?" && actual->kind == Kind::Optional) ||
                  (op == "!" && actual->kind == Kind::Result) || (op == "^" && actual->kind == Kind::Box)))
@@ -2739,6 +2726,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
           ir.CreateInsertValue(Constant::getNullValue(t->ir), ConstantInt::get(p.context, variant->tag), 0);
       std::vector<int> transfers;
       Borrow origin{};
+      std::map<unsigned, Borrow> fieldOrigins;
+      bool temporaryBorrow = false;
       for (unsigned i = 0; i < variant->fields.size(); ++i) {
         const auto &syntax = n->children[i + 1];
         auto *field = variant->fields[i];
@@ -2751,7 +2740,13 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         }
         rejectViewEscape(v, syntax->span);
         auto *raw = read(v, n->span);
-        if (field->kind == Kind::Reference) holdBorrow(origin, v, raw, syntax->span);
+        if (field->kind == Kind::Reference) {
+          holdBorrow(origin, v, raw, syntax->span);
+        } else if (!p.hasReference(t) && (carriesBorrow(field) || field->kind == Kind::Class)) {
+          const auto stored = storedBorrow(v);
+          if (stored.raw || stored.elements) fieldOrigins.emplace(variant->offset + i, stored);
+          temporaryBorrow |= v.temporaryBorrow;
+        }
         if (p.drops(v.type))
           transfers.push_back(bind(" <payload " + std::to_string(i) + ">", v.type, true, raw, n->span));
         value = ir.CreateInsertValue(value, raw, variant->offset + i);
@@ -2759,7 +2754,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       for (auto i : transfers)
         setAlive(i, false);
       leave();
-      return {t, value, nullptr, false, -1, false, false, origin, t->scopedBorrow && origin.root < 0};
+      if (!fieldOrigins.empty())
+        origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(fieldOrigins));
+      return {t, value, nullptr, false, -1, false, temporaryBorrow, origin, t->scopedBorrow && origin.root < 0};
     }
     auto v = expression(base);
     if (!live()) return neverValue();

@@ -579,11 +579,11 @@ add('packages.same-package-multiple-files','packages','PACKAGE','project',unit(m
 
 
 # Additional orthogonal cases for ordinary language boundaries and error paths.
-reject('syntax.old-reference-expression','syntax','SYNTAX','func f(x: in i32) void { var y=ref x; } // BAD','func f(x: in i32) void { ref y=x; }','ref|expression|reference|expected',phase='removed')
+reject('syntax.old-reference-expression','syntax','SYNTAX','func f(x: in i32) void { var y=ref x; } // BAD','func f(x: in i32) void { ref y=x; }','reference expressions have been removed',phase='syntax')
 reject('syntax.old-reference-short-binding','syntax','SYNTAX',
        'func f(x: mut i32) void { y := (ref# x); } // BAD',
        'func f(x: mut i32) void { ref# y=x; }',
-       'reference expressions cannot initialize inferred bindings',phase='removed')
+       'writable reference expressions have been removed',phase='syntax')
 run('positions.reading-fixed-alias-copies-its-target','positions','S05',main(
     'var x=1; ref# place=x; var copy=place; place=7; out(copy); out(x);'),'1\n7\n')
 reject('syntax.old-special-copy','syntax','SYNTAX','class C { #copy: enable; func copy() Self { Self() } } // BAD','class C { #copy: enable; copy() Self { Self() } }','copy|special|method|func|expected',phase='removed')

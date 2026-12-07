@@ -528,7 +528,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     if (at("#") || atWord("mut"))
       fail(start.span, "writable reference types have been removed; use a pointer type or a fixed ref# binding",
            "E110");
-    return make(NodeKind::TypePrefix, start.span, "ref", {type()});
+    fail(start.span, "reference types have been removed; use a pointer type or a fixed ref binding", "E110");
   }
   if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
     fail(start.span, "legacy reference type; use a fixed 'ref name = place' binding or a pointer type", "E110");
@@ -626,13 +626,6 @@ bool Parser::bindingAhead(bool iteration) const {
 }
 
 Ast Parser::statement(bool header) {
-  auto valueInitializer = [&](bool inferred) {
-    auto value = expression();
-    if (inferred && value->kind == NodeKind::Unary && value->text == "ref")
-      fail(value->span, "reference expressions cannot initialize inferred bindings; "
-                        "use 'ref name = place' or 'ref# name = place'", "E110");
-    return value;
-  };
   if (atWord("ref") && (current(2).text == "=" ||
                     (current(1).text == "#" && current(3).text == "="))) {
     auto start = take();
@@ -654,7 +647,7 @@ Ast Parser::statement(bool header) {
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
     if (eat(":")) n->type = type();
-    if (eat("=")) n->children.push_back(valueInitializer(!n->type));
+    if (eat("=")) n->children.push_back(expression());
     if (!n->type && n->children.empty()) fail(t.span, "binding requires a type or initializer", "E110");
     if (n->children.empty() && t.text != "var") fail(t.span, "constant requires an initializer", "E110");
     return n;
@@ -669,7 +662,7 @@ Ast Parser::statement(bool header) {
       n->bindingSpans.push_back(binding.span);
     } while (eat(","));
     require(":=");
-    n->children.push_back(valueInitializer(true));
+    n->children.push_back(expression());
     return n;
   }
   auto left = expression(1, header);
@@ -1011,9 +1004,10 @@ Ast Parser::primary(bool excludeFields) {
   if (atWord("ref") && next.text == "#")
     fail(t.span, "writable reference expressions have been removed; use 'ref# name = place' or 'raw place'",
          "E110");
-  const bool parenthesizedRaw = atWord("raw") && next.text == "(";
-  if ((atWord("ref") || atWord("raw")) &&
-      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" || parenthesizedRaw)) {
+  const bool placePrefix = next.kind == TokenKind::Name || next.text == "self" || next.text == "*";
+  if (atWord("ref") && placePrefix)
+    fail(t.span, "reference expressions have been removed; use 'ref name = place' or 'raw place'", "E110");
+  if (atWord("raw") && (placePrefix || next.text == "(")) {
     take();
     return make(NodeKind::Unary, t.span, t.text, {expression(14, excludeFields)});
   }

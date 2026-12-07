@@ -458,7 +458,8 @@ void Body::recordBorrow(int id, ValueAt v, Span span) {
   }
   if (p.hasReference(v.type) || locals[id].reference || carriesBorrow(v.type) || v.type->kind == Kind::Class) {
     locals[id].origin = (v.type->kind == Kind::Pointer || v.type->kind == Kind::Tuple ||
-                         v.type->kind == Kind::Array || v.type->kind == Kind::Class) && !locals[id].reference && !p.hasReference(v.type)
+                         v.type->kind == Kind::Array || v.type->kind == Kind::Class ||
+                         v.type->kind == Kind::Enum) && !locals[id].reference && !p.hasReference(v.type)
         ? storedBorrow(v) : v.origin;
   }
 }
@@ -1706,13 +1707,13 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
     const bool trackedClassSlot = source.type->kind == Kind::Class && source.local >= 0 &&
                                   source.address == locals[source.local].slot &&
                                   !locals[source.local].reference && locals[source.local].origin.elements;
-    if (((source.type->kind == Kind::Tuple && source.local >= 0 &&
+    if ((((source.type->kind == Kind::Tuple || source.type->kind == Kind::Enum) && source.local >= 0 &&
           source.address == locals[source.local].slot && !locals[source.local].reference) ||
          trackedClassSlot) && !p.hasReference(source.type))
       origin = {source.local};
     const bool scalar = t->kind == Kind::Int || t->kind == Kind::Float ||
                         t->kind == Kind::Bool || t->kind == Kind::Char;
-    if (source.type->kind == Kind::Tuple && p.hasReference(source.type) && scalar && !origin.captures &&
+    if (source.type->kind == Kind::Tuple && p.hasReference(source.type) && scalar &&
         source.local >= 0 && !locals[source.local].refCapture &&
         source.address == locals[source.local].slot) {
       origin = {source.local, -1, false, {}, {i}};
@@ -1722,7 +1723,8 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
       origin = {};
     } else if (source.type->kind == Kind::Array) {
       origin.canProjectFields = false;
-    } else if ((source.type->kind == Kind::Class || source.type->kind == Kind::Tuple) &&
+    } else if ((source.type->kind == Kind::Class || source.type->kind == Kind::Tuple ||
+                source.type->kind == Kind::Enum) &&
                !p.hasReference(source.type) && !origin.alternatives &&
                origin.canProjectFields) {
       origin.fields.push_back(i);
@@ -1801,7 +1803,8 @@ void Body::emitReturn(ValueAt value, Span span) {
        std::ranges::any_of(consumedFields, [&](const auto &field) { return value.origin.protects(field.local); })))
     fail(span, "cannot return the address of a consumed receiver or its fields", "E230");
   const auto returnedOrigin = result->kind == Kind::Pointer || result->kind == Kind::Tuple ||
-                              result->kind == Kind::Array || result->kind == Kind::Class
+                              result->kind == Kind::Array || result->kind == Kind::Class ||
+                              result->kind == Kind::Enum
                                   ? storedBorrow(value) : value.origin;
   if (carriesBorrow(result) || returnedOrigin.elements) {
     auto localStorage = [&](int root) {

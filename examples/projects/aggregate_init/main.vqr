@@ -1,0 +1,47 @@
+package aggregate_init
+import (io, shapes)
+
+func defaultEnd() i32 { 8 }
+
+error ConstructionError { Missing }
+
+class Item {
+    #move: disabled;
+    pub var number: i32;
+    deinit() { io.println(number + 100)! catch { return; }; }
+}
+
+class Packet {
+    pub var first: Item;
+    pub var second: Item;
+    deinit() { io.println(50)! catch { return; }; }
+}
+
+func checkedNumber(fail: bool) !i32 {
+    if fail { return ConstructionError.Missing; }
+    8
+}
+
+func make(fail: bool) !Packet {
+    Packet{first: {number: 7}, second: {number: checkedNumber(fail)!}}
+}
+
+func recover(fail: bool) Packet {
+    make(fail)! catch {
+        Packet{first: {number: 9}, second: {number: 10}}
+    }
+}
+
+func show(fail: bool) !void {
+    var packet = recover(fail);
+    io.println(packet.first.number)!;
+    io.println(packet.second.number)!;
+}
+
+func main() !void {
+    var segment = shapes.Segment{start: {x: defaultEnd()}};
+    io.println(segment.start.x)!;
+    io.println(segment.end.x)!;
+    show(false)!;
+    show(true)!;
+}

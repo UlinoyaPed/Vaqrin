@@ -38,6 +38,13 @@ JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueA
 
 本批已删除引用专用 `toRaw()` 内建转换，库调用改用 `raw`；独立引用类型和 `from` 仍在迁移，旧类型值可先绑定为固定位置别名，再用 `raw alias` 取得目标地址。用户自定义的同名方法按普通成员规则解析。
 
+## 类聚合构造
+
+标准库中的无 `init` 数据类可保留 `T{fields}`。已知唯一具体类类型时，可用上下文 `{fields}`。字段默认值应在声明处定义，跨包调用仍要满足构造处的字段可见性。存在 `init` 的类继续走 `T(args)` 或 `new T(args)!`。
+
+遇到不可移动的可失败结果，已支持的迁移方式是在原生直接调用处立即写 `make()!`，直接初始化最终拥有槽。后备可在适用的 `catch` 中构造。通用容器、间接回调和外部 ABI 不应依赖这种返回槽约定。见[实现范围](implementation-plan.md#类聚合初始化adr-010)。
+
+
 ## 符合性核对（历史）
 
 核对基线为 `feature/v0.2.0` 的 [`1e249ef`](https://github.com/UlinoyaPed/Vaqrin/commit/1e249ef1043085e30489ee512cca485d34bf6283)。**标准库尚未完全符合 v0.2.0 规划。** 本次依据[规范草案](specification-draft.md)及[实施记录](implementation-plan.md)核对所有权、借用、指针权限、生成代码及发布验收。开发分支仍报告 `0.1.5`。

@@ -1,0 +1,12 @@
+package shapes
+
+func defaultEnd() i32 { 5 }
+
+pub class Point {
+    pub var x: i32;
+}
+
+pub class Segment {
+    pub var start: Point;
+    pub var end: Point = {x: defaultEnd()};
+}

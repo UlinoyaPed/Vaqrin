@@ -20,7 +20,7 @@ Zed 的 `run code` 任务可直接启动单文件和各项目的入口文件。
 | [basics/control_flow.vqr](basics/control_flow.vqr) | 常量、数组、`if`、`for`、函数末尾表达式 | `excellent`、`retry`、`pass`、`2` |
 | [basics/collections.vqr](basics/collections.vqr) | `Vec` 的索引读取和 `HashMap` 频次统计 | `2`、`1`、`0` |
 | [language/aggregates.vqr](language/aggregates.vqr) | 类聚合初始化，展示显式类名、嵌套字段和由唯一参数类型确定的字面量。输出 `4`、`7`、`11` |
-| [language/optional.vqr](language/optional.vqr) | `?` 传播空值，`!` 传播错误，`??` 提供后备值 | `42`、`0`、`-1` |
+| [language/optional.vqr](language/optional.vqr) | `?` 传播空值，`!` 传播错误，`orelse` 处理缺失，`catch` 处理错误 | `42`、`0`、`-1` |
 | [language/generators.vqr](language/generators.vqr) | 同步生成器、元组解包再产出、显式关闭 | Fibonacci 前 8 项，数对 (2, 20)、(3, 40)，最后 42、closed |
 | [language/generics.vqr](language/generics.vqr) | 类型参数和函数类型 | `42`、`true` |
 | [language/interfaces.vqr](language/interfaces.vqr) | 接口、带载荷的枚举和模式匹配 | `21`、`16`、`10` |
@@ -57,6 +57,7 @@ printf '1 -2 43\n' | ./build/examples/stdin
 ## 多文件项目
 
 - [本地导入](projects/local_import/) 用 `package.toml` 指定 `local_import::main`，再按逻辑包名导入 `report` 的公开函数。输出 `42`。
+- [跨包聚合初始化](projects/aggregate_init/README.md) 展示默认字段的声明处作用域、不可移动返回的成功路径和 `catch` 后备，以及析构顺序。
 - [gRPC Greeter](projects/grpc/README.md) 包含服务端、客户端、Protobuf 定义及生成的 Vaqrin 绑定。按项目说明生成 TLS 证书，再启动服务端和客户端。客户端输出 `Hello, Vaqrin`。
 
 ## 算法题解

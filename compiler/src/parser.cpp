@@ -530,7 +530,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     return make(NodeKind::TypePrefix, start.span, writable ? "ref#" : "ref", {type()});
   }
   if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
-    fail(start.span, "legacy reference type; use 'ref T' or 'ref# T'", "E110");
+    fail(start.span, "legacy reference type; use a fixed 'ref name = place' binding or a pointer type", "E110");
   if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || eat("const")) {
     auto key = start.text;
     if (key == "*" && eat("const")) key = "*const";
@@ -1081,7 +1081,7 @@ Ast Parser::primary(bool excludeFields) {
     return make(t.text == "break" ? NodeKind::Break : NodeKind::Continue, t.span,
                 current().kind == TokenKind::Name && !current().newline ? take().text : "");
   if (at("&"))
-    fail(t.span, "unary '&' was removed; use 'raw place' for a raw address or 'ref place' for a borrow", "E110");
+    fail(t.span, "unary '&' was removed; use 'raw place' for a raw address or bind the place with 'ref name = place'", "E110");
   if (at("!") || at("-") || at("~") || at("*")) {
     take();
     return make(NodeKind::Unary, t.span, t.text, {expression(14, excludeFields)});

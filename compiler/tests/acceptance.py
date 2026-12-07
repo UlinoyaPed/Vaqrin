@@ -834,8 +834,8 @@ class Acceptance(CompilerCase):
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", prefix + "func f() !void { " + body + " }")
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
-        source = self.source("bad_return.vqr", "func f() ref i32 { var n = 1; ref n }")
-        self.assertIn(b"borrow source", self.process(VAQC, "check", source, good=False).stderr)
+        source = self.source("bad_return.vqr", "func f() *const i32 { var n = 1; raw n }")
+        self.assertIn(b"address of local storage cannot escape", self.process(VAQC, "check", source, good=False).stderr)
         source = self.source("move_scalar.vqr", "func f(n: move i32) void {}")
         self.process(VAQC, "check", source)
 
@@ -869,7 +869,7 @@ class Acceptance(CompilerCase):
                 var record = Record{number: 41};
                 var pointer = raw record;
                 bump(mut (*pointer).number);
-                var loan: ref Record = unsafe { ref *pointer };
+                ref loan = *pointer;
                 io.println(loan.number)!;
                 ref field = pointer.number;
                 io.println(field)!;
@@ -1033,7 +1033,7 @@ class Acceptance(CompilerCase):
                 var item = Item(1);
                 var p = raw item;
                 unsafe { (*p).number = 40; }
-                var borrowed: ref Readable = item;
+                ref borrowed = item;
                 var count = borrowed.get();
                 var reader: *const Readable = raw item;
                 var loaded = unsafe { (*reader).get() };
@@ -1562,8 +1562,8 @@ class Acceptance(CompilerCase):
             func dynamic(dispatch: *const Dispatcher) i32 { dispatch.apply(2) }
             func main() !i32 {
                 var value = 1;
-                var r: ref i32 = ref value;
-                var borrowCopy: func(ref i32) i32 = (arg: ref i32) i32 => arg;
+                ref r = value;
+                var borrowCopy: func(in i32) i32 = (arg: in i32) i32 => arg;
                 var owner = new i32(read(new i32(3)!) + borrowCopy(r))!;
                 var update: func(mut ^i32, i32) void = edit;
                 update(mut owner, scalar(5));
@@ -2303,7 +2303,7 @@ class Acceptance(CompilerCase):
                 var counter = Counter();
                 io.println(selectCounter(mut counter).add#(step(1), step(2)))!;
                 io.println(counter.add#(counter.read(), if order == 3 { counter.read() } else { 0 }))!;
-                var reader: ref Reader = counter;
+                var reader: *const Reader = raw counter;
                 io.println(reader.readMore(reader.readMore(1)))!;
                 var data = coll.Vec<usize>();
                 data.push#(999)!;
@@ -4691,15 +4691,15 @@ func main() !void {
             }
         """, "42\n")
 
-    def test_v020_safe_reference_types_use_ref(self):
+    def test_v020_fixed_reference_bindings_and_legacy_ampersand_types(self):
         for spelling in ("&i32", "&const i32", "&mut i32", "?&i32", "&&i32"):
             with self.subTest(spelling=spelling):
                 source = self.source("legacy-type.vqr", f"type Legacy = {spelling};")
                 result = self.process(VAQC, "check", "--syntax-only", source, good=False)
-                self.assertIn(b"legacy reference type; use 'ref T' or 'ref# T'", result.stderr)
+                self.assertIn(b"legacy reference type; use a fixed 'ref name = place' binding or a pointer type", result.stderr)
 
         source = self.source("ref-types.vqr", """
-            func read(value: ref i32) i32 { value }
+            func read(value: in i32) i32 { value }
             func bump(value: mut i32) void { value++; }
             func main() i32 {
                 number := 4;
@@ -4707,7 +4707,7 @@ func main() !void {
                     ref# cursor = number;
                     bump(mut cursor);
                 }
-                var loan: ref i32 = ref number;
+                ref loan = number;
                 read(loan) + (7 & 3)
             }
         """)
@@ -4717,8 +4717,8 @@ func main() !void {
         for code, diagnostic in (
             ("class C { public: func next() i32 { 1 } }", b"use 'pub'"),
             ("class C { private: var n: i32; }", b"private by default"),
-            ("#return_borrow: x\nfunc f(x: in i32) ref i32 { x }", b"#return_borrow has been removed"),
-            ("type F = func(ref i32) borrow(1) ref i32;", b"borrow(...) has been removed"),
+            ("#return_borrow: x\nfunc f(x: in i32) *const i32 { raw x }", b"#return_borrow has been removed"),
+            ("type F = func(in i32) borrow(1) *const i32;", b"borrow(...) has been removed"),
             ("func f(x: in i32) *const i32 from x { raw x }", b"'from' return source clauses have been removed"),
             ("type F = func(x: in i32) *const i32 from x;", b"'from' return source clauses have been removed"),
             ("func f(x: in &const i32) void {}", b"write the data type"),
@@ -4788,8 +4788,8 @@ func main() !void {
             ("func f(x: i32) void { x move= x; }", "expected"),
             ("func f() i32 { if (true) 7 }", "if branch must be a block"),
             ("func f() never {}", "never"),
-            ("func f() void { var n = 0; var x: ref i32 = n; var x: ref i32 = n; }", "duplicate local"),
-            ("func f() void { var n = 0; var x: ref i32 = n; x = 2; }", "writable"),
+            ("func f() void { var n = 0; ref x = n; ref x = n; }", "duplicate local"),
+            ("func f() void { var n = 0; ref x = n; x = 2; }", "writable"),
             ("func f() void { var n = 0; ref# x = n; y := move(x); }", "cannot be moved"),
             ("func f(&x: *i32) void {} func f(p: *i32) void {}", "identifier"),
             ("func f(p: *const ?i32) void { switch *p { some(ref x) => { x++; }, null => {} } }", "writable"),
@@ -4825,7 +4825,7 @@ func main() !void {
                     Event.Num(ref# v) => { v++; },
                 }
                 for pointer in [_]*i32{raw a, raw b} { unsafe { (*pointer)++; } }
-                { var readOnly: ref i32 = ref a; io.println(readOnly)!; }
+                { ref readOnly = a; io.println(readOnly)!; }
                 io.println(b)!;
                 c := C{n: 9}; maybe := some(c);
                 var nested = (some(maybe?.value()))? orelse { return; };
@@ -5616,7 +5616,7 @@ func main() !void {
                 var impl = Impl{id: 7};
                 var reader: *const Reader = raw impl;
                 io.println(reader.read(owned))!;
-                var checked: ref Reader = impl;
+                ref checked = impl;
                 io.println(checked.read(owned))!;
                 var value = checked.get();
                 io.println(*second(*value, *value))!;
@@ -5668,14 +5668,14 @@ func main() !void {
             }
         """, "101\n1\n2\n3\n")
         for code, diagnostic in [
-            ("func f(r: mut i32) void {} func g() void { var n = 0; var r: ref i32 = ref n; f(mut r); }", "no accessible overload"),
-            ("func f(r: ref i32) void {} func g() void { var n = 0; f(raw n); }", "no accessible overload"),
-            ("func f(r: ref i32) void { var p: ref# i32 = r; }", "read-only"),
-            ("func f() void { var n = 0; var p: ref# i32 = n; var q: ref# i32 = n; }", "active borrow"),
-            ("func f(x: in i32) ref i32 { var n = 0; var r: ref i32 = n; return r; }",
-             "declared source"),
-            ("func get(x: in i32) ref i32 { x } func f() void { var r = get(7); }", "temporary"),
-            ("func f() !void { var b = new i32(7)!; var r: ref i32 = ref *b; var next = move(b); }",
+            ("func f(r: mut i32) void {} func g() void { var n = 0; ref r = n; f(mut r); }", "no accessible overload"),
+            ("func f(r: in i32) void {} func g() void { var n = 0; f(raw n); }", "no accessible overload"),
+            ("func f(r: in i32) void { ref# p = r; }", "ref# requires a writable location"),
+            ("func f() void { var n = 0; ref# p = n; ref# q = n; }", "active borrow"),
+            ("func f(x: in i32) *const i32 { var n = 0; ref r = n; return raw r; }",
+             "address of local storage cannot escape"),
+            ("func get(x: in i32) *const i32 { raw x } func f() void { var r = get(7); }", "temporary"),
+            ("func f() !void { var b = new i32(7)!; ref r = *b; var next = move(b); }",
              "active borrow"),
             ("func f() !i32 { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.get(0).unwrap(); drop v; *r }",
              "target lifetime has ended after drop"),

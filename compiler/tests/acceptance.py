@@ -2631,56 +2631,73 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_v020_checked_view_rejects_unproven_origins_and_escapes(self):
+    def test_v020_ordinary_views_cross_value_boundaries(self):
         prelude = """
-            package main;
-            func word(value: in string) str from value { value }
-            func bytes(value: in [3]u8) []const u8 from value { value[0..3] }
-            func untracked(value: str) str { value }
+            func word(value: in string) str { value }
+            func bytes(value: in [3]u8) []const u8 { value[0..3] }
+            func identity(value: str) str { value }
+            func choose(a: in string, b: in string) str { word(b) }
+            func literal(a: in string) str { "literal" }
+            func address(a: in i32) *const i32 { raw a }
+            func optional(a: in string) ?str { some(word(a)) }
+            func result(a: in string) !str { word(a) }
+            class Holder { pub var value: str; }
+            enum Choice { Text(str), }
         """
-        cases = {
-            "wrong_source": ("func bad(a: in string, b: in string) str from a { b }", "declared source"),
-            "literal": ('func bad(a: in string) str from a { "literal" }', "declared source"),
-            "raw_result": ("func bad(a: in i32) *const i32 from a { raw a }", "checked readonly view"),
-            "untracked_call": ('func bad(a: in string) str { untracked(word(a)) }', "untracked storage or call"),
-            "untracked_return": ('func bad(a: in string) str { word(a) }', "untracked storage or call"),
-            "replace_owner": ('func bad() void { var s: string = "first"; var v = word(s); s = "second"; }',
-                              "active borrow"),
-            "move_owner": ('func bad() void { var s: string = "first"; var v = word(s); var t = move(s); }',
-                           "active borrow"),
-            "replace_array": ('func bad() void { var a = [3]u8{0, 1, 2}; var v = bytes(a); a[0] = 3; }',
-                              "active borrow"),
+        # v0.2 spec §4: views carry no ownership, and an unproven or distinct
+        # caller source is not itself an error. Keep owners live during reads.
+        self.hosted(prelude + """
+            func main() !void {
+                var a: string = "first";
+                var b: string = "second";
+                var pair = (word(a), 1);
+                var assigned: str = "before";
+                assigned = word(a);
+                var h = Holder{value: word(a)};
+                var choice = Choice.Text(word(a));
+                var f: func(str) str = identity;
+                var read = [assigned]() usize => assigned.byteLen();
+                var p = raw assigned;
+                var known = if true { word(a) } else { "literal" };
+                var alternate = if false { word(a) } else { word(b) };
+                io.println(pair.0)!;
+                io.println(h.value)!;
+                switch choice { Choice.Text(value) => { io.println(value)!; }, }
+                io.println(f(word(a)))!;
+                io.println(read())!;
+                io.println((*p).byteLen())!;
+                io.println(known)!;
+                io.println(alternate)!;
+                io.println(identity(choose(a, b)))!;
+                io.println(literal(a))!;
+                io.println(*address(7))!;
+                io.println(optional(a).unwrap())!;
+                io.println(result(a)!)!;
+                var nums = [3]u8{0, 1, 2};
+                var slice = bytes(nums);
+                nums[0] = 3;
+                io.println(slice[0])!;
+            }
+        """, "first\nfirst\nfirst\nfirst\n5\n5\nfirst\nsecond\nsecond\nliteral\n7\nfirst\nfirst\n3\n")
+
+        negatives = {
+            "local_escape": ('func bad() str { var s: string = "local"; word(s) }', "local storage"),
             "temporary": ('func bad() void { var v = word("temporary"); }', "borrow from a temporary"),
-            "block_local": ('func bad() void { var v = { var s: string = "local"; word(s) }; }',
-                            "outlive its owner"),
-            "aggregate": ('func bad(a: in string) void { var bad = (word(a), 1); }', "untracked storage or call"),
-            "assignment": ('func bad(a: in string) void { var v: str = "untracked"; v = word(a); }',
-                           "untracked storage or call"),
-            "optional": ('func bad(a: in string) ?str { some(word(a)) }', "untracked storage or call"),
-            "result": ('func bad(a: in string) !str { word(a) }', "untracked storage or call"),
-            "member": ('class Holder { pub var value: str; } '
-                       'func bad(a: in string) void { var h = Holder{value: word(a)}; }',
-                       "untracked storage or call"),
-            "enum": ('enum Holder { Text(str), } '
-                     'func bad(a: in string) void { var h = Holder.Text(word(a)); }',
-                     "untracked storage or call"),
-            "callback": ('func bad(a: in string) str { var f: func(str) str = untracked; f(word(a)) }',
-                         "untracked storage or call"),
-            "capture": ('func bad(a: in string) void { var v = word(a); var f = [v]() usize => v.byteLen(); }',
-                        "untracked storage or call"),
-            "raw_view": ('func bad(a: in string) void { var v = word(a); var p = raw v; }',
-                         "untracked storage or call"),
-            "mixed_branch": ('func bad(a: in string) void { var v = if true { word(a) } else { "literal" }; }',
-                             "checked and untracked views"),
-            "alternate_owner": ('func bad() void { var a: string = "A"; var b: string = "B"; '
-                                'var v = if true { word(a) } else { word(b) }; b = "replaced"; }',
-                                "active borrow"),
+            "block_local": ('func bad() void { var v = { var s: string = "local"; word(s) }; '
+                            'var byte = v.asBytes()[0]; }', "outlive"),
+            "joined_local": ('func bad(flag: bool) str { var a: string = "first"; var b: string = "second"; '
+                             'if flag { word(a) } else { word(b) } }', "local storage"),
+            "replacement": ('func bad() void { var s: string = "first"; var v = word(s); '
+                            's = "second"; var byte = v.asBytes()[0]; }', "invalidat"),
+            "drop_array": ('func bad() void { var a = [3]u8{0, 1, 2}; var v = bytes(a); '
+                           'drop a; var byte = v[0]; }', "lifetime"),
         }
-        for name, (body, diagnostic) in cases.items():
+        for name, (body, diagnostic) in negatives.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_ordinary_optional_text_views(self):
         prelude = """

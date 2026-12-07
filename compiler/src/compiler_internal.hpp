@@ -311,13 +311,14 @@ struct Local {
   bool allocationIdentity = false;
 };
 struct BindingState {
-  enum class Life { Uninitialized, Alive, Ended, MaybeEnded, Invalidated };
+  enum class Life { Uninitialized, MaybeInitialized, Alive, Ended, MaybeEnded, Invalidated };
   Life life = Life::Uninitialized;
   OwnedAllocations ownedAllocations{};
 
   BindingState() = default;
   BindingState(bool alive) : life(alive ? Life::Alive : Life::Uninitialized) {}
   explicit operator bool() const { return life == Life::Alive; }
+  bool uninitialized() const { return life == Life::Uninitialized; }
   bool ended() const { return life == Life::Ended; }
   bool mayHaveEnded() const { return ended() || life == Life::MaybeEnded; }
 };
@@ -328,6 +329,7 @@ struct Loop {
   std::size_t depth;
   std::vector<BindingStates> continues, breaks;
   std::string label;
+  std::map<int, Span> directInitializations;
 };
 
 class Program;
@@ -432,6 +434,8 @@ private:
     Value *destination = nullptr;
   };
   LocalConstruction *localConstruction = nullptr;
+  SmallVector<int, 4> initializingBindings;
+  std::optional<std::size_t> repeatedHeaderScope;
   bool positionContext = false;
   bool ordinaryBorrowPosition = false;
   struct DeferredCall {

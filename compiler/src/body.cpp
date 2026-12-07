@@ -975,8 +975,12 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
       initialized[i].life = BindingState::Life::Ended;
     else if (std::ranges::any_of(states, [&](const auto &s) { return i < s.size() && s[i].mayHaveEnded(); }))
       initialized[i].life = BindingState::Life::MaybeEnded;
-    else
-      initialized[i] = std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i]; });
+    else if (std::ranges::all_of(states, [&](const auto &s) { return i < s.size() && s[i]; }))
+      initialized[i].life = BindingState::Life::Alive;
+    else if (std::ranges::any_of(states, [&](const auto &s) {
+               return i < s.size() && (s[i] || s[i].life == BindingState::Life::MaybeInitialized);
+             }))
+      initialized[i].life = BindingState::Life::MaybeInitialized;
     if (initialized[i] && i < states.front().size() && states.front()[i].ownedAllocations) {
       const auto &owned = states.front()[i].ownedAllocations;
       if (std::ranges::all_of(states, [&](const auto &s) {
@@ -2528,6 +2532,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     if (!l.writable) fail(n->span, "assignment requires a writable location");
     bool whole = l.local >= 0 && !locals[l.local].refCapture && !receiverField(l.local) &&
                  locals[l.local].slot == l.address;
+    if (whole && std::ranges::find(initializingBindings, l.local) != initializingBindings.end())
+      fail(n->span, "cannot assign to a binding while its aggregate is being initialized", "E230");
     if (!whole || initialized[l.local]) checkAccess(l, true, n->span);
     if (p.hasReference(l.type)) fail(n->span, "assignment cannot replace reference storage", "E230");
     if (!whole) requireInit(l, n->span);
@@ -2549,8 +2555,12 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     ValueAt value;
     if (op == "=") {
       const auto &rhs = n->children[1];
-      if (!p.movable(l.type) && !p.copyable(l.type) && (!whole || initialized[l.local]))
-        fail(n->span, "cannot replace an immovable and noncopyable live value", "E230");
+      const bool aggregate = rhs->kind == NodeKind::Fields ||
+                             (rhs->kind == NodeKind::Block && rhs->text == "{}");
+      const bool fresh = whole && initialized[l.local].uninitialized() && !locals[l.local].reference &&
+                         !locals[l.local].fixedAlias && !patternBorrows.contains(l.local);
+      if (!p.movable(l.type) && (aggregate || !p.copyable(l.type)) && !fresh)
+        fail(n->span, "cannot replace an immovable value that may already be initialized", "E230");
       if (rhs->kind == NodeKind::Move && rhs->children.front()->kind == NodeKind::Name) {
         const auto &source = rhs->children.front();
         const int id = findLocal(source->text);
@@ -2565,7 +2575,34 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
           }
         }
       }
-      value = expression(rhs, l.type);
+      const bool loopCarried = fresh && std::ranges::any_of(loops, [&](const Loop &loop) {
+        return locals[l.local].scope < loop.depth;
+      });
+      const bool repeatedHeader = fresh && repeatedHeaderScope &&
+                                  locals[l.local].scope < *repeatedHeaderScope;
+      // Keep replacement transactional. An empty owning slot can be used
+      // immediately, but a movable loop-carried slot may be live on reentry.
+      if (aggregate && l.type->kind == Kind::Class && fresh && !evaluating && !repeatedHeader &&
+          (!loopCarried || !p.movable(l.type))) {
+        LocalConstruction placement{rhs.get(), l.type, nullptr, l.address};
+        llvm::SaveAndRestore target(localConstruction, &placement);
+        initializingBindings.push_back(l.local);
+        value = expression(rhs, l.type);
+        initializingBindings.pop_back();
+        if (placement.address) {
+          rejectViewEscape(value, n->span);
+          rejectTemporaryBorrow(value, n->span);
+          invalidateSubpositions(l, n->span);
+          setAlive(l.local, true);
+          initialized[l.local].ownedAllocations = value.ownedAllocations;
+          recordBorrow(l.local, value, n->span);
+          for (auto &loop : loops)
+            if (locals[l.local].scope < loop.depth) loop.directInitializations.try_emplace(l.local, rhs->span);
+          return;
+        }
+      } else {
+        value = expression(rhs, l.type);
+      }
       if (!samePosition && value.type == l.type && value.borrowed && value.address) {
         requireInit(value, rhs->span);
         checkAccess(value, false, rhs->span);
@@ -2886,6 +2923,8 @@ ValueAt Body::loop(const Ast &n) {
     ir.CreateCondBr(test, iteration, end);
     exits.push_back(initialized);
   } else if (condition) {
+    llvm::SaveAndRestore headerScope(repeatedHeaderScope,
+                                    std::optional{repeatedHeaderScope.value_or(scopes.size())});
     enter();
     auto previous = std::exchange(temporaryScope, scopes.size() - 1);
     auto v = expression(condition, p.boolTy);
@@ -2906,7 +2945,7 @@ ValueAt Body::loop(const Ast &n) {
   ir.SetInsertPoint(iteration);
   if (!n->text.empty() && std::ranges::any_of(loops, [&](const Loop &loop) { return loop.label == n->text; }))
     fail(n->span, "duplicate active loop label '" + n->text + "'", "E110");
-  loops.push_back({end, next, scopes.size(), {}, {}, n->text});
+  loops.push_back({end, next, scopes.size(), {}, {}, n->text, {}});
   enter();
   auto bindIteration = [&](std::size_t index, ValueAt value) {
     auto id = bind(n->names[index], value.type, true, read(value, n->span), n->span);
@@ -2988,7 +3027,6 @@ ValueAt Body::loop(const Ast &n) {
   }
   backEdges = std::move(current.continues);
   auto breaks = std::move(current.breaks);
-  loops.pop_back();
   exits.insert(exits.end(), breaks.begin(), breaks.end());
   ir.SetInsertPoint(next);
   if (backEdges.empty())
@@ -3009,6 +3047,9 @@ ValueAt Body::loop(const Ast &n) {
     } else if (step)
       statement(step);
     if (live()) {
+      for (const auto &[id, span] : loops.back().directInitializations)
+        if (!initialized[id].uninitialized())
+          fail(span, "loop back edge may reinitialize an immovable aggregate", "E230");
       for (std::size_t i = 0; i < initial.size(); ++i) {
         if (!initial[i].mayHaveEnded() && initialized[i].mayHaveEnded())
           fail(n->span, "loop back edge may reach a binding ended by drop: '" + locals[i].name + "'", "E230");
@@ -3021,6 +3062,7 @@ ValueAt Body::loop(const Ast &n) {
       ir.CreateBr(header);
     }
   }
+  loops.pop_back();
   ir.SetInsertPoint(end);
   if (exits.empty()) {
     ir.CreateUnreachable();

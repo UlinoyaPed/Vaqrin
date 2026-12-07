@@ -89,6 +89,59 @@ for name,decl,bad,good,reason in [
     reject('aggregate.'+name,'syntax','AGGREGATE',
            decl+'\nfunc f() void {\n'+bad+' // BAD\n}',good,reason)
 
+# ADR-010: initialize an existing empty place without relocating the value.
+PINNED_AGGREGATE = """
+class Pinned {
+    #copy: disabled;
+    #move: disabled;
+    pub var n:i32;
+    deinit() { out(n+100); }
+}
+class Outer { pub var field:Pinned; }
+"""
+run('aggregate.assign-empty-pinned','ownership','AGGREGATE',main(
+    'var p:Outer; p={field:{n:7}}; out(p.field.n);',PINNED_AGGREGATE),'7\n107\n')
+run('aggregate.assign-empty-after-branch','ownership','AGGREGATE',main(
+    'build(true); build(false);',PINNED_AGGREGATE+
+    'func build(flag:bool) void { var p:Pinned; if flag { out(1); } p=Pinned{n:7}; out(p.n); }'),
+    '1\n7\n107\n7\n107\n')
+run('aggregate.assign-once-loop-break','ownership','AGGREGATE',main(
+    'var p:Pinned; for { p={n:7}; break; } out(p.n);',PINNED_AGGREGATE),'7\n107\n')
+run('aggregate.assign-partial-failure','cleanup','AGGREGATE',main(
+    'build()! catch { out(9); };',
+    TRACED+ERROR+'class Pair { #move: disabled; pub var a:Resource; pub var b:Resource; deinit() { out(99); } }\n'
+    'func fail() !Resource { return TestError.Bad; }\n'
+    'func build() !void { var p:Pair; p={a: Resource(1),b: fail()!}; return; }'),'1\n9\n')
+run('aggregate.assign-live-failure-keeps-target','cleanup','AGGREGATE',main(
+    'var p=Pair{a:Resource(1),b:Resource(2)}; { p={a:Resource(3),b:fail()!}; } catch { out(9); }; out(p.a.id+10);',
+    TRACED+ERROR+'class Pair { pub var a:Resource; pub var b:Resource; deinit() { out(99); } }\n'
+    'func fail() !Resource { return TestError.Bad; }'),'3\n9\n11\n99\n2\n1\n')
+run('aggregate.assign-target-once','ownership','AGGREGATE',main(
+    'var p=Pair{field:Item{n:1}}; (*choose(raw p)).field={n:rhs()}; out(p.field.n);',
+    'class Item { pub var n:i32; } class Pair { pub var field:Item; } '
+    'func choose(p:*Pair) *Pair { out(2); p } func rhs() i32 { out(3); 4 }'),'2\n3\n4\n')
+run('aggregate.assign-moved-slot-keeps-identity','positions','AGGREGATE',main(
+    'var p=Pair{n:1}; var address=raw p; var previous=move p; p={n:2}; out((*address).n); out(previous.n);',
+    'class Pair { pub var n:i32; }'),'2\n1\n')
+run('aggregate.assign-maybe-live-movable','cleanup','AGGREGATE',main(
+    'build(true); build(false);',
+    'class Item { pub var n:i32; deinit() { out(n); } } '
+    'func build(first:bool) void { var p:Item; if first { p={n:1}; } p={n:2}; out(9); }'),
+    '1\n9\n2\n9\n2\n')
+for name,bad,good,reason in [
+    ('live-pinned', 'var p=Pinned{n:1}; p={n:2};', 'var p:Pinned; p={n:2};',
+     'cannot replace an immovable value'),
+    ('maybe-live-pinned', 'var p:Pinned; if flag { p={n:1}; } p={n:2};',
+     'var p:Pinned; if flag {} p={n:2};', 'may already be initialized'),
+    ('repeated-pinned', 'var p:Pinned; for flag { p={n:1}; }',
+     'var p:Pinned; for flag { p={n:1}; break; }', 'loop back edge may reinitialize'),
+    ('reentrant-pinned', 'var p:Pinned; p={n:{ p={n:1}; 2 }};',
+     'var p:Pinned; p={n:{ var n=1; n+1 }};', 'while its aggregate is being initialized'),
+]:
+    reject('aggregate.assign-'+name,'ownership','AGGREGATE',
+           PINNED_AGGREGATE.replace('out(n+100);', '')+
+           '\nfunc f(flag:bool) void {\n'+bad+' // BAD\n}',good,reason)
+
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [
     ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),

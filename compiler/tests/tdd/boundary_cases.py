@@ -344,6 +344,26 @@ run('boundary.generic-copy-forward-structural-control','generics','G04 G06',main
     }
     """),'11\n13\n')
 
+ALIAS_FORWARD_MODULE = """package shapes
+type Inner<A> = (?A,i32);
+pub type Wrapped<A> = Inner<A>;
+pub func inspect<U: Copyable>(value:in Wrapped<U>) i32 { value.1 }
+"""
+ALIAS_FORWARD = """type Inner<A> = (*const A,i32);
+func forward<T>(pair:in shapes.Wrapped<T>) i32 {
+    { ref local=pair; shapes.inspect(in local) } // BAD
+}
+"""
+add('boundary.generic-copy-forward-transparent-alias','generics','G04 G06','reject',
+    unit(ALIAS_FORWARD,('shapes',)),files={'shapes/types.vqr':ALIAS_FORWARD_MODULE},
+    control=unit(ALIAS_FORWARD.replace('forward<T>', 'forward<T:Copyable>').replace('// BAD',''),('shapes',)),
+    diagnostic='generic call requires a declared Copyable proof',phase='semantic')
+add('boundary.generic-copy-forward-transparent-alias-runtime','generics','G04 G06','project',
+    unit(main('var pair:shapes.Wrapped<i32> = (some(7),14); out(forward(in pair));',
+              ALIAS_FORWARD.replace('forward<T>', 'forward<T:Copyable>').replace('// BAD','')),
+         ('shapes',),trace=True), files={'shapes/types.vqr':ALIAS_FORWARD_MODULE},
+    entry='main::main',stdout='14\n')
+
 reject('boundary.reference-to-raw-builtin-removed','positions','S04',
        'func f(x:in i32) *const i32 {ref alias=x; alias.toRaw()} // BAD',
        'func f(x:in i32) *const i32 {ref alias=x; raw alias}', 'toRaw|no member|unknown method')

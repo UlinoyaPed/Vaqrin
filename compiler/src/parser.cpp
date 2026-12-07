@@ -196,7 +196,7 @@ std::vector<Attribute> Parser::attributes() {
     take();
     auto t = at("move") ? take() : name();
     if (t.text == "return_borrow")
-      fail(t.span, "use 'from name' after the return type to specify a borrow source", "E110");
+      fail(t.span, "#return_borrow has been removed; return an ordinary pointer or view", "E110");
     require(":");
     if (t.text == "implements") {
       Attribute attribute{t.text, t.span, ""};
@@ -370,10 +370,8 @@ Decl Parser::declaration(bool member, bool iface) {
       d.type = type();
     else
       d.type = make(NodeKind::TypeName, n.span, "void");
-    if (eatWord("from")) {
-      if (d.generator) fail(d.span, "generator items cannot borrow from factory parameters", "E230");
-      d.borrowSource = at("self") ? take().text : name().text;
-    }
+    if (atWord("from"))
+      fail(current().span, "'from' return source clauses have been removed; return an ordinary pointer or view", "E110");
     if (eat(":")) {
       if (d.generator) fail(d.span, "a generator cannot have constructor initializers", "E110");
       do {
@@ -593,20 +591,10 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
                   unsafeCallable ? (c ? "unsafe C" : "unsafe") : (c ? "C" : ""), std::move(types));
     if (markedReceiver) n->callableReceiver = ParameterMode::Mut;
     if (atWord("borrow") && current(1).text == "(")
-      fail(current().span, "use named parameters and 'from name' to specify a borrow source", "E110");
+      fail(current().span, "borrow(...) has been removed; return an ordinary pointer or view", "E110");
     n->type = type();
-    if (eatWord("from")) {
-      auto source = name();
-      auto parameter = std::ranges::find(parameters, source.text, &Parameter::name);
-      if (!n->names.empty() || parameter == parameters.end())
-        fail(source.span, "from must identify one named function type parameter", "E110");
-      auto index = static_cast<std::size_t>(parameter - parameters.begin());
-      auto mode = parameterMode(n->children[index]);
-      if (mode != ParameterMode::In && mode != ParameterMode::Mut)
-        fail(source.span, "from must identify an in or mut parameter", "E230");
-      n->names.push_back(std::to_string(index + 1));
-      n->bindingSpans.push_back(source.span);
-    }
+    if (atWord("from"))
+      fail(current().span, "'from' return source clauses have been removed; return an ordinary pointer or view", "E110");
     n->parameters = std::move(parameters);
     return n;
   }

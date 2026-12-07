@@ -555,11 +555,11 @@ class Acceptance(CompilerCase):
                 pub var count: i32;
                 pub init() : count(1) {}
                 pub method read() i32 { count }
-                pub method# update<T: Copyable>(amount: T) ref# i32 from self {
+                pub method# update<T: Copyable>(amount: T) *i32 {
                     count += amount;
-                    ref# count
+                    raw count
                 }
-                pub method getOther(other: mut i32) ref# i32 { ref# other }
+                pub method getOther(other: mut i32) *i32 { raw other }
             }
             func increase(value: mut i32) void { value++; }
             func inspect(value: in i32) i32 { value }
@@ -570,8 +570,8 @@ class Acceptance(CompilerCase):
                     func main() !void {
                         var obj = Counter();
                         var other = 7;
-                        increase(mut obj.getOther(mut other));
-                        increase(mut obj.update#<i32>(2));
+                        increase(mut *obj.getOther(mut other));
+                        increase(mut *obj.update#<i32>(2));
                         obj.update#(1);
                         io.println(inspect(obj.read()))!;
                         io.println(other)!;
@@ -589,9 +589,9 @@ class Acceptance(CompilerCase):
                 source = self.source(name + ".vqr", setup + "func bad() void { " + body + " }")
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
         source = self.source("receiver_field.vqr", setup.replace(
-            "pub method getOther(other: mut i32) ref# i32 { ref# other }",
-            "pub method getOther(other: mut i32) ref# i32 { ref# count }"))
-        self.assertIn(b"cannot borrow a read-only object mutably",
+            "pub method getOther(other: mut i32) *i32 { raw other }",
+            "pub method getOther(other: mut i32) *i32 { raw count }"))
+        self.assertIn(b"*const i32",
                       self.process(VAQC, "check", source, good=False).stderr)
 
     def test_v020_callable_receiver_constraint_rejections(self):
@@ -661,13 +661,13 @@ class Acceptance(CompilerCase):
                 }
             """, "not initialized"),
             "scoped_environment_escape": ("""
-                func bad<F: move func() void>(f: move F, source: in i32) F from source { move(f) }
+                func bad<F: move func() void>(f: move F) F { move(f) }
                 func check() void {
                     var number = 1;
                     var callback = [ref# number]() void => { number++; };
-                    var escaped = bad(move(callback), number);
+                    var escaped = bad(move(callback));
                 }
-            """, "returned reference must borrow from its declared source"),
+            """, "reference result requires a valid borrow source"),
         }
         for name, (code, message) in cases.items():
             with self.subTest(case=name):
@@ -766,11 +766,12 @@ class Acceptance(CompilerCase):
                 }
             """, "cannot borrow a read-only object mutably"),
             ("source", """
-                func bad(flag: bool, a: mut i32) ref# i32 from a {
+                func bad(flag: bool, a: mut i32) *i32 {
                     var local = 0;
-                    if flag { ref# a } else { ref# local }
+                    if flag { return raw a; }
+                    raw local
                 }
-            """, "returned reference must borrow from its declared source"),
+            """, "local storage"),
         )
         for name, code, message in cases:
             with self.subTest(case=name):
@@ -2294,9 +2295,9 @@ class Acceptance(CompilerCase):
                 pub method readMore(extra: i32) i32 { value + extra }
                 pub method# add(a: i32, b: i32) i32 { value += a + b; value }
             }
-            func selectCounter(counter: mut Counter) ref# Counter from counter {
+            func selectCounter(counter: mut Counter) *Counter {
                 step(0);
-                counter
+                raw counter
             }
             func main() !void {
                 var counter = Counter();
@@ -2864,10 +2865,10 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_v020_checked_view_consumers_are_scoped(self):
+    def test_v020_ordinary_view_consumers_and_deferred_reads(self):
         self.hosted("""
             import (parse);
-            func borrowWord(value: in string) str from value { value }
+            func borrowWord(value: in string) str { value }
             func byteCount(value: in []const u8) usize { value.len() }
             func measure(value: in str) usize { byteCount(value.asBytes()) }
             func main() !void {
@@ -2879,29 +2880,21 @@ class Acceptance(CompilerCase):
                 io.println(fn(truth))!;
             }
         """, "true\n4\nfalse\n4\n")
-        prelude = """
-            package main;
-            func borrowWord(value: in string) str from value { value }
-            func legacy(value: str) str { value }
-            func count(view: in str, extra: usize) usize { view.byteLen() + extra }
-            func sink(view: in str) void {}
-        """
-        cases = {
-            "return": ("func bad(value: in str) str { value }", "untracked storage or call"),
-            "legacy": ("func bad(value: in str) str { legacy(value) }", "untracked storage or call"),
-            "forward": ("func bad(value: in str) str from value { value }", "borrow source"),
-            "callback": ("func bad() void { var fn: func(in str) str = (v: in str) str => v; }",
-                         "untracked storage or call"),
-            "mutate_source": ('func bad() void { var s: string = "truth"; '
-                              'count(s, { s = "other"; 0 }); }', "active borrow"),
-            "defer": ('func bad() void { var s: string = "truth"; var v = borrowWord(s); defer sink(v); }',
-                      "cannot be saved for deferred calls"),
-        }
-        for name, (body, diagnostic) in cases.items():
-            with self.subTest(case=name):
-                source = self.source(name + "/main.vqr", prelude + body + "\nfunc main() void {}")
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
+        self.hosted("""
+            func sink(view: str) void { io.print(view)! catch panic("output failed"); }
+            func word(value: in string) str { value }
+            func main() void {
+                var s: string = "still live";
+                defer { sink(word(s)); }
+            }
+        """, "still live")
+        source = self.source("dangling-argument.vqr", """
+            func word(value: in string) str { value }
+            func first(byte: u8) u8 { byte }
+            func bad() void { var s: string = "yes"; var v = word(s); drop s; first(v.asBytes()[0]); }
+        """)
+        error = self.process(VAQC, "check", source, good=False).stderr
+        self.assertIn(b"lifetime", error, error.decode())
 
     def test_v020_run_single_file(self):
         source = self.source("test run.vqr", '''
@@ -4567,13 +4560,13 @@ func main() !void {
             "read_only": ("values: in [2]i32", "for ref# item in values {}", "read-only array"),
             "overlap": ("values: mut [2]i32", "for ref# item in values { values[0]++; }",
                         "conflicts with active borrow"),
-            "escape": ("values: mut [2]i32",
-                       "for ref item in values { return ref item; }\nreturn ref values[0];",
-                       "returned reference must borrow from its declared source"),
+            "escape": ("otherwise: *const i32",
+                       "var values = [2]i32{1, 2}; for ref item in values { return raw item; } otherwise",
+                       "local storage"),
         }
         for name, (parameter, body, diagnostic) in cases.items():
             with self.subTest(name=name):
-                result = "ref i32 from values" if name == "escape" else "void"
+                result = "*const i32" if name == "escape" else "void"
                 source = self.source(name + ".vqr", f"func check({parameter}) {result} {{ {body} }}")
                 audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
                 self.assertIn(diagnostic.encode(), self.process(VAQC, "check", *audit, source, good=False).stderr)
@@ -4724,8 +4717,10 @@ func main() !void {
         for code, diagnostic in (
             ("class C { public: func next() i32 { 1 } }", b"use 'pub'"),
             ("class C { private: var n: i32; }", b"private by default"),
-            ("#return_borrow: x\nfunc f(x: in i32) ref i32 { x }", b"'from name'"),
-            ("type F = func(ref i32) borrow(1) ref i32;", b"'from name'"),
+            ("#return_borrow: x\nfunc f(x: in i32) ref i32 { x }", b"#return_borrow has been removed"),
+            ("type F = func(ref i32) borrow(1) ref i32;", b"borrow(...) has been removed"),
+            ("func f(x: in i32) *const i32 from x { raw x }", b"'from' return source clauses have been removed"),
+            ("type F = func(x: in i32) *const i32 from x;", b"'from' return source clauses have been removed"),
             ("func f(x: in &const i32) void {}", b"write the data type"),
             ("func f<T: Copyable & Movable>(x: T) void {}", b"use '+'"),
         ):
@@ -5183,8 +5178,8 @@ func main() !void {
                 "func outer<F>(f: mut F) void { var escape = [ref f]() void => { f(); }; }",
                 "outer(mut callback);", "cannot be captured"),
             "return": (
-                "func outer<F>(f: mut F) F from f { f }",
-                "outer(mut callback);", "reference result requires a valid borrow source"),
+                "func outer<F>(f: mut F) F { f }",
+                "outer(mut callback);", "declared Copyable proof"),
             "reference_value": (
                 "func outer<F>(f: mut F) void { var alias: ref# F = ref# f; }",
                 "outer(mut callback);", "indirect storage of a reference-bearing type"),
@@ -5605,16 +5600,16 @@ func main() !void {
             }
             func read(value: in Large) i32 { value.values[3] }
             interface Reader {
-                method get() ref i32 from self;
+                method get() *const i32;
                 method read(value: in Large) i32;
             }
             class Impl {
                 #implements: Reader
-                pub method get() ref i32 from self { var result: ref i32 = id; result }
+                pub method get() *const i32 { raw id }
                 pub var id: i32;
                 pub method read(value: in Large) i32 { value.values[2] }
             }
-            func second(first, second: in i32) ref i32 from second { second }
+            func second(first, second: in i32) *const i32 { raw second }
             func main() !void {
                 var owned = Large();
                 io.println(read(owned) + read(Large()))!;
@@ -5624,7 +5619,7 @@ func main() !void {
                 var checked: ref Reader = impl;
                 io.println(checked.read(owned))!;
                 var value = checked.get();
-                io.println(*second(value, value))!;
+                io.println(*second(*value, *value))!;
             }
         """, "6\n2\n2\n7\n")
         self.hosted("""

@@ -604,8 +604,8 @@ class Generators(CompilerCase):
             "optional_propagation": ("generator g(v: ?i64) ?i64 { yield v?; }", "no propagation channel"),
             "result_propagation": ("generator g(v: !i64) !i64 { yield v!; }", "no propagation channel"),
             "borrow_arg": ("generator g(v: in i64) i64 { yield v; }", "cannot retain an in"),
-            "nested_borrow": ("generator g(v: (?ref i64,i64)) i64 {}", "cannot retain"),
-            "borrow_item": ("generator g() (?ref i64,i64) {}", "cannot contain"),
+            "nested_borrow": ("generator g(v: (?[]i64,i64)) i64 {}", "cannot retain"),
+            "borrow_item": ("generator g() (?[]i64,i64) {}", "cannot contain"),
             "borrow_live": ("generator g() i64 { var x=1i64; ref r=x; yield r; }", "borrow across yield"),
             "move_deferred_binding": ("class R { pub init() {} pub deinit() {} "
                                       "pub method get() i64 { 1 } } "

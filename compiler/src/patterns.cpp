@@ -284,8 +284,15 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       std::ranges::sort(bindings, {}, [](const auto &b) { return b.first->text; });
       std::vector<Binding> current;
       for (auto &[pat, v] : bindings) {
-        current.emplace_back(pat->text, v.type, pat->kind, v.origin, v.temporaryBorrow && v.origin.checkedView);
         const bool alias = pat->kind == NodeKind::PatternRef || pat->kind == NodeKind::PatternMutRef;
+        auto origin = v.origin;
+        if (!alias && !p.hasReference(v.type) && !origin.checkedView) {
+          // For a name pattern the source slot is not a property of the
+          // copied value. Carry the address payload instead of that slot.
+          origin = carriesBorrow(v.type) || v.type->kind == Kind::Class
+                       ? storedBorrow(v) : Borrow{};
+        }
+        current.emplace_back(pat->text, v.type, pat->kind, origin, v.temporaryBorrow);
         hintBinding(pat->span, alias && v.type->kind == Kind::Reference ? v.type->parts[0] : v.type,
                     EditorHints::BindingKind::Pattern);
       }
@@ -294,8 +301,41 @@ ValueAt Body::match(const Ast &n, Type *expected) {
         for (auto &[pat, v] : bindings)
           slots.push_back(slot(v.type, pat->text + ".pattern"));
         first = false;
-      } else if (current != signature)
-        fail(pattern->span, "alternative patterns must bind the same names, types and permissions");
+      } else {
+        const auto compatible = [](const Binding &a, const Binding &b) {
+          return std::get<0>(a) == std::get<0>(b) && std::get<1>(a) == std::get<1>(b) &&
+                 std::get<2>(a) == std::get<2>(b);
+        };
+        if (!std::ranges::equal(current, signature, compatible))
+          fail(pattern->span, "alternative patterns must bind the same names, types and permissions");
+        for (unsigned j = 0; j < current.size(); ++j) {
+          auto *type = std::get<1>(signature[j]);
+          auto &origin = std::get<3>(signature[j]);
+          const auto &other = std::get<3>(current[j]);
+          const bool otherTemporary = std::get<4>(current[j]);
+          std::get<4>(signature[j]) |= otherTemporary;
+          if (origin == other) continue;
+          if (origin.checkedView != other.checkedView)
+            fail(pattern->span, "checked and untracked views cannot be merged", "E230");
+          if (origin.checkedView || (type->kind != Kind::Reference && p.hasReference(type))) {
+            origin = joinBorrow(std::move(origin), other, type, pattern->span);
+          } else if (type->kind == Kind::Reference) {
+            // Alternatives select different places. The alias mode is the
+            // same regardless; its lifetime must account for either root.
+            if (origin.root < 0 || other.root < 0)
+              origin = {};
+            else
+              origin = joinBorrow(std::move(origin), other, type, pattern->span);
+          } else if (carriesBorrow(type)) {
+            bool hasPayload = true;
+            mergeValueBorrow(origin, hasPayload, {type, nullptr, nullptr, false, -1, false,
+                                                  otherTemporary, other}, pattern->span);
+          } else {
+            // Distinct ordinary aggregate payloads do not share one proof.
+            origin = {};
+          }
+        }
+      }
       if (declarations.empty())
         for (const auto &[pattern, _] : bindings) declarations.push_back(pattern->span);
       for (unsigned i = 0; i < bindings.size(); ++i) {
@@ -333,9 +373,11 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       // Copying an address-bearing payload does not copy the backing storage.
       // Preserve its source when a name pattern binds that payload by value.
       if (t->kind == Kind::Reference || p.hasReference(t) || borrowed.checkedView ||
-          (borrowed.raw && carriesBorrow(t)))
-        recordBorrow(id, {t, nullptr, nullptr, false, -1, false, temporary && borrowed.checkedView,
+          (borrowed.raw && carriesBorrow(t)) || borrowed.elements) {
+        rejectTemporaryBorrow({t, nullptr, nullptr, false, -1, false, temporary, borrowed}, arm->span);
+        recordBorrow(id, {t, nullptr, nullptr, false, -1, false, temporary,
                           borrowed}, arm->span);
+      }
     }
     auto borrow = patternBorrows.end();
     if (subject.local >= 0 && std::ranges::any_of(signature, [](const auto &item) {

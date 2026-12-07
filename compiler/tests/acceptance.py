@@ -1448,7 +1448,7 @@ class Acceptance(CompilerCase):
         cases = {
             "explicit": ("worker: in pkg.Worker<i32>, value: in T", "worker.use<T>(value)"),
             "inferred": ("worker: in pkg.Worker<i32>, value: in T", "worker.use(value)"),
-            "partial": ("worker: ref pkg.Worker<i32>, value: in T", "worker.pair<i32>(1, value)"),
+            "partial": ("worker: in pkg.Worker<i32>, value: in T", "worker.pair<i32>(1, value)"),
         }
         for case, (parameters, call) in cases.items():
             for bound in ("", ": Copyable"):
@@ -5424,6 +5424,44 @@ func main() !void {
                 audit = ("--audit-borrows",) if name == "move_during_loop" else ()
                 error = self.process(VAQC, "check", *audit, source, good=False).stderr
                 self.assertIn(diagnostic, error)
+
+    def test_enum_alternatives_merge_only_binding_contract_and_payload_provenance(self):
+        self.hosted("""
+            enum Choice { First(i32), Second(i32), }
+            enum Link { First(*const i32), Second(*const i32), }
+            func update(value: mut Choice) i32 {
+                switch value {
+                    Choice.First(ref# target), Choice.Second(ref# target) => { target++; target },
+                }
+            }
+            func read(value: Link) i32 {
+                switch value {
+                    Link.First(address), Link.Second(address) => *address,
+                }
+            }
+            func main() !void {
+                var left = Choice.First(5);
+                var right = Choice.Second(7);
+                io.println(update(mut left))!;
+                io.println(update(mut right))!;
+                var n = 9;
+                io.println(read(Link.First(raw n)))!;
+                io.println(read(Link.Second(raw n)))!;
+            }
+        """, "6\n8\n9\n9\n")
+        setup = "enum Link { First(*const i32), Second(*const i32), }\n"
+        for function, diagnostic in (
+            ("func bad(value: Link) i32 { switch value { Link.First(a), Link.Second(b) => *a } }",
+             b"alternative patterns must bind the same names, types and permissions"),
+            ("""func bad() *const i32 {
+                var local = 1;
+                var value = Link.Second(raw local);
+                switch value { Link.First(_) => raw local, Link.Second(address) => address }
+            }""", b"address of local storage cannot escape"),
+        ):
+            source = self.source("alternatives.vqr", setup + function)
+            error = self.process(VAQC, "check", source, good=False).stderr
+            self.assertIn(diagnostic, error)
 
     def test_pointer_payload_enums_and_empty_branches(self):
         self.hosted("""

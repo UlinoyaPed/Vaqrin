@@ -5110,6 +5110,63 @@ func main() !void {
         for symbol in ("@fprintf", "@fflush", "@stderr"):
             self.assertNotIn(symbol, ir)
 
+    def test_joined_raw_addresses_fail_only_when_every_known_target_has_ended(self):
+        self.hosted("""
+            func oneLive(flag: bool) i32 {
+                var a = 7; var b = 11;
+                var p = if flag { raw a } else { raw b };
+                drop b;
+                *p
+            }
+            func externalTarget(flag: bool, outside: *i32) i32 {
+                var a = 7; var b = 11;
+                var p = if flag { outside } else { if flag { raw a } else { raw b } };
+                drop a; drop b;
+                *p
+            }
+            func branchReplacement(flag: bool) i32 {
+                var a = (7, 1); var b = (11, 2);
+                var p = if flag { raw a.0 } else { raw b.0 };
+                if flag { b = (4, 5); } else { a = (6, 8); }
+                return *p;
+            }
+            func copyAddress(flag: bool) bool {
+                var a = 7; var b = 11;
+                var p = if flag { raw a } else { raw b };
+                drop a; drop b;
+                var copy = p;
+                copy == p
+            }
+            func main() !void {
+                var live = 19;
+                io.println(oneLive(true))!;
+                io.println(externalTarget(true, raw live))!;
+                io.println(copyAddress(true))!;
+                io.println(branchReplacement(true))!;
+                io.println(branchReplacement(false))!;
+            }
+        """, "7\n19\ntrue\n7\n11\n")
+        for setup, choose, invalidate, use in (
+            ("var a = 1; var b = 2;",
+             "if flag { raw a } else { raw b }", "drop a; drop b;", "*p"),
+            ("var a = 1; var b = 2;",
+             "switch flag { true => raw a, false => raw b }", "drop a; drop b;",
+             "{ ref target = *p; target }"),
+            ("var a = 1; var b = 2;",
+             "if flag { raw a } else { raw b }", "drop a; drop b;",
+             "{ var pair = (p, 0); *pair.0 }"),
+            ("var a = (1, 2); var b = (3, 4);",
+             "if flag { raw a.0 } else { raw b.0 }", "a = (5, 6); b = (7, 8);", "*p"),
+            ("var a = 1; var b = 2;",
+             "(if flag { some(raw a) } else { some(raw b) }).unwrap()",
+             "drop a; drop b;", "*p"),
+        ):
+            with self.subTest(choose=choose, use=use):
+                source = self.source("merged-address.vqr",
+                    f"func bad(flag: bool) i32 {{ {setup} var p = {choose}; {invalidate} {use} }}")
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(b"all possible address targets have ended", error)
+
     def test_readonly_address_joins_keep_permissions_and_known_lifetimes(self):
         self.hosted("""
             func choose(a: in i32, b: in i32, first: bool) !void {

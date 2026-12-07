@@ -198,6 +198,17 @@ for name,bad,good,reason in [
            RETURN_ANCHOR+'\nfunc make() ReturnPacket { {item:ReturnAnchor(1)} }\n'+bad+' // BAD',
            good,reason,trace=True)
 
+run('aggregate.return-after-live-address-join','result-location','AGGREGATE',main(
+    'var first=make(true); var second=make(false); out(first.item.id()); out(second.item.id());',
+    RETURN_ANCHOR+
+    """
+    func make(first:bool) ReturnPacket {
+        var a=(4,1); var b=(8,2);
+        var selected=if first { raw a.0 } else { raw b.0 };
+        if first { b=(0,0); } else { a=(0,0); }
+        return {item:ReturnAnchor(*selected)};
+    }
+    """),'4\n8\n108\n104\n')
 reject('aggregate.return-local-address','result-location','AGGREGATE',
        'class P { #move: disabled; pub var address:*const i32; }\n'
        'const global:i32=1;\n'

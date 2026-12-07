@@ -127,7 +127,8 @@ bool Borrow::operator==(const Borrow &other) const {
       independentHeap != other.independentHeap || allRawOriginsLocal != other.allRawOriginsLocal ||
       heapAllocation != other.heapAllocation || addressValueParameter != other.addressValueParameter)
     return false;
-  return (elements == other.elements || (elements && other.elements && *elements == *other.elements)) &&
+  return (rawSources == other.rawSources || (rawSources && other.rawSources && *rawSources == *other.rawSources)) &&
+         (elements == other.elements || (elements && other.elements && *elements == *other.elements)) &&
          (alternatives == other.alternatives ||
           (alternatives && other.alternatives && *alternatives == *other.alternatives)) &&
          (captures == other.captures ||
@@ -340,6 +341,20 @@ void Body::trackSubposition(Borrow &origin) {
 }
 
 void Body::requireSubposition(const Borrow &origin, Span span) {
+  if (origin.rawSources && std::ranges::all_of(*origin.rawSources, [&](const RawAddressSource &source) {
+        // Allocation ownership may have moved to a new Box binding, so
+        // only the allocation's identity can prove its lifetime ended.
+        if (source.allocation >= 0)
+          return initialized[source.allocation].life == BindingState::Life::Invalidated;
+        if (source.subposition >= 0 &&
+            initialized[source.subposition].life == BindingState::Life::Invalidated)
+          return true;
+        // Dropping a borrowed parameter ends its name, not the caller's
+        // storage. Do not count a possibly ended binding as definitely dead.
+        return source.root >= 0 && !locals[source.root].borrowedParameter &&
+               !locals[source.root].refCapture && initialized[source.root].ended();
+      }))
+    fail(span, "all possible address targets have ended", "E230");
   if (origin.heapAllocation >= 0 && initialized[origin.heapAllocation].life == BindingState::Life::Invalidated)
     fail(span, "the Box allocation lifetime has ended", "E230");
   if (origin.subposition >= 0 && !initialized[origin.subposition])
@@ -517,9 +532,28 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
     if (!payload) combined = origin;
     else if (combined != origin) {
       const bool local = preserveEscapeProof && allLocal(combined) && allLocal(origin);
+      std::vector<RawAddressSource> sources;
+      auto collect = [&](const Borrow &candidate) {
+        if (!candidate.raw || candidate.alternatives || candidate.captures) return false;
+        auto append = [&](RawAddressSource source) {
+          if (std::ranges::find(sources, source) == sources.end()) sources.push_back(source);
+        };
+        if (candidate.rawSources) {
+          for (const auto &source : *candidate.rawSources) append(source);
+          return true;
+        }
+        if (candidate.root < 0 && candidate.heapAllocation < 0) return false;
+        // A heap identity may be unknown even when we know the Box slot.
+        if (candidate.independentHeap && candidate.heapAllocation < 0) return false;
+        append({candidate.root, candidate.subposition, candidate.heapAllocation});
+        return true;
+      };
+      const bool complete = collect(combined) && collect(origin);
       combined = {};
-      combined.raw = local;
+      combined.raw = local || complete;
       combined.allRawOriginsLocal = local;
+      if (complete)
+        combined.rawSources = std::make_shared<const std::vector<RawAddressSource>>(std::move(sources));
     }
     // Count unknown incoming addresses as possible values, not absent payloads.
     payload = true;
@@ -960,10 +994,14 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
     }
     if (locals[i].storageOwner >= 0) {
       // An edge that never acquired an address cannot have invalidated it.
-      if (std::ranges::any_of(states, [&](const auto &s) {
+      if (std::ranges::all_of(states, [&](const auto &s) {
             return i < s.size() && s[i].life == BindingState::Life::Invalidated;
           }))
         initialized[i].life = BindingState::Life::Invalidated;
+      else if (std::ranges::any_of(states, [&](const auto &s) {
+                 return i < s.size() && s[i].mayHaveBeenInvalidated();
+               }))
+        initialized[i].life = BindingState::Life::MaybeInvalidated;
       else
         initialized[i] = std::ranges::any_of(states, [&](const auto &s) {
           return i < s.size() && static_cast<bool>(s[i]);

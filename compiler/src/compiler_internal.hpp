@@ -180,6 +180,14 @@ inline bool isDirectOrWrappedStorageView(const Type *type) {
   return isStorageView(type) || (payload && isStorageView(payload));
 }
 
+struct RawAddressSource {
+  int root;
+  int subposition;
+  int allocation;
+
+  bool operator==(const RawAddressSource &) const = default;
+};
+
 struct Borrow {
   int root = -1;
   int via = -1;
@@ -204,6 +212,9 @@ struct Borrow {
   int heapAllocation = -1;
   // Identity of a caller-supplied pointer value, distinct from its local slot.
   int addressValueParameter = -1;
+  // A complete set of ordinary address candidates. Unlike checked
+  // alternatives, these do not reserve locations or imply exclusivity.
+  std::shared_ptr<const std::vector<RawAddressSource>> rawSources{};
 
   bool protects(int owner) const;
   bool overlaps(int owner, const Borrow &access) const;
@@ -312,7 +323,7 @@ struct Local {
   bool allocationIdentity = false;
 };
 struct BindingState {
-  enum class Life { Uninitialized, MaybeInitialized, Alive, Ended, MaybeEnded, Invalidated };
+  enum class Life { Uninitialized, MaybeInitialized, Alive, Ended, MaybeEnded, Invalidated, MaybeInvalidated };
   Life life = Life::Uninitialized;
   OwnedAllocations ownedAllocations{};
 
@@ -322,6 +333,7 @@ struct BindingState {
   bool uninitialized() const { return life == Life::Uninitialized; }
   bool ended() const { return life == Life::Ended; }
   bool mayHaveEnded() const { return ended() || life == Life::MaybeEnded; }
+  bool mayHaveBeenInvalidated() const { return life == Life::Invalidated || life == Life::MaybeInvalidated; }
 };
 using BindingStates = std::vector<BindingState>;
 

@@ -2664,10 +2664,22 @@ ValueAt Body::loop(const Ast &n) {
     body = n->children[1];
     auto range = n->children[0];
     if (borrowing) {
-      if (range->kind != NodeKind::Name)
+      // A numeric range supplies synthesized values, never element slots.
+      if (range->kind == NodeKind::Binary && (range->text == ".." || range->text == "..="))
         fail(range->span, "reference iteration requires a named, owned fixed array or checked readonly slice", "E230");
       array = expression(range);
+      if (!live()) {
+        leave();
+        return neverValue();
+      }
       requireInit(array, range->span);
+      // A computed ordinary slice is just a descriptor for existing
+      // elements, not a temporary array whose slots become aliases.
+      if ((array.type->kind != Kind::Slice || array.origin.checkedView) &&
+          range->kind != NodeKind::Name)
+        fail(range->span, "reference iteration requires a named, owned fixed array or checked readonly slice", "E230");
+      if (array.type->kind == Kind::Slice && array.temporaryBorrow)
+        fail(range->span, "slice owner must outlive the loop", "E230");
       if (array.type->kind == Kind::Slice && array.origin.checkedView &&
           p.readonlyView(array.type) && array.origin.root >= 0 && !array.origin.raw &&
           array.local >= 0 && !array.temporaryBorrow &&

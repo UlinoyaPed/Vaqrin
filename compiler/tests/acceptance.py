@@ -2560,9 +2560,9 @@ class Acceptance(CompilerCase):
                 result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
-    def test_v020_checked_slice_reference_iteration(self):
+    def test_v020_slice_reference_iteration(self):
         self.hosted("""
-            func bytes(value: in [4]u8) []const u8 from value { value[0..4] }
+            func bytes(value: in [4]u8) []const u8 { value[0..4] }
             func sum(view: in []const u8) u64 {
                 var total: u64 = 0;
                 for ref item in view {
@@ -2596,31 +2596,39 @@ class Acceptance(CompilerCase):
                 owner[0] = 8;
                 io.println(sum(bytes(owner)))!;
                 io.println(sumOrdinary(owner[:]))!;
+                var total: u64 = 0;
+                for ref item in bytes(owner) { total += u64(item); }
+                io.println(total)!;
+                for ref# item in owner[1..3] { item++; }
+                io.println(owner[1] + owner[2])!;
+                var evaluations: i32 = 0;
+                for ref item in { evaluations++; owner[:] } { if item == 8 { continue; } }
+                io.println(evaluations)!;
             }
-        """, "32\n8\n0\n15\n17\n")
+        """, "32\n8\n0\n15\n17\n17\n7\n1\n")
 
-    def test_v020_checked_slice_reference_iteration_rejects_invalid_sources(self):
+    def test_v020_slice_reference_iteration_rejects_invalid_sources(self):
         prelude = """
-            func bytes(value: in [4]u8) []const u8 from value { value[0..4] }
+            func bytes(value: in [4]u8) []const u8 { value[0..4] }
         """
         cases = {
-            "unnamed": ("func f(value: in [4]u8) void { for ref x in bytes(value) {} }",
-                        "requires a named"),
-            "exclusive": ("func f(value: in []const u8) void { for ref# x in value {} }",
-                          "checked readonly slice with ref#"),
+            "temporary": ("func f() void { for ref x in bytes([4]u8{1, 2, 3, 4}) {} }",
+                          "owner must outlive the loop"),
+            "exclusive": ("func f(value: []const u8) void { for ref# x in value {} }",
+                          "read-only slice with ref#"),
             "write_element": ("func f(value: in []const u8) void { for ref x in value { x++; } }",
                               "writable"),
-            "return_element": ("func f(owner: in [4]u8) ref u8 from owner { var view = bytes(owner); "
-                               "for ref x in view { return ref x; } ref owner[0] }",
-                               "declared source"),
-            "owner_write": ("func f() void { var owner = [4]u8{1, 2, 3, 4}; var view = bytes(owner); "
-                            "for ref x in view { owner[0]++; } }", "active borrow"),
+            "return_local": ("func f(otherwise: *const u8) *const u8 { var owner = [4]u8{1, 2, 3, 4}; "
+                             "for ref x in bytes(owner) { return raw x; } otherwise }",
+                             "local storage"),
+            "drop_owner": ("func f() void { var owner = [4]u8{1, 2, 3, 4}; "
+                           "for ref x in bytes(owner) { drop owner; var byte = x; break; } }", "lifetime"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(name=name):
                 source = self.source(name + "/main.vqr", prelude + body)
-                audit = ("--audit-borrows",) if "active borrow" in diagnostic else ()
-                result = self.process(VAQC, "check", *audit, source, good=False)
+                self.process(VAQC, "check", "--syntax-only", source)
+                result = self.process(VAQC, "check", source, good=False)
                 self.assertIn(diagnostic.encode(), result.stderr, result.stderr.decode())
 
     def test_v020_checked_view_rejects_unproven_origins_and_escapes(self):

@@ -2371,10 +2371,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   using Bindings = std::map<std::string, BindingType>;
   Bindings parameters;
   if (facts.empty()) return;
-  for (const auto &parameter : decl.params) {
-    if (parameter.comptime) continue;
-    auto passing = parameterMode(parameter.type);
-    const auto &data = passing == ParameterMode::Value ? parameter.type : parameter.type->children.front();
+  auto declaredBinding = [&](const Ast &data, ParameterMode passing) {
     auto generic = data->kind == NodeKind::TypeName && data->children.empty()
         ? std::ranges::find(decl.generics, data->text, &Parameter::name) : decl.generics.end();
     const bool genericAtom = generic != decl.generics.end() && !generic->comptime;
@@ -2385,7 +2382,13 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
         signature = bound;
       }
-    parameters.emplace(parameter.name, BindingType{signature, data, passing, genericAtom});
+    return BindingType{signature, data, passing, genericAtom};
+  };
+  for (const auto &parameter : decl.params) {
+    if (parameter.comptime) continue;
+    const auto passing = parameterMode(parameter.type);
+    const auto &data = passing == ParameterMode::Value ? parameter.type : parameter.type->children.front();
+    parameters.emplace(parameter.name, declaredBinding(data, passing));
   }
   const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
       decl.type->children.empty() && facts.contains(decl.type->text);
@@ -2541,17 +2544,26 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         self(self, statement, lexical, receivers);
         if (statement->kind != NodeKind::Binding) continue;
         std::optional<BindingType> contract;
-        // A fixed alias inherits the target's signature, not its write permission.
-        if ((statement->text == "ref" || statement->text == "ref#") &&
-            statement->names.size() == 1 && !statement->children.empty()) {
-          const auto &source = statement->children.front();
-          if (source->kind == NodeKind::Name) {
-            if (auto found = receivers.find(source->text); found != receivers.end()) {
-              contract = found->second;
-              if (statement->text == "ref" || contract->passing == ParameterMode::In)
-                contract->passing = ParameterMode::In;
-              else
-                contract->passing = ParameterMode::Mut;
+        if (statement->names.size() == 1 && statement->text != "comptime") {
+          const bool fixed = statement->text == "ref" || statement->text == "ref#";
+          const auto owned = statement->text == "const" ? ParameterMode::In : ParameterMode::Move;
+          if (!fixed && statement->type) {
+            contract = declaredBinding(statement->type, owned);
+          } else if (!statement->children.empty()) {
+            auto source = statement->children.front();
+            if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
+            if (source->kind == NodeKind::Name) {
+              if (auto found = receivers.find(source->text); found != receivers.end()) {
+                contract = found->second;
+                if (!fixed) {
+                  // Copy or move preserves the type's declared contract.
+                  // The local owns its value and has its own access mode.
+                  contract->passing = owned;
+                } else {
+                  contract->passing = statement->text == "ref" || contract->passing == ParameterMode::In
+                      ? ParameterMode::In : ParameterMode::Mut;
+                }
+              }
             }
           }
         }

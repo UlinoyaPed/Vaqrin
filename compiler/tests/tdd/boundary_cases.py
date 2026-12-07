@@ -294,6 +294,29 @@ run('boundary.generic-callable-forward-overload','generics','G06',main(
 func dispatch<F>(tag:i32, callback:in F) i32 {tag}
 func forward<F>(callback:in F) i32 {dispatch(7i32,in callback)}'''),'7\n')
 
+reject('boundary.generic-callable-forward-owned-copy','generics','G06',
+       CALLABLE_FORWARD+'\nfunc forward<F:Copyable>(callback:F) i32 { var local=callback; { ref view=local; invoke(in view) } } // BAD',
+       'func forward<F:Copyable + func() i32>(callback:F) i32 { var local=callback; { ref view=local; invoke(in view) } }',
+       'generic call requires a declared callable constraint')
+WRITABLE_FORWARD = 'func invokeWritable<F:func#() i32>(callback:mut F) i32 {callback#()}'
+reject('boundary.generic-callable-forward-owned-move','generics','G06',
+       WRITABLE_FORWARD+'\nfunc forward<F>(callback:move F) i32 { var local=move callback; invokeWritable(mut local) } // BAD',
+       'func forward<F:func#() i32>(callback:move F) i32 { var local=move callback; invokeWritable(mut local) }',
+       'generic call requires a declared callable constraint')
+run('boundary.generic-callable-forward-owned-control','generics','G06',main(
+    'out(forward(answer)); out(shadow(0));',CALLABLE_FORWARD+
+    """
+    func answer() i32 { 17 }
+    func forward<F:Copyable + func() i32>(callback:F) i32 {
+        var local=callback;
+        { ref view=local; invoke(in view) }
+    }
+    func shadow<F:Copyable>(callback:F) i32 {
+        var local=callback;
+        { var local=answer; invoke(in local) }
+    }
+    """),'17\n17\n')
+
 copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
     ref alias=input;
     if flag {(alias,1)} else {(input,2)} // BAD

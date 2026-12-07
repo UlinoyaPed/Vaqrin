@@ -36,6 +36,20 @@ for part, bad, good in [
 ]:
     reject('syntax.singleton-' + part + '-parser', 'syntax', 'SYNTAX', bad + ' // BAD', good,
            'tuple|comma|singleton|expected', phase='syntax')
+# Writable references are fixed aliases, not storable values or types.
+for part, bad, good in [
+    ('nested-type', 'type Pair = (i32, ?ref# i32);', 'type Pair = (i32, ?*i32);'),
+    ('return-type', 'func f(x: mut i32) ref# i32 { panic("unused") }',
+                    'func f(x: mut i32) *i32 { raw x }'),
+    ('tuple-value', 'func f(x: mut i32) void { var pair = (1, ref# x); }',
+                    'func f(x: mut i32) void { var pair = (1, raw x); }'),
+    ('branch-value', 'func f(x: mut i32) void { var p = if true { ref# x } else { raw x }; }',
+                     'func f(x: mut i32) void { var p = if true { raw x } else { raw x }; }'),
+]:
+    kind = 'types' if part.endswith('type') else 'expressions'
+    reject('syntax.retired-writable-reference-' + part, 'syntax', 'SYNTAX',
+           bad + ' // BAD', good, 'writable reference ' + kind + ' have been removed',
+           phase='syntax')
 run('syntax.grouped-pattern', 'syntax', 'SYNTAX', main(
     'out(f(3)); out(g((4, 5,)));',
     'func f(x: i32) i32 { switch x { (a) => a } }\n'

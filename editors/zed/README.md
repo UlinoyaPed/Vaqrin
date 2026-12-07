@@ -34,7 +34,7 @@ Zed 可跳转到定义、声明、类型定义和接口实现。接口实现查�
 `editor: toggle inlay hints`，或在语言设置中启用 `inlay_hints.enabled`。使用本仓库编译器时，
 `:=`、`for` 和 `some(...)` 等绑定会显示编译器推断的类型，例如 `num i32 := ...`、
 `for i:i32 in ...` 和 `some(v:*i32)`。`ref item = place`、`some(ref item)` 和 `some(ref# item)`
-按实际权限显示 `ref T` 或 `ref# T`。遇到错误时，保留编译器已检查到的绑定类型，并尽量显示源码索引
+显示目标的数据类型，读写权限由源码中的 `ref` 或 `ref#` 标记。遇到错误时，保留编译器已检查到的绑定类型，并尽量显示源码索引
 可推断的提示。仓库将编辑后的行内提示等待时间设为 100 毫秒。函数补全会放入调用括号并将光标留在其中。仓库已打开
 `show_signature_help_after_edits`，让 Zed 在接受函数补全后显示调用签名。
 

@@ -105,7 +105,7 @@ Type *Body::hint(const Ast &n) {
                                                                                             : nullptr;
     if (n->text == "post!") return t->kind == Kind::Result ? t->parts[0] : nullptr;
     if (n->text == "post?") return t->kind == Kind::Optional ? t->parts[0] : nullptr;
-    if (n->text == "ref" || n->text == "ref#") return p.reference(t, n->text == "ref");
+    if (n->text == "ref") return p.reference(t, true);
     if (n->text == "raw" && n->children[0]->kind == NodeKind::Name) {
       int i = findLocal(n->children[0]->text);
       if (i >= 0) return p.pointer(t, !locals[i].writable);
@@ -656,7 +656,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
 
 ValueAt Body::unary(const Ast &n, Type *expected) {
   const auto &op = n->text;
-  if (op == "ref" || op == "ref#") {
+  if (op == "ref") {
     struct Guard {
       unsigned &depth;
       ~Guard() { --depth; }
@@ -665,7 +665,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     auto place = expression(n->children[0]);
     if (!live()) return place;
     if (!place.address) fail(n->span, "ref requires an existing storage location", "E230");
-    return borrow(place, p.reference(place.type, op == "ref"), n->span, false);
+    return borrow(place, p.reference(place.type, true), n->span, false);
   }
   auto v = [&] {
     llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
@@ -1476,7 +1476,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
                  parameterMode(pattern) == ParameterMode::Mut)
           recurse(recurse, pattern->children[0], actual->kind == Kind::Reference ? actual->parts[0] : actual, alias);
         else if (!actual->parts.empty() && (((op == "*" || op == "*const") && actual->kind == Kind::Pointer) ||
-                 ((op == "ref" || op == "ref#") && actual->kind == Kind::Reference) ||
+                 (op == "ref" && actual->kind == Kind::Reference) ||
                  ((op == "[]" || op == "[]const") && actual->kind == Kind::Slice) ||
                  (op == "?" && actual->kind == Kind::Optional) ||
                  (op == "!" && actual->kind == Kind::Result) || (op == "^" && actual->kind == Kind::Box)))
@@ -1943,7 +1943,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!addressArguments.empty()) {
       if (t->kind == Kind::Reference)
         addressArguments[i - 1 + offset] = {value.origin, value.temporaryBorrow};
-      else if (t->kind == Kind::Pointer)
+      else if (t->kind == Kind::Pointer || t->kind == Kind::Slice)
         addressArguments[i - 1 + offset] = {storedBorrow(value), value.temporaryBorrow};
     }
     if (!live()) {

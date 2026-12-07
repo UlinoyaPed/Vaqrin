@@ -290,7 +290,7 @@ class IoV2Acceptance(CompilerCase):
                     result.errorOf(outOfRange).unwrap() == io.IoError.InvalidCount)!;
                 sent = 0;
                 {
-                    var loan: ref# usize = ref# sent;
+                    ref# loan = sent;
                     io.writeAll(raw writer, payload, mut loan)!;
                     io.println(loan == payload.len())!;
                 }
@@ -313,7 +313,7 @@ class IoV2Acceptance(CompilerCase):
         for case, declaration, argument, expected in (
             ("raw", "var sent: usize = 0;", "raw sent", b"no accessible overload"),
             ("read_only", "const sent: usize = 0;", "sent", b"read-only object mutably"),
-            ("active_loan", "var sent: usize = 0; var shared: ref usize = ref sent;", "sent",
+            ("active_loan", "var sent: usize = 0; ref shared = sent;", "sent",
              b"access conflicts with active borrow"),
         ):
             with self.subTest(case=case):

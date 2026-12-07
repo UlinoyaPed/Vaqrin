@@ -697,7 +697,10 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   checkAccess(v, !t->readOnly, span);
   if (ordinaryBorrowPosition) trackSubposition(v.origin);
   if (v.origin.root < 0 && v.origin.untrackedSliceElement && t->parameterMode != ParameterMode::Value) {
-    v.temporaryBorrow = true;
+    // An unknown slice payload is not a materialized argument. Ordinary
+    // argument passing preserves the caller's lifetime contract; explicitly
+    // checked storage still cannot escape on the strength of this origin.
+    if (!ordinaryBorrowPosition) v.temporaryBorrow = true;
   } else if (v.origin.root < 0 && ordinaryBorrowPosition && t->parameterMode != ParameterMode::Value) {
     v.temporaryBorrow = true;
   } else if (v.origin.root < 0 && explicitBorrowDepth) {
@@ -2166,7 +2169,9 @@ void Body::build(FunctionEntry &entry) {
               t->parts[0]->parts[0] == result->parts[0]))) ||
            isDirectOrWrappedStorageView(result) || result->kind == Kind::Class))
         locals[id].addressParameter = static_cast<int>(index) - 1;
-      if (t->kind == Kind::Pointer &&
+      // Address provenance for a value parameter describes its payload,
+      // not the local copy of the pointer or slice descriptor.
+      if ((t->kind == Kind::Pointer || t->kind == Kind::Slice) &&
           (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result) ||
            result->kind == Kind::Class)) {
         locals[id].origin.raw = true;

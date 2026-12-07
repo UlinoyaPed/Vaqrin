@@ -525,9 +525,10 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
   if (at("in") || atWord("mut") || at("move"))
     fail(start.span, "parameter mode is only permitted in parameter lists", "E110");
   if (eatWord("ref")) {
-    if (atWord("mut")) fail(current().span, "write 'ref#' for a writable reference", "E110");
-    bool writable = eat("#");
-    return make(NodeKind::TypePrefix, start.span, writable ? "ref#" : "ref", {type()});
+    if (at("#") || atWord("mut"))
+      fail(start.span, "writable reference types have been removed; use a pointer type or a fixed ref# binding",
+           "E110");
+    return make(NodeKind::TypePrefix, start.span, "ref", {type()});
   }
   if (start.kind == TokenKind::Punctuation && start.text.starts_with('&'))
     fail(start.span, "legacy reference type; use a fixed 'ref name = place' binding or a pointer type", "E110");
@@ -627,7 +628,7 @@ bool Parser::bindingAhead(bool iteration) const {
 Ast Parser::statement(bool header) {
   auto valueInitializer = [&](bool inferred) {
     auto value = expression();
-    if (inferred && value->kind == NodeKind::Unary && (value->text == "ref" || value->text == "ref#"))
+    if (inferred && value->kind == NodeKind::Unary && value->text == "ref")
       fail(value->span, "reference expressions cannot initialize inferred bindings; "
                         "use 'ref name = place' or 'ref# name = place'", "E110");
     return value;
@@ -1007,13 +1008,14 @@ Ast Parser::primary(bool excludeFields) {
     return result;
   }
   const auto next = current(1);
+  if (atWord("ref") && next.text == "#")
+    fail(t.span, "writable reference expressions have been removed; use 'ref# name = place' or 'raw place'",
+         "E110");
   const bool parenthesizedRaw = atWord("raw") && next.text == "(";
   if ((atWord("ref") || atWord("raw")) &&
-      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" ||
-       (atWord("ref") && next.text == "#") || parenthesizedRaw)) {
+      (next.kind == TokenKind::Name || next.text == "self" || next.text == "*" || parenthesizedRaw)) {
     take();
-    auto operation = t.text == "ref" && eat("#") ? "ref#" : t.text;
-    return make(NodeKind::Unary, t.span, operation, {expression(14, excludeFields)});
+    return make(NodeKind::Unary, t.span, t.text, {expression(14, excludeFields)});
   }
   if (t.kind == TokenKind::Name || at("self")) {
     take();

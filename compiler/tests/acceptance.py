@@ -70,7 +70,7 @@ class Acceptance(CompilerCase):
                 io.println(owner.number)!;
                 io.println(owner.get())!;
                 {
-                    var payload: ref Item = ref *owner;
+                    ref payload = *owner;
                     io.println(payload.get())!;
                     io.println(readBox(owner))!;
                 }
@@ -333,7 +333,7 @@ class Acceptance(CompilerCase):
                 func f() void { var x = 1; defer change(x); }
             """, "writable argument must be marked 'mut'"),
             "standalone": ("func f() void { var x = in 1; }", "expected an expression"),
-            "old_reference": ("type Old = ref mut i32;", "write 'ref#' for a writable reference"),
+            "old_reference": ("type Old = ref mut i32;", "writable reference types have been removed"),
             "old_const_func": ("class Old { const func read() i32 { 0 } }", "instance methods are read-only by default"),
         }
         for name, (program, message) in cases.items():
@@ -727,7 +727,7 @@ class Acceptance(CompilerCase):
         """)
         self.assertIn(b"ambiguous overload for capturing lambda", self.process(VAQC, "check", source, good=False).stderr)
 
-    def test_v020_mutable_reference_joins_keep_permissions_and_sources(self):
+    def test_v020_mutable_address_joins_keep_permissions_and_sources(self):
         program = """
             class Inner {
                 pub var value: i32;
@@ -739,14 +739,16 @@ class Acceptance(CompilerCase):
             func edit(flag: bool) i32 {
                 var a = 7;
                 var b = 8;
-                var picked: ref# i32 = if flag { ref# a } else { ref# b };
-                picked++;
+                var picked: *i32 = if flag { raw a } else { raw b };
+                ref# target = *picked;
+                target++;
                 a * 10 + b
             }
             func project(flag: bool) i32 {
                 var pair = Pair{left: Inner{value: 7}, right: Inner{value: 8}};
-                var picked: ref# Inner = if flag { ref# pair.left } else { ref# pair.right };
-                picked.value++;
+                var picked: *Inner = if flag { raw pair.left } else { raw pair.right };
+                ref# target = picked.value;
+                target++;
                 pair.left.value * 10 + pair.right.value
             }
             func main() !void {
@@ -762,9 +764,10 @@ class Acceptance(CompilerCase):
         cases = (
             ("permission", """
                 func bad(flag: bool, a: mut i32, b: in i32) void {
-                    var picked: ref# i32 = if flag { ref# a } else { ref# b };
+                    var picked: *const i32 = if flag { raw a } else { raw b };
+                    ref# target = *picked;
                 }
-            """, "cannot borrow a read-only object mutably"),
+            """, "ref# requires a writable location"),
             ("source", """
                 func bad(flag: bool, a: mut i32) *i32 {
                     var local = 0;
@@ -794,18 +797,33 @@ class Acceptance(CompilerCase):
         for optimization in ("-O0", "-O2"):
             with self.subTest(optimization=optimization):
                 self.hosted(program, "12\n", optimization)
-        source = self.source("slice_escape.vqr", """
-            func identity(value: in i32) ref i32 { value }
-            func bad(items: []const i32) void { var stored = identity(items[0]); }
-        """)
-        result = self.process(VAQC, "check", source, good=False)
-        self.assertIn(b"borrow from an untracked slice element cannot escape this call", result.stderr)
+        self.hosted("""
+            func identity(value: in i32) *const i32 { raw value }
+            func first(items: []const i32) *const i32 { identity(items[0]) }
+            func main() !void {
+                var data = [_]i32{42};
+                var element = first(data[:]);
+                io.println(*element)!;
+            }
+        """, "42\n")
+        for expression in ("identity(data[:][0])", "first(data[:])"):
+            with self.subTest(expression=expression):
+                source = self.source("slice_escape.vqr", """
+                    func identity(value: in i32) *const i32 { raw value }
+                    func first(items: []const i32) *const i32 { identity(items[0]) }
+                    func bad() *const i32 {
+                        var data = [_]i32{7};
+                        EXPR
+                    }
+                """.replace("EXPR", expression))
+                result = self.process(VAQC, "check", source, good=False)
+                self.assertIn(b"address of local storage cannot escape", result.stderr)
 
     def test_v020_rejects_invalid_argument_modes_and_borrows(self):
         prefix = '''
             func read(n: in i32) i32 { n }
             func edit(n: mut i32) void { n++; }
-            func identity(n: in i32) ref i32 { n }
+            func identity(n: in i32) *const i32 { raw n }
             func take(box: move ^i32) void {}
         '''
         cases = {
@@ -818,15 +836,15 @@ class Acceptance(CompilerCase):
             "reference_escapes": ("var r = identity(1);", "borrow from a temporary"),
             "implicit_move": ("var b = new i32(1)!; take(b);", "move"),
             "moved_value": ("var b = new i32(1)!; take(move(b)); read(*b);", "not initialized"),
-            "moved_box_borrow": ("var b = new i32(1)!; var r: ref i32 = ref *b; (move b).intoInner(); read(r);",
+            "moved_box_borrow": ("var b = new i32(1)!; ref r = *b; (move b).intoInner(); read(r);",
                                  "the Box allocation lifetime has ended"),
             "shared_pattern": ("var n = some(1); if let some(ref r) = n { r++; }", "writable"),
             "exclusive_pattern": ("const n = some(1); if let some(ref# r) = n {}", "writable storage"),
             "temporary_pattern_escape": ("""
                 var base = 0;
-                var escaped: ref i32 = switch some(1) {
-                    some(ref r) => ref r,
-                    null => ref base,
+                var escaped: *const i32 = switch some(1) {
+                    some(ref r) => raw r,
+                    null => raw base,
                 };
             """, "ref patterns require an existing storage position"),
         }
@@ -1215,7 +1233,7 @@ class Acceptance(CompilerCase):
         cases = {
             "owner": ("func bad<T: Copyable>(value: Owner<T>) void {}", "generic Value parameter"),
             "box": ("func bad<T: Copyable>(value: ^T) void {}", "generic Value parameter"),
-            "exclusive": ("func bad<T: Copyable>(value: ref# T) void {}", "generic Value parameter"),
+            "exclusive": ("func bad<T: Copyable>(value: (T, ^T)) void {}", "generic Value parameter"),
             "bound": ("func bad<T>(value: in NeedsCopy<T>) void {}", "generic type argument"),
             "alias_bound": ("type Bad<T> = NeedsCopy<T>;", "generic type argument"),
             "callback": ("func bad<T>(value: func(Identity<T>) void) void {}", "generic Value parameter"),
@@ -1501,7 +1519,7 @@ class Acceptance(CompilerCase):
     def test_v020_value_parameters_require_copyable_even_for_temporaries(self):
         cases = {
             "signature": "func f(x: ^i32) void {}",
-            "reference_value_signature": "func f(x: ref# i32) void {}",
+            "nested_noncopyable_signature": "func f(x: (i32, ^i32)) void {}",
             "generic_temporary": """
                 func f<T: Movable>(x: T) void {}
                 func caller() !void { f<^i32>(new i32(1)!); }
@@ -2266,7 +2284,7 @@ class Acceptance(CompilerCase):
                     io.println(count)!;
                 }
                 var choices = Choices();
-                var selected: ref Item = if first { ref choices.primary } else { ref choices.secondary };
+                var selected: *const Item = if first { raw choices.primary } else { raw choices.secondary };
                 ref count = selected.count;
                 io.println(count + inventory.visits)!;
             }
@@ -5102,7 +5120,8 @@ func main() !void {
                 source = self.source(f"{name}/main.vqr", view + body)
                 audit = ("--audit-borrows",) if name in ("move", "temporary") else ()
                 result = self.process(VAQC, "check", *audit, source, good=False)
-                diagnostic = b"assignment requires a writable location" if name == "rebind" else b"E230"
+                diagnostic = {"rebind": b"assignment requires a writable location",
+                              "mutable": b"error[E110]: writable reference types have been removed"}.get(name, b"E230")
                 self.assertIn(diagnostic, result.stderr, result.stderr.decode())
 
     def test_scoped_mut_callable_reborrows_the_environment_without_consuming_it(self):
@@ -5182,7 +5201,7 @@ func main() !void {
                 "outer(mut callback);", "declared Copyable proof"),
             "reference_value": (
                 "func outer<F>(f: mut F) void { var alias: ref# F = ref# f; }",
-                "outer(mut callback);", "indirect storage of a reference-bearing type"),
+                "outer(mut callback);", "error[E110]: writable reference types have been removed"),
         }
         for name, (support, statement, expected) in scopes.items():
             with self.subTest(case=name):
@@ -5313,7 +5332,7 @@ func main() !void {
             }""",
             "mutable_capture": """func bad() void {
                 var number = 10;
-                var loan: ref# i32 = number;
+                ref# loan = number;
                 var callback = [ref loan]() i32 => loan;
                 loan++;
             }""",
@@ -5379,7 +5398,8 @@ func main() !void {
                 path = self.source(f"tuple-{index}/main.vqr", source)
                 audit = ("--audit-borrows",) if index == 0 else ()
                 result = self.process(VAQC, "check", *audit, path, good=False)
-                self.assertIn(b"E230", result.stderr, result.stderr.decode())
+                expected = b"error[E110]: writable reference types have been removed" if index == 1 else b"E230"
+                self.assertIn(expected, result.stderr, result.stderr.decode())
 
     def test_local_reference_tuple_scalar_slot_provenance(self):
         self.hosted("""
@@ -5484,7 +5504,8 @@ func main() !void {
                 source = self.source(f"array-{name}/main.vqr", text)
                 audit = ("--audit-borrows",) if name in ("mutation", "write_in_loop") else ()
                 result = self.process(VAQC, "check", *audit, source, good=False)
-                self.assertIn(b"E230", result.stderr, result.stderr.decode())
+                expected = b"error[E110]: writable reference types have been removed" if name == "mutable_reference" else b"E230"
+                self.assertIn(expected, result.stderr, result.stderr.decode())
 
     def test_scoped_enums_and_empty_borrow_branches(self):
         self.hosted(r"""
@@ -5544,7 +5565,8 @@ func main() !void {
                 source = self.source(f"enum-{index}/main.vqr", text)
                 audit = ("--audit-borrows",) if index == 0 else ()
                 result = self.process(VAQC, "check", *audit, source, good=False)
-                self.assertIn(b"E230", result.stderr, result.stderr.decode())
+                expected = b"error[E110]: writable reference types have been removed" if index == 2 else b"E230"
+                self.assertIn(expected, result.stderr, result.stderr.decode())
 
     def test_indirect_address_calls_use_permission_not_source_identity(self):
         self.hosted(r"""
@@ -5683,7 +5705,7 @@ func main() !void {
             ("func f() void { var r: in i32; }", "only permitted in parameter"),
             ("func f() in i32 { return 0; }", "only permitted in parameter"),
             ("func f(r: in &i32) void {}", "write the data type"),
-            ("func f(r: ref# ref# i32) void {}", "indirect storage"),
+            ("func f(r: ref# ref# i32) void {}", "writable reference types have been removed"),
             ("func f(r: i32) void {} func f(r: in i32) void {}", "duplicate overload"),
             ("func f(a, b: mut i32) void {} func g() void { var n = 0; ref# r = n; f(mut r, mut r); }",
              "active borrow"),
@@ -5694,11 +5716,11 @@ func main() !void {
             ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.get(0);"
              " switch opt { some(value) => { *value = 8; }, null => {}, } }", "assignment requires a writable location"),
             ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
-             " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "cannot prove the lifetime"),
+             " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "writable reference types have been removed"),
             ("func set(p: *i32) void { *p = 18; } func f() void { var n = 0; var p = raw n;"
              " var r: ref i32 = unsafe { ref *p }; set(p); }", "active borrow"),
             ("func f(use: bool) void { var n = 0; var b = 1; var p: ?*i32 = some(raw n);"
-             " var address = p? orelse raw b; var r: ref# i32 = unsafe { ref# *address }; }", "cannot prove the lifetime"),
+             " var address = p? orelse raw b; var r = {ref# *address}; }", "writable reference expressions have been removed"),
             ("func f() !void { var box = new i32(1)!; var p = box.asPtr();"
              " box = new i32(2)!; var r: ref i32 = unsafe { ref *p }; }", "the Box allocation lifetime has ended"),
             ("func f() void { var n = 0; var b = 1; var p = raw n;"
@@ -6238,16 +6260,16 @@ func main() !void {
         self.hosted("""
             import (meta)
             const shared = meta.typeName<ref i32>();
-            const exclusive = meta.typeName<ref# i32>();
+            const writablePointer = meta.typeName<*i32>();
             const maybe = meta.typeName<?ref i32>();
             const rawReadonly = meta.typeName<*const i32>();
             func main() !void {
                 io.println(shared)!;
-                io.println(exclusive)!;
+                io.println(writablePointer)!;
                 io.println(maybe)!;
                 io.println(rawReadonly)!;
             }
-        """, "ref i32\nref# i32\n?ref i32\n*const i32\n")
+        """, "ref i32\n*i32\n?ref i32\n*const i32\n")
 
     def test_layout_ordering_and_vec_contracts(self):
         self.hosted("""

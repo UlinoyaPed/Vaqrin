@@ -176,7 +176,7 @@ class Acceptance(CompilerCase):
         diagnostic = self.process(VAQC, "check", entry, good=False).stderr
         self.assertIn(b"select endpoint requires explicit dereference", diagnostic)
 
-    def test_v020_parameter_modes_and_reference_sources(self):
+    def test_v020_parameter_modes_and_address_sources(self):
         source = self.source("modes.vqr", '''
             package main;
             import (io);
@@ -184,9 +184,9 @@ class Acceptance(CompilerCase):
             func add(value: i32) i32 { value++; value }
             func inspect<T: Copyable + Movable>(value: in T) T { value }
             func increment(value: mut i32) void { value++; }
-            func first(a: in i32, b: in i32) ref i32 from a { a }
+            func first(a: in i32, b: in i32) *const i32 { raw a }
             func take(owner: move ^i32) i32 { (move owner).intoInner() }
-            func identity(x: in i32) ref i32 { x }
+            func identity(x: in i32) *const i32 { raw x }
 
             func main() !void {
                 var value = 10;
@@ -200,15 +200,18 @@ class Acceptance(CompilerCase):
                     io.println(inspectAgain(alias))!;
                 }
                 {
-                    var pick: func(left: in i32, right: in i32) ref i32 from left = first;
-                    var selected: ref i32 = pick(value, 2);
-                    ref position = selected;
+                    var pick: func(left: in i32, right: in i32) *const i32 = first;
+                    var ignored = 2;
+                    var selected = pick(value, ignored);
+                    var direct = first(value, 2);
+                    if *direct != *selected { panic("incorrect returned address"); }
+                    ref position = *selected;
                     var pointer: *const i32 = raw position;
-                    io.println(unsafe { *pointer })!;
+                    io.println(*pointer)!;
                 }
                 io.println(*identity(42))!;
                 var pointer = raw value;
-                unsafe { increment(mut *pointer); }
+                increment(mut *pointer);
                 var box = new i32(value)!;
                 increment(mut *box);
                 var consume: func(move ^i32) i32 = take;
@@ -2175,7 +2178,7 @@ class Acceptance(CompilerCase):
         """)
         self.assertIn(b"active borrow of 'update'", self.process(VAQC, "check", "--audit-borrows", invalid, good=False).stderr)
 
-    def test_v020_return_borrow_sources_require_actual_borrow_modes(self):
+    def test_v020_return_address_checks_permissions_and_known_local_escape(self):
         self.hosted("""
             import (opt);
             type MaybeAddress = ?*i32;
@@ -2186,30 +2189,24 @@ class Acceptance(CompilerCase):
                 io.println(number.unwrap())!;
             }
         """, "42\n")
+        # v0.2 spec §4: source identity is internal; storage and permission
+        # violations are checked on actual returned addresses, not type labels.
         cases = {
-            "value_ref": ("func f(value: ref i32) ref i32 { value }",
-                          "valid borrow source"),
-            "value_optional": ("func f(value: ?ref i32) ?ref i32 { value }",
-                               "valid borrow source"),
-            "value_explicit": ("func f(value: ref i32) ref i32 from value { value }",
-                               "valid borrow source"),
-            "move": ("func f(value: move ^i32) ref i32 { ref *value }", "valid borrow source"),
-            "function_value": ("type F = func(value: ref i32) ref i32 from value; func f(fn: F) void {}",
-                               "from must identify an in or mut parameter"),
-            "function_implicit": ("type F = func(ref i32) ref i32; func f(fn: F) void {}",
-                                  "requires an 'in' or 'mut' parameter"),
-            "readonly_wrapped": ("type MaybeAlias = ?ref# i32; func f(value: in i32) !MaybeAlias { null }",
-                                 "requires a mutable source"),
-            "readonly_callable": ("type MaybeAlias = ?ref# i32; "
-                                  "type F = func(value: in i32) !MaybeAlias from value; "
-                                  "func f(fn: F) void {}", "requires a mutable source"),
-            "readonly_self": ("class C { pub var n: i32; pub method f() ?ref# i32 from self { null } } "
-                              "func g(c: in C) void { c.f(); }", "requires a mutable source"),
+            "copied_parameter": ("func bad(value: i32) *const i32 { raw value }", "local storage"),
+            "wrapped_copy": ("func bad(value: i32) ?*const i32 { some(raw value) }", "local storage"),
+            "owned_parameter": ("func bad(owner: move ^i32) *const i32 { raw *owner }", "local storage"),
+            "readonly": ("func bad(value: in i32) *i32 { raw value }", "*const i32"),
+            "readonly_wrapped": ("type MaybeAddress = ?*i32; "
+                                 "func bad(value: in i32) !MaybeAddress { ok(some(raw value)) }", "*const i32"),
+            "readonly_receiver": ("class C { pub var n: i32; pub method address() *i32 { raw self.n } } "
+                                  "func bad(c: in C) void { c.address(); }", "*const i32"),
         }
         for name, (body, diagnostic) in cases.items():
             with self.subTest(case=name):
                 source = self.source(name + "/main.vqr", "package main; " + body + " func main() void {}")
-                self.assertIn(diagnostic.encode(), self.process(VAQC, "check", source, good=False).stderr)
+                self.process(VAQC, "check", "--syntax-only", source)
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(diagnostic.encode(), error, error.decode())
 
     def test_v020_borrow_projections(self):
         prelude = '''
@@ -5554,46 +5551,47 @@ func main() !void {
                 result = self.process(VAQC, "check", *audit, source, good=False)
                 self.assertIn(b"E230", result.stderr, result.stderr.decode())
 
-    def test_indirect_reference_return_contract(self):
+    def test_indirect_address_calls_use_permission_not_source_identity(self):
         self.hosted(r"""
-            type Pick = func(left: in i32, right: in i32) ref i32 from right;
-            func pick(left, right: in i32) ref i32 from right { right }
-            func forward(fn: Pick, left, right: in i32) ref i32 from right { fn(left, right) }
+            type Pick = func(left: in i32, right: in i32) *const i32;
+            func pick(left, right: in i32) *const i32 { raw right }
+            func other(left, right: in i32) *const i32 { raw left }
+            func forward(fn: Pick, left, right: in i32) *const i32 { fn(left, right) }
             func main() !void {
                 var number = 42;
                 var first = 7;
                 var call: Pick = pick;
-                var left: ref i32 = first;
-                var right: ref i32 = number;
-                var checked: ref i32 = forward(call, left, right);
-                io.println(checked)!;
-                var identity = [](value: in i32) ref i32 => value;
-                io.println(*identity(checked))!;
+                var selected = forward(call, first, number);
+                io.println(*selected)!;
+                call = other;
+                io.println(*forward(call, first, number))!;
+                var identity = [](value: in i32) *const i32 => raw value;
+                io.println(*identity(*selected))!;
                 var bias = 1;
-                var closure = [bias](value: in i32) ref i32 => {
-                    if bias == 1 { return value; }
-                    value
+                var closure = [bias](value: in i32) *const i32 => {
+                    if bias == 1 { return raw value; }
+                    raw value
                 };
-                io.println(*closure(checked))!;
+                io.println(*closure(*selected))!;
             }
-        """, "42\n" * 3)
+        """, "42\n7\n42\n42\n")
         mismatched = self.source("mismatch.vqr", r"""
-            type Pick = func(left: in i32, right: in i32) ref i32 from left;
-            func pick(left, right: in i32) ref i32 from right { right }
+            type Pick = func(left: in i32, right: in i32) *i32;
+            func pick(left, right: in i32) *const i32 { raw right }
             func test() void { var invalid: Pick = pick; }
         """)
-        self.process(VAQC, "check", mismatched, good=False)
+        error = self.process(VAQC, "check", mismatched, good=False).stderr
+        self.assertIn(b"*const i32", error, error.decode())
         escapes = self.source("escapes.vqr", r"""
-            func identity(value: in i32) ref i32 { value }
-            func invalid(other: in i32) ref i32 {
-                var call: func(in i32) ref i32 = identity;
+            func identity(value: in i32) *const i32 { raw value }
+            func invalid(other: in i32) *const i32 {
                 var value = 42;
-                var loan: ref i32 = value;
-                call(loan)
+                ref position = value;
+                identity(position)
             }
         """)
-        error = self.process(VAQC, "check", escapes, good=False)
-        self.assertIn(b"E230", error.stderr)
+        error = self.process(VAQC, "check", escapes, good=False).stderr
+        self.assertIn(b"local storage", error, error.decode())
 
     def test_reference_contracts(self):
         source = REPOSITORY / "examples/language/references.vqr"

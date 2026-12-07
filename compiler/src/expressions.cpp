@@ -103,7 +103,7 @@ Type *Body::hint(const Ast &n) {
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) return p.global(defs[0]).type;
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty() &&
         !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
-      return p.signature(p.function(defs[0]), n->span);
+      return p.signature(p.function(defs[0]));
     return nullptr;
   }
   case NodeKind::Fields:
@@ -366,7 +366,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       indexSymbol(n->span, defs[0].decl->nameSpan, false);
     auto &f = p.function(defs[0]);
     p.lower(f, evaluating);
-    return {p.signature(f, n->span), f.cBridge ? f.cBridge : f.ir};
+    return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
   }
   if (defs.size() > 1) fail(n->span, "overloaded name requires a call with arguments");
   fail(n->span, "unknown value '" + n->text + "'");
@@ -474,7 +474,7 @@ ValueAt Body::member(const Ast &n) {
           indexSymbol(n->span, full[0].decl->nameSpan, false);
         auto &f = p.function(full[0]);
         p.lower(f, evaluating);
-        return {p.signature(f, n->span), f.cBridge ? f.cBridge : f.ir};
+        return {p.signature(f), f.cBridge ? f.cBridge : f.ir};
       }
       fail(n->span, "unresolved imported symbol '" + basePath + "." + n->text + "'");
     }
@@ -1873,20 +1873,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
   if (typeOnly) return {returnType};
-  Value *resultSlot = nullptr;
   const bool inPlace = entry && entry->returnsInPlace;
   const bool fallibleInPlace = inPlace && returnType->kind == Kind::Result;
   auto *returnedObject = fallibleInPlace ? returnType->parts[0] : returnType;
-  if (inPlace) {
-    if (evaluating || !localConstruction || localConstruction->initializer != n.get() ||
-        (localConstruction->expected && localConstruction->expected != returnedObject))
-      fail(n->span, "immovable aggregate call requires a final construction slot", "E290");
-    if (fallibleInPlace && !localConstruction->acceptsErrorStatus)
-      fail(n->span, "fallible immovable aggregate calls require postfix '!' in a final construction slot", "E290");
-    resultSlot = localConstruction->destination ? localConstruction->destination : slot(returnedObject, "call.result");
-  } else if (dynamic && !p.movable(returnType)) {
+  auto *resultSlot = inPlace ? callResultSlot(n, returnedObject, fallibleInPlace) : nullptr;
+  if (dynamic && !p.movable(returnType))
     fail(n->span, "dynamic calls cannot return immovable values", "E290");
-  }
   if (defer && (returnType != p.voidTy || d.comptime))
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
@@ -2204,18 +2196,31 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   leave();
   if (returnType == p.voidTy) return voidValue();
   returnOrigin.checkedView = viewResult;
-  if (resultSlot) {
-    localConstruction->address = resultSlot;
-    if (fallibleInPlace) localConstruction->errorStatus = called;
-    ValueAt out{returnedObject, nullptr, resultSlot, false, -1, false,
-                temporaryBorrow && (carriesBorrow(returnedObject) || returnOrigin.elements), returnOrigin};
-    out.constructedInPlace = true;
-    return trackView(out, n->span);
-  }
+  if (resultSlot)
+    return trackView(finishPlacedCall(returnedObject, resultSlot, fallibleInPlace ? called : nullptr,
+        temporaryBorrow && (carriesBorrow(returnedObject) || returnOrigin.elements), returnOrigin), n->span);
   return trackView({returnType, called, nullptr, false, -1, false,
                     (p.hasReference(returnType) || viewResult) ? returnTemporary || returnOrigin.root < 0
                                                               : temporaryBorrow && (carriesBorrow(returnType) || returnOrigin.elements),
                     returnOrigin}, n->span);
+}
+
+Value *Body::callResultSlot(const Ast &call, Type *object, bool fallible) {
+  if (evaluating || !localConstruction || localConstruction->initializer != call.get() ||
+      (localConstruction->expected && localConstruction->expected != object))
+    fail(call->span, "immovable aggregate call requires a final construction slot", "E290");
+  if (fallible && !localConstruction->acceptsErrorStatus)
+    fail(call->span, "fallible immovable aggregate calls require postfix '!' in a final construction slot", "E290");
+  return localConstruction->destination ? localConstruction->destination : slot(object, "call.result");
+}
+
+ValueAt Body::finishPlacedCall(Type *object, Value *address, Value *status,
+                              bool temporaryBorrow, Borrow origin) {
+  localConstruction->address = address;
+  localConstruction->errorStatus = status;
+  ValueAt out{object, nullptr, address, false, -1, false, temporaryBorrow, std::move(origin)};
+  out.constructedInPlace = true;
+  return out;
 }
 
 ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &defs) {
@@ -3040,15 +3045,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   if (parts.size() != n->children.size()) fail(n->span, "wrong argument count");
   auto *ret = parts.back();
   p.ensureSized(ret, n->span);
-  const bool inPlace = !closureCall && !target.type->cAbi && ret->kind == Kind::Class && p.inPlaceReturnObject(ret);
+  auto *returnedObject = !closureCall && !target.type->cAbi ? p.inPlaceReturnObject(ret) : nullptr;
+  const bool inPlace = returnedObject != nullptr;
+  const bool fallibleInPlace = inPlace && ret->kind == Kind::Result;
   if (!inPlace && !p.movable(ret)) fail(n->span, "indirect calls cannot return this immovable type", "E290");
-  Value *resultSlot = nullptr;
-  if (inPlace) {
-    if (evaluating || !localConstruction || localConstruction->initializer != n.get() ||
-        (localConstruction->expected && localConstruction->expected != ret))
-      fail(n->span, "immovable aggregate call requires a final construction slot", "E290");
-    resultSlot = localConstruction->destination ? localConstruction->destination : slot(ret, "call.result");
-  }
+  auto *resultSlot = inPlace ? callResultSlot(n, returnedObject, fallibleInPlace) : nullptr;
   if (defer && ret != p.voidTy)
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   if (defer && target.type->cAbi)
@@ -3215,12 +3216,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     return neverValue();
   }
   if (ret == p.voidTy) return voidValue();
-  if (resultSlot) {
-    localConstruction->address = resultSlot;
-    ValueAt out{ret, nullptr, resultSlot};
-    out.constructedInPlace = true;
-    return out;
-  }
+  if (resultSlot)
+    return finishPlacedCall(returnedObject, resultSlot, fallibleInPlace ? f : nullptr);
   const bool viewResult = target.type->count && p.checkedViewResult(ret);
   returnOrigin.checkedView = viewResult;
   return trackView({ret, f, nullptr, false, -1, false,

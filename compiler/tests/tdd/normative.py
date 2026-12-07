@@ -181,9 +181,10 @@ run('aggregate.return-final-slot-local-error','result-location','AGGREGATE',main
 for name,bad,good,reason in [
     ('named-local','func bad() ReturnPacket { var p:ReturnPacket={item:ReturnAnchor(1)}; p }',
      'func bad() ReturnPacket { {item:ReturnAnchor(1)} }','aggregate construction in the final return slot'),
-    ('fallible-function-value',
-     'func fallible() !ReturnPacket { ReturnPacket{item:ReturnAnchor(1)} } func bad() void { var callable=fallible; }',
-     'func bad() void { var object=make(); }','fallible immovable aggregate returns require a direct call'),
+    ('indirect-fallible-requires-propagation',
+     'func bad(f:func() !ReturnPacket) !void { var object=f(); return; }',
+     'func bad(f:func() !ReturnPacket) !void { var object=f()!; return; }',
+     'fallible immovable aggregate calls require postfix'),
     ('call-no-slot','func bad() void { make(); }',
      'func bad() void { var object=make(); }','requires a final construction slot'),
     ('indirect-no-slot','func bad(f:func() ReturnPacket) void { f(); }',
@@ -359,6 +360,29 @@ reject('aggregate.branch-rejects-existing-immovable-value','result-location','AG
        BRANCH_RETURN_PACKET+'\nfunc bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { existing }; } // BAD',
        'func bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { create(3) }; }',
        'branch must construct.*final slot',trace=True)
+
+run('aggregate.return-fallible-function-value-final-address','result-location','AGGREGATE',main(
+    'use(false); use(true);',CATCH_RETURN_PACKET+
+    """
+    type Factory = func(bool) !CatchPacket;
+    func choose() Factory { out(1); make }
+    func argument(fail:bool) bool { out(2); fail }
+    func forward(factory:Factory, fail:bool) !CatchPacket { return factory(fail)!; }
+    func use(fail:bool) void {
+        var packet=forward(choose(),argument(fail))! catch (err) {
+            if err == TestError.Bad { out(90); }
+            {first:ReturnAnchor(9),second:ReturnAnchor(10)}
+        };
+        out(packet.first.id());
+        out(packet.second.id());
+    }
+    """),'1\n2\n7\n8\n50\n108\n107\n1\n2\n107\n90\n9\n10\n50\n110\n109\n')
+run('aggregate.return-fallible-function-value-callee-order','result-location','AGGREGATE',main(
+    'var packet=choose()(argument())!; out(packet.first.id());',CATCH_RETURN_PACKET+
+    """
+    func choose() func(bool) !CatchPacket { out(1); make }
+    func argument() bool { out(2); false }
+    """,result='!void'),'1\n2\n7\n50\n108\n107\n')
 
 run('aggregate.return-function-value-final-address','result-location','AGGREGATE',main(
     'var first=choose()(argument()); var second=forward(make); out(first.item.id()); out(second.item.id());',

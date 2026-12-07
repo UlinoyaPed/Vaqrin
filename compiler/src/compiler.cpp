@@ -1523,9 +1523,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   return entry;
 }
 
-Type *Program::signature(FunctionEntry &entry, Span use) {
-  if (entry.returnsInPlace && entry.result->kind == Kind::Result)
-    fail(use, "fallible immovable aggregate returns require a direct call", "E290");
+Type *Program::signature(FunctionEntry &entry) {
   if (entry.generatorItem)
     fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))

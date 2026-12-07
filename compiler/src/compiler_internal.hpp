@@ -452,6 +452,9 @@ private:
   LocalConstruction *localConstruction = nullptr;
   Value *returnDestination = nullptr;
   bool constructingReturn = false;
+  Value *callResultSlot(const Ast &call, Type *object, bool fallible);
+  ValueAt finishPlacedCall(Type *object, Value *address, Value *status,
+                           bool temporaryBorrow = false, Borrow origin = {});
   ValueAt returnExpression(const Ast &n);
   SmallVector<int, 4> initializingBindings;
   std::optional<std::size_t> repeatedHeaderScope;
@@ -748,7 +751,7 @@ public:
   void lower(FunctionEntry &entry, bool needBody = false);
   Type *inPlaceReturnObject(Type *result);
   FunctionType *loweredFunctionType(Type *result, std::vector<llvm::Type *> parameters, bool inPlace);
-  Type *signature(FunctionEntry &entry, Span use);
+  Type *signature(FunctionEntry &entry);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,
                                          const Types &generics, const Constants &values = {},
                                          const Body *lexicalContext = nullptr);

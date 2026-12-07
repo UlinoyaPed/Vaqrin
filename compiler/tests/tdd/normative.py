@@ -285,6 +285,48 @@ reject('aggregate.return-dynamic-method','result-location','AGGREGATE',
        'func f(m:*const Factory) void { var value=m.make(); } // BAD',
        'func f(m:*const Factory) void {}','dynamic calls cannot return immovable values',trace=True)
 
+CATCH_RETURN_PACKET = RETURN_ANCHOR+ERROR+"""
+class CatchPacket {
+    pub var first: ReturnAnchor;
+    pub var second: ReturnAnchor;
+    deinit() { out(50); }
+}
+func checkValue(fail:bool) !i32 {
+    if fail { return TestError.Bad; }
+    8
+}
+func make(fail:bool) !CatchPacket {
+    CatchPacket{first:ReturnAnchor(7), second:ReturnAnchor(checkValue(fail)!)}
+}
+"""
+run('aggregate.return-catch-final-slot','result-location','AGGREGATE',main(
+    'use(false); use(true);',CATCH_RETURN_PACKET+
+    """
+    func recover(fail:bool) CatchPacket {
+        make(fail)! catch (err) {
+            if err == TestError.Bad { out(90); }
+            {first:ReturnAnchor(9),second:ReturnAnchor(10)}
+        }
+    }
+    func use(fail:bool) void {
+        var packet=recover(fail);
+        out(packet.first.id());
+        out(packet.second.id());
+    }
+    """),'7\n8\n50\n108\n107\n107\n90\n9\n10\n50\n110\n109\n')
+run('aggregate.return-catch-fallback-propagates','result-location','AGGREGATE',main(
+    'use()! catch { out(92); };',CATCH_RETURN_PACKET+
+    """
+    func use() !void {
+        var packet=make(true)! catch {
+            out(91);
+            make(true)!
+        };
+        out(packet.first.id());
+        return;
+    }
+    """),'107\n91\n107\n92\n')
+
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [
     ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),

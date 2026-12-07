@@ -2759,7 +2759,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
   }
 }
 
-ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionBody) {
+ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionBody, Value *finalAddress) {
   if (scoped) enter();
   for (const auto &s : n->children) {
     if (!live()) break;
@@ -2767,11 +2767,18 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionB
   }
   ValueAt v = neverValue();
   if (live()) {
-    if (n->tail)
+    if (n->tail && finalAddress) {
+      LocalConstruction placement{n->tail.get(), expected, nullptr, finalAddress};
+      llvm::SaveAndRestore target(localConstruction, &placement);
+      v = expression(n->tail, expected);
+      if (live() && (!v.constructedInPlace || placement.address != finalAddress))
+        fail(n->tail->span, "immovable catch alternative must construct in the final slot", "E290");
+    } else if (n->tail) {
       v = functionBody ? returnExpression(n->tail) : expression(n->tail, expected);
-    else
+    } else {
       v = coerce(voidValue(), expected, n->span);
-    if (live() && scoped && v.address) {
+    }
+    if (live() && scoped && v.address && !finalAddress) {
       const auto tailSpan = n->tail ? n->tail->span : n->span;
       v = {v.type, read(v, tailSpan), nullptr, false, -1, false, v.temporaryBorrow, v.origin, v.noPayload};
     }

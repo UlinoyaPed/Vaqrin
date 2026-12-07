@@ -1050,9 +1050,19 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
     handler.error = destination.CreatePHI(p.errorTy->ir, 2, "fallback.error");
   }
   auto *leftEntry = ir.GetInsertBlock();
+  auto *destination = localConstruction;
+  const auto &left = n->children.front();
+  const bool canConstruct = caught && destination && destination->initializer == n.get() &&
+                            left->kind == NodeKind::Unary && left->text == "post!";
+  LocalConstruction leftPlacement{left.get(), canConstruct ? destination->expected : nullptr,
+                                  nullptr, canConstruct ? destination->destination : nullptr};
   propagationHandlers.push_back(&handler);
-  auto normal = expression(n->children[0]);
+  auto normal = [&] {
+    llvm::SaveAndRestore target(localConstruction, canConstruct ? &leftPlacement : localConstruction);
+    return expression(left);
+  }();
   propagationHandlers.pop_back();
+  auto *finalAddress = leftPlacement.address;
   if (!routesSignal(n->children.front(), caught))
     fail(n->span, "'" + n->text + "' requires a matching postfix propagation on the left", "E231");
 
@@ -1066,8 +1076,16 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   bool temporaryBorrow = false;
   auto complete = [&](ValueAt value, bool cleanAlternative) {
     if (!live()) return;
-    if (value.type->kind == Kind::Pointer || p.hasReference(value.type) ||
-        isDirectOrWrappedStorageView(value.type)) {
+    if (finalAddress) {
+      if (!value.constructedInPlace || value.address != finalAddress)
+        fail(n->span, "immovable catch paths must construct in the same final slot", "E290");
+      if (edges.empty()) {
+        origin = storedBorrow(value);
+      } else if (origin != storedBorrow(value) || normal.ownedAllocations != value.ownedAllocations) {
+        fail(n->span, "immovable catch paths have incompatible tracked ownership or address origins", "E290");
+      }
+    } else if (value.type->kind == Kind::Pointer || p.hasReference(value.type) ||
+               isDirectOrWrappedStorageView(value.type)) {
       mergeValueBorrow(origin, borrowPayload, value, n->span);
     } else if (edges.empty()) {
       origin = value.origin;
@@ -1075,7 +1093,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
       origin = {};
     }
     temporaryBorrow |= value.temporaryBorrow;
-    auto *data = read(value, n->span);
+    auto *data = finalAddress ? nullptr : read(value, n->span);
     if (cleanAlternative) leave();
     edges.emplace_back(data, ir.GetInsertBlock());
     states.push_back(initialized);
@@ -1096,8 +1114,17 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
     auto id = bind(n->names[0], p.errorTy, false, handler.error, n->span);
     indexLocal(id, n->bindingSpans[0]);
   }
-  auto fallback = expression(alternative, type);
+  auto fallback = [&] {
+    if (!finalAddress) return expression(alternative, type);
+    if (alternative->kind == NodeKind::Block && alternative->text != "{}")
+      return sequence(alternative, type, true, false, finalAddress);
+    LocalConstruction placement{alternative.get(), type, nullptr, finalAddress};
+    llvm::SaveAndRestore target(localConstruction, &placement);
+    return expression(alternative, type);
+  }();
   if (live()) {
+    if (finalAddress && (!fallback.constructedInPlace || fallback.address != finalAddress))
+      fail(alternative->span, "immovable catch alternative must construct in the final slot", "E290");
     if (!type) type = fallback.type;
     if (runtimeFallback) {
       complete(fallback, true);
@@ -1115,6 +1142,13 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   }
   merge(states, initial.size());
   if (type == p.voidTy) return voidValue();
+  if (finalAddress) {
+    destination->address = finalAddress;
+    ValueAt out{type, nullptr, finalAddress, false, -1, false, temporaryBorrow, origin};
+    out.constructedInPlace = true;
+    out.ownedAllocations = normal.ownedAllocations;
+    return out;
+  }
   auto *phi = ir.CreatePHI(p.storage(type), edges.size());
   for (auto [data, block] : edges) phi->addIncoming(data, block);
   return trackView({type, phi, nullptr, false, -1, false, temporaryBorrow, origin,

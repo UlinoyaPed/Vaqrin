@@ -562,7 +562,8 @@ private:
   void merge(const std::vector<BindingStates> &edges, std::size_t size);
   void statement(const Ast &n);
   void statementContents(const Ast &n, std::size_t bindingScope);
-  ValueAt sequence(const Ast &n, Type *expected, bool scoped, bool functionBody = false);
+  ValueAt sequence(const Ast &n, Type *expected, bool scoped, bool functionBody = false,
+                   Value *finalAddress = nullptr);
   ValueAt name(const Ast &n, bool useScopedCallable = false);
   ValueAt numeric(const Ast &n, Type *expected);
   ValueAt dotReceiver(ValueAt value, std::string_view member, Span span, bool pointerOffset = false);

@@ -2058,17 +2058,27 @@ void collectGenericAuditBindings(const Ast &node, GenericAuditBindings &bindings
   collectGenericAuditBindings(node->tail, bindings);
 }
 
-struct AuditAliasScope;
+struct AuditTypeScope;
 struct AuditType {
   Ast node;
   const File &file;
   const GenericCopyFacts &facts;
-  const AuditAliasScope *alias = nullptr;
+  const AuditTypeScope *alias = nullptr;
 };
-struct AuditAliasScope {
+struct AuditTypeScope {
   const Decl &declaration;
   AuditType application;
 };
+
+GenericCopyFacts auditTypeArguments(Program &program, AuditType type, const Decl &declaration) {
+  GenericCopyFacts substituted;
+  for (std::size_t i = 0; i < declaration.generics.size(); ++i) {
+    ActiveCopyTypes active;
+    substituted.emplace(declaration.generics[i].name,
+        proveGenericCopy(program, type.file, type.node->children[i], type.facts, active));
+  }
+  return substituted;
+}
 
 // Keep the alias body in its declaring file and each substituted argument in
 // its original scope. Matching names in unrelated scopes are not identities.
@@ -2097,13 +2107,8 @@ void withExpandedAuditType(Program &program, AuditType type, const Visitor &visi
           return;
         for (auto *scope = type.alias; scope; scope = scope->application.alias)
           if (&scope->declaration == definition.decl) return;
-        GenericCopyFacts substituted;
-        for (std::size_t i = 0; i < parameters.size(); ++i) {
-          ActiveCopyTypes active;
-          substituted.emplace(parameters[i].name,
-              proveGenericCopy(program, type.file, type.node->children[i], type.facts, active));
-        }
-        AuditAliasScope scope{*definition.decl, type};
+        auto substituted = auditTypeArguments(program, type, *definition.decl);
+        AuditTypeScope scope{*definition.decl, type};
         return withExpandedAuditType(program, {definition.decl->type, *definition.file, substituted, &scope},
                                      visit, depth + 1);
       }
@@ -2401,6 +2406,60 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
   };
+  // Walk a syntactically known place using each member's declared type.
+  // Keep the scope frames live until the terminal type has been inspected.
+  using PlaceVisitor = llvm::function_ref<void(AuditType, bool)>;
+  auto visitPlace = [&](auto &&self, const Ast &place, const Bindings &bindings, PlaceVisitor visit) -> void {
+    if (place->kind == NodeKind::Name) {
+      if (auto found = bindings.find(place->text); found != bindings.end())
+        visit({found->second.dataType, file, facts}, found->second.passing == ParameterMode::In);
+      return;
+    }
+    if (place->kind != NodeKind::Member) return;
+    self(self, place->children.front(), bindings, [&](AuditType base, bool readOnly) {
+      withExpandedAuditType(program, base, [&](AuditType type) {
+        if (type.node->kind == NodeKind::TypeTuple) {
+          unsigned index;
+          if (!StringRef(place->text).getAsInteger(10, index) && index < type.node->children.size())
+            visit({type.node->children[index], type.file, type.facts, type.alias}, readOnly);
+          return;
+        }
+        if (type.node->kind != NodeKind::TypeName ||
+            (type.node->children.empty() && type.facts.contains(type.node->text)))
+          return;
+        auto definitions = program.resolve(type.file, type.node->text, type.node->span);
+        if (definitions.size() != 1 || definitions.front().decl->kind != DeclKind::Class) return;
+        const auto &definition = definitions.front();
+        const auto &record = *definition.decl;
+        if (type.node->children.size() != record.generics.size() ||
+            std::ranges::any_of(record.generics, &Parameter::comptime) ||
+            std::ranges::any_of(record.members, [](const Decl &member) { return member.kind == DeclKind::Conditional; }))
+          return;
+        auto field = std::ranges::find_if(record.members, [&](const Decl &member) {
+          return member.kind == DeclKind::Field && member.visible && member.name == place->text;
+        });
+        if (field == record.members.end()) return;
+        auto substituted = auditTypeArguments(program, type, record);
+        AuditTypeScope scope{record, type};
+        visit({field->type, *definition.file, substituted, &scope}, readOnly || field->readOnly);
+      });
+    });
+  };
+  auto knownPlace = [&](const Ast &place, const Bindings &bindings) -> std::optional<BindingType> {
+    if (place->kind == NodeKind::Name) {
+      if (auto found = bindings.find(place->text); found != bindings.end()) return found->second;
+      return {};
+    }
+    std::optional<BindingType> result;
+    visitPlace(visitPlace, place, bindings, [&](AuditType type, bool readOnly) {
+      withExpandedAuditType(program, type, [&](AuditType leaf) {
+        if (leaf.alias || &leaf.facts != &facts) return;
+        auto binding = declaredBinding(leaf.node, readOnly ? ParameterMode::In : ParameterMode::Mut);
+        if (binding.genericAtom) result = std::move(binding);
+      });
+    });
+    return result;
+  };
   auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
     auto callee = call->children.front();
     const auto explicitTypes = callee->kind == NodeKind::Generic ? callee : Ast{};
@@ -2480,10 +2539,9 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           continue;
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
-        if (source->kind != NodeKind::Name) continue;
-        if (auto known = bindings.find(source->text); known != bindings.end() && known->second.genericAtom) {
-          checkCopy(*parameter, known->second.dataType, source->span);
-          if (callableBound(*parameter) && !known->second.signature)
+        if (auto known = knownPlace(source, bindings); known && known->genericAtom) {
+          checkCopy(*parameter, known->dataType, source->span);
+          if (callableBound(*parameter) && !known->signature)
             candidateMissing = MissingContract{source->span, false};
         }
       }
@@ -2552,17 +2610,15 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           } else if (!statement->children.empty()) {
             auto source = statement->children.front();
             if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
-            if (source->kind == NodeKind::Name) {
-              if (auto found = receivers.find(source->text); found != receivers.end()) {
-                contract = found->second;
-                if (!fixed) {
-                  // Copy or move preserves the type's declared contract.
-                  // The local owns its value and has its own access mode.
-                  contract->passing = owned;
-                } else {
-                  contract->passing = statement->text == "ref" || contract->passing == ParameterMode::In
-                      ? ParameterMode::In : ParameterMode::Mut;
-                }
+            contract = knownPlace(source, receivers);
+            if (contract) {
+              if (!fixed) {
+                // Copy or move preserves the type's declared contract.
+                // The local owns its value and has its own access mode.
+                contract->passing = owned;
+              } else {
+                contract->passing = statement->text == "ref" || contract->passing == ParameterMode::In
+                    ? ParameterMode::In : ParameterMode::Mut;
               }
             }
           }

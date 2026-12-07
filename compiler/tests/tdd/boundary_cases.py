@@ -317,6 +317,35 @@ run('boundary.generic-callable-forward-owned-control','generics','G06',main(
     }
     """),'17\n17\n')
 
+reject('boundary.generic-callable-forward-tuple-projection','generics','G06',
+       CALLABLE_FORWARD+'\nfunc forward<F>(pair:in ((F,i32),i32)) i32 { { ref local=pair.0.0; invoke(in local) } } // BAD',
+       'func forward<F:func() i32>(pair:in ((F,i32),i32)) i32 { { ref local=pair.0.0; invoke(in local) } }',
+       'generic call requires a declared callable constraint')
+CALLABLE_PROJECTION_MODULE = """package shapes
+type CallbackPair<A> = (A,i32);
+pub class Holder<A> { pub var callbacks:CallbackPair<A>; }
+"""
+CALLABLE_PROJECTION = """class Holder<A> { pub var callbacks:(i32,A); }
+func forward<F>(value:mut shapes.Holder<F>) i32 {
+    { ref# callback=value.callbacks.0; invokeWritable(mut callback) } // BAD
+}
+"""
+add('boundary.generic-callable-forward-field-projection','generics','G06','reject',
+    unit(WRITABLE_FORWARD+'\n'+CALLABLE_PROJECTION,('shapes',)),
+    files={'shapes/holder.vqr':CALLABLE_PROJECTION_MODULE},
+    control=unit(WRITABLE_FORWARD+'\n'+CALLABLE_PROJECTION.replace('forward<F>', 'forward<F:func#() i32>').replace('// BAD',''),('shapes',)),
+    diagnostic='generic call requires a declared callable constraint',phase='semantic')
+add('boundary.generic-callable-forward-field-control','generics','G06','project',
+    unit(main('var item:shapes.Holder<func() i32> = {callbacks:(answer,0)}; out(forward(mut item)); out(shadow(0));',
+              WRITABLE_FORWARD+'\n'+CALLABLE_PROJECTION.replace('forward<F>', 'forward<F:func#() i32>').replace('// BAD','')+
+              """
+              func answer() i32 { 17 }
+              func alternate() i32 { 19 }
+              func shadow<F>(value:F) i32 {
+                  {var value=(alternate,0); ref# callback=value.0; invokeWritable(mut callback)}
+              }
+              """),('shapes',),trace=True),files={'shapes/holder.vqr':CALLABLE_PROJECTION_MODULE},
+    entry='main::main',stdout='17\n19\n')
 copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
     ref alias=input;
     if flag {(alias,1)} else {(input,2)} // BAD

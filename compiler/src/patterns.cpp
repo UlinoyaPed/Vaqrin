@@ -285,7 +285,9 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       std::vector<Binding> current;
       for (auto &[pat, v] : bindings) {
         current.emplace_back(pat->text, v.type, pat->kind, v.origin, v.temporaryBorrow && v.origin.checkedView);
-        hintBinding(pat->span, v.type, EditorHints::BindingKind::Pattern);
+        const bool alias = pat->kind == NodeKind::PatternRef || pat->kind == NodeKind::PatternMutRef;
+        hintBinding(pat->span, alias && v.type->kind == Kind::Reference ? v.type->parts[0] : v.type,
+                    EditorHints::BindingKind::Pattern);
       }
       if (first) {
         signature = current;

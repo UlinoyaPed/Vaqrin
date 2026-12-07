@@ -78,10 +78,10 @@ class EditorAcceptance(CompilerCase):
         self.assertEqual([entry["type"] for entry in json.loads(hints.stdout)],
                          ["^Counter", "func(i32) i32"])
 
-    def test_v020_formatter_and_reference_hints(self):
+    def test_v020_formatter_and_address_hints(self):
         source = self.source("ref.vqr", """package sample;
-func first(a: in i32,b: in i32) ref i32 from a {
- a
+func first(a: in i32,b: in i32) *const i32 {
+ raw a
 }
 func example() void {
  var x=1;
@@ -90,20 +90,20 @@ func example() void {
 """)
         self.process(VAQC, "fmt", "--write", source)
         self.process(VAQC, "fmt", "--check", source)
-        self.assertIn("func first(a: in i32, b: in i32) ref i32 from a", source.read_text())
+        self.assertIn("func first(a: in i32, b: in i32) *const i32", source.read_text())
         result = self.process(VAQC, "check", "--editor-hints", source)
-        self.assertEqual([entry["type"] for entry in json.loads(result.stdout)], ["i32", "ref i32"])
+        self.assertEqual([entry["type"] for entry in json.loads(result.stdout)], ["i32", "*const i32"])
 
     def test_compiler_reports_resolved_callable_contexts(self):
         source = self.source("callables.vqr", """
-            func inspect<T, F: func(item: in T) ref T from item>(item: in T, f: in F) ref T from item {
+            func inspect<T, F: func(item: in T) *const T>(item: in T, f: in F) *const T {
                 f(item)
             }
             func update<F: func#(item: in i32) i32>(f: mut F) i32 { f#(1) }
             func once<F: move func() i32>(f: move F) i32 { (move f)() }
             func check() !i32 {
                 var number = 3;
-                var a = inspect(number, item => item);
+                var a = *inspect(number, item => raw item);
                 var counter = [number](item: in i32) i32 => { number += item; number };
                 var b = update(mut counter);
                 var box = new i32(5)!;
@@ -115,19 +115,19 @@ func example() void {
         contexts = [item for item in json.loads(result.stdout) if item["selected"]]
         self.assertEqual([(item["argument"], item["receiver"], item["passing"], item["result"], item["source"])
                           for item in contexts],
-                         [(1, "in", "in", "ref i32", 1), (0, "mut", "mut", "i32", 0),
+                         [(1, "in", "in", "*const i32", 0), (0, "mut", "mut", "i32", 0),
                           (0, "move", "move", "i32", 0)])
         self.assertEqual([item["parameters"] for item in contexts],
                          [[{"name": "item", "type": "in i32"}], [{"name": "item", "type": "in i32"}], []])
 
     def test_formatter_preserves_callable_receiver_and_argument_modes(self):
-        source = self.source("constraints.vqr", """func read<F:func(item: in i32) ref i32 from item+Copyable>() void {}
+        source = self.source("constraints.vqr", """func read<F:func(item: in i32) *const i32+Copyable>() void {}
 func write<F:func # (item: in i32) i32+Movable>() void {}
 func take<F:Movable+move   func(item: move ^i32) void>() void {}
 func transfer(box: move ^i32) ^i32 { move ( (box) ) }
 """)
         self.process(VAQC, "fmt", "--write", source)
-        self.assertEqual(source.read_text(), """func read<F: func(item: in i32) ref i32 from item + Copyable>() void {}
+        self.assertEqual(source.read_text(), """func read<F: func(item: in i32) *const i32 + Copyable>() void {}
 func write<F: func#(item: in i32) i32 + Movable>() void {}
 func take<F: Movable + move func(item: move ^i32) void>() void {}
 func transfer(box: move ^i32) ^i32 { move box }
@@ -449,7 +449,7 @@ func sample(value: i32) !i32 {
             short = {1, 5}
             for row, name, hint in ((1, "a", "i16"), (1, "b", "i64"), (2, "total", "i16"),
                                     (3, "alias", "i16"), (4, "i", "i64"), (5, "j", "i16"),
-                                    (7, "ptr", "*i16"), (8, "borrowed", "ref *i16")):
+                                    (7, "ptr", "*i16"), (8, "borrowed", "*i16")):
                 line = source.splitlines()[row]
                 end = line.index(name, 8 if row == 4 else 0) + len(name)
                 label = hint if row in short else (": " if row in (2, 3) else ":") + hint

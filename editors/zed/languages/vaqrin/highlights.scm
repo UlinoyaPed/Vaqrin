@@ -39,19 +39,12 @@
   [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
  (#eq? @keyword "mut"))
 
-; Reference types, borrow expressions and patterns, and local aliases.
-; At a token boundary, an operand must follow; e.g. ref(), x.ref and
-; a binding named ref do not match. Operators/keywords cover expression starts.
+; Fixed aliases, reference patterns, iteration and captures. A following
+; delimiter distinguishes the binder from ordinary identifiers and expressions.
 ((source_file
-  [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move" "orelse" "catch"])] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
- (#eq? @keyword "ref"))
-((source_file
-  [(bracket ["(" ")" "[" "]" "{"]) (delimiter [":" "," ";"])
-   (operator ["=" ":=" "=>" "!" "?" "^" "*"]) (keyword ["return" "yield" "in" "move" "orelse" "catch"])] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword . (operator "#") .
-  [(identifier) (keyword "self") (operator "*")])
+  [(bracket ["{" "(" "["]) (delimiter ["," ";"]) (keyword "for")] .
+  [(line_comment) (block_comment)]* . (identifier) @keyword . (operator "#")? .
+  (identifier) . [(operator "=") (keyword "in") (bracket [")" "]"]) (delimiter ",")])
  (#eq? @keyword "ref"))
 
 ; Raw address expressions accept a place name, self, or an explicit dereference.
@@ -60,12 +53,6 @@
    (operator ["=" ":=" "=>"]) (keyword ["return" "yield" "orelse" "catch"])] .
   [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
  (#eq? @keyword "raw"))
-
-; The borrow source clause follows a return type and names a parameter or self.
-((source_file
-  (identifier) @keyword . [(identifier) (keyword "self")] .
-  [(bracket ["{" ")"]) (delimiter [":" ";" ","]) (operator ["+" ">" ">>"])])
- (#eq? @keyword "from"))
 
 ; A member name after a dot remains an identifier even when its spelling
 ; also matches a contextual keyword in the surrounding flat token stream.

@@ -2880,8 +2880,7 @@ ValueAt Body::loop(const Ast &n) {
     locals[id].fixedAlias = borrowing;
     indexLocal(id, n->bindingSpans[index]);
     recordBorrow(id, value, n->span);
-    hintBinding(n->bindingSpans[index], locals[id].reference ? locals[id].reference : locals[id].type,
-                EditorHints::BindingKind::Loop);
+    hintBinding(n->bindingSpans[index], locals[id].type, EditorHints::BindingKind::Loop);
   };
   if (iterator.type) {
     auto item = payload(nextItem, 1, element);

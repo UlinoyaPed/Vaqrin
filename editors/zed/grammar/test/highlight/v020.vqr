@@ -2,15 +2,19 @@ import (net/http as http);
    //   ^ variable.special
               // ^ keyword
                  // ^ variable.special
-pub func inspect(x: mut i32) ref i32 from x {
+pub func inspect(x: mut i32) void {
                  // ^ keyword
-                          // ^ keyword
-                                  // ^ keyword
     defer log();
  // ^ keyword
     ref# alias = x;
  // ^ keyword
     // ^ operator
+    for ref element in values { log(element); }
+     // ^ keyword
+    switch optional { some(ref payload) => { log(payload); }, null => {} }
+                        // ^ keyword
+    var closure = [ref alias]() i32 => alias;
+                // ^ keyword
     for (true) { break; }
  // ^ keyword
     for let some(value) = next() { break; }
@@ -66,5 +70,4 @@ func withWriter<F: Copyable + func#(item: in i32) void>() void {}
                                // ^ operator
 func withOwner<F: move func(item: move ^i32) void>() void {}
                // ^ keyword
-func choose<F: func(item: in i32) ref i32 from item + Copyable>() void {}
-                                       // ^ keyword
+func choose<F: func(item: in i32) *const i32 + Copyable>() void {}

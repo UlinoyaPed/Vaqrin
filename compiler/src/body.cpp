@@ -2362,6 +2362,42 @@ Type *Body::parseType(const Ast &n) {
   return p.type(n, lexicalFile(), generics, visibleConstants());
 }
 
+Value *Body::branchDestination(const Ast &n, Type *type) {
+  if (!type || type->kind != Kind::Class || !localConstruction ||
+      localConstruction->initializer != n.get() ||
+      (localConstruction->expected && localConstruction->expected != type))
+    return nullptr;
+  p.ensureSized(type, n->span);
+  if (p.movable(type)) return nullptr;
+  return localConstruction->destination ? localConstruction->destination : slot(type, "branch.result");
+}
+
+ValueAt Body::branchValue(const Ast &n, Type *type, Value *destination) {
+  if (!destination) return expression(n, type);
+  if (n->kind == NodeKind::Block && n->text != "{}") return sequence(n, type, true, false, destination);
+  LocalConstruction placement{n.get(), type, nullptr, destination};
+  llvm::SaveAndRestore target(localConstruction, &placement);
+  // A bare return is an exiting edge. No field of this branch has been
+  // constructed yet, so it may start its own construction in the return slot.
+  llvm::SaveAndRestore returning(constructingReturn,
+      constructingReturn && !(n->kind == NodeKind::Return && destination == returnDestination));
+  return expression(n, type);
+}
+
+void Body::mergeConstructedBranch(ValueAt &merged, ValueAt value, Value *destination, Span span) {
+  if (!value.constructedInPlace || value.address != destination)
+    fail(span, "immovable branch must construct in the final slot", "E290");
+  if (!merged.type) {
+    merged = value;
+    return;
+  }
+  const bool sameAllocations = merged.ownedAllocations == value.ownedAllocations ||
+      (merged.ownedAllocations && value.ownedAllocations && *merged.ownedAllocations == *value.ownedAllocations);
+  if (storedBorrow(merged) != storedBorrow(value) || !sameAllocations)
+    fail(span, "immovable branches have incompatible tracked ownership or address origins", "E290");
+  merged.temporaryBorrow |= value.temporaryBorrow;
+}
+
 ValueAt Body::conditional(const Ast &n, Type *expected) {
   auto c = expression(n->children[0], p.boolTy);
   if (c.type == p.neverTy) return c;
@@ -2374,6 +2410,8 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
     auto *a = branchHint(yes), *b = branchHint(no);
     if (!a || !b || a == b) t = a ? a : b;
   }
+  auto *destination = branchDestination(n, t);
+  ValueAt constructed;
   auto *aBlock = block("if.then"), *bBlock = block("if.else"), *end = block("if.end");
   ir.CreateCondBr(read(c, n->span), aBlock, bBlock);
   const auto initial = initialized;
@@ -2386,7 +2424,7 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
     ir.SetInsertPoint(target);
     merge({initial}, initial.size());
     enter();
-    auto v = body ? expression(body, t == p.voidTy ? nullptr : t) : voidValue();
+    auto v = body ? branchValue(body, t == p.voidTy ? nullptr : t, destination) : voidValue();
     if (!live()) {
       leave();
       return;
@@ -2399,8 +2437,10 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
     if (!t) t = v.type;
     v = coerce(v, t, body ? body->span : n->span);
     temporaryBorrow |= v.temporaryBorrow;
-    mergeValueBorrow(origin, borrowPayload, v, n->span);
-    auto *value = read(v, body ? body->span : n->span);
+    const auto span = body ? body->span : n->span;
+    if (destination) mergeConstructedBranch(constructed, v, destination, span);
+    else mergeValueBorrow(origin, borrowPayload, v, n->span);
+    auto *value = destination ? nullptr : read(v, span);
     leave();
     states.push_back(initialized);
     edges.emplace_back(value, ir.GetInsertBlock());
@@ -2414,6 +2454,10 @@ ValueAt Body::conditional(const Ast &n, Type *expected) {
     return neverValue();
   }
   merge(states, initial.size());
+  if (destination) {
+    localConstruction->address = destination;
+    return constructed;
+  }
   if (t == p.voidTy) return voidValue();
   auto *phi = ir.CreatePHI(p.storage(t), edges.size());
   for (auto [value, from] : edges)
@@ -2763,6 +2807,8 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionB
   if (scoped) enter();
   for (const auto &s : n->children) {
     if (!live()) break;
+    llvm::SaveAndRestore returning(constructingReturn,
+        constructingReturn && !(finalAddress && finalAddress == returnDestination));
     statement(s);
   }
   ValueAt v = neverValue();
@@ -2772,7 +2818,7 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionB
       llvm::SaveAndRestore target(localConstruction, &placement);
       v = expression(n->tail, expected);
       if (live() && (!v.constructedInPlace || placement.address != finalAddress))
-        fail(n->tail->span, "immovable catch alternative must construct in the final slot", "E290");
+        fail(n->tail->span, "immovable branch must construct in the final slot", "E290");
     } else if (n->tail) {
       v = functionBody ? returnExpression(n->tail) : expression(n->tail, expected);
     } else {

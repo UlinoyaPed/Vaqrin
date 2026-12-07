@@ -259,6 +259,8 @@ ValueAt Body::match(const Ast &n, Type *expected) {
         resultType = hint;
         break;
       }
+  auto *destination = branchDestination(n, resultType);
+  ValueAt constructed;
   PatternMatrix used;
   std::vector<BindingStates> states;
   std::vector<std::pair<Value *, BasicBlock *>> edges;
@@ -385,7 +387,7 @@ ValueAt Body::match(const Ast &n, Type *expected) {
           return std::get<2>(item) != NodeKind::PatternName;
         }))
       borrow = patternBorrows.insert(subject.local);
-    auto v = expression(arm->tail, resultType == p.voidTy ? nullptr : resultType);
+    auto v = branchValue(arm->tail, resultType == p.voidTy ? nullptr : resultType, destination);
     if (borrow != patternBorrows.end()) patternBorrows.erase(borrow);
     if (live()) {
       if (!resultType) resultType = v.type;
@@ -396,8 +398,9 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       }
       v = coerce(v, resultType, arm->span);
       temporaryBorrow |= v.temporaryBorrow;
-      mergeValueBorrow(origin, borrowPayload, v, arm->span);
-      auto *value = read(v, arm->span);
+      if (destination) mergeConstructedBranch(constructed, v, destination, arm->tail->span);
+      else mergeValueBorrow(origin, borrowPayload, v, arm->span);
+      auto *value = destination ? nullptr : read(v, arm->span);
       leave();
       states.push_back(initialized);
       edges.emplace_back(value, ir.GetInsertBlock());
@@ -431,6 +434,10 @@ ValueAt Body::match(const Ast &n, Type *expected) {
     return neverValue();
   }
   merge(states, initial.size());
+  if (destination) {
+    localConstruction->address = destination;
+    return constructed;
+  }
   if (!resultType || resultType == p.voidTy) return voidValue();
   auto *phi = ir.CreatePHI(resultType->ir, edges.size());
   for (auto [v, b] : edges)

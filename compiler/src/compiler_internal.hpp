@@ -562,6 +562,9 @@ private:
   void merge(const std::vector<BindingStates> &edges, std::size_t size);
   void statement(const Ast &n);
   void statementContents(const Ast &n, std::size_t bindingScope);
+  Value *branchDestination(const Ast &n, Type *type);
+  ValueAt branchValue(const Ast &n, Type *type, Value *destination);
+  void mergeConstructedBranch(ValueAt &merged, ValueAt value, Value *destination, Span span);
   ValueAt sequence(const Ast &n, Type *expected, bool scoped, bool functionBody = false,
                    Value *finalAddress = nullptr);
   ValueAt name(const Ast &n, bool useScopedCallable = false);

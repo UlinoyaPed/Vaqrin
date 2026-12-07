@@ -327,6 +327,38 @@ run('aggregate.return-catch-fallback-propagates','result-location','AGGREGATE',m
     }
     """),'107\n91\n107\n92\n')
 
+BRANCH_RETURN_PACKET = RETURN_ANCHOR+"""
+func selected(flag:bool) bool { out(1); flag }
+func create(n:i32) ReturnPacket { ReturnPacket{item:ReturnAnchor(n)} }
+"""
+run('aggregate.branch-if-final-binding','result-location','AGGREGATE',main(
+    'use(true); use(false);',BRANCH_RETURN_PACKET+
+    """
+    func use(flag:bool) void {
+        var p:ReturnPacket=if selected(flag) {
+            out(2); {item:ReturnAnchor(7)}
+        } else {
+            out(3); create(8)
+        };
+        out(p.item.id());
+    }
+    """),'1\n2\n7\n107\n1\n3\n8\n108\n')
+run('aggregate.branch-switch-final-return','result-location','AGGREGATE',main(
+    'var a=pick(true); var b=pick(false); out(a.item.id()); out(b.item.id());',
+    BRANCH_RETURN_PACKET+
+    """
+    func pick(flag:bool) ReturnPacket {
+        switch selected(flag) {
+            true => { out(2); return {item:ReturnAnchor(9)}; },
+            false => create(10),
+        }
+    }
+    """),'1\n2\n1\n9\n10\n110\n109\n')
+reject('aggregate.branch-rejects-existing-immovable-value','result-location','AGGREGATE',
+       BRANCH_RETURN_PACKET+'\nfunc bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { existing }; } // BAD',
+       'func bad(flag:bool) void { var existing=create(1); var p:ReturnPacket=if flag { create(2) } else { create(3) }; }',
+       'branch must construct.*final slot',trace=True)
+
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [
     ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),

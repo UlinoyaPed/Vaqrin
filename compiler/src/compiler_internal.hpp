@@ -226,6 +226,7 @@ struct ValueAt {
   bool noPayload = false;
   int movedBoxFrom = -1;
   OwnedAllocations ownedAllocations{};
+  int receiverPointerField = -1;
 
   bool hasBorrowPayload() const {
     auto *constant = dyn_cast_or_null<Constant>(value);
@@ -265,6 +266,7 @@ struct FunctionEntry {
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
   ReturnedFieldAddresses returnedFieldAddresses{};
+  std::set<unsigned> entryReceiverPointerReads{};
 };
 struct GlobalEntry {
   Definition def;
@@ -402,6 +404,7 @@ private:
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
   ReturnedFieldAddresses returnedFieldAddresses{};
+  std::set<unsigned> entryReceiverPointerReads{};
   Type *generatorItem = nullptr;
   Span generatorSpan{};
   Value *generatorState = nullptr;
@@ -492,6 +495,7 @@ private:
   bool requireLiveRoot(int root, bool raw, Span span);
   void recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> transferredBoxes = {});
   void checkAccess(ValueAt v, bool write, Span span);
+  void noteReceiverPointerRead(ValueAt value);
   bool hasReceiverReservation(const ValueAt &v) const;
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);
   Borrow joinBorrow(Borrow left, Borrow right, Type *type, Span span);

@@ -203,6 +203,14 @@ Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
   return merged;
 }
 
+void Body::noteReceiverPointerRead(ValueAt value) {
+  // The entry block has no predecessor and this access precedes its first
+  // branch. We do not infer an unconditional access from a later branch.
+  if (!deferredCleanup && !positionContext && value.receiverPointerField >= 0 &&
+      ir.GetInsertBlock() == &fn->getEntryBlock())
+    entryReceiverPointerReads.insert(static_cast<unsigned>(value.receiverPointerField));
+}
+
 void Body::checkAccess(ValueAt v, bool write, Span span) {
   // Payload loans protect referents, not the carrier's own bytes.
   // Check the carrier's own slot independently of its referents.
@@ -601,7 +609,16 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
   auto stored = t->kind == Kind::Pointer ? storedBorrow(v) : v.origin;
   auto origin = t->kind == Kind::Reference || stored.raw || hiddenReceiver ? stored : Borrow{};
   if (hiddenReceiver) origin.raw = false;
-  return {t->parts[0], nullptr, read(v, span, false), !t->readOnly, -1, true, v.temporaryBorrow, origin};
+  ValueAt pointee{t->parts[0], nullptr, read(v, span, false), !t->readOnly, -1, true, v.temporaryBorrow, origin};
+  if (t->kind == Kind::Pointer && owner && owner->kind == Kind::Class &&
+      v.origin.root >= 0 && v.origin.fields.size() == 1 &&
+      locals[v.origin.root].name == "self" && locals[v.origin.root].borrowedParameter) {
+    const auto index = v.origin.fields.front();
+    auto field = std::ranges::find_if(owner->fields, [&](const auto &part) { return part.index == index; });
+    if (field != owner->fields.end() && field->decl->readOnly && v.type == field->type)
+      pointee.receiverPointerField = static_cast<int>(index);
+  }
+  return pointee;
 }
 
 ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
@@ -1552,6 +1569,7 @@ Value *Body::read(ValueAt v, Span span, bool take) {
   }
   requireInit(v, span);
   checkAccess(v, false, span);
+  noteReceiverPointerRead(v);
   if (v.local >= 0 && v.address == locals[v.local].slot && locals[v.local].constant)
     return locals[v.local].constant;
   if (!v.address) fail(span, "expression has no value");
@@ -1699,7 +1717,9 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
         source.local >= 0 && !locals[source.local].refCapture &&
         source.address == locals[source.local].slot) {
       origin = {source.local, -1, false, {}, {i}};
-    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer && !trackedClassSlot) {
+    } else if (source.type->kind == Kind::Class && t->kind == Kind::Pointer && !trackedClassSlot &&
+               !(source.type == owner && origin.root >= 0 && origin.fields.empty() &&
+                 locals[origin.root].name == "self" && locals[origin.root].borrowedParameter)) {
       origin = {};
     } else if (source.type->kind == Kind::Array) {
       origin.canProjectFields = false;
@@ -1708,8 +1728,10 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
                origin.canProjectFields) {
       origin.fields.push_back(i);
     }
-    return {t,     nullptr, address, source.writable, source.local, source.borrowed, source.temporaryBorrow,
-            origin};
+    ValueAt projected{t, nullptr, address, source.writable, source.local, source.borrowed,
+                      source.temporaryBorrow, origin};
+    projected.receiverPointerField = source.receiverPointerField;
+    return projected;
   }
   auto origin = source.origin;
   if (origin.elements) {
@@ -2215,6 +2237,7 @@ void Body::build(FunctionEntry &entry) {
   entry.returnedAddressParameter = returnedAddressParameter;
   entry.returnedAddressFields = std::move(returnedAddressFields);
   entry.returnedFieldAddresses = std::move(returnedFieldAddresses);
+  if (d.readOnly) entry.entryReceiverPointerReads = std::move(entryReceiverPointerReads);
 }
 
 void Body::bindConstant(const std::string &name, Type *type, Constant *constant, Span span) {

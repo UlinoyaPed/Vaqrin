@@ -315,7 +315,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       else
         receiver = fn->getArg(0);
       Borrow origin;
-      if (f.type->kind != Kind::Pointer || positionContext || bindingAlias) {
+      if (f.type->kind != Kind::Pointer || f.decl->readOnly || positionContext || bindingAlias) {
         origin.root = self;
         origin.fields.push_back(f.index);
       }
@@ -2034,6 +2034,23 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     setAlive(receiver->local, false);
   }
   if (entry) p.lower(*entry, evaluating);
+  if (receiver && !defer) {
+    noteReceiverPointerRead(*receiver);
+    if (entry && entry->lowered && best->definition.receiverPath.empty() &&
+        !entry->entryReceiverPointerReads.empty()) {
+      const auto carrier = storedBorrow(*receiver);
+      if (carrier.elements)
+        for (unsigned field : entry->entryReceiverPointerReads) {
+          auto source = carrier.elements->find(field);
+          if (source == carrier.elements->end()) continue;
+          const auto &origin = source->second;
+          requireSubposition(origin, n->span);
+          if (origin.root >= 0 && !origin.alternatives &&
+              (origin.heapAllocation < 0 || stillOwnsAllocation(origin.root, origin.heapAllocation)))
+            checkRootAccess(origin.root, origin, false, n->span);
+        }
+    }
+  }
   // Unknown, mixed, indirect and still-recursive returns keep the existing
   // conservative check. A proven pointer or storage-view result depends on its
   // actual source slot, not on unrelated materialized temporaries.

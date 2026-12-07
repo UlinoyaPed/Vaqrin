@@ -391,23 +391,47 @@ void Body::invalidateSubpositions(ValueAt destination, Span span) {
 void Body::invalidateOwnedAddresses(ValueAt owner) {
   int root = owner.origin.root >= 0 ? owner.origin.root : owner.local;
   if (root < 0 || !p.drops(locals[root].type)) return;
-  for (auto &local : locals)
-    if (local.origin.raw && local.origin.subposition < 0 && local.origin.heapAllocation < 0 &&
-        local.origin.protects(root)) local.origin = {};
+  for (std::size_t i = 0; i < locals.size(); ++i) {
+    const auto &origin = bindingOrigin(i);
+    if (origin.raw && origin.subposition < 0 && origin.heapAllocation < 0 &&
+        origin.protects(root)) setBindingOrigin(i, {});
+  }
+}
+
+bool Body::tracksPointerPayload(int id) const {
+  const auto &local = locals[id];
+  return local.type->kind == Kind::Pointer && local.slot && !local.reference &&
+         !local.fixedAlias && !local.refCapture;
+}
+
+const Borrow &Body::bindingOrigin(int id) const {
+  if (!tracksPointerPayload(id)) return locals[id].origin;
+  static const Borrow unknown{};
+  const auto &payload = initialized[id].pointerPayload;
+  return payload ? *payload : unknown;
+}
+
+void Body::setBindingOrigin(int id, Borrow origin) {
+  if (tracksPointerPayload(id)) {
+    initialized[id].pointerPayload = origin == Borrow{} ? nullptr
+        : std::make_shared<const Borrow>(std::move(origin));
+  } else {
+    locals[id].origin = std::move(origin);
+  }
 }
 
 Borrow Body::storedBorrow(const ValueAt &value) const {
   if (!value.address || value.constructedInPlace) return value.origin;
   if (value.local >= 0 && value.address == locals[value.local].slot &&
       !locals[value.local].reference)
-    return locals[value.local].origin;
+    return bindingOrigin(value.local);
 
   const auto &place = value.origin;
   if (place.root < 0 || place.alternatives || place.captures || !place.canProjectFields ||
       place.independentHeap)
     return {};
   const auto &local = locals[place.root];
-  const Borrow *stored = &local.origin;
+  const Borrow *stored = &bindingOrigin(place.root);
   if (place.fields.empty())
     return local.type == value.type && !local.reference ? *stored : Borrow{};
   for (unsigned field : place.fields) {
@@ -456,7 +480,7 @@ void Body::forgetExposedBorrowContents() {
     local.origin.elements.reset();
     // An opaque mutation can transfer ownership rather than destroy it.
     initialized[owner].ownedAllocations.reset();
-    if (local.type->kind == Kind::Pointer && !local.reference) local.origin = {};
+    if (local.type->kind == Kind::Pointer && !local.reference) setBindingOrigin(owner, {});
   }
 }
 
@@ -475,10 +499,10 @@ void Body::recordBorrow(int id, ValueAt v, Span span) {
     locals[id].noBorrowPayload = !(v.origin.checkedView ? v.hasViewPayload() : v.hasBorrowPayload());
   }
   if (p.hasReference(v.type) || locals[id].reference || carriesBorrow(v.type) || v.type->kind == Kind::Class) {
-    locals[id].origin = (v.type->kind == Kind::Pointer || v.type->kind == Kind::Tuple ||
-                         v.type->kind == Kind::Array || v.type->kind == Kind::Class ||
-                         v.type->kind == Kind::Enum) && !locals[id].reference && !p.hasReference(v.type)
-        ? storedBorrow(v) : v.origin;
+    setBindingOrigin(id, (v.type->kind == Kind::Pointer || v.type->kind == Kind::Tuple ||
+                          v.type->kind == Kind::Array || v.type->kind == Kind::Class ||
+                          v.type->kind == Kind::Enum) && !locals[id].reference && !p.hasReference(v.type)
+        ? storedBorrow(v) : v.origin);
   }
 }
 
@@ -671,7 +695,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
       v = dereference(v, span);
     if (!accepts(v.type)) fail(span, "cannot borrow '" + v.type->name + "' as '" + t->name + "'", "E201");
   } else if (v.origin.raw && v.local >= 0 && !locals[v.local].reference) {
-    if (!t->readOnly) locals[v.local].origin = {};
+    if (!t->readOnly) setBindingOrigin(v.local, {});
     v.origin = {};
   }
   // A scoped closure carries the origin of its captures, not the lifetime
@@ -689,7 +713,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (target->kind == Kind::Closure && target->scopedBorrow && !v.address && materialize && t->readOnly) {
     auto id = bind(" <borrowed closure>", v.type, false, read(v, span), span, temporaryScope);
     recordBorrow(id, v, span);
-    v = {v.type, nullptr, locals[id].slot, false, id, true, true, locals[id].origin};
+    v = {v.type, nullptr, locals[id].slot, false, id, true, true, bindingOrigin(id)};
   }
   if (containsScopedClosure(containsScopedClosure, target)) {
     const bool forwarding = scopedCallableInput(t) && v.local >= 0 && scopedCallableInput(locals[v.local].reference);
@@ -1019,6 +1043,20 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
                return i < s.size() && (s[i] || s[i].life == BindingState::Life::MaybeInitialized);
              }))
       initialized[i].life = BindingState::Life::MaybeInitialized;
+    if (initialized[i] && tracksPointerPayload(i)) {
+      const auto &first = states.front()[i].pointerPayload;
+      if (std::ranges::all_of(states, [&](const auto &state) { return state[i].pointerPayload == first; })) {
+        initialized[i].pointerPayload = first;
+      } else {
+        Borrow combined;
+        bool hasValue = false;
+        for (const auto &state : states)
+          mergeValueBorrow(combined, hasValue,
+                           {locals[i].type, nullptr, nullptr, false, -1, false, false,
+                            state[i].pointerPayload ? *state[i].pointerPayload : Borrow{}}, {});
+        setBindingOrigin(i, std::move(combined));
+      }
+    }
     if (initialized[i] && i < states.front().size() && states.front()[i].ownedAllocations) {
       const auto &owned = states.front()[i].ownedAllocations;
       if (std::ranges::all_of(states, [&](const auto &s) {
@@ -2258,8 +2296,10 @@ void Body::build(FunctionEntry &entry) {
       if ((t->kind == Kind::Pointer || t->kind == Kind::Slice) &&
           (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result) ||
            result->kind == Kind::Class)) {
-        locals[id].origin.raw = true;
-        locals[id].origin.addressValueParameter = static_cast<int>(index) - 1;
+        Borrow origin;
+        origin.raw = true;
+        origin.addressValueParameter = static_cast<int>(index) - 1;
+        setBindingOrigin(id, origin);
       }
       locals[id].origin.checkedView = p.scopedViewInput(t);
       if (borrowArgument == static_cast<int>(index) - 1) returnRoot = id;
@@ -2748,6 +2788,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     rejectViewEscape(value, n->span);
     rejectTemporaryBorrow(value, n->span);
     auto *r = read(value, n->span);
+    const auto pointerPayload = l.type->kind == Kind::Pointer ? storedBorrow(value) : Borrow{};
     if (!whole) {
       requireInit(l, n->span);
       checkAccess(l, true, n->span);
@@ -2777,9 +2818,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
           locals[l.origin.root].slot == l.address && locals[l.origin.root].type == l.type)
         storage = l.origin.root;
       if (storage >= 0) {
-        auto stored = storedBorrow(value);
-        locals[storage].origin = stored.raw && !locals[storage].addressExposed
-            ? std::move(stored) : Borrow{};
+        setBindingOrigin(storage, pointerPayload.raw && !locals[storage].addressExposed
+            ? pointerPayload : Borrow{});
       }
     } else if (whole && (carriesBorrow(l.type) || l.type->kind == Kind::Class)) {
       locals[l.local].origin = {};
@@ -3030,10 +3070,13 @@ ValueAt Body::loop(const Ast &n) {
   ir.CreateBr(header);
   ir.SetInsertPoint(header);
   // A raw address retained by a back edge may have been changed or invalidated in the preceding iteration.
-  for (auto &local : locals)
-    if (local.origin.raw && local.origin.root >= 0 &&
-        (local.writable || p.drops(locals[local.origin.root].type)))
-      local.origin = {};
+  for (std::size_t i = 0; i < locals.size(); ++i) {
+    const auto &origin = bindingOrigin(i);
+    if ((origin.rawSources && locals[i].writable) ||
+        (origin.raw && origin.root >= 0 &&
+         (locals[i].writable || p.drops(locals[origin.root].type))))
+      setBindingOrigin(i, {});
+  }
   auto initial = initialized;
   std::vector<BindingStates> exits;
   Value *counter = nullptr;
@@ -3303,7 +3346,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
           for (const auto &scope : scopes)
             for (int local : scope)
               if (initialized[local] && locals[local].deferredLoan &&
-                  (locals[local].origin.protects(consumedSelf) || locals[local].origin.protects(location.local)))
+                  (bindingOrigin(local).protects(consumedSelf) || bindingOrigin(local).protects(location.local)))
                 fail(n->span, "cannot move a receiver field used by a deferred cleanup", "E230");
           auto &state = consumedFields[field->index];
           v = {location.type, read(location, n->span, false)};

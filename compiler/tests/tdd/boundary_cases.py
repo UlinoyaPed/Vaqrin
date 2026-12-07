@@ -416,6 +416,38 @@ add('boundary.generic-copy-forward-transparent-alias-runtime','generics','G04 G0
          ('shapes',),trace=True), files={'shapes/types.vqr':ALIAS_FORWARD_MODULE},
     entry='main::main',stdout='14\n')
 
+for name, branch in [
+    ('if', 'if flag { p=raw a; } else { p=raw b; }'),
+    ('switch', 'switch flag { true => { p=raw a; }, false => { p=raw b; } }'),
+]:
+    reject('boundary.pointer-slot-join-'+name+'-all-ended','lifetime','PROVENANCE',
+           'func use(flag:bool) i32 {\n'
+           'var a=7; var b=11; var p:*i32=raw a;\n'+branch+'\n'
+           'drop a; drop b;\n*p // BAD\n}', 'p==p; 0',
+           'all possible address targets have ended')
+run('boundary.pointer-slot-join-live-or-unknown','lifetime','PROVENANCE',main(
+    'var outside=19; out(oneLive(true)); out(withUnknown(true,raw outside)); out(unwritten(false));',
+    """
+    func oneLive(flag:bool) i32 {
+        var a=7; var b=11; var p:*i32=raw a;
+        if flag { p=raw a; } else { p=raw b; }
+        drop b;
+        *p
+    }
+    func withUnknown(flag:bool, outside:*i32) i32 {
+        var a=7; var b=11; var p:*i32=raw a;
+        switch flag { true => { p=outside; }, false => { p=raw b; } }
+        drop a; drop b;
+        *p
+    }
+    func unwritten(flag:bool) i32 {
+        var a=23; var b=29; var p:*i32=raw a;
+        if flag { p=raw b; }
+        drop b;
+        *p
+    }
+    """),'7\n19\n23\n')
+
 reject('boundary.reference-to-raw-builtin-removed','positions','S04',
        'func f(x:in i32) *const i32 {ref alias=x; alias.toRaw()} // BAD',
        'func f(x:in i32) *const i32 {ref alias=x; raw alias}', 'toRaw|no member|unknown method')

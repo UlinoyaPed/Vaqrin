@@ -141,8 +141,9 @@ void Body::validateGeneratorLoans(Span span) {
       if (!local.slot || local.constant || local.relocatedDeferLoan || !initialized[i]) continue;
       if (!p.movable(local.type))
         fail(span, "immovable local '" + local.name + "' cannot remain active across yield", "E230");
+      const auto &origin = bindingOrigin(i);
       if (local.reference || (p.generatorBorrowed(local.type, span) && !local.staticGeneratorView) ||
-          (local.origin.raw && local.origin.root >= 0))
+          (origin.raw && (origin.root >= 0 || origin.rawSources)))
         fail(span, "local '" + local.name + "' may borrow across yield; finish the borrow in an inner block", "E230");
     }
 }

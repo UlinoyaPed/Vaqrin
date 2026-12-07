@@ -326,6 +326,7 @@ struct BindingState {
   enum class Life { Uninitialized, MaybeInitialized, Alive, Ended, MaybeEnded, Invalidated, MaybeInvalidated };
   Life life = Life::Uninitialized;
   OwnedAllocations ownedAllocations{};
+  std::shared_ptr<const Borrow> pointerPayload;
 
   BindingState() = default;
   BindingState(bool alive) : life(alive ? Life::Alive : Life::Uninitialized) {}
@@ -546,6 +547,9 @@ private:
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
+  bool tracksPointerPayload(int id) const;
+  const Borrow &bindingOrigin(int id) const;
+  void setBindingOrigin(int id, Borrow origin);
   Borrow storedBorrow(const ValueAt &value) const;
   void exposeBorrowContents(int owner);
   void endOwnedAllocations(int owner);

@@ -308,7 +308,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
     if (scopedCallableInput(l.reference) && (!useScopedCallable || deferredCleanup))
       fail(n->span, "a scoped callable parameter may only be invoked or reborrowed for an immediate call", "E230");
     indexSymbol(n->span, l.declaration);
-    auto origin = l.origin;
+    auto origin = bindingOrigin(i);
     if (l.reference || p.hasReference(l.type)) origin.via = i;
     return {l.type, nullptr, l.slot, l.writable, i, true, false, origin, l.noBorrowPayload};
   }
@@ -2094,8 +2094,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       if (distinct) {
         invalidateSubpositions(swappedSlots[0], n->span);
         invalidateSubpositions(swappedSlots[1], n->span);
-        if (swappedSlots[0].type->kind == Kind::Pointer && left.fields.empty() && right.fields.empty())
-          std::swap(locals[left.root].origin, locals[right.root].origin);
+        if (swappedSlots[0].type->kind == Kind::Pointer && left.fields.empty() && right.fields.empty()) {
+          auto before = bindingOrigin(left.root);
+          setBindingOrigin(left.root, bindingOrigin(right.root));
+          setBindingOrigin(right.root, std::move(before));
+        }
       }
     }
   }

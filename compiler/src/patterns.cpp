@@ -159,7 +159,7 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
       auto origin = subject.origin;
       if (subject.local >= 0 &&
           (origin.root < 0 || (origin.raw && !locals[subject.local].reference))) {
-        if (!reference->readOnly && origin.raw) locals[subject.local].origin = {};
+        if (!reference->readOnly && origin.raw) setBindingOrigin(subject.local, {});
         origin = {subject.local, -1};
       }
       origin.raw = false;

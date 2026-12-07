@@ -91,6 +91,7 @@ struct Layout {
   std::set<std::size_t> receiverMarkers;
   std::set<std::size_t> movePrefixes;
   std::set<std::size_t> propagationSuffixes;
+  std::set<std::size_t> aggregateFields;
   std::map<std::size_t, std::size_t> simpleMoveOperands;
 
   void visit(const Ast &node) {
@@ -112,6 +113,8 @@ struct Layout {
       const auto &operand = node->children.front();
       if (operand->kind == NodeKind::Name) simpleMoveOperands.emplace(node->span.begin, operand->span.begin);
     }
+    if (node->kind == NodeKind::Fields)
+      for (auto span : node->bindingSpans) aggregateFields.insert(span.end);
     for (const auto &child : node->children) visit(child);
     for (const auto &parameter : node->parameters) visit(parameter.type);
     visit(node->type);
@@ -148,6 +151,8 @@ std::string_view tokenGap(const Token &prior, const Token &next, std::string_vie
   if (layout.receiverMarkers.contains(prior.span.begin))
     return next.text == "(" || next.text == "<" ? "" : " ";
   if (layout.movePrefixes.contains(prior.span.begin)) return " ";
+  if (prior.text == ":" && layout.aggregateFields.contains(prior.span.begin)) return " ";
+  if (next.text == ":" && layout.aggregateFields.contains(next.span.begin)) return "";
   if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
   if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
   if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
@@ -232,6 +237,11 @@ std::string format(const Source &source, Indentation indent) {
   Layout layout;
   for (const auto &decl : file.declarations) layout.visit(decl);
   auto tokens = lex(source);
+  std::set<std::size_t> aggregateColons;
+  for (std::size_t i = 1; i < tokens.size(); ++i)
+    if (tokens[i].text == ":" && layout.aggregateFields.contains(tokens[i - 1].span.end))
+      aggregateColons.insert(tokens[i].span.begin);
+  layout.aggregateFields = std::move(aggregateColons);
   if (auto simplified = simplifyMoveOperandGroups(source, tokens, layout))
     return format({source.path, std::move(*simplified)}, indent);
   for (std::size_t i = 0; i < tokens.size(); ++i) {

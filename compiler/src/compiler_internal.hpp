@@ -424,6 +424,7 @@ private:
     const Node *initializer;
     Type *expected;
     Value *address = nullptr;
+    Value *destination = nullptr;
   };
   LocalConstruction *localConstruction = nullptr;
   bool positionContext = false;
@@ -586,6 +587,7 @@ private:
   ValueAt castNumber(Type *to, const Ast &arg, Span span);
   Type *parseType(const Ast &n);
   Constants visibleConstants() const;
+  Type *explicitAggregateType(const Ast &n);
   Type *hint(const Ast &n);
   Type *branchHint(const Ast &n);
   ValueAt wrap(Type *t, Value *payload, bool present);

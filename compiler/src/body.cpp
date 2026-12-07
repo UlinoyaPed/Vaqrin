@@ -780,7 +780,9 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
     auto *hinted = referenceHint(n);
     const bool useTargetContext = target->kind == Kind::Int || target->kind == Kind::Float ||
                                   (target->kind == Kind::Optional && n->kind == NodeKind::Null) ||
-                                  (target->kind == Kind::Function && n->kind == NodeKind::Lambda);
+                                  (target->kind == Kind::Function && n->kind == NodeKind::Lambda) ||
+                                  (n->kind == NodeKind::Fields && n->children.size() == n->names.size()) ||
+                                  (n->kind == NodeKind::Block && n->text == "{}");
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
                     : !hinted && useTargetContext ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
@@ -3100,6 +3102,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     return missing(expected);
   }
   case NodeKind::Block:
+    if (n->text == "{}" && expected && expected->kind == Kind::Class)
+      return construct(n, expected);
     return sequence(n, expected, true);
   case NodeKind::Unsafe: {
     ++unsafeDepth;
@@ -3234,14 +3238,12 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     break;
   }
   case NodeKind::Fields: {
-    auto target = n->children[0];
-    std::vector<Ast> args;
-    if (target->kind == NodeKind::Generic) {
-      args.assign(target->children.begin() + 1, target->children.end());
-      target = target->children[0];
+    if (n->children.size() == n->names.size()) {
+      if (!expected || expected->kind != Kind::Class)
+        fail(n->span, "aggregate literal needs a concrete class target type", "E201");
+      return construct(n, expected);
     }
-    auto *t = p.named(path(target), file, target->span, generics, args, visibleConstants(), target->span);
-    v = construct(n, t);
+    v = construct(n, explicitAggregateType(n));
     break;
   }
   case NodeKind::New:

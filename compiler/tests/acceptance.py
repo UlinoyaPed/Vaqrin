@@ -4691,9 +4691,10 @@ func main() !void {
             error = self.process(VAQC, "check", source, good=False).stderr
             self.assertIn(diagnostic, error)
 
-    def test_v020_empty_class_construction_uses_call_syntax(self):
+    def test_v020_empty_class_construction_forms(self):
         self.hosted("""
             class Marker {}
+            class Config { pub var id: i32 = 7; }
             class Explicit {
                 var id: i32;
                 pub init(a, b: i32) : id(a * 10 + b) {}
@@ -4711,14 +4712,15 @@ func main() !void {
                 var emptyArray = [0]Marker{};
                 var tuple = (emptyArray.len(), 42);
                 io.println(tuple.1)!;
+                var brace = Marker{};
+                var configured: Config = {};
+                io.println(configured.id)!;
             }
-        """, "12\n42\n")
+        """, "12\n42\n7\n")
 
         for declaration, call, diagnostic in (
-            ("class Empty {}", "Empty{}", "empty brace construction uses T()"),
             ("class Empty {}", "Empty(1)", "class has no matching constructor"),
             ("class Hidden { init() {} }", "Hidden()", "no accessible overload"),
-            ("class Fielded { pub var id: i32 = 7; }", "Fielded{}", "empty brace construction uses T()"),
             ("class Fielded { pub var id: i32 = 7; }", "Fielded()", "class has no matching constructor"),
         ):
             with self.subTest(call=call):

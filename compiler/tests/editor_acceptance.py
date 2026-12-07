@@ -135,6 +135,22 @@ func transfer(box: move ^i32) ^i32 { move box }
         self.process(VAQC, "fmt", "--check", source)
         self.process(VAQC, "check", "--syntax-only", source)
 
+    def test_formatter_preserves_contextual_aggregate_fields(self):
+        source = self.source("aggregate.vqr", """class Point { pub var x: i32; }
+func origin() Point {
+return {x :1};
+}
+""")
+        self.process(VAQC, "fmt", "--write", source)
+        self.assertIn("    return {x: 1};", source.read_text())
+        self.process(VAQC, "fmt", "--check", source)
+        symbols = json.loads(self.process(VAQC, "check", "--editor-symbols", source).stdout)
+        data = source.read_bytes()
+        declaration = data.index(b"x: i32")
+        use = data.index(b"x: 1")
+        self.assertTrue(any(item["begin"] == use and item["declaration"] == declaration
+                            for item in symbols), symbols)
+
     def test_formatter_canonicalizes_writable_references_and_preserves_explicit_in(self):
         source = self.source("markers.vqr", """func read(x: in i32) i32 { x }
 func apply(x: mut i32) void {

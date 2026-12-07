@@ -66,6 +66,17 @@ Type *Body::referenceHint(const Ast &n) {
   return hint(n);
 }
 
+Type *Body::explicitAggregateType(const Ast &n) {
+  if (n->children.size() == n->names.size()) return nullptr;
+  auto target = n->children.front();
+  std::vector<Ast> args;
+  if (target->kind == NodeKind::Generic) {
+    args.assign(target->children.begin() + 1, target->children.end());
+    target = target->children.front();
+  }
+  return p.named(path(target), file, target->span, generics, args, visibleConstants(), target->span);
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -92,6 +103,8 @@ Type *Body::hint(const Ast &n) {
       return p.signature(p.function(defs[0]));
     return nullptr;
   }
+  case NodeKind::Fields:
+    return explicitAggregateType(n);
   case NodeKind::Block:
     return n->tail ? hint(n->tail) : nullptr;
   case NodeKind::Move:
@@ -1634,6 +1647,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         break;
       }
       auto a = argumentExpression(syntax);
+      const bool contextualAggregate = a->kind == NodeKind::Fields && a->children.size() == a->names.size();
+      auto *target = t->parameterMode == ParameterMode::Value ? t : t->parts[0];
+      if (contextualAggregate && target->kind != Kind::Class) {
+        valid = false;
+        break;
+      }
       if (a->kind == NodeKind::Lambda && !a->children.empty() &&
           (t->parameterMode == ParameterMode::Value ? t : t->parts[0])->kind != Kind::Closure) {
         valid = false;
@@ -2124,13 +2143,18 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   p.ensureSized(t, n->span);
   if (t->kind != Kind::Class) fail(n->span, "expected a class type");
   const bool pinned = !p.movable(t);
-  const bool direct = pinned && localConstruction && localConstruction->initializer == n.get() &&
-                      (!localConstruction->expected || localConstruction->expected == t) &&
-                      n->kind == NodeKind::Call;
+  const bool aggregate = n->kind == NodeKind::Fields || n->kind == NodeKind::Block;
+  const bool direct = (pinned || aggregate) && localConstruction &&
+                      localConstruction->initializer == n.get() &&
+                      (!localConstruction->expected || localConstruction->expected == t);
+  auto destination = [&]() -> Value * {
+    if (direct && localConstruction->destination) return localConstruction->destination;
+    return slot(t, "object.init");
+  };
   if (pinned && !direct)
     fail(n->span, "immovable construction needs a final local binding or new", "E290");
   if (n->kind == NodeKind::Call && !defs.empty()) {
-    auto *address = slot(t, "object.init");
+    auto *address = destination();
     auto result = invoke(n, defs, {}, ValueAt{t, nullptr, address, true}, t);
     if (!live()) return neverValue();
     if (result.type == p.voidTy) {
@@ -2164,37 +2188,47 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     // initializer. Existing init overloads above keep their access checks.
     auto *empty = Constant::getNullValue(t->ir);
     if (!direct) return {t, empty};
-    auto *address = slot(t, "object.init");
+    auto *address = destination();
     ir.CreateStore(empty, address);
     localConstruction->address = address;
     return {t, nullptr, address};
   }
-  if (n->kind != NodeKind::Fields)
+  if (!aggregate)
     fail(n->span, "class has no matching constructor; declare an init taking these arguments");
-  if (n->names.empty())
-    fail(n->span, "empty brace construction uses T(), not T{}");
   if (!p.methods(t, "init", false).empty())
-    fail(n->span, "class declares init and cannot use field construction");
+    fail(n->span, "class declares init and cannot use aggregate field construction");
+  const auto firstValue = n->children.size() - n->names.size();
   std::map<std::string, std::size_t> explicitValues;
-  for (std::size_t i = 0; i < n->names.size(); ++i)
+  for (std::size_t i = 0; i < n->names.size(); ++i) {
     if (!explicitValues.emplace(n->names[i], i).second)
-      fail(n->span, "field initialized twice");
-  Value *out = Constant::getNullValue(t->ir);
+      fail(n->bindingSpans[i], "field initialized twice");
+    if (std::ranges::none_of(t->fields, [&](const Field &field) { return field.decl->name == n->names[i]; }))
+      fail(n->bindingSpans[i], "unknown field '" + n->names[i] + "'");
+  }
+  for (const auto &field : t->fields) {
+    auto value = explicitValues.find(field.decl->name);
+    auto span = value == explicitValues.end() ? n->span : n->bindingSpans[value->second];
+    if (!field.decl->visible && owner != t) fail(span, "field '" + field.decl->name + "' is private");
+    if (value == explicitValues.end() && !field.decl->body)
+      fail(span, "missing initializer for field '" + field.decl->name + "'");
+  }
+  auto *address = destination();
   enter();
   std::vector<int> transfers;
+  std::vector<int> ownedAllocations;
   std::map<unsigned, Borrow> fieldOrigins;
   bool temporaryBorrow = false;
   Borrow origin{};
   for (const auto &f : t->fields) {
-    if (!f.decl->visible && owner != t) fail(n->span, "field '" + f.decl->name + "' is private");
     auto value = explicitValues.find(f.decl->name);
     Ast initializer = f.decl->body;
     if (value != explicitValues.end()) {
       indexField(n->bindingSpans[value->second], t, *f.decl);
-      initializer = n->children[value->second + 1];
-      explicitValues.erase(value);
+      initializer = n->children[firstValue + value->second];
     }
-    if (!initializer) fail(n->span, "missing initializer for '" + f.decl->name + "'");
+    auto *fieldAddress = ir.CreateStructGEP(t->ir, address, f.index);
+    LocalConstruction placement{initializer.get(), f.type, nullptr, fieldAddress};
+    llvm::SaveAndRestore place(localConstruction, &placement);
     auto v = f.type->kind == Kind::Reference
                  ? borrowExpression(initializer, f.type)
                  : expression(initializer, f.type);
@@ -2203,9 +2237,9 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
       return neverValue();
     }
     rejectViewEscape(v, initializer->span);
-    auto *data = read(v, n->span);
+    if (!placement.address) ir.CreateStore(read(v, initializer->span), fieldAddress);
     if (f.type->kind == Kind::Reference) {
-      holdBorrow(origin, v, data, initializer->span);
+      holdBorrow(origin, v, v.value, initializer->span);
     } else if (!p.hasReference(t) && (carriesBorrow(f.type) || f.type->kind == Kind::Class)) {
       const auto stored = storedBorrow(v);
       if (stored.raw || stored.elements) {
@@ -2213,17 +2247,22 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
         fieldOrigins.emplace(f.index, stored);
       }
     }
+    if (v.ownedAllocations)
+      ownedAllocations.insert(ownedAllocations.end(), v.ownedAllocations->begin(), v.ownedAllocations->end());
     if (p.drops(f.type))
-      transfers.push_back(bind(" <field " + f.decl->name + ">", f.type, true, data, n->span));
-    out = ir.CreateInsertValue(out, data, f.index);
+      transfers.push_back(bind(" <field " + f.decl->name + ">", f.type, true, nullptr,
+                               n->span, std::nullopt, fieldAddress));
   }
-  if (!explicitValues.empty()) fail(n->span, "unknown field '" + explicitValues.begin()->first + "'");
-  for (auto i : transfers)
-    setAlive(i, false);
+  for (auto i : transfers) setAlive(i, false);
   leave();
   if (!fieldOrigins.empty())
     origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(fieldOrigins));
-  return {t, out, nullptr, false, -1, false, temporaryBorrow, origin};
+  if (direct) localConstruction->address = address;
+  ValueAt result{t, direct ? nullptr : ir.CreateLoad(t->ir, address), direct ? address : nullptr,
+                 false, -1, false, temporaryBorrow, origin};
+  if (!ownedAllocations.empty())
+    result.ownedAllocations = std::make_shared<const std::vector<int>>(std::move(ownedAllocations));
+  return result;
 }
 
 void Body::bindCapture(const Capture &capture, Value *environment, Span span) {

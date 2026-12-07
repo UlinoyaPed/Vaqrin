@@ -148,6 +148,7 @@ private:
   Ast parameterType();
   std::vector<Ast> genericArguments();
   Ast block();
+  Ast fields(Ast target = {});
   Ast statement(bool header = false);
   Ast expression(int minimum = 1, bool excludeFields = false);
   Ast primary(bool excludeFields);
@@ -676,6 +677,21 @@ Ast Parser::statement(bool header) {
   return left;
 }
 
+Ast Parser::fields(Ast target) {
+  Nest nesting(*this);
+  auto opening = require("{");
+  auto n = make(NodeKind::Fields, opening.span);
+  if (target) n->children.push_back(std::move(target));
+  list("}", [&] {
+    auto field = name();
+    n->names.push_back(field.text);
+    n->bindingSpans.push_back(field.span);
+    require(":");
+    n->children.push_back(expression());
+  });
+  return n;
+}
+
 Ast Parser::block() {
   Nest nesting(*this);
   auto t = require("{");
@@ -1017,7 +1033,12 @@ Ast Parser::primary(bool excludeFields) {
   }
   if (eat("true") || eat("false")) return make(NodeKind::Boolean, t.span, t.text);
   if (eat("null")) return make(NodeKind::Null, t.span);
-  if (at("{")) return block();
+  if (at("{")) {
+    if (current(1).kind == TokenKind::Name && current(2).text == ":") return fields();
+    auto body = block();
+    if (!body->tail && body->children.empty()) body->text = "{}";
+    return body;
+  }
   if (eat("(")) {
     auto n = expression();
     if (eat(")")) return n;
@@ -1136,16 +1157,7 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
     } else if (!excludeFields && at("{") &&
                (base->kind == NodeKind::Name || base->kind == NodeKind::Member ||
                 base->kind == NodeKind::Generic)) {
-      take();
-      auto n = make(NodeKind::Fields, t.span, "", {base});
-      list("}", [&] {
-        auto field = name();
-        n->names.push_back(field.text);
-        n->bindingSpans.push_back(field.span);
-        require(":");
-        n->children.push_back(expression());
-      });
-      base = n;
+      base = fields(base);
     } else if (at("<") && (base->kind == NodeKind::Name || base->kind == NodeKind::Member)) {
       auto oldPos = pos;
       auto oldSplit = split;

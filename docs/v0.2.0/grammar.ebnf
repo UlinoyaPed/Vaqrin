@@ -261,11 +261,23 @@ call-expression   = postfix-expression, ( arguments | writable-call-suffix ) ;
 place             = prefix-expression ;
 atom              = literal | identifier | "self"
                   | "(", expression, [ ",", expression, { ",", expression }, [ "," ] ], ")"
-                  | array-literal | block-expression | select-expression | lambda
+                  | array-literal | aggregate-literal | block-expression | select-expression | lambda
                   | "new", data-type, arguments
                   | return-expression | jump ;
 array-literal     = "[", ( "_" | expression ), "]", data-type,
                     "{", [ expression-list ], "}" ;
+aggregate-literal = [ qualified-name, [ generic-arguments ] ], field-initializer-list ;
+field-initializer-list = "{", [ field-initializer, { ",", field-initializer }, [ "," ] ], "}" ;
+field-initializer = identifier, ":", expression ;
+(* ADR-010: explicit names resolve to concrete classes without init.
+   An omitted name requires one independently determined concrete class
+   target. No inference from field shape, wrapper unwrap or heap allocation.
+   Nonempty identifier-colon lists are aggregates. Bare {} in a value
+   context is an aggregate only with a concrete class target; otherwise it
+   remains an empty block. Structural blocks and headers retain their grammar;
+   group aggregates in headers when necessary. Check field visibility,
+   uniqueness, completeness/defaults and initialize in declaration order.
+   No struct declaration. *)
 lambda            = identifier, "=>", expression
                   | [ captures ], "(", [ lambda-parameter, { ",", lambda-parameter },
                     [ "," ] ], ")", [ data-type ], "=>", expression ;
@@ -277,7 +289,7 @@ capture           = identifier | "ref", [ "#" ], identifier
 (* Catch and orelse associate to the right; other repeated binary levels to
    the left. Equality and range are nonassociative without grouping.
    Ordered comparisons may chain and evaluate each tested operand once.
-   A syntactically complete generic suffix followed by call/member access
+   A syntactically complete generic suffix followed by call/member access or an explicit aggregate field list
    commits to generic parsing independently of name lookup; invalid generic
    targets are errors, not a fallback comparison parse. Comparisons can be
    disambiguated by grouping or separate logical comparisons.
@@ -376,7 +388,8 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
     keywords, alias-only bindings without a reference type, drop, or all revised call markers, method modes,
    prefix move, the signal-only orelse/catch handlers, reserved words or narrowed unsafe contract.
    Compatibility parsing in this snapshot also accepts some removed forms,
-   notably a field-list class construction, legacy indirect patterns and
-   legacy for-& binding. They are not alternate normative productions.
+   notably legacy indirect patterns and legacy for-& binding. They are not
+   alternate normative productions. Field-list class construction is now
+   normative under ADR-010, with contextual and ownership rules.
    The allocation-specific new(allocator) extension is a separate library/
    compiler mechanism, not another basic construction syntax. *)

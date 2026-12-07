@@ -23,9 +23,71 @@ for name,bad,good,reason in [
  ('unknown-attribute','class C { #nonesuch: 7; init() {} }','class C { init() {} }','attribute|nonesuch|unknown'),
  ('loop-parentheses','func f() void { for (var i = 0; i < 3; i++) {} }','func f() void { for var i = 0; i < 3; i++ {} }','for|loop|expected|parenthes'),
  ('switch-else','func f(x: i32) i32 { switch x { 1 => 2, else => 3 } }','func f(x: i32) i32 { switch x { 1 => 2, _ => 3 } }','switch|pattern|else|expected'),
- ('empty-brace-construction','class C {} func f() C { C{} }','class C {} func f() C { C() }','construct|literal|expected|brace'),
 ]:
     reject('syntax.'+name,'syntax','SYNTAX',bad+' // BAD',good,reason,phase='removed')
+
+# ADR-010: target oracles for class aggregates, independent of lowering.
+POINT = 'class Point { pub var x: i32; pub var y: i32 = 2; pub method sum() i32 { x+y } }'
+run('aggregate.explicit','syntax','AGGREGATE',main(
+    'var p=Point{y: 4,x: 3,}; out(p.sum());',POINT),'7\n')
+run('aggregate.context-binding','syntax','AGGREGATE',main(
+    'var p:Point={x: 3}; const q:Point={x: 4,y: 5}; out(p.sum()); out(q.sum());',POINT),'5\n9\n')
+run('aggregate.context-assignment','positions','AGGREGATE',main(
+    'var p=Point{x: 1}; p={x: 5,y: 6}; out(p.sum());',POINT),'11\n')
+run('aggregate.context-return','syntax','AGGREGATE',main(
+    'var a=origin(); var b=tail(); out(a.sum()); out(b.sum());',POINT+
+    '\nfunc origin() Point { return {x: 4}; }\nfunc tail() Point { {x: 5} }'),'6\n7\n')
+run('aggregate.context-argument','parameters','AGGREGATE',main(
+    'out(total({x: 3})); out(total(in {x: 4}));',POINT+
+    '\nfunc total(p: in Point) i32 { p.sum() }'),'5\n6\n')
+run('aggregate.nested','syntax','AGGREGATE',main(
+    'var line=Line{end:{x: 5},start:{x: 1,y: 3}}; out(line.start.sum()+line.end.sum());',POINT+
+    '\nclass Line { pub var start: Point; pub var end: Point; }'),'11\n')
+run('aggregate.generic-alias','generics','AGGREGATE',main(
+    'var a=Cell<i32>{value: 3}; var b:IntCell={value: 4}; out(a.value+b.value);',
+    'class Cell<T> { pub var value: T; }\ntype IntCell=Cell<i32>;'),'7\n')
+run('aggregate.empty','syntax','AGGREGATE',main(
+    'var a=Empty{}; var b:Empty={}; var c=Empty(); var d=Config{}; var e:Config={}; if true {} out(d.n+e.n);',
+    'class Empty {}\nclass Config { pub var n:i32=4; }'),'8\n')
+run('aggregate.declaration-order','ownership','AGGREGATE',main(
+    'var p=Pair{b: trace(2),a: trace(1)}; out(p.a+p.b);',
+    'func trace(n:i32) i32 { out(n); n }\nclass Pair { pub var a:i32; pub var b:i32; }'),'1\n2\n3\n')
+run('aggregate.default-order','ownership','AGGREGATE',main(
+    'var p=Pair{b: trace(2)}; out(p.a+p.b);',
+    'func trace(n:i32) i32 { out(n); n }\nclass Pair { pub var a:i32=trace(1); pub var b:i32; }'),'1\n2\n3\n')
+run('aggregate.owned-fields-cleanup','cleanup','AGGREGATE',main(
+    'var p:Pair={a: Resource(1),b: Resource(2)}; out(p.a.id+100);',
+    TRACED+'\nclass Pair { pub var a:Resource; pub var b:Resource; deinit() { out(9); } }'),'101\n9\n2\n1\n')
+run('aggregate.pinned-final-position','ownership','AGGREGATE',main(
+    'var p:Pinned={n: 7}; out(p.n);',
+    'class Pinned { #copy: disabled; #move: disabled; pub var n:i32; }'),'7\n')
+run('aggregate.partial-failure','cleanup','AGGREGATE',main(
+    'build()! catch { out(9); };',
+    TRACED+ERROR+'\nclass Pair { pub var a:Resource; pub var b:Resource; deinit() { out(99); } }\n'
+    'func fail() !Resource { return TestError.Bad; }\n'
+    'func build() !void { var p:Pair={a: Resource(1),b: fail()!}; return; }'),'1\n9\n')
+for name,decl,bad,good,reason in [
+    ('no-context',POINT,'var p={x: 1};','var p:Point={x: 1};','context|target|infer|type'),
+    ('missing-field',POINT,'var p=Point{y: 2};','var p=Point{x: 1,y: 2};','missing|initializer|field'),
+    ('unknown-field',POINT,'var p=Point{x: 1,z: 2};','var p=Point{x: 1,y: 2};','unknown|field'),
+    ('duplicate-field',POINT,'var p=Point{x: 1,x: 2};','var p=Point{x: 1,y: 2};','twice|duplicate|field'),
+    ('empty-required',POINT,'var p:Point={};','var p:Point={x: 1};','missing|initializer|field'),
+    ('private-field','class Secret { var n:i32; pub static func make() Secret { Secret{n: 1} } }',
+     'var p=Secret{n: 1};','var p=Secret.make();','private|access|visibility'),
+    ('private-default','class Secret { var n:i32=1; pub static func make() Secret { Secret{} } }',
+     'var p=Secret{};','var p=Secret.make();','private|access|visibility'),
+    ('has-init','class C { pub var n:i32; pub init(n:i32): n(n) {} }',
+     'var p:C={n: 1};','var p=C(1);','init|constructor|aggregate|field construction'),
+    ('empty-has-init','class C { pub init() {} }',
+     'var p=C{};','var p=C();','init|constructor|aggregate|field construction'),
+    ('mut-temporary',POINT+'\nfunc edit(p:mut Point) void { p.x=3; }',
+     'edit(mut {x: 1});','var p=Point{x: 1}; edit(mut p);','place|position|temporary|mut|writ'),
+    ('wrapper-target',POINT,'var p:?Point={x: 1};','var p:?Point=some(Point{x: 1});','context|target|class|type|optional'),
+    ('ambiguous-overload',POINT+'\nclass Other { pub var x:i32; }\nfunc use(p:in Point) void {}\nfunc use(p:in Other) void {}',
+     'use({x: 1});','use(Point{x: 1});','ambiguous|overload|context|target'),
+]:
+    reject('aggregate.'+name,'syntax','AGGREGATE',
+           decl+'\nfunc f() void {\n'+bad+' // BAD\n}',good,reason)
 
 # Syntax-only rejection avoids counting a later type error as parser support.
 for part, bad, good in [

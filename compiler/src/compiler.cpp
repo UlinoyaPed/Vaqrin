@@ -1422,8 +1422,16 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     ensureSized(ret, decl.span);
   }
   borrowParameter(d, params, ret, owner && !decl.associated);
-  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) { return !movable(t); }))
-    fail(decl.span, "direct by-value parameters and returns of immovable types are not yet supported",
+  // A structural Value copy consists of reading the source representation
+  // and initializing the callee's own slot. No live object is relocated.
+  // Custom copy can construct an object before the ABI returns its bits;
+  // that path needs destination-passed construction before it can be pinned.
+  const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
+                               !decl.comptime;
+  if (!movable(ret) || std::ranges::any_of(params, [&](auto *t) {
+        return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
+      }))
+    fail(decl.span, "immovable returns and non-structural immovable Value parameters need final-slot lowering",
          "E290");
   if (decl.external || decl.exported) {
     if (!scalarCAbi()) fail(decl.span, "this target has no C ABI profile", "E290");

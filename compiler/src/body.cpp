@@ -48,7 +48,7 @@ int Body::findLocal(std::string_view name) const {
 }
 
 int Body::bind(std::string name, Type *t, bool writable, Value *initial, Span span,
-               std::optional<std::size_t> targetScope) {
+               std::optional<std::size_t> targetScope, Value *constructedAddress) {
   const bool reference = t->kind == Kind::Reference;
   Type *referenceType = nullptr;
   if (reference) {
@@ -63,14 +63,17 @@ int Body::bind(std::string name, Type *t, bool writable, Value *initial, Span sp
   if (std::ranges::any_of(scopes[scope], [&](int i) { return locals[i].name == name && !initialized[i].ended(); }))
     fail(span, "duplicate local '" + name + "'");
   int i = static_cast<int>(locals.size());
-  auto *address = reference ? initial : slot(t, name);
+  // A directly constructed object already owns this storage; registering
+  // the binding must not load it into an SSA value or copy it elsewhere.
+  assert(!constructedAddress || (!reference && !initial));
+  auto *address = reference ? initial : constructedAddress ? constructedAddress : slot(t, name);
   auto *order = !reference && p.drops(t) ? cleanupOrder() : nullptr;
   locals.push_back({std::move(name), t, address, order, nullptr, reference, scope, writable});
   locals.back().reference = referenceType;
   scopes[scope].push_back(i);
   initialized.resize(locals.size(), false);
   if (!reference && initial && t != p.voidTy) ir.CreateStore(initial, address);
-  setAlive(i, initial != nullptr);
+  setAlive(i, initial != nullptr || constructedAddress);
   return i;
 }
 
@@ -2436,6 +2439,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     auto *t = n->type ? parseType(n->type) : nullptr;
     bool writable = n->text != "const" && n->text != "comptime";
     ValueAt v{t};
+    Value *constructedAddress = nullptr;
     if (!n->children.empty()) {
       const auto &init = n->children[0];
       if (t && t->kind == Kind::Reference) {
@@ -2450,7 +2454,14 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         if (v.type == p.neverTy) return;
         v = borrow(v, t, init->span, false);
       } else {
+        // Scope the destination to this exact initializer; a smaller
+        // constructor nested in one of its arguments must not adopt it.
+        LocalConstruction placement{init.get(), t};
+        const bool namedRuntimeBinding = !generatorItem && n->text != "comptime" && !evaluating &&
+                                         n->names.size() == 1 && n->names[0] != "_";
+        llvm::SaveAndRestore place(localConstruction, namedRuntimeBinding ? &placement : nullptr);
         v = expression(init, t);
+        constructedAddress = placement.address;
       }
       if (v.type == p.neverTy) return;
     }
@@ -2464,8 +2475,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         return;
       }
       rejectTemporaryBorrow(v, n->span);
-      auto id = bind(n->names[0], v.type, writable, (v.value || v.address) ? read(v, n->span) : nullptr,
-                     n->span, bindingScope);
+      auto *initial = !constructedAddress && (v.value || v.address) ? read(v, n->span) : nullptr;
+      auto id = bind(n->names[0], v.type, writable, initial, n->span, bindingScope, constructedAddress);
       indexLocal(id, n->bindingSpans[0]);
       recordBorrow(id, v, n->span);
       if (v.ownedAllocations) {

@@ -2123,13 +2123,25 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
 ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &defs) {
   p.ensureSized(t, n->span);
   if (t->kind != Kind::Class) fail(n->span, "expected a class type");
-  if (!p.movable(t))
-    fail(n->span, "immovable construction currently requires new for a fixed address", "E290");
+  const bool pinned = !p.movable(t);
+  const bool direct = pinned && localConstruction && localConstruction->initializer == n.get() &&
+                      (!localConstruction->expected || localConstruction->expected == t) &&
+                      n->kind == NodeKind::Call;
+  if (pinned && !direct)
+    fail(n->span, "immovable construction needs a final local binding or new", "E290");
   if (n->kind == NodeKind::Call && !defs.empty()) {
     auto *address = slot(t, "object.init");
     auto result = invoke(n, defs, {}, ValueAt{t, nullptr, address, true}, t);
     if (!live()) return neverValue();
-    if (result.type == p.voidTy) return {t, ir.CreateLoad(t->ir, address)};
+    if (result.type == p.voidTy) {
+      if (direct) {
+        localConstruction->address = address;
+        return {t, nullptr, address};
+      }
+      return {t, ir.CreateLoad(t->ir, address)};
+    }
+    if (direct)
+      fail(n->span, "fallible immovable constructors currently require new", "E290");
     auto *error = ir.CreateExtractValue(result.value, 0);
     auto *out = p.aggregate(Kind::Result, {t});
     // The load is performed only on successful construction.
@@ -2147,10 +2159,16 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     phi->addIncoming(bad.value, failure);
     return {out, phi};
   }
-  if (n->kind == NodeKind::Call && t->fields.empty() && n->children.size() == 1)
+  if (n->kind == NodeKind::Call && t->fields.empty() && n->children.size() == 1) {
     // With no declared init and no fields to initialize, T() is the empty
     // initializer. Existing init overloads above keep their access checks.
-    return {t, Constant::getNullValue(t->ir)};
+    auto *empty = Constant::getNullValue(t->ir);
+    if (!direct) return {t, empty};
+    auto *address = slot(t, "object.init");
+    ir.CreateStore(empty, address);
+    localConstruction->address = address;
+    return {t, nullptr, address};
+  }
   if (n->kind != NodeKind::Fields)
     fail(n->span, "class has no matching constructor; declare an init taking these arguments");
   if (n->names.empty())

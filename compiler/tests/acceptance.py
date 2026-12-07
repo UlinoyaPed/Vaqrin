@@ -4636,6 +4636,61 @@ func main() !void {
             }
         """, "9\n")
 
+    def test_v020_pinned_local_construction_and_structural_value_parameters(self):
+        self.hosted("""
+            class Anchor {
+                #copy: disabled
+                #move: disabled
+                var number: i32;
+                var address: ?*const i32;
+                pub init(n: i32): number(n), address(null) { address = some(raw number); }
+                pub method correct() bool { address.unwrap() == raw number }
+                deinit() {
+                    var expected: *const i32 = raw number;
+                    if address.unwrap() != expected { panic("Anchor relocated"); }
+                    io.println(number)! catch {};
+                }
+            }
+            class Snapshot {
+                #copy: enable
+                #move: disabled
+                pub var number: i32;
+                pub init(n: i32): number(n) {}
+            }
+            func copyValue(snapshot: Snapshot) i32 { snapshot.number++; snapshot.number }
+            func forward<T: Copyable>(item: T, f: func(T) i32) i32 { f(item) }
+            func main() !void {
+                var anchor = Anchor(7);
+                const also: Anchor = Anchor(9);
+                io.println(anchor.correct() && also.correct())!;
+                var value = Snapshot(20);
+                var callback: func(Snapshot) i32 = copyValue;
+                io.println(copyValue(value))!;
+                io.println(callback(value))!;
+                io.println(forward(value, callback))!;
+                io.println(value.number)!;
+            }
+        """, "true\n21\n21\n21\n20\n9\n7\n", "-O2")
+        for code, diagnostic in (
+            ("func f(value: Snapshot) void { var other = unsafe { move value }; }",
+             b"error[E230]: source cannot be moved"),
+            ("func f(value: Snapshot) *const i32 { raw value.number }",
+             b"address of local storage cannot escape"),
+            ("func f() Snapshot { Snapshot(1) }", b"immovable returns"),
+            ("func f() void { var value: ?Snapshot = Snapshot(1); }",
+             b"needs a final local binding"),
+        ):
+            source = self.source("pinned.vqr", """
+                class Snapshot {
+                    #copy: enable
+                    #move: disabled
+                    pub var number: i32;
+                    pub init(n: i32): number(n) {}
+                }
+            """ + code)
+            error = self.process(VAQC, "check", source, good=False).stderr
+            self.assertIn(diagnostic, error)
+
     def test_v020_empty_class_construction_uses_call_syntax(self):
         self.hosted("""
             class Marker {}

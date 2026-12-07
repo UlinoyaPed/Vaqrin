@@ -286,12 +286,13 @@ ValueAt Body::match(const Ast &n, Type *expected) {
       for (auto &[pat, v] : bindings) {
         const bool alias = pat->kind == NodeKind::PatternRef || pat->kind == NodeKind::PatternMutRef;
         auto origin = v.origin;
-        if (!alias && !p.hasReference(v.type) && !origin.checkedView) {
-          // For a name pattern the source slot is not a property of the
-          // copied value. Carry the address payload instead of that slot.
+        // A view projected from Optional/Result already describes its
+        // backing storage, not its temporary descriptor slot. For other
+        // name patterns copy the stored payload rather than the slot.
+        if (!alias && !p.hasReference(v.type) && !origin.checkedView &&
+            !(isDirectOrWrappedStorageView(v.type) && origin.raw))
           origin = carriesBorrow(v.type) || v.type->kind == Kind::Class
                        ? storedBorrow(v) : Borrow{};
-        }
         current.emplace_back(pat->text, v.type, pat->kind, origin, v.temporaryBorrow);
         hintBinding(pat->span, alias && v.type->kind == Kind::Reference ? v.type->parts[0] : v.type,
                     EditorHints::BindingKind::Pattern);

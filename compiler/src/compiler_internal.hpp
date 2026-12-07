@@ -420,6 +420,12 @@ private:
   unsigned unsafeDepth = 0;
   unsigned explicitBorrowDepth = 0;
   bool bindingAlias = false;
+  struct LocalConstruction {
+    const Node *initializer;
+    Type *expected;
+    Value *address = nullptr;
+  };
+  LocalConstruction *localConstruction = nullptr;
   bool positionContext = false;
   bool ordinaryBorrowPosition = false;
   struct DeferredCall {
@@ -471,7 +477,7 @@ private:
   AllocaInst *slot(Type *t, std::string_view name);
   AllocaInst *cleanupOrder();
   int bind(std::string name, Type *t, bool writable, Value *initial, Span span,
-           std::optional<std::size_t> scope = {});
+           std::optional<std::size_t> scope = {}, Value *constructedAddress = nullptr);
   bool carriesBorrow(Type *t);
   void rejectTemporaryBorrow(ValueAt value, Span span);
   void indexSymbol(Span occurrence, Span declaration, bool definition = false);

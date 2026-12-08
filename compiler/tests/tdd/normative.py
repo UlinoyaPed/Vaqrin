@@ -401,6 +401,34 @@ reject('aggregate.assign-live-fallible-function-value','result-location','AGGREG
        'func use(factory:func(bool) !CatchPacket) !void { var packet:CatchPacket; packet=factory(false)!; return; }',
        'cannot replace an immovable value',trace=True)
 
+run('aggregate.assign-empty-branch-call','result-location','AGGREGATE',main(
+    'use(true); use(false);', BRANCH_RETURN_PACKET+
+    """
+    func use(flag:bool) void {
+        var packet:ReturnPacket;
+        packet=if selected(flag) { create(7) } else {
+            switch flag { true => create(8), false => create(9) }
+        };
+        out(packet.item.id());
+    }
+    """),'1\n7\n107\n1\n9\n109\n')
+run('aggregate.assign-empty-catch-call','result-location','AGGREGATE',main(
+    'use(false); use(true);',CATCH_RETURN_PACKET+
+    """
+    func use(fail:bool) void {
+        var packet:CatchPacket;
+        packet=make(fail)! catch {
+            {first:ReturnAnchor(9),second:ReturnAnchor(10)}
+        };
+        out(packet.first.id());
+        out(packet.second.id());
+    }
+    """),'7\n8\n50\n108\n107\n107\n9\n10\n50\n110\n109\n')
+reject('aggregate.assign-dropped-branch-call','result-location','AGGREGATE',
+       BRANCH_RETURN_PACKET+'\nfunc use(flag:bool) void { var packet=create(1); drop packet; packet=if flag { create(2) } else { create(3) }; } // BAD',
+       'func use(flag:bool) void { var packet=create(1); drop packet; var packet:ReturnPacket; packet=if flag { create(2) } else { create(3) }; }',
+       'lifetime has ended after drop',trace=True)
+
 run('aggregate.return-function-value-final-address','result-location','AGGREGATE',main(
     'var first=choose()(argument()); var second=forward(make); out(first.item.id()); out(second.item.id());',
     RETURN_ANCHOR+

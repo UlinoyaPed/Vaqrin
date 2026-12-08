@@ -2737,12 +2737,11 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
                                   locals[l.local].scope < *repeatedHeaderScope;
       // Keep replacement transactional. An empty owning slot can be used
       // immediately, but a movable loop-carried slot may be live on reentry.
-      const bool placedCall = l.type->kind == Kind::Class && !p.movable(l.type) &&
-                              (rhs->kind == NodeKind::Call ||
-                               (rhs->kind == NodeKind::Unary && rhs->text == "post!" &&
-                                rhs->children.front()->kind == NodeKind::Call));
-      if ((aggregate || placedCall) && l.type->kind == Kind::Class && fresh && !evaluating &&
-          !repeatedHeader && (!loopCarried || !p.movable(l.type))) {
+      // Expressions that can construct in place opt in through placement.
+      // Other expressions keep the ordinary assignment path.
+      const bool pinned = l.type->kind == Kind::Class && !p.movable(l.type);
+      if ((aggregate || pinned) && l.type->kind == Kind::Class && fresh && !evaluating &&
+          !repeatedHeader && (!loopCarried || pinned)) {
         LocalConstruction placement{rhs.get(), l.type, nullptr, l.address};
         llvm::SaveAndRestore target(localConstruction, &placement);
         initializingBindings.push_back(l.local);

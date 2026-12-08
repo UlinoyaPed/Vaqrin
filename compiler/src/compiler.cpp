@@ -2142,9 +2142,11 @@ void withExpandedAuditType(Program &program, AuditType type, const Visitor &visi
   visit(type);
 }
 
+using AuditInference = llvm::function_ref<void(const std::string &, AuditType)>;
+
 void inferGenericAuditCopy(Program &program, AuditType formal, AuditType argument,
                            const std::set<std::string> &names, GenericCopyFacts &inferred,
-                           bool requireTuple = false, bool expandAliases = false) {
+                           bool requireTuple = false, bool expandAliases = false, AuditInference onType = {}) {
   auto compare = [&](AuditType formal, AuditType argument) {
     const auto &pattern = formal.node;
     const auto &actual = argument.node;
@@ -2152,6 +2154,7 @@ void inferGenericAuditCopy(Program &program, AuditType formal, AuditType argumen
       return;
     if (!formal.alias && pattern->kind == NodeKind::TypeName && pattern->children.empty() &&
         names.contains(pattern->text)) {
+      if (onType) onType(pattern->text, argument);
       ActiveCopyTypes active;
       auto proof = proveGenericCopy(program, argument.file, actual, argument.facts, active);
       auto [it, inserted] = inferred.emplace(pattern->text, proof);
@@ -2164,7 +2167,7 @@ void inferGenericAuditCopy(Program &program, AuditType formal, AuditType argumen
     auto infer = [&](const Ast &left, const Ast &right) {
       inferGenericAuditCopy(program, {left, formal.file, formal.facts, formal.alias},
                             {right, argument.file, argument.facts, argument.alias},
-                            names, inferred, false, expandAliases);
+                            names, inferred, false, expandAliases, onType);
     };
     if (pattern->kind == NodeKind::TypeArray) {
       infer(pattern->children[1], actual->children[1]);
@@ -2395,6 +2398,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     Ast dataType;
     ParameterMode passing;
     bool genericAtom;
+    bool borrowed = false;
   };
   // The binding environment preserves declared types through fixed aliases.
   // Only direct generic atoms have a callable contract in this pass.
@@ -2412,7 +2416,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (signature) fail(bound->span, "a generic type parameter may declare only one callable constraint");
         signature = bound;
       }
-    return BindingType{signature, data, passing, genericAtom};
+    return BindingType{signature, data, passing, genericAtom,
+                       passing == ParameterMode::In || passing == ParameterMode::Mut};
   };
   for (const auto &parameter : decl.params) {
     if (parameter.comptime) continue;
@@ -2440,9 +2445,14 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         visit({found->second.dataType, file, facts}, found->second.passing == ParameterMode::In);
       return;
     }
-    if (place->kind != NodeKind::Member) return;
+    if (place->kind != NodeKind::Member && place->kind != NodeKind::Index) return;
     self(self, place->children.front(), bindings, [&](AuditType base, bool readOnly) {
       withExpandedAuditType(program, base, [&](AuditType type) {
+        if (place->kind == NodeKind::Index) {
+          if (type.node->kind == NodeKind::TypeArray)
+            visit({type.node->children[1], type.file, type.facts, type.alias}, readOnly);
+          return;
+        }
         if (type.node->kind == NodeKind::TypeTuple) {
           unsigned index;
           if (!StringRef(place->text).getAsInteger(10, index) && index < type.node->children.size())
@@ -2472,8 +2482,18 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   };
   auto knownPlace = [&](const Ast &place, const Bindings &bindings) -> std::optional<BindingType> {
     if (place->kind == NodeKind::Name) {
-      if (auto found = bindings.find(place->text); found != bindings.end()) return found->second;
-      return {};
+      auto found = bindings.find(place->text);
+      if (found == bindings.end()) return {};
+      auto binding = found->second;
+      if (!binding.genericAtom)
+        withExpandedAuditType(program, {binding.dataType, file, facts}, [&](AuditType type) {
+          if (type.alias || &type.facts != &facts) return;
+          auto expanded = declaredBinding(type.node, binding.passing);
+          if (!expanded.genericAtom) return;
+          expanded.borrowed = binding.borrowed;
+          binding = std::move(expanded);
+        });
+      return binding;
     }
     std::optional<BindingType> result;
     visitPlace(visitPlace, place, bindings, [&](AuditType type, bool readOnly) {
@@ -2500,6 +2520,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
         binding = fixed ? knownPlace(source, scope) : knownValue(knownValue, source, scope);
         if (binding) {
+          binding->borrowed = fixed;
           if (!fixed)
             binding->passing = owned;
           else
@@ -2548,14 +2569,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       }
       return result;
     }
-    auto place = knownPlace(node, bindings);
-    if (!place || place->genericAtom) return place;
-    withExpandedAuditType(program, {place->dataType, file, facts}, [&](AuditType type) {
-      if (type.alias || &type.facts != &facts) return;
-      auto expanded = declaredBinding(type.node, place->passing);
-      if (expanded.genericAtom) place = std::move(expanded);
-    });
-    return place;
+    return knownPlace(node, bindings);
   };
   auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
     auto callee = call->children.front();
@@ -2615,14 +2629,18 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         }
         const auto &formal = mode == ParameterMode::Value ? type : type->children.front();
         const auto &arg = argumentExpression(syntax);
-        // Borrowing a tuple uses its existing type. The shared inference
-        // walker can pair its elements without guessing conversions or
-        // deriving new public constraints from the caller's function body.
-        if (!inferNames.empty() && (mode == ParameterMode::In || mode == ParameterMode::Mut) &&
-            arg->kind == NodeKind::Name) {
-          if (auto known = bindings.find(arg->text); known != bindings.end())
-            inferGenericAuditCopy(program, {formal, *def.file, formalFacts},
-                                  {known->second.dataType, file, facts}, inferNames, inferred, true, true);
+        if (!inferNames.empty() && (mode == ParameterMode::In || mode == ParameterMode::Mut)) {
+          visitPlace(visitPlace, arg, bindings, [&](AuditType actual, bool) {
+            inferGenericAuditCopy(program, {formal, *def.file, formalFacts}, actual,
+                                  inferNames, inferred, false, true,
+                                  [&](const std::string &name, AuditType inferredType) {
+              if (inferredType.alias || &inferredType.facts != &facts) return;
+              auto source = declaredBinding(inferredType.node, ParameterMode::In);
+              auto parameter = std::ranges::find(destination.generics, name, &Parameter::name);
+              if (source.genericAtom && !source.signature && callableBound(*parameter))
+                candidateMissing = MissingContract{arg->span, false};
+            });
+          });
         }
         const auto *parameter = genericType(formal, destination.generics);
         if (!parameter || (!callableBound(*parameter) && !requiresGenericCopy(*parameter))) continue;
@@ -2636,7 +2654,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           continue;
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
-        if (auto known = knownPlace(source, bindings); known && known->genericAtom) {
+        if (auto known = knownValue(knownValue, source, bindings); known && known->genericAtom) {
           checkCopy(*parameter, known->dataType, source->span);
           if (callableBound(*parameter) && !known->signature)
             candidateMissing = MissingContract{source->span, false};
@@ -2661,7 +2679,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Bindings &bindings,
                   bool valueUse = false, const Ast &expected = {}) -> void {
     if (!node || node->kind == NodeKind::Lambda) return;
-    if (valueUse && (node->kind == NodeKind::Name || node->kind == NodeKind::Switch)) {
+    if (valueUse && (node->kind == NodeKind::Name || node->kind == NodeKind::Member ||
+                     node->kind == NodeKind::Index || node->kind == NodeKind::Switch)) {
       auto known = knownValue(knownValue, node, bindings);
       if (known && known->genericAtom) {
         ActiveCopyTypes active;
@@ -2674,11 +2693,17 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       const auto &target = node->children[0];
       const auto &source = node->children[1];
       if (auto location = knownPlace(target, bindings); location && location->passing != ParameterMode::In)
-        if (auto value = knownPlace(source, bindings); value && sameGenericType(*location, *value)) {
+        if (auto value = knownValue(knownValue, source, bindings); value && sameGenericType(*location, *value)) {
           ActiveCopyTypes active;
           if (lacksGenericCopy(proveGenericCopy(program, file, value->dataType, facts, active)))
             fail(source->span, "assigning this generic place by value requires a declared Copyable proof", "E230");
         }
+    }
+    if (node->kind == NodeKind::Move) {
+      const auto &source = node->children.front();
+      if (auto binding = knownPlace(source, bindings); binding && binding->genericAtom &&
+          (binding->borrowed || binding->passing == ParameterMode::In))
+        fail(node->span, "move requires a complete writable owning binding", "E230");
     }
     if (node->kind == NodeKind::Binding) {
       if (!node->children.empty())
@@ -2763,43 +2788,41 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       auto callee = node->children.front();
       const bool consumes = callee->kind == NodeKind::Move;
       if (consumes) callee = callee->children.front();
-      if (callee->kind == NodeKind::Name) {
-        if (auto found = bindings.find(callee->text); found != bindings.end() && found->second.genericAtom) {
-          const auto &[signature, dataType, passing, genericAtom] = found->second;
-          if (!signature)
-            fail(callee->span, "generic call requires a declared callable constraint", "E230");
-          if (signature->text.starts_with("unsafe") && !unsafe)
-            fail(node->span, "invoking this callable constraint requires unsafe", "E240");
-          if (node->text == "#" && signature->callableReceiver != ParameterMode::Mut)
-            fail(node->span, "'#' requires a writable callable constraint", "E230");
-          if (signature->children.size() + 1 != node->children.size())
-            fail(node->span, "argument count does not match the callable constraint");
-          if (signature->callableReceiver == ParameterMode::Move) {
-            if (!consumes) fail(node->span, "a consuming callable constraint requires '(move callback)(...)'", "E230");
-            if (passing != ParameterMode::Move)
-              fail(node->span, "a consuming callable requires an owning parameter", "E230");
-          } else {
-            if (consumes) fail(node->span, "a consuming call requires a consuming callable constraint", "E230");
-            if (signature->callableReceiver == ParameterMode::Mut && passing == ParameterMode::In)
-              fail(node->span, "a mutable callable requires a writable receiver", "E230");
-            if (signature->callableReceiver == ParameterMode::Mut && node->text != "#")
-              fail(node->span, "a writable callable constraint requires '#'", "E230");
-          }
-          for (std::size_t i = 0; i < signature->children.size(); ++i) {
-            const auto &syntax = node->children[i + 1];
-            const auto mode = parameterMode(signature->children[i]);
-            if (!argumentModeMatches(syntax, mode)) rejectArgumentMode(syntax);
-            const auto &argument = argumentExpression(syntax);
-            if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
-              fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
-            if (argument->kind != NodeKind::Name || shadowed.contains(argument->text)) continue;
-            auto input = std::ranges::find(decl.params, argument->text, &Parameter::name);
-            if (input == decl.params.end()) continue;
-            if (mode == ParameterMode::Mut && parameterMode(input->type) == ParameterMode::In)
-              fail(argument->span, "a mutable callable parameter requires a writable argument", "E230");
-            if (mode == ParameterMode::Move)
-              fail(argument->span, "a callable move parameter requires an explicit move of a named argument", "E230");
-          }
+      if (auto receiver = knownPlace(callee, bindings); receiver && receiver->genericAtom) {
+        const auto &signature = receiver->signature;
+        const auto passing = receiver->passing;
+        if (!signature)
+          fail(callee->span, "generic call requires a declared callable constraint", "E230");
+        if (signature->text.starts_with("unsafe") && !unsafe)
+          fail(node->span, "invoking this callable constraint requires unsafe", "E240");
+        if (node->text == "#" && signature->callableReceiver != ParameterMode::Mut)
+          fail(node->span, "'#' requires a writable callable constraint", "E230");
+        if (signature->children.size() + 1 != node->children.size())
+          fail(node->span, "argument count does not match the callable constraint");
+        if (signature->callableReceiver == ParameterMode::Move) {
+          if (!consumes) fail(node->span, "a consuming callable constraint requires '(move callback)(...)'", "E230");
+          if (receiver->borrowed || passing == ParameterMode::In)
+            fail(node->span, "a consuming callable requires an owning parameter", "E230");
+        } else {
+          if (consumes) fail(node->span, "a consuming call requires a consuming callable constraint", "E230");
+          if (signature->callableReceiver == ParameterMode::Mut && passing == ParameterMode::In)
+            fail(node->span, "a mutable callable requires a writable receiver", "E230");
+          if (signature->callableReceiver == ParameterMode::Mut && node->text != "#")
+            fail(node->span, "a writable callable constraint requires '#'", "E230");
+        }
+        for (std::size_t i = 0; i < signature->children.size(); ++i) {
+          const auto &syntax = node->children[i + 1];
+          const auto mode = parameterMode(signature->children[i]);
+          if (!argumentModeMatches(syntax, mode)) rejectArgumentMode(syntax);
+          const auto &argument = argumentExpression(syntax);
+          if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
+            fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
+          auto input = knownPlace(argument, bindings);
+          if (!input) continue;
+          if (mode == ParameterMode::Mut && input->passing == ParameterMode::In)
+            fail(argument->span, "a mutable callable parameter requires a writable argument", "E230");
+          if (mode == ParameterMode::Move && argument->kind == NodeKind::Name)
+            fail(argument->span, "a callable move parameter requires an explicit move of a named argument", "E230");
         }
       }
     }

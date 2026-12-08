@@ -888,3 +888,49 @@ reject('boundary.raw-projection-empty-range-does-not-refresh-address','positions
        'func f() i32 {var pair=(8,9); var p=raw pair.0; pair=(11,12);\n'
        'for i in 0..0 {p=raw pair.0;}\nreturn *p; // BAD\n}',
        'return pair.0;','projected storage position was invalidated')
+
+GENERIC_ARRAY_FORWARD = '''
+type Shelf<A> = ([2](A,i32),i32);
+func forward<F>(shelf:in Shelf<F>, index:usize) i32 {
+    ref callback=shelf.0[index].0;
+    callback() // BAD
+}
+'''
+reject('boundary.generic-callable-array-projection','generics','G06',
+       GENERIC_ARRAY_FORWARD, '0',
+       'generic call requires a declared callable constraint')
+run('boundary.generic-callable-array-projection-control','generics','G06',main(
+    'var shelf: Shelf<func() i32> = ([2](func() i32,i32){(one,0),(two,0)},0); '
+    'out(forward(in shelf,1));',
+    GENERIC_ARRAY_FORWARD.replace('forward<F>', 'forward<F:func() i32>').replace('// BAD','')+
+    'func one() i32 {7}\nfunc two() i32 {9}'),'9\n')
+
+GENERIC_STRUCTURAL_CALL = '''
+type Wrapped<A> = ([2](A,i32),i32);
+func require<F:func() i32>(value:in Wrapped<F>) i32 { value.0[0].0() }
+func relay<G>(value:in (Wrapped<G>,i32)) i32 {
+    require(in value.0) // BAD
+}
+'''
+add('boundary.generic-callable-nested-aggregate-forward','generics','G06','reject',
+    unit(GENERIC_STRUCTURAL_CALL),
+    control=unit(GENERIC_STRUCTURAL_CALL.replace('relay<G>', 'relay<G:func() i32>').replace('// BAD','')),
+    diagnostic='declared callable constraint on the forwarded type',phase='semantic')
+
+GENERIC_PROJECTED_COPY = '''
+type Wrapped<A> = ((A,i32),i32);
+func relay<T>(destination:mut (T,i32), source:in Wrapped<T>) void {
+    destination.0=if true { source.0.0 } else { source.0.0 }; // BAD
+}
+'''
+# Both sides are projections of the same abstract type, including after alias expansion.
+add('boundary.generic-copy-nested-projection-assignment','generics','G04 G06','reject',
+    unit(GENERIC_PROJECTED_COPY),
+    control=unit(GENERIC_PROJECTED_COPY.replace('relay<T>', 'relay<T:Copyable>').replace('// BAD','')),
+    diagnostic='requires a declared Copyable proof',phase='semantic')
+
+reject('boundary.generic-move-fixed-projection-alias','generics','G06',
+       'func relay<T:Movable>(source:mut ((T,i32),i32)) void {\n'
+       'ref# alias=source.0.0; var value=move alias; // BAD\n}',
+       'ref# alias=source.0.0;',
+       'move requires a complete writable owning binding')

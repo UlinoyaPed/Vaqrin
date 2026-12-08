@@ -39,12 +39,12 @@ pub class PersistentVec<T: Copyable + Movable> {
     pub method len() usize { length }
     pub method get(index: usize) ?*const T {
         if index >= length { return null; }
-        var node = opt.asPtr<mem.Shared<Node<T>>>(raw root).unwrap().asPtr();
+        var node = opt.asPtr<mem.Shared<Node<T>>>(in root).unwrap().asPtr();
         var offset = index;
         for offset != 0 {
             offset--;
-            if offset % 2 == 0 { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.left).unwrap().asPtr(); }
-            else { node = opt.asPtr<mem.Shared<Node<T>>>(raw node.right).unwrap().asPtr(); }
+            if offset % 2 == 0 { node = opt.asPtr<mem.Shared<Node<T>>>(in node.left).unwrap().asPtr(); }
+            else { node = opt.asPtr<mem.Shared<Node<T>>>(in node.right).unwrap().asPtr(); }
             offset /= 2;
         }
         some(raw node.value)

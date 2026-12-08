@@ -99,8 +99,8 @@ pub func isSome<T>(value: in ?T) bool {
     switch value { null => false, some(ref item) => true }
 }
 pub func isNone<T>(value: in ?T) bool { !isSome<T>(value) }
-pub func asPtr<T>(value: *const ?T) ?*const T { __vqr_optional_pointer(value) }
-pub func asMutPtr<T>(value: *?T) ?*T { __vqr_optional_pointer(value) }
+pub func asPtr<T>(value: in ?T) ?*const T { __vqr_optional_pointer(raw value) }
+pub func asMutPtr<T>(value: mut ?T) ?*T { __vqr_optional_pointer(raw value) }
 
 pub func filter<T: Copyable + Movable, F: func#(item: in T) bool + Copyable + Movable>(value: ?T, pred: F) ?T {
     switch move(value) {

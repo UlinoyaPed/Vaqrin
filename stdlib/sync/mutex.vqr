@@ -57,7 +57,7 @@ pub class Mutex<T: Movable + Sendable> {
     }
     method guard(state: *u32) MutexGuard<T> {
         var place = unsafe { constCast<*?T>(raw value) };
-        unsafe { MutexGuard<T>.fromLocked(state, opt.asMutPtr(place).unwrap()) }
+        unsafe { MutexGuard<T>.fromLocked(state, opt.asMutPtr(mut *place).unwrap()) }
     }
 }
 

@@ -717,14 +717,14 @@ reject('boundary.opt-removed-readonly-reference-accessor','positions','PROVENANC
        'if let some(ref item)=slot { var copy=item; }','asRef|cannot resolve|unknown')
 
 run('boundary.pointer-wrapper-live-payload','lifetime','PROVENANCE',main(
-    'var x:?i32=some(2); var p=opt.asMutPtr(raw x).unwrap(); *p=8; out(x.unwrap());'),
+    'var x:?i32=some(2); var p=opt.asMutPtr(mut x).unwrap(); *p=8; out(x.unwrap());'),
     '8\n',imports=('opt',))
 reject('boundary.pointer-wrapper-invalidated-payload','lifetime','PROVENANCE',
-       'import (opt)\nfunc f() i32 {var x:?i32=some(2); var p=opt.asMutPtr(raw x).unwrap(); x=null;\n'
+       'import (opt)\nfunc f() i32 {var x:?i32=some(2); var p=opt.asMutPtr(mut x).unwrap(); x=null;\n'
        '*p // BAD\n}', '1','projected storage position was invalidated')
 reject('boundary.pointer-wrapper-local-payload-escape','lifetime','PROVENANCE',
        'import (opt)\nfunc f() ?*i32 {var x:?i32=some(4);\n'
-       'opt.asMutPtr(raw x) // BAD\n}', 'null','address of local storage cannot escape')
+       'opt.asMutPtr(mut x) // BAD\n}', 'null','address of local storage cannot escape')
 run('boundary.pointer-forwarding-parameter-slot-is-separate','lifetime','PROVENANCE',main(
     'var x=3; out(*identity(raw x));',
     'func identity(p:*i32) *i32 {var q=p; drop p; q}'),'3\n')
@@ -982,3 +982,32 @@ run('boundary.generic-lambda-capture-forward-and-shadow','generics','G06',main(
         local(answer)
     }
     '''),'17\n17\n')
+
+PAYLOAD_FORWARD = '''
+type Reply<A> = !??*A;
+func locate<T>(value: mut !T) Reply<T> { some(result.asMutPtr(mut value)) }
+func readOptional(value:in ?i32) ?*const i32 { opt.asPtr(in value) }
+'''
+run('boundary.payload-parameter-wrapped-forwarding','lifetime','S04 S06',main(
+    'var resultValue:!i32=ok(7); var p=locate(mut resultValue)!?? orelse {panic("missing");}; '
+    '*p=8; out(resultValue!); '
+    'out(*readOptional(in some(9)).unwrap()); '
+    'var failed:!i32=TestError.Bad; '
+    'switch result.asPtr(in failed) {null=>out(10),some(value)=>out(0)}',
+    PAYLOAD_FORWARD+ERROR,result='!void'),'8\n9\n10\n',imports=('opt','result'))
+reject('boundary.payload-parameter-wrapped-result-invalidated','lifetime','S04 S06',
+       PAYLOAD_FORWARD+ERROR+'''
+       func stale() !i32 {
+           var value:!i32=ok(7);
+           var p=locate(mut value)!?? orelse {panic("missing");};
+           value=TestError.Bad;
+           return *p; // BAD
+       }
+       ''','return 8;','projected storage position was invalidated',imports=('opt','result'))
+reject('boundary.payload-parameter-optional-take-invalidated','lifetime','S04 S06',
+       'func stale() i32 {var value:?i32=some(7); var p=opt.asMutPtr(mut value).unwrap(); '
+       'var removed=opt.take(mut value);\nreturn *p; // BAD\n}',
+       'return removed.unwrap();','projected storage position was invalidated',imports=('opt',))
+reject('boundary.payload-parameter-temporary-does-not-escape','lifetime','S04 S06',
+       PAYLOAD_FORWARD+'func escape() void {\nvar saved=readOptional(in some(9)); // BAD\n}',
+       'var scalar=*readOptional(in some(9)).unwrap();','temporary',imports=('opt','result'))

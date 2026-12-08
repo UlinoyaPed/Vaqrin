@@ -79,7 +79,7 @@ pub class RefCell<T: Movable> {
         if count < 0 { return null; }
         count++;
         unsafe {
-            some(BorrowRef<T>.fromRaw(opt.asPtr<T>(raw value).unwrap(), raw count))
+            some(BorrowRef<T>.fromRaw(opt.asPtr<T>(in value).unwrap(), raw count))
         }
     }
 
@@ -94,7 +94,7 @@ pub class RefCell<T: Movable> {
         if count != 0 { return null; }
         count = -1;
         unsafe {
-            some(BorrowMut<T>.fromRaw(opt.asMutPtr<T>(raw value).unwrap(), raw count))
+            some(BorrowMut<T>.fromRaw(opt.asMutPtr<T>(mut value).unwrap(), raw count))
         }
     }
 

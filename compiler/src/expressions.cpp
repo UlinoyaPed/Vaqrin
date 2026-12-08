@@ -2134,7 +2134,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       !addressArguments.empty()) {
     const auto &[origin, temporary] = addressArguments[entry->returnedAddressParameter];
     returnOrigin = origin;
-    if (returnType->kind == Kind::Pointer || returnOrigin.root >= 0 || returnOrigin.raw) {
+    if (returnType->kind == Kind::Pointer || returnOrigin.root >= 0 || returnOrigin.raw ||
+        returnOrigin.addressValueParameter >= 0) {
       returnOrigin.raw = true;
       if (!entry->returnedAddressFields.empty() && returnOrigin.canProjectFields && !returnOrigin.alternatives) {
         returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),

@@ -64,7 +64,8 @@ pub func expect<T: Copyable + Movable>(value: !T, message: str) T {
     (unsafe { __vqr_slot_take<!T>(raw value) })! catch panic(message)
 }
 
-pub func okValue<T>(value: *const !T) ?*const T { __vqr_result_pointer(value) }
+pub func asPtr<T>(value: in !T) ?*const T { __vqr_result_pointer(raw value) }
+pub func asMutPtr<T>(value: mut !T) ?*T { __vqr_result_pointer(raw value) }
 pub func errorOf<T>(value: in !T) ?ErrorId { __vqr_result_error(value) }
 
 pub func transpose<T: Copyable + Movable>(value: core.ResultOptional<T>) core.OptionalResult<T> {

@@ -18,8 +18,8 @@ pub class OnceCell<T: Movable> {
     var initializing: bool;
     init() : slot(null), initializing(false) {}
     pub static func new() Self { OnceCell<T>() }
-    pub method get() ?*const T { opt.asPtr<T>(raw slot) }
-    pub method# getMut() ?*T { opt.asMutPtr<T>(raw slot) }
+    pub method get() ?*const T { opt.asPtr<T>(in slot) }
+    pub method# getMut() ?*T { opt.asMutPtr<T>(mut slot) }
 
     comptime if meta.isCopyable<T>() {
         pub method# set(value: T) ?T {
@@ -110,7 +110,7 @@ pub class Lazy<T: Movable, F: func#() !T + Movable> {
     }
 
     pub method# force() !*const T {
-        switch opt.asPtr<T>(raw slot) {
+        switch opt.asPtr<T>(in slot) {
             some(ptr) => ptr,
             null => {
                 if initializing { return CellError.RecursiveInitialization; }
@@ -122,7 +122,7 @@ pub class Lazy<T: Movable, F: func#() !T + Movable> {
                 };
                 slot = some(move(value));
                 initializing = false;
-                opt.asPtr<T>(raw slot).unwrap()
+                opt.asPtr<T>(in slot).unwrap()
             },
         }
     }

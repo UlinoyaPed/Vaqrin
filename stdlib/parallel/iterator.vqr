@@ -67,7 +67,7 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
     // Keep a checked loan alive until parallelFor joins its workers. The
     // worker address is derived explicitly and used for const reads only.
     pub method forEach<F: func(move T) !void + Copyable + Movable + Sendable>(operation: F) !void {
-        var input = opt.asPtr<I>(raw source)? orelse { return ParallelError.IteratorMoved; };
+        var input = opt.asPtr<I>(in source)? orelse { return ParallelError.IteratorMoved; };
         var sourceAddress = __vqr_pointer_address(input);
         var run = [sourceAddress, operation](index: usize) !void => {
             var stage = unsafe { ptrFromInt<*const I>(sourceAddress) };
@@ -78,7 +78,7 @@ pub class ParallelIterator<I: Movable, T: Movable + Sendable> {
     }
 
     pub method collectVec() !coll.Vec<T> {
-        var input = opt.asPtr<I>(raw source)? orelse { return ParallelError.IteratorMoved; };
+        var input = opt.asPtr<I>(in source)? orelse { return ParallelError.IteratorMoved; };
         validateOptions(options)!;
         var length = input.len();
         var output = coll.Vec<T>();

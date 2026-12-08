@@ -2251,7 +2251,7 @@ class Acceptance(CompilerCase):
         self.hosted("""
             import (opt);
             type MaybeAddress = ?*i32;
-            func borrowAddress(value: mut ?i32) !MaybeAddress { opt.asMutPtr(raw value) }
+            func borrowAddress(value: mut ?i32) !MaybeAddress { opt.asMutPtr(mut value) }
             func main() !void {
                 var number: ?i32 = some(41);
                 (*borrowAddress(mut number)!.unwrap())++;
@@ -6123,7 +6123,7 @@ func main() !void {
                     *value += 2;
                 }
                 opt.getOrInsertWith(mut o, seven);
-                io.println(*opt.asPtr(raw o).unwrap())!;
+                io.println(*opt.asPtr(in o).unwrap())!;
                 io.println(opt.Storage<i32>.replace(mut o, 8).unwrap())!;
                 io.println(opt.take(mut o).unwrap())!;
                 io.println(opt.isNone(o))!;
@@ -6243,7 +6243,7 @@ func main() !void {
                 io.println(result.isOk(original))!;
                 io.println(result.isErr(failed))!;
                 io.println(result.errorOf(failed).unwrap() == Problem.Missing)!;
-                io.println(*result.okValue(raw original).unwrap())!;
+                io.println(*result.asPtr(in original).unwrap())!;
                 io.println(result.map<i32, i32>(original, plus)!)!;
                 io.println(result.andThen<i32, i32>(original, twice)!)!;
                 io.println(result.orElse(failed, recover)!)!;

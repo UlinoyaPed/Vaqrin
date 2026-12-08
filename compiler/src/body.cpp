@@ -755,8 +755,11 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   if (v.origin.root >= 0 && locals[v.origin.root].refCapture && !locals[v.origin.root].reference &&
       locals[v.origin.root].deferOuter < 0 && !unsafeDepth)
     fail(span, "safe reference cannot be derived from an untracked closure capture", "E230");
-  v.origin.raw = false;
+  // An explicit dereference supplies existing storage even if its owner
+  // is opaque. That is distinct from a temporary materialized for in.
+  const bool existingRawPlace = v.origin.raw;
   checkAccess(v, !t->readOnly, span);
+  v.origin.raw = false;
   if (ordinaryBorrowPosition) trackSubposition(v.origin);
   if (v.origin.root < 0 && v.origin.untrackedSliceElement && t->parameterMode != ParameterMode::Value) {
     // An unknown slice payload is not a materialized argument. Ordinary
@@ -764,7 +767,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     // checked storage still cannot escape on the strength of this origin.
     if (!ordinaryBorrowPosition) v.temporaryBorrow = true;
   } else if (v.origin.root < 0 && ordinaryBorrowPosition && t->parameterMode != ParameterMode::Value) {
-    v.temporaryBorrow = true;
+    v.temporaryBorrow |= !existingRawPlace;
   } else if (v.origin.root < 0 && explicitBorrowDepth) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
       fail(span, "cannot prove the lifetime of the reference source", "E230");
@@ -2319,7 +2322,7 @@ void Body::build(FunctionEntry &entry) {
             (t->parts[0] == result->parts[0] ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
-           isDirectOrWrappedStorageView(result) || result->kind == Kind::Class))
+           isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class))
         locals[id].addressParameter = static_cast<int>(index) - 1;
       // Address provenance for a value parameter describes its payload,
       // not the local copy of the pointer or slice descriptor.

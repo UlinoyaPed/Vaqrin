@@ -171,8 +171,10 @@ inline bool isStorageView(const Type *type) {
 
 inline const Type *addressWrapperPayload(const Type *type) {
   if (type->kind != Kind::Optional && type->kind != Kind::Result) return nullptr;
-  const auto *payload = type->parts.front();
-  return payload->kind == Kind::Pointer || isStorageView(payload) ? payload : nullptr;
+  do {
+    type = type->parts.front();
+  } while (type->kind == Kind::Optional || type->kind == Kind::Result);
+  return type->kind == Kind::Pointer || isStorageView(type) ? type : nullptr;
 }
 
 inline bool isDirectOrWrappedStorageView(const Type *type) {

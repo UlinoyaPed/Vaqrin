@@ -38,11 +38,11 @@ pub class AsyncConnection {
 
     pub method# close() !void {
         usable = false;
-        switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
+        switch opt.asMutPtr<net.AsyncTcpStream>(mut plain) {
             some(socket) => return socket.close#(),
             null => {},
         }
-        switch opt.asMutPtr<tls.TlsStream>(raw encrypted) {
+        switch opt.asMutPtr<tls.TlsStream>(mut encrypted) {
             some(socket) => return socket.close#(),
             null => {},
         }
@@ -87,7 +87,7 @@ pub class AsyncConnection {
 
     method# streamResponse(request: *Request, source: ?*io.Reader, consumer: *ResponseConsumer,
                         deadline: ?time.Deadline) !bool {
-        switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
+        switch opt.asMutPtr<net.AsyncTcpStream>(mut plain) {
             some(socket) => {
                 socket.setReadDeadline#(deadline);
                 socket.setWriteDeadline#(deadline);
@@ -95,14 +95,14 @@ pub class AsyncConnection {
             },
             null => {},
         }
-        var secure = opt.asMutPtr<tls.TlsStream>(raw encrypted).unwrap();
+        var secure = opt.asMutPtr<tls.TlsStream>(mut encrypted).unwrap();
         secure.setReadDeadline#(deadline);
         secure.setWriteDeadline#(deadline);
         exchangeStreamed(secure, secure, request, source, limits, consumer)! catch (reason) { return httpTlsError(reason); }
     }
 
     method# exchangeOnStream(request: *Request, deadline: ?time.Deadline) !(Response, bool) {
-        switch opt.asMutPtr<net.AsyncTcpStream>(raw plain) {
+        switch opt.asMutPtr<net.AsyncTcpStream>(mut plain) {
             some(socket) => {
                 socket.setReadDeadline#(deadline);
                 socket.setWriteDeadline#(deadline);
@@ -110,7 +110,7 @@ pub class AsyncConnection {
             },
             null => {},
         }
-        var secure = opt.asMutPtr<tls.TlsStream>(raw encrypted).unwrap();
+        var secure = opt.asMutPtr<tls.TlsStream>(mut encrypted).unwrap();
         secure.setReadDeadline#(deadline);
         secure.setWriteDeadline#(deadline);
         exchangePersistent(secure, secure, request, limits)! catch (reason) { return httpTlsError(reason); }

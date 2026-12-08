@@ -36,7 +36,7 @@ class EditorAcceptance(CompilerCase):
 
     def test_formatter_and_syntax_only(self):
         source = self.source("tooling.vqr", "import (unavailable)\nfunc main() i32 {\n\treturn 0;  \n}\n")
-        form = "import (unavailable)\nfunc main() i32 {\n    return 0;\n}\n"
+        form = "import (unavailable)\n\nfunc main() i32 {\n    return 0;\n}\n"
         self.assertEqual(self.process(VAQC, "fmt", source).stdout.decode(), form)
         self.process(VAQC, "fmt", "--check", source, good=False)
         self.process(VAQC, "fmt", "--write", source)
@@ -128,9 +128,14 @@ func transfer(box: move ^i32) ^i32 { move ( (box) ) }
 """)
         self.process(VAQC, "fmt", "--write", source)
         self.assertEqual(source.read_text(), """func read<F: func(item: in i32) *const i32 + Copyable>() void {}
+
 func write<F: func#(item: in i32) i32 + Movable>() void {}
+
 func take<F: Movable + move func(item: move ^i32) void>() void {}
-func transfer(box: move ^i32) ^i32 { move box }
+
+func transfer(box: move ^i32) ^i32 {
+    move box
+}
 """)
         self.process(VAQC, "fmt", "--check", source)
         self.process(VAQC, "check", "--syntax-only", source)
@@ -196,11 +201,7 @@ n
     var n = 1 + 2 * 3;
     var b = n < 12 && n > 0;
     n += 4;
-    var value = target(
-        "first thirty-character argument here",
-        "the second argument makes this call longer still",
-        negative(-n)
-    );
+    var value = target("first thirty-character argument here", "the second argument makes this call longer still", negative(-n));
     var selected = generic<i32>(1, 2);
     n
 }
@@ -211,9 +212,78 @@ n
         self.process(VAQC, "check", "--syntax-only", source)
         compact = "func f(a: i32 ,b: i32) i32 {\r\n a+b\r\n}\r\n"
         result = self.process(VAQC, "fmt", "--tab-size=2", "--use-tabs", "-", input=compact.encode())
-        self.assertEqual(result.stdout, b"func f(a: i32, b: i32) i32 {\r\n\ta + b\r\n}\r\n")
+        self.assertEqual(result.stdout, b"func f(a: i32, b: i32) i32 {\n    a + b\n}\n")
         failure = self.process(VAQC, "fmt", "--diagnostics=json", "-", input=b"@", good=False)
         self.assertTrue(json.loads(failure.stderr)["code"].startswith("E1"))
+
+    def test_formatter_canonical_structure_and_idempotence(self):
+        compact = """package demo;import(io);class Point{pub var x:i32;pub method value()i32{x}}
+func main()i32{var p=Point{x:1};var n=0;for var i=0;i<3;i++{n+=p.value();}if n>0{n+=1;}else{n-=1;}switch n{1=>2,_=>n}}"""
+        expected = """package demo;
+
+import (io);
+
+class Point {
+    pub var x: i32;
+    pub method value() i32 {
+        x
+    }
+}
+
+func main() i32 {
+    var p = Point{x: 1};
+    var n = 0;
+    for var i = 0; i < 3; i++ {
+        n += p.value();
+    }
+    if n > 0 {
+        n += 1;
+    } else {
+        n -= 1;
+    }
+    switch n {
+        1 => 2,
+        _ => n
+    }
+}
+"""
+        messy = compact.replace(";", ";  \\n  ").replace("{", " {  \\n ")
+        # Both layouts have identical token streams and no newline-sensitive
+        # constructs; the formatter, not the original newline count, decides.
+        for value in (compact, messy, expected):
+            with self.subTest(value=value):
+                result = self.process(VAQC, "fmt", "-", input=value.encode())
+                self.assertEqual(result.stdout.decode(), expected)
+        source = self.source("canonical.vqr", compact)
+        self.process(VAQC, "check", "--syntax-only", source)
+        self.process(VAQC, "fmt", "--write", source)
+        self.process(VAQC, "check", "--syntax-only", source)
+        self.process(VAQC, "fmt", "--check", source)
+
+    def test_formatter_comments_literals_and_token_boundaries(self):
+        original = """// header
+class Cell{#copy: disabled
+pub var x:i32; /* member */ pub method value()i32{x}}
+func f(r:mut !i32)void{r! = 10; // keep inline
+var pair=(1,); var text="/* ; } //"; /* preserve
+block body */ var xs=[2]i32{1,2}; var p=raw r; var a=xs[0];}
+"""
+        source = self.source("trivia.vqr", original)
+        form = self.process(VAQC, "fmt", source).stdout.decode()
+        self.assertIn("#copy: disabled\\n", form)
+        self.assertIn("r! = 10; // keep inline", form)
+        self.assertIn('"/* ; } //"', form)
+        self.assertIn("/* preserve\\nblock body */", form)
+        self.assertIn("(1,)", form)
+        self.assertIn("[2]i32{1, 2}", form)
+        self.assertIn("xs[0]", form)
+        self.assertEqual(self.process(VAQC, "fmt", "-", input=form.encode()).stdout.decode(), form)
+        source.write_text(form, encoding="utf-8")
+        self.process(VAQC, "check", "--syntax-only", source)
+        bad = self.source("broken-format.vqr", "func f( {")
+        original_bad = bad.read_bytes()
+        self.process(VAQC, "fmt", "--write", bad, good=False)
+        self.assertEqual(bad.read_bytes(), original_bad)
 
     def test_multi_file_overlays_and_compiler_local_symbols(self):
         entry = self.source("app/main.vqr", "func main() void {}")
@@ -422,7 +492,7 @@ func aggregates() i32 {
             self.assertEqual({hint["position"]["line"]: hint["label"] for hint in hints},
                              {9: ": i32", 10: ": GreeterImpl", 11: ": i32", 12: ": i32"})
             formatting = request("formatting", options={"tabSize": 2, "insertSpaces": False})
-            self.assertIn("\tvar number = 3;", formatting[0]["newText"])
+            self.assertIn("    var number = 3;", formatting[0]["newText"])
             self.assertIn("Line{start: {x: 1}}", formatting[0]["newText"])
             self.assertEqual(original.read_text(), "func f() void {}\n")
 

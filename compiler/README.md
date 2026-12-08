@@ -27,7 +27,7 @@ build/host/vaqc run examples/hello.vqr
 build/host/vaqc check examples/hello.vqr
 build/host/vaqc check --syntax-only --diagnostics=json examples/hello.vqr examples/basics/collections.vqr
 build/host/vaqc fmt --check examples/hello.vqr
-build/host/vaqc fmt --tab-size=4 --write examples/hello.vqr
+build/host/vaqc fmt --write examples/hello.vqr
 build/host/vaqc build --emit=llvm-ir examples/hello.vqr -o build/hello.ll
 build/host/vaqc build -O2 -g examples/hello.vqr -o build/hello
 ```
@@ -43,7 +43,7 @@ v0.2.0 的普通裸指针取址、显式解引用和单层成员访问无需 `un
 `check --syntax-only` 逐个检查源文件的语法，单个文件出错后继续检查其他文件。加上
 `--diagnostics=json` 后，每条诊断占标准错误流的一行，位置采用从零开始的 UTF-16 范围。
 `fmt` 支持打印、检查、原位写入和从标准输入读取，默认使用四个空格缩进，可用
-`--tab-size=N` 和 `--use-tabs` 调整。
+统一使用 4 个空格缩进与 LF，编辑器设置不改变规范输出。旧 `--tab-size=N` / `--use-tabs` 仅兼容接受，不再改变风格。
 
 对未保存的缓冲区，可以用 `vaqc check --syntax-only --diagnostics=json -` 从标准输入检查语法。
 诊断中的路径显示为 `<stdin>`。

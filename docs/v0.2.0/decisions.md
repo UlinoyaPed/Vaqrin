@@ -13,6 +13,7 @@
 | ADR-007 | Bare binding and underscore exhaustiveness | Both match remaining values, bare name binds; named constant needs =. No switch else. |
 | ADR-008 | No general partial move expansion yet | Keep existing controlled direct-field exception in consuming bodies; defer wider partial move design. |
 | ADR-009 | Align comptime declarations | Existing documented comptime const only, globally and locally. No new comptime mutable storage. Ordinary global/local var retained. |
+| ADR-012 | One canonical source format (gofmt-style) | Approved 2026-12-08. Compiler owns the style, CLI and LSP agree; no per-user style switches. Exact layout policy and preservation requirements in canonical-format.md. This is a tooling decision, not a language/ABI change. |
 | ADR-011 | Nonempty structural tuples, including singleton; explicit construction | Approved 2026-12-08 (option C). (T,), (x,), (p,) and core.Tuple<Ts...>, core.Tuple<Ts...>(...), core.tuple(...) share tuple identity and ownership. No empty tuple or implicit scalar conversion. Explicit construction and pack expansion require implementation; other typed-I/O details remain a proposal. |
 | ADR-010 | Aggregate class initialization; no struct | Approved 2026-12-07. Classes without init support T{fields} and contextual {fields}; empty lists when every field has a default or none exist. Nominal identity, visibility, declaration-order initialization, ownership and direct construction remain. No new heap syntax. |
 

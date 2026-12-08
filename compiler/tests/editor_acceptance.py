@@ -247,7 +247,7 @@ func main() i32 {
     }
 }
 """
-        messy = compact.replace(";", ";  \\n  ").replace("{", " {  \\n ")
+        messy = compact.replace(";", ";  \n  ").replace("{", " {  \n ")
         # Both layouts have identical token streams and no newline-sensitive
         # constructs; the formatter, not the original newline count, decides.
         for value in (compact, messy, expected):
@@ -260,6 +260,15 @@ func main() i32 {
         self.process(VAQC, "check", "--syntax-only", source)
         self.process(VAQC, "fmt", "--check", source)
 
+    def test_formatter_canonical_empty_and_type_syntax(self):
+        for data in (b"", b"  \t\r\n", b"\f\v"):
+            self.assertEqual(self.process(VAQC, "fmt", "-", input=data).stdout, b"")
+        original = "func f(a:[]const *const(i32,),b:[2]i32) (i32,){(b[0],)}"
+        expected = "func f(a: []const *const (i32,), b: [2]i32) (i32,) {\n    (b[0],)\n}\n"
+        result = self.process(VAQC, "fmt", "-", input=original.encode())
+        self.assertEqual(result.stdout.decode(), expected)
+        self.assertEqual(self.process(VAQC, "fmt", "-", input=result.stdout).stdout, result.stdout)
+
     def test_formatter_comments_literals_and_token_boundaries(self):
         original = """// header
 class Cell{#copy: disabled
@@ -270,10 +279,10 @@ block body */ var xs=[2]i32{1,2}; var p=raw r; var a=xs[0];}
 """
         source = self.source("trivia.vqr", original)
         form = self.process(VAQC, "fmt", source).stdout.decode()
-        self.assertIn("#copy: disabled\\n", form)
+        self.assertIn("#copy: disabled\n", form)
         self.assertIn("r! = 10; // keep inline", form)
         self.assertIn('"/* ; } //"', form)
-        self.assertIn("/* preserve\\nblock body */", form)
+        self.assertIn("/* preserve\nblock body */", form)
         self.assertIn("(1,)", form)
         self.assertIn("[2]i32{1, 2}", form)
         self.assertIn("xs[0]", form)

@@ -63,14 +63,11 @@ struct Layout {
   std::set<std::size_t> spaceBefore;
   std::set<std::size_t> blocks;
   std::map<std::size_t, unsigned> lines;
-  std::set<std::size_t> firstBounds;
-  std::set<std::size_t> callableBounds;
   std::set<std::size_t> followingBounds;
   std::set<std::size_t> referenceMarkers;
   std::set<std::size_t> receiverMarkers;
   std::set<std::size_t> movePrefixes;
   std::set<std::size_t> propagationSuffixes;
-  std::set<std::size_t> aggregateFields;
   std::map<std::size_t, std::size_t> simpleMoveOperands;
 
   void visit(const Ast &node) {
@@ -100,8 +97,6 @@ struct Layout {
       const auto &operand = node->children.front();
       if (operand->kind == NodeKind::Name) simpleMoveOperands.emplace(node->span.begin, operand->span.begin);
     }
-    if (node->kind == NodeKind::Fields)
-      for (auto span : node->bindingSpans) aggregateFields.insert(span.end);
     for (const auto &child : node->children) visit(child);
     for (const auto &parameter : node->parameters) visit(parameter.type);
     visit(node->type);
@@ -115,12 +110,12 @@ struct Layout {
     for (const auto &parameter : decl.generics) {
       visit(parameter.type);
       if (parameter.comptime || !parameter.type) continue;
-      firstBounds.insert(parameter.type->span.begin);
       for (auto bound = parameter.type; bound; bound = bound->tail) {
         if (bound != parameter.type) followingBounds.insert(bound->span.begin);
-        if (bound->kind == NodeKind::TypeFunction) callableBounds.insert(bound->span.begin);
       }
     }
+    for (const auto &attribute : decl.attributes)
+      for (const auto &type : attribute.types) visit(type);
     for (const auto &init : decl.initializers) visit(init.second);
     for (const auto &member : decl.members) visit(member);
     for (const auto &member : decl.otherwise) visit(member);
@@ -147,6 +142,7 @@ std::string_view tokenGap(const Token &prior, const Token &next, const Layout &l
   const auto is = [&](std::string_view s) { return punctuation(next, s); };
   const auto was = [&](std::string_view s) { return punctuation(prior, s); };
   if (layout.spaceBefore.contains(next.span.begin)) return " ";
+  if (word(prior) && prior.text == "operator") return " ";
   if (is(";") && word(prior) && prior.text == "for") return " ";
   if (is(")") || is("]") || is("}") || is(",") || is(";") || is(".") || is("++") || is("--"))
     return "";
@@ -228,7 +224,7 @@ std::optional<std::string> simplifyMoveOperandGroups(const Source &source,
     while (close < name + groups && tokens[close + 1].text == ")" && sameLine(close)) ++close;
     if (close != name + groups) continue;
     if (!code) code = source.bytes;
-    code->replace(tokens[i].span.end, tokens[close].span.end - tokens[i].span.end, " " + tokens[name].text);
+    code->replace(tokens[i].span.end, tokens[close].span.end - tokens[i].span.end, " " + std::string(spelling(source, tokens[name])));
   }
   return code;
 }
@@ -314,7 +310,7 @@ struct SourcePrinter {
     std::size_t i = 0;
     bool hadComment = false;
     while (i < bytes.size()) {
-      auto start = bytes.find_first_not_of(" \t\r\n", i);
+      auto start = bytes.find_first_not_of(" \t\r\n\f\v", i);
       if (start == bytes.npos) break;
       bool standalone = out.empty() ||
           bytes.substr(i, start - i).find_first_of("\r\n") != bytes.npos;
@@ -364,9 +360,15 @@ std::string format(const Source &source) {
   }
   if (auto simplified = simplifyMoveOperandGroups(source, tokens, layout)) {
     Source replacement{source.path, std::move(*simplified)};
-    if (!sameSyntax(file, parse(replacement)))
-      fail(file.span, "formatter move normalization changed syntax", "E302");
-    return format(replacement);
+    try {
+      if (!sameSyntax(file, parse(replacement)))
+        fail(file.span, "formatter move normalization changed syntax", "E302");
+      return format(replacement);
+    } catch (const Diagnostic &error) {
+      if (error.span.source == &replacement)
+        fail(file.span, "formatter move normalization failed: " + std::string(error.what()), "E302");
+      throw;
+    }
   }
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     const auto &token = tokens[i];

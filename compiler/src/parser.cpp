@@ -560,7 +560,10 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     fail(start.span, "legacy reference type; use a fixed 'ref name = place' binding or a pointer type", "E110");
   if (typePunctuation('?') || eat("!") || eat("^") || eat("*") || eat("const")) {
     auto key = start.text;
-    if (key == "*" && eat("const")) key = "*const";
+    if (key == "*" && eat("const")) {
+      key = "*const";
+      mark(FormatRole::SpaceBefore);
+    }
     auto inner = type();
     return make(NodeKind::TypePrefix, start.span, key, {inner});
   }
@@ -568,6 +571,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     if (eat("]")) {
       mark(FormatRole::TightBefore);
       auto key = eat("const") ? "[]const" : "[]";
+      if (std::string_view(key) == "[]const") mark(FormatRole::SpaceBefore);
       return make(NodeKind::TypePrefix, start.span, key, {type()});
     }
     Ast count;

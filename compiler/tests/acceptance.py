@@ -5306,9 +5306,9 @@ func main() !void {
                 "", "defer { use(mut callback); }", "cannot be borrowed through a deferred block"),
             "deferred_indirect_argument": (
                 """
-                func outer<F>(f: mut F) void {
+                func outer<F: func#() void>(f: mut F) void {
                     var apply: func(mut F) void = (callback: mut F) void => { callback#(); };
-                    defer apply(f);
+                    defer apply(mut f); // TARGET
                 }
                 """, "outer(mut callback);", "cannot be saved for a deferred call"),
             "deferred_direct": (
@@ -5318,14 +5318,20 @@ func main() !void {
                 "func outer<F: func#() void>(f: mut F) void { defer { f#(); } }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
             "move": (
-                "func outer<F>(f: mut F) void { var moved = move f; }",
-                "outer(mut callback);", "only be invoked or reborrowed"),
+                """
+                func outer<F: func#() void>(f: mut F) void {
+                    var moved = move f; // TARGET
+                }
+                """, "outer(mut callback);", "move requires a complete writable owning binding"),
             "raw": (
                 "func outer<F>(f: mut F) void { var ptr = unsafe { raw f }; }",
                 "outer(mut callback);", "only be invoked or reborrowed"),
             "capture": (
-                "func outer<F>(f: mut F) void { var escape = [ref f]() void => { f(); }; }",
-                "outer(mut callback);", "cannot be captured"),
+                """
+                func outer<F: func#() void>(f: mut F) void {
+                    var escape = [ref# f]() void => { f#(); }; // TARGET
+                }
+                """, "outer(mut callback);", "a scoped callable parameter cannot be captured"),
             "return": (
                 "func outer<F>(f: mut F) F { f }",
                 "outer(mut callback);", "declared Copyable proof"),
@@ -5342,8 +5348,22 @@ func main() !void {
                 """ + statement + "\n}"
                 source = self.source(name + "/main.vqr", code)
                 audit = ("--audit-borrows",) if "active borrow" in expected else ()
-                diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
-                self.assertIn(expected.encode(), diagnostic)
+                if name in ("deferred_indirect_argument", "capture", "move"):
+                    lines = code.splitlines()
+                    target, = [i for i, line in enumerate(lines) if "// TARGET" in line]
+                    control_statement = "apply(mut f);" if name == "deferred_indirect_argument" else "use(mut f);"
+                    lines[target] = control_statement
+                    control = self.source(name + "/control.vqr", "\n".join(lines))
+                    self.process(VAQC, "check", control)
+                    result = self.process(VAQC, "check", "--diagnostics=json", source, good=False)
+                    diagnostic = json.loads(result.stderr.splitlines()[0])
+                    self.assertEqual(diagnostic["code"], "E230")
+                    self.assertEqual(pathlib.Path(diagnostic["path"]), source)
+                    self.assertEqual(diagnostic["range"]["start"]["line"], target)
+                    self.assertIn(expected, diagnostic["message"])
+                else:
+                    diagnostic = self.process(VAQC, "check", *audit, source, good=False).stderr
+                    self.assertIn(expected.encode(), diagnostic)
         for name, source_code, expected in (
             # A shared capture satisfies Copyable, so this reaches the
             # scoped-loan restriction rather than failing the generic bound.

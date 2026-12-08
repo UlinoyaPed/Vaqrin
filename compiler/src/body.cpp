@@ -891,20 +891,25 @@ ValueAt Body::placedValueArgument(const Ast &syntax, Type *t, DeferRegistration 
   LocalConstruction placement{n.get(), t, nullptr, destination};
   llvm::SaveAndRestore target(localConstruction, &placement);
   auto value = argument(syntax, t);
-  if (!live()) return value;
-  if (placement.address == destination) return value;
-  if (value.type != t || !value.borrowed || !value.address)
-    fail(n->span, "immovable Value argument requires an existing source or direct construction", "E290");
-  requireInit(value, n->span);
-  checkAccess(value, false, n->span);
+  if (!live() || placement.address == destination) return value;
+  fail(n->span, "immovable Value argument requires an existing source or direct construction", "E290");
+}
+
+ValueAt Body::copyIntoPlacement(ValueAt value, LocalConstruction &placement, Span span) {
+  requireInit(value, span);
+  checkAccess(value, false, span);
   noteReceiverPointerRead(value);
+  auto *t = value.type;
+  auto *destination = placement.destination ? placement.destination : slot(t, "copy.destination");
   if (p.customCopy(t))
-    ir.CreateCall(p.copyGlue(t, n->span), {value.address, destination});
+    ir.CreateCall(p.copyGlue(t, span), {value.address, destination});
   else
     ir.CreateStore(ir.CreateLoad(p.storage(t), value.address), destination);
+  placement.address = destination;
   value.origin = storedBorrow(value);
   value.address = destination;
   value.local = -1;
+  value.writable = false;
   value.borrowed = false;
   value.constructedInPlace = true;
   return value;
@@ -2230,7 +2235,6 @@ void Body::build(FunctionEntry &entry) {
   if (entry.returnsInPlace) {
     returnDestination = fn->getArg(fn->arg_size() - 1);
     returnDestination->setName("result.destination");
-    constructingCopyResult = owner && !d.associated && d.name == "copy";
   }
   unsafeDepth = d.unsafe;
   functionName = owner ? owner->name + "." + d.name : d.name;
@@ -2373,10 +2377,13 @@ void Body::build(FunctionEntry &entry) {
         values.erase(i);
       }
       if (!initializer) fail(d.span, "missing initializer for field '" + field.decl->name + "'");
+      auto *address = ir.CreateStructGEP(owner->ir, fn->getArg(0), field.index);
+      LocalConstruction placement{initializer.get(), field.type, nullptr, address};
+      llvm::SaveAndRestore destination(localConstruction, &placement);
       auto val = expression(initializer, field.type);
       if (val.type == p.neverTy) break;
       rejectViewEscape(val, initializer->span);
-      ir.CreateStore(read(val, initializer->span), ir.CreateStructGEP(owner->ir, fn->getArg(0), field.index));
+      if (!placement.address) ir.CreateStore(read(val, initializer->span), address);
       constructed.insert(field.index);
     }
     if (!values.empty()) fail(d.span, "unknown constructor field '" + values.begin()->first + "'");
@@ -3576,7 +3583,13 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   default:
     fail(n->span, "unsupported expression", "E290");
   }
-  return coerce(v, expected, n->span);
+  v = coerce(v, expected, n->span);
+  if (localConstruction && localConstruction->initializer == n.get() &&
+      !localConstruction->acceptsErrorStatus && !localConstruction->address &&
+      (!localConstruction->expected || localConstruction->expected == v.type) &&
+      v.borrowed && v.address && !p.movable(v.type) && p.copyable(v.type))
+    return copyIntoPlacement(v, *localConstruction, n->span);
+  return v;
 }
 
 } // namespace vqr::detail

@@ -453,7 +453,6 @@ private:
   LocalConstruction *localConstruction = nullptr;
   Value *returnDestination = nullptr;
   bool constructingReturn = false;
-  bool constructingCopyResult = false;
   Value *callResultSlot(const Ast &call, Type *object, bool fallible);
   ValueAt finishPlacedCall(Type *object, Value *address, Value *status,
                            bool temporaryBorrow = false, Borrow origin = {});
@@ -552,6 +551,7 @@ private:
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
+  ValueAt copyIntoPlacement(ValueAt value, LocalConstruction &placement, Span span);
   ValueAt placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);

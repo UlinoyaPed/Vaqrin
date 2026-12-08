@@ -1432,3 +1432,63 @@ reject('aggregate.return-closure-failure-requires-propagation','result-location'
        'var build=[base]() !CatchPacket => CatchPacket{first:ReturnAnchor(base),second:ReturnAnchor(8)};\n'
        'var packet=build(); // BAD\nreturn;\n}',
        'var packet=build()!;', 'fallible immovable aggregate calls require postfix',trace=True)
+
+run('aggregate.return-pinned-constructor-and-copy','result-location','AGGREGATE',main(
+    'var source=make(); var copy=source; var returned=copyOf(in source); '
+    'var wrapper=Wrapper{item:source}; var initialized=Initialized(in source); '
+    'out(copy.id()); out(returned.id()); out(wrapper.item.id()); out(initialized.item.id()); out(source.id());',
+    VALUE_ANCHOR+'''
+    class Wrapper { pub var item:ValueAnchor; }
+    class Initialized { pub var item:ValueAnchor; pub init(source:in ValueAnchor):item(source) {} }
+    func make() ValueAnchor { ValueAnchor(7) }
+    func copyOf(source:in ValueAnchor) ValueAnchor { source }
+    '''),'207\n207\n207\n207\n7\n7\n7\n7\n7\n107\n107\n107\n107\n107\n')
+
+FALLIBLE_PINNED_INIT = RETURN_ANCHOR+ERROR+'''
+func checked(fail:bool) !i32 { if fail {return TestError.Bad;} 8 }
+class FromInit {
+    pub var first:ReturnAnchor;
+    pub var second:ReturnAnchor;
+    pub init(fail:bool) !void : first(ReturnAnchor(7)), second(ReturnAnchor(checked(fail)!)) { return; }
+    pub init(x:i32,y:i32) : first(ReturnAnchor(x)),second(ReturnAnchor(y)) {}
+    deinit() {out(50);}
+}
+func recover(fail:bool) FromInit {
+    FromInit(fail)! catch (err) {
+        if err==TestError.Bad {out(90);}
+        FromInit(9,10)
+    }
+}
+'''
+run('aggregate.return-fallible-pinned-constructor-final-slot','result-location','AGGREGATE',main(
+    'use(false); use(true);',
+    FALLIBLE_PINNED_INIT+'''
+    func use(fail:bool) void {
+        var object=recover(fail);
+        out(object.first.id()); out(object.second.id());
+    }
+    '''),'7\n8\n50\n108\n107\n107\n90\n9\n10\n50\n110\n109\n')
+run('aggregate.return-pinned-constructor-error-propagates','result-location','AGGREGATE',main(
+    'use()! catch {out(90);};',
+    FALLIBLE_PINNED_INIT+'''
+    func use() !void { var object=FromInit(true)!; out(object.first.id()); return; }
+    '''),'107\n90\n')
+reject('aggregate.return-pinned-constructor-requires-postfix','result-location','AGGREGATE',
+       FALLIBLE_PINNED_INIT+'func bad() !void {\nvar object=FromInit(false); // BAD\nreturn;\n}',
+       'var object=FromInit(false)!;', "fallible immovable constructors require postfix",trace=True)
+reject('aggregate.assign-pinned-copy-replacement-still-rejected','ownership','AGGREGATE',
+       VALUE_ANCHOR+'func bad() void { var source=ValueAnchor(1); var target=ValueAnchor(2);\n'
+       'target=source; // BAD\n}',
+       'target.n=source.n;', 'copying this immovable value requires a final construction slot',trace=True)
+run('aggregate.return-pinned-constructor-partial-fields-unwind-in-reverse','result-location','AGGREGATE',main(
+    'use()! catch {out(90);};',
+    FALLIBLE_PINNED_INIT+'''
+    class Envelope {
+        pub var first:ReturnAnchor;
+        pub var middle:ReturnAnchor;
+        pub var last:FromInit;
+        pub init() !void : first(ReturnAnchor(1)), middle(ReturnAnchor(2)), last(FromInit(true)!) { return; }
+        deinit() {out(99);}
+    }
+    func use() !void {var object=Envelope()!; return;}
+    '''),'107\n102\n101\n90\n')

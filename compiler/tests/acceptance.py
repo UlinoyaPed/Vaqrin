@@ -4710,10 +4710,11 @@ func main() !void {
                 pub var number: i32;
                 pub init(n: i32): number(n) {}
             }
+            func makeAnchor() Anchor { Anchor(7) }
             func copyValue(snapshot: Snapshot) i32 { snapshot.number++; snapshot.number }
             func forward<T: Copyable>(item: T, f: func(T) i32) i32 { f(item) }
             func main() !void {
-                var anchor = Anchor(7);
+                var anchor = makeAnchor();
                 const also: Anchor = Anchor(9);
                 io.println(anchor.correct() && also.correct())!;
                 var value = Snapshot(20);
@@ -4729,7 +4730,6 @@ func main() !void {
              b"error[E230]: source cannot be moved"),
             ("func f(value: Snapshot) *const i32 { raw value.number }",
              b"address of local storage cannot escape"),
-            ("func f() Snapshot { Snapshot(1) }", b"immovable returns"),
             ("func f() void { var value: ?Snapshot = Snapshot(1); }",
              b"needs a final local binding"),
         ):

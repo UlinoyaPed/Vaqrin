@@ -2248,9 +2248,6 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   };
   if (pinned && !direct)
     fail(n->span, "immovable construction needs a final local binding or new", "E290");
-  if (!aggregate && direct && returnDestination && localConstruction->destination == returnDestination &&
-      !constructingCopyResult)
-    fail(n->span, "immovable returns require aggregate construction in the final return slot", "E290");
   if (n->kind == NodeKind::Call && !defs.empty()) {
     auto *address = destination();
     auto result = invoke(n, defs, {}, ValueAt{t, nullptr, address, true}, t);
@@ -2259,9 +2256,12 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
       if (direct) return finishPlacedCall(t, address, nullptr, false, {});
       return {t, ir.CreateLoad(t->ir, address)};
     }
-    if (direct)
-      fail(n->span, "fallible immovable constructors currently require new", "E290");
     auto *error = ir.CreateExtractValue(result.value, 0);
+    if (direct) {
+      if (!localConstruction->acceptsErrorStatus)
+        fail(n->span, "fallible immovable constructors require postfix '!' in a final construction slot", "E290");
+      return finishPlacedCall(t, address, error, false, {});
+    }
     auto *out = p.aggregate(Kind::Result, {t});
     // The load is performed only on successful construction.
     auto *success = block("object.ready"), *failure = block("object.failed"), *end = block("object.end");

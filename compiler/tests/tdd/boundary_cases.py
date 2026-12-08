@@ -934,3 +934,51 @@ reject('boundary.generic-move-fixed-projection-alias','generics','G06',
        'ref# alias=source.0.0; var value=move alias; // BAD\n}',
        'ref# alias=source.0.0;',
        'move requires a complete writable owning binding')
+
+reject('boundary.generic-copy-switch-different-result-arms','generics','G04 G06',
+       'func choose<T>(input:in T, fallback:move T, flag:bool) T {\n'
+       'switch flag { true => input, false => move fallback } // BAD\n}',
+       'switch flag { true => move fallback, false => move fallback }',
+       'requires a declared Copyable proof')
+add('boundary.generic-copy-catch-bound-fallback','generics','G04 G06','reject',
+    unit(ERROR+'''func failed() !void { TestError.Bad }
+    func choose<T>(input:in T, alternate:move T, flag:bool) T {
+        { if flag { failed()!; } move alternate } catch (reason) { input } // BAD
+    }'''),
+    control=unit(ERROR+'''func failed() !void { TestError.Bad }
+    func choose<T:Copyable>(input:in T, alternate:move T, flag:bool) T {
+        { if flag { failed()!; } move alternate } catch (reason) { input }
+    }'''),
+    diagnostic='requires a declared Copyable proof',phase='semantic')
+reject('boundary.generic-copy-orelse-fallback','generics','G04 G06',
+       'func missing() ?void { null }\n'
+       'func choose<T>(input:in T, alternate:move T, flag:bool) T {\n'
+       '{ if flag { missing()?; } move alternate } orelse input // BAD\n}',
+       '{ if flag { missing()?; } move alternate } orelse { panic("missing"); }',
+       'requires a declared Copyable proof')
+
+reject('boundary.generic-lambda-captured-callable-constraint','generics','G06',
+       'func unused<F>(cb:in F) void {\nvar action=[ref cb]() i32 => cb(); // BAD\n}',
+       'var action=[ref cb]() i32 => 0;', 'requires a declared callable constraint')
+reject('boundary.generic-lambda-typed-forwarding','generics','G06',
+       CALLABLE_FORWARD+'\nfunc unused<F>(marker:i32) void {\n'
+       'var action=(cb:in F) i32 => invoke(in cb); // BAD\n}',
+       'var action=(cb:in F) i32 => 0;', 'declared callable constraint on the forwarded type')
+reject('boundary.generic-lambda-capture-copy','generics','G04 G06',
+       'func unused<T>(value:in T) void {\nvar action=[value]() i32 => 0; // BAD\n}',
+       'var action=[ref value]() i32 => 0;', 'requires a declared Copyable proof')
+reject('boundary.generic-lambda-capture-borrowed-move','generics','G06',
+       'func unused<T:Movable>(value:mut T) void {\nvar action=[move value]() i32 => 0; // BAD\n}',
+       'var action=[ref# value]() i32 => 0;', 'move requires a complete writable owning binding')
+run('boundary.generic-lambda-capture-forward-and-shadow','generics','G06',main(
+    'out(use(answer)); out(shadow(0));',CALLABLE_FORWARD+'''
+    func answer() i32 { 17 }
+    func use<F:func() i32>(cb:in F) i32 {
+        var local=[ref cb]() i32 => invoke(in cb);
+        local()
+    }
+    func shadow<F>(cb:in F) i32 {
+        var local=(cb:func() i32) i32 => invoke(in cb);
+        local(answer)
+    }
+    '''),'17\n17\n')

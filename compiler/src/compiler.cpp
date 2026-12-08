@@ -2427,11 +2427,12 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   }
   const bool genericReturn = decl.borrowSource.empty() && decl.type && decl.type->kind == NodeKind::TypeName &&
       decl.type->children.empty() && facts.contains(decl.type->text);
-  if (parameters.empty() && !genericReturn) return;
   using Names = std::set<std::string>;
+  Names parameterNames;
+  for (const auto &parameter : decl.params) parameterNames.insert(parameter.name);
   auto collectPatternNames = [](auto &&self, const Ast &pattern, Names &names) -> void {
     if (pattern->kind == NodeKind::PatternName || pattern->kind == NodeKind::PatternRef ||
-        pattern->kind == NodeKind::PatternMutRef)
+        pattern->kind == NodeKind::PatternMutRef || pattern->kind == NodeKind::PatternIndirect)
       names.insert(pattern->text);
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
@@ -2571,7 +2572,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     return knownPlace(node, bindings);
   };
-  auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
+  auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings,
+                                     bool hasReceiver) {
     auto callee = call->children.front();
     const auto explicitTypes = callee->kind == NodeKind::Generic ? callee : Ast{};
     if (explicitTypes) callee = callee->children.front();
@@ -2579,9 +2581,9 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (target.empty()) return;
     const auto dot = target.find('.');
     const auto first = target.substr(0, dot);
-    if (shadowed.contains(first) || std::ranges::find(decl.params, first, &Parameter::name) != decl.params.end())
+    if (shadowed.contains(first))
       return;
-    if (dot == target.npos ? implicitReceiver
+    if (dot == target.npos ? hasReceiver
                           : program.import(file, first).empty() || target.find('.', dot + 1) != target.npos)
       return;
 
@@ -2607,8 +2609,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           explicitCount > destination.generics.size())
         continue;
       std::optional<MissingContract> candidateMissing;
-      auto checkCopy = [&](const Parameter &parameter, const Ast &source, Span where) {
-        if (!requiresGenericCopy(parameter)) return;
+      auto checkCopy = [&](const Parameter &parameter, ParameterMode mode, const Ast &source, Span where) {
+        if (mode != ParameterMode::Value && !requiresGenericCopy(parameter)) return;
         ActiveCopyTypes active;
         if (lacksGenericCopy(proveGenericCopy(program, file, source, facts, active)))
           candidateMissing = MissingContract{where, true};
@@ -2643,19 +2645,19 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           });
         }
         const auto *parameter = genericType(formal, destination.generics);
-        if (!parameter || (!callableBound(*parameter) && !requiresGenericCopy(*parameter))) continue;
+        if (!parameter || (mode != ParameterMode::Value && !callableBound(*parameter) && !requiresGenericCopy(*parameter))) continue;
         const auto index = static_cast<std::size_t>(parameter - destination.generics.data());
         if (index < explicitCount) {
           const auto &typeArgument = explicitTypes->children[index + 1];
           const auto *source = genericType(typeArgument, decl.generics);
-          checkCopy(*parameter, typeArgument, typeArgument->span);
+          checkCopy(*parameter, mode, typeArgument, typeArgument->span);
           if (callableBound(*parameter) && source && !callableBound(*source))
             candidateMissing = MissingContract{arg->span, false};
           continue;
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
         if (auto known = knownValue(knownValue, source, bindings); known && known->genericAtom) {
-          checkCopy(*parameter, known->dataType, source->span);
+          checkCopy(*parameter, mode, known->dataType, source->span);
           if (callableBound(*parameter) && !known->signature)
             candidateMissing = MissingContract{source->span, false};
         }
@@ -2676,9 +2678,47 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
            "E230");
   };
   bool unsafe = decl.unsafe;
+  bool hasReceiver = implicitReceiver;
+  Ast activeReturn = decl.type;
+  bool valueReturn = genericReturn;
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Bindings &bindings,
                   bool valueUse = false, const Ast &expected = {}) -> void {
-    if (!node || node->kind == NodeKind::Lambda) return;
+    if (!node) return;
+    if (node->kind == NodeKind::Lambda) {
+      Names lexical;
+      Bindings captured;
+      for (const auto &capture : node->children) {
+        const bool reference = capture->kind == NodeKind::Unary;
+        const bool moved = capture->kind == NodeKind::Move;
+        const auto &source = reference || moved ? capture->children.front() : capture;
+        lexical.insert(source->text);
+        self(self, capture, shadowed, bindings, !reference && !moved);
+        if (auto input = knownPlace(source, bindings)) {
+          const bool readOnly = input->passing == ParameterMode::In;
+          input->borrowed = reference;
+          input->passing = readOnly || (reference && capture->text == "ref")
+              ? ParameterMode::In : reference ? ParameterMode::Mut : ParameterMode::Move;
+          captured.emplace(source->text, std::move(*input));
+        }
+      }
+      const bool contextual = expected && expected->kind == NodeKind::TypeFunction &&
+                              expected->children.size() == node->parameters.size();
+      for (std::size_t i = 0; i < node->parameters.size(); ++i) {
+        const auto &param = node->parameters[i];
+        lexical.insert(param.name);
+        captured.erase(param.name);
+        const auto type = param.type ? param.type : contextual ? expected->children[i] : Ast{};
+        if (!type) continue;
+        const auto mode = parameterMode(type);
+        captured.emplace(param.name, declaredBinding(mode == ParameterMode::Value ? type : type->children.front(), mode));
+      }
+      llvm::SaveAndRestore permission(unsafe, false);
+      llvm::SaveAndRestore receiver(hasReceiver, false);
+      llvm::SaveAndRestore result(activeReturn, node->type ? node->type : contextual ? expected->type : Ast{});
+      llvm::SaveAndRestore copyResult(valueReturn, true);
+      self(self, node->tail, lexical, captured, valueReturn, activeReturn);
+      return;
+    }
     if (valueUse && (node->kind == NodeKind::Name || node->kind == NodeKind::Member ||
                      node->kind == NodeKind::Index || node->kind == NodeKind::Switch)) {
       auto known = knownValue(knownValue, node, bindings);
@@ -2720,7 +2760,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       }
       return;
     }
-    if (node->kind == NodeKind::If) {
+    if (node->kind == NodeKind::If || node->kind == NodeKind::Switch) {
       self(self, node->children.front(), shadowed, bindings);
       for (std::size_t i = 1; i < node->children.size(); ++i)
         self(self, node->children[i], shadowed, bindings, valueUse, expected);
@@ -2741,7 +2781,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     if (node->kind == NodeKind::Return) {
       if (!node->children.empty())
-        self(self, node->children.front(), shadowed, bindings, genericReturn, decl.type);
+        self(self, node->children.front(), shadowed, bindings, valueReturn, activeReturn);
       return;
     }
     if (node->kind == NodeKind::ForIn || node->kind == NodeKind::For) {
@@ -2771,20 +2811,22 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       lexical.insert(hidden.begin(), hidden.end());
       auto receivers = bindings;
       for (const auto &name : hidden) receivers.erase(name);
-      self(self, node->tail, lexical, receivers);
+      self(self, node->tail, lexical, receivers, valueUse, expected);
       return;
     }
-    if (node->kind == NodeKind::Binary && node->text == "catch" && !node->names.empty()) {
-      self(self, node->children.front(), shadowed, bindings);
+    if (node->kind == NodeKind::Binary && (node->text == "catch" || node->text == "orelse")) {
+      self(self, node->children.front(), shadowed, bindings, valueUse, expected);
       auto lexical = shadowed;
-      lexical.insert(node->names.front());
       auto receivers = bindings;
-      receivers.erase(node->names.front());
-      self(self, node->children.back(), lexical, receivers);
+      for (const auto &name : node->names) {
+        lexical.insert(name);
+        receivers.erase(name);
+      }
+      self(self, node->children.back(), lexical, receivers, valueUse, expected);
       return;
     }
     if (node->kind == NodeKind::Call) {
-      checkForwardedContracts(node, shadowed, bindings);
+      checkForwardedContracts(node, shadowed, bindings, hasReceiver);
       auto callee = node->children.front();
       const bool consumes = callee->kind == NodeKind::Move;
       if (consumes) callee = callee->children.front();
@@ -2817,6 +2859,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           const auto &argument = argumentExpression(syntax);
           if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
             fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
+          if (mode == ParameterMode::Value)
+            self(self, argument, shadowed, bindings, true, signature->children[i]);
           auto input = knownPlace(argument, bindings);
           if (!input) continue;
           if (mode == ParameterMode::Mut && input->passing == ParameterMode::In)
@@ -2830,7 +2874,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       if (child) self(self, child, shadowed, bindings);
     self(self, node->tail, shadowed, bindings);
   };
-  walk(walk, decl.body, {}, parameters, genericReturn, decl.type);
+  walk(walk, decl.body, parameterNames, parameters, genericReturn, decl.type);
 }
 
 void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,

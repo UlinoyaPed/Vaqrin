@@ -95,7 +95,6 @@ struct Options {
   CompileTimings *compileTimings = nullptr;
   bool auditGenericCopy = false;
   bool auditBorrows = false;
-  bool strictRawPointers = false;
 };
 
 struct Number {

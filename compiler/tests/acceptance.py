@@ -1078,7 +1078,7 @@ class Acceptance(CompilerCase):
         self.assertIn(b"target lifetime has ended after drop",
                       self.process(VAQC, "check", source, good=False).stderr)
 
-    def test_v020_strict_raw_pointer_access(self):
+    def test_v020_default_raw_pointer_access(self):
         prelude = """
             interface Readable { method get() i32; }
             class Item {
@@ -1088,37 +1088,38 @@ class Acceptance(CompilerCase):
                 pub method get() i32 { self.number }
                 pub method nested() i32 { self.get() }
             }
+            func add<T:Copyable>(position: mut T, step: func(mut T) void) void { step(mut position); }
+            func bump(position: mut i32) void { position++; }
+            unsafe func restricted() i32 { 0 }
         """
         for body, diagnostic in (
-            ("var snapshot = *p;", b"requires an unsafe block"),
-            ("(*p).number = 7;", b"requires an unsafe block"),
-            ("var number = p.number;", b"requires explicit dereference"),
-            ("var number = p.get();", b"requires explicit dereference"),
-            ("unsafe { var number = p.number; }", b"requires explicit dereference"),
-            ("unsafe { var number = reader.get(); }", b"requires explicit dereference"),
+            ("var number = two.number;", "only one layer is dereferenced"),
+            ("var number = two.get();", "only one layer is dereferenced"),
+            ("var number: Item = p;", "error[E201]: expected 'main.Item', found '*main.Item'"),
+            ("(*readonly).number = 7;", "error[E200]: assignment requires a writable location"),
+            ("add(mut readonly.number,bump);", "read-only"),
+            ("restricted();", "requires an unsafe block"),
         ):
             with self.subTest(body=body):
-                source = self.source("raw-access.vqr", prelude +
-                                     "func f(p: *Item, reader: *const Readable) void { " + body + " }")
-                error = self.process(VAQC, "check", "--strict-raw-pointers", source, good=False).stderr
-                self.assertIn(b"E240", error)
-                self.assertIn(diagnostic, error)
+                source = self.source("negative/raw-access.vqr", "package main\n" + prelude +
+                    "func f(p: *Item, two: **Item, readonly: *const Item) void { " + body + " }")
+                error = self.process(VAQC, "check", source, good=False).stderr
+                self.assertIn(diagnostic.encode(), error)
         main = self.source("main.vqr", "package main\n" + prelude + """
             func main() !i32 {
                 var item = Item(1);
                 var p = raw item;
-                unsafe { (*p).number = 40; }
-                ref borrowed = item;
-                var count = borrowed.get();
+                (*p).number = 38;
+                add(mut p.number,bump);
+                add(mut (*p).number,bump);
                 var reader: *const Readable = raw item;
-                var loaded = unsafe { (*reader).get() };
                 var owned = new i32(2)!;
-                if count == loaded && item.nested() + *owned == 42 { 0 } else { 1 }
+                if p.get() == 40 && reader.get() == 40 && item.nested() + *owned == 42 { 0 } else { 1 }
             }
         """)
-        self.process(VAQC, "run", "--strict-raw-pointers", main)
-        error = self.process(VAQC, "check", "--syntax-only", "--strict-raw-pointers", main, good=False).stderr
-        self.assertIn(b"--strict-raw-pointers requires semantic analysis", error)
+        self.process(VAQC, "check", "--editor-symbols", main)
+        for level in ("-O0", "-O2"):
+            self.process(VAQC, "run", level, main)
 
     def test_v020_wrapper_tag_queries_borrow_owned_payloads(self):
         main = self.source("main.vqr", """
@@ -1139,7 +1140,7 @@ class Acceptance(CompilerCase):
                 if *first + *second == 42 { 0 } else { 1 }
             }
         """)
-        self.process(VAQC, "run", "--strict-raw-pointers", main)
+        self.process(VAQC, "run", main)
         invalid = self.source("invalid.vqr", """
             import (core)
             func f(p: *const ?i32) bool { core.isSome<i32>(p) }
@@ -1944,8 +1945,8 @@ class Acceptance(CompilerCase):
             func record(n: i32) void { io.println(n)! catch {}; }
         '''
         cases = (
-            ("unsafe { defer pointer.report(); }", b"deferred borrow must have an owner"),
-            ("unsafe { defer (*pointer).report(); }", b"deferred borrow must have an owner"),
+            ("defer pointer.report();", b"deferred borrow must have an owner"),
+            ("defer (*pointer).report();", b"deferred borrow must have an owner"),
         )
         for body, diagnostic in cases:
             with self.subTest(body=body):
@@ -1958,10 +1959,8 @@ class Acceptance(CompilerCase):
                 pub method report(value: i32) void { record(value); }
                 pub method delayed() void {
                     var pointer = self;
-                    unsafe {
-                        defer pointer.report(20);
-                        defer (*pointer).report(21);
-                    }
+                    defer pointer.report(20);
+                    defer (*pointer).report(21);
                 }
             }
             class Initialized {
@@ -8073,7 +8072,7 @@ func main() !void {
                 io.println(meta.isSendable<thread.Thread<Record>>())!;
                 io.println(thread.stopRequested())!;
             }
-        ''', 'true\nfalse\n42\n-2\n17\n-3\ntrue\ntrue\nfalse\n', '--strict-raw-pointers')
+        ''', 'true\nfalse\n42\n-2\n17\n-3\ntrue\ntrue\nfalse\n')
         source = self.source("borrowed.vqr", '''
             import (thread)
             func launch() !void {

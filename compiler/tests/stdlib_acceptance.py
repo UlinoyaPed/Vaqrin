@@ -210,7 +210,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 run(parallel.Schedule.Guided)!;
                 io.println("ok")!;
             }
-        """, "ok\n", "--strict-raw-pointers")
+        """, "ok\n")
 
     def test_persistent_hash_index_preserves_snapshots(self):
         self.hosted("""

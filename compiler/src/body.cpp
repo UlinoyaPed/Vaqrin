@@ -652,18 +652,6 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
   const bool hiddenReceiver = t->kind == Kind::Pointer && implicit && owner &&
                               t->parts[0] == owner && v.local >= 0 &&
                               locals[v.local].name == "self";
-  if (t->kind == Kind::Pointer && !hiddenReceiver) {
-    if (bindingAlias || (ordinaryBorrowPosition && !p.options.strictRawPointers)) {
-      // A selected place is checked exactly like an explicit dereference.
-    } else if (explicitBorrowDepth) {
-      if (!unsafeDepth) fail(span, "borrowing through a raw pointer requires unsafe", "E240");
-    } else if (p.options.strictRawPointers) {
-      if (implicit)
-        fail(span, "raw pointer member access requires explicit dereference in unsafe; use (*pointer).member", "E240");
-      if (!unsafeDepth)
-        fail(span, "raw pointer dereference requires an unsafe block", "E240");
-    }
-  }
   auto stored = t->kind == Kind::Pointer ? storedBorrow(v) : v.origin;
   auto origin = t->kind == Kind::Reference || stored.raw || hiddenReceiver ? stored : Borrow{};
   if (hiddenReceiver) origin.raw = false;
@@ -773,8 +761,8 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
       fail(span, "cannot prove the lifetime of the reference source", "E230");
     v.temporaryBorrow = true;
-  } else if (v.origin.root < 0 && !unsafeDepth)
-    fail(span, "reference source is unproven; borrowing a raw address requires unsafe", "E230");
+  } else if (v.origin.root < 0 && !existingIndirectPlace && !unsafeDepth)
+    fail(span, "cannot prove the lifetime of the reference source", "E230");
   auto *address = v.address;
   if (target != v.type) {
     auto *table = p.interfaceTable(v.type, target, span);
@@ -848,7 +836,7 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
     auto *context = hinted && hinted->kind == Kind::Reference ? hinted
                     : !hinted && useTargetContext ? target : nullptr;
     const bool scopedView = p.scopedViewInput(t);
-    const bool ordinary = !scopedView && !p.options.strictRawPointers;
+    const bool ordinary = !scopedView;
     llvm::SaveAndRestore borrowing(ordinaryBorrowPosition, ordinary);
     llvm::SaveAndRestore positions(positionContext, ordinary || positionContext);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;

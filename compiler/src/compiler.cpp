@@ -1452,7 +1452,10 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   const bool ordinaryNativeCall = !owner ? decl.name != "main"
       : owner->kind == Kind::Class && decl.name != "copy" && decl.name != "clone" &&
         decl.name != "init" && decl.name != "deinit" && !decl.name.starts_with("operator");
-  const bool valueParametersInPlace = nativeValueCopy && ordinaryNativeCall;
+  // Constructors use the ordinary argument pipeline for stack, heap and
+  // delegating calls, even though their receiver is a construction destination.
+  const bool nativeConstructor = owner && owner->kind == Kind::Class && !decl.associated && decl.name == "init";
+  const bool valueParametersInPlace = nativeValueCopy && (ordinaryNativeCall || nativeConstructor);
   const bool copyResult = owner && !decl.associated && decl.name == "copy";
   const bool returnsInPlace = nativeValueCopy && (ordinaryNativeCall || copyResult) && inPlaceReturnObject(ret);
   if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {

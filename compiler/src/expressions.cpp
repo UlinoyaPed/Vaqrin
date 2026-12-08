@@ -2004,9 +2004,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (defer && scopedCallableInput(t))
       fail(n->children[i]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     const bool placed = entry && entry->valueParametersInPlace && p.inPlaceValueParameter(t);
-    if ((defer && placed) || (dynamic && !p.movable(t)))
+    if (dynamic && !p.movable(t))
       fail(n->children[i]->span, "this call cannot take an immovable Value argument", "E290");
-    auto value = placed ? placedValueArgument(n->children[i], t)
+    auto value = placed ? placedValueArgument(n->children[i], t, defer != nullptr)
                         : argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
     temporaryBorrow |= value.temporaryBorrow;
     if (!addressArguments.empty()) {
@@ -2100,8 +2100,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
   }
   forgetExposedBorrowContents();
-  for (auto i : transfers)
-    setAlive(i, false);
+  if (!defer)
+    for (auto i : transfers) setAlive(i, false);
   if (d.consumingReceiver) {
     // The temporary from evaluating (move object) owns its contents while
     // arguments run. At the actual call boundary the callee takes ownership.
@@ -2194,6 +2194,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (defer) {
     for (auto i : deferredLoans) retainDeferredLocal(i, defer->scope);
     registerDefer(called, n->span, *defer);
+    // Registration now owns these arguments. For placed Value parameters
+    // the action saved the address of the object, not its representation.
+    for (auto i : transfers) setAlive(i, false);
     leave();
     return voidValue();
   }
@@ -3114,9 +3117,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       fail(n->children[i + 1]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     auto *parameter = parts[i];
     const bool placed = !closureCall && !target.type->cAbi && !moves && p.inPlaceValueParameter(parameter);
-    if ((!placed && !p.movable(parameter)) || (placed && defer))
+    if (!placed && !p.movable(parameter))
       fail(n->children[i + 1]->span, "this indirect call cannot take an immovable Value argument", "E290");
-    auto v = placed ? placedValueArgument(n->children[i + 1], parameter)
+    auto v = placed ? placedValueArgument(n->children[i + 1], parameter, defer != nullptr)
                     : argument(n->children[i + 1], parameter, moves);
     if (!live()) {
       leave();
@@ -3187,8 +3190,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   }
   for (auto loan : borrowedArguments) recheckCallBorrow(locals[loan].origin, n->span, transferredBoxes);
   forgetExposedBorrowContents();
-  for (auto i : drops)
-    setAlive(i, false);
+  if (!defer)
+    for (auto i : drops) setAlive(i, false);
   if (target.type->cAbi) {
     auto params = ArrayRef<Type *>(parts).drop_back();
     p.validateCAbi(ret, params, n->span);
@@ -3215,6 +3218,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (deferredEnvironment >= 0) retainDeferredLocal(deferredEnvironment, defer->scope);
     for (auto i : deferredLoans) retainDeferredLocal(i, defer->scope);
     registerDefer(f, n->span, *defer);
+    for (auto i : drops) setAlive(i, false);
     leave();
     return voidValue();
   }

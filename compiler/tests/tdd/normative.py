@@ -1256,3 +1256,58 @@ reject('aggregate.value-parameter-noncopyable','ownership','G02 AGGREGATE',
        RETURN_ANCHOR+'func consume(value:ReturnAnchor) void {} // BAD',
        'func consume(value:in ReturnAnchor) void {}',
        'Value parameter requires a Copyable type',trace=True)
+
+run('aggregate.value-parameter-constructor-and-receiver','ownership','G02 AGGREGATE',main(
+    'var source=ValueAnchor(7); var receiver=Holder(source,nextMarker()); '
+    'selectReceiver(raw receiver).show(ValueAnchor(5),nextMarker()); out(source.id());',
+    VALUE_ANCHOR+'''
+    class Holder {
+        var saved:i32;
+        pub init(position:ValueAnchor, marker:i32):saved(position.id()) {out(marker);}
+        pub method show(position:ValueAnchor, marker:i32) i32 {
+            out(saved); out(position.id()); out(marker); 0
+        }
+    }
+    func selectReceiver(p:*Holder) *Holder { out(60); p }
+    '''),'207\n50\n9\n107\n60\n50\n7\n5\n9\n105\n7\n107\n')
+
+DEFER_VALUE_ANCHOR = '''
+class DeferredValue {
+    #copy: enable;
+    #move: disabled;
+    pub var n:i32;
+    var address:usize;
+    pub init(value:i32): n(value),address(0) {address=mmio.addressOf<i32>(raw n);}
+    copy() Self {out(n+200); Self(n)}
+    pub method# id() i32 {if address == mmio.addressOf<i32>(raw n) {n} else {-1}}
+    deinit() {out(self.id#()+100);}
+}
+func show(value:DeferredValue, marker:i32) void {out(value.id#()); out(marker); value.n++;}
+func laterMarker() i32 {out(50); 9}
+'''
+run('aggregate.value-parameter-deferred-direct-and-indirect','cleanup','G02 D02 D07',main(
+    'var source=DeferredValue(7); var action:func(DeferredValue,i32) void=show; '
+    '{ defer show(source,laterMarker()); defer action(DeferredValue(5),laterMarker()); source.n=8; out(60); } '
+    'out(source.id#());', DEFER_VALUE_ANCHOR),
+    '207\n50\n50\n60\n5\n9\n106\n7\n9\n108\n8\n108\n',imports=('mmio',))
+
+run('aggregate.value-parameter-defer-failed-registration','cleanup','G02 D07',main(
+    'attempt()! catch {out(90);};', DEFER_VALUE_ANCHOR+ERROR+'''
+    func fail() !i32 {out(50); TestError.Bad}
+    func attempt() !void {
+        defer out(70);
+        defer show(DeferredValue(5),fail()!);
+        return;
+    }
+    '''), '50\n105\n70\n90\n',imports=('mmio',))
+
+reject('aggregate.value-parameter-defer-generator-frame','cleanup','G02 D07',
+       'class PinnedValue { #move: disabled; pub var n:i32; }\n'
+       'func consume(value:PinnedValue) void {}\nfunc consumeNow(value:i32) void {}\n'
+       'generator producer() i32 {\ndefer consume(PinnedValue{n:1}); // BAD\nyield 9;\n}',
+       'defer consumeNow(1);', 'generator cannot retain an immovable Value argument')
+
+run('aggregate.value-parameter-defer-loop-exits','cleanup','G02 D07',main(
+    'outer: for i in 1..=2 { { defer show(DeferredValue(i),i); '
+    'if i==1 {continue outer;} break outer; } } out(60);',
+    DEFER_VALUE_ANCHOR),'1\n1\n102\n2\n2\n103\n60\n',imports=('mmio',))

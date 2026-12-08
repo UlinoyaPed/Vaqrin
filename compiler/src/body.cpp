@@ -884,8 +884,10 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
   return expression(n, t);
 }
 
-ValueAt Body::placedValueArgument(const Ast &syntax, Type *t) {
+ValueAt Body::placedValueArgument(const Ast &syntax, Type *t, bool deferred) {
   const auto &n = argumentExpression(syntax);
+  if (deferred && generatorItem)
+    fail(n->span, "a generator cannot retain an immovable Value argument for deferred cleanup", "E290");
   auto *destination = slot(t, "argument.destination");
   LocalConstruction placement{n.get(), t, nullptr, destination};
   llvm::SaveAndRestore target(localConstruction, &placement);

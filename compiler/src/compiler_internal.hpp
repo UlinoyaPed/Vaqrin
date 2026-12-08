@@ -550,7 +550,7 @@ private:
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
-  ValueAt placedValueArgument(const Ast &syntax, Type *t);
+  ValueAt placedValueArgument(const Ast &syntax, Type *t, bool deferred);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
   bool tracksPointerPayload(int id) const;

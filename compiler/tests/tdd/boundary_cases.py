@@ -1036,3 +1036,54 @@ run('boundary.raw-single-iteration-allows-live-projection','lifetime','S04 S06',
         return *p;
     }
     '''),'3\n')
+
+reject('boundary.generic-pattern-optional-parameter-contract','generics','G06',
+       CALLABLE_FORWARD+'\ntype Wrapped<T> = ?(T,i32);\n'
+       'func probe<T>(subject:in Wrapped<T>) i32 {\n'
+       'if let some((ref cb,_)) = subject { invoke(in cb) } else { 0 } // BAD\n}',
+       'if let some((ref cb,_)) = subject { 1 } else { 0 }',
+       'declared callable constraint on the forwarded type')
+reject('boundary.generic-pattern-readonly-callable','generics','G06',
+       'func probe<F:func#() i32>(subject:in ?F) i32 {\n'
+       'switch subject {some(ref cb)=>cb#(),null=>0} // BAD\n}',
+       'switch subject {some(ref cb)=>1,null=>0}',
+       'mutable callable requires a writable receiver')
+reject('boundary.generic-pattern-enum-alternative-contract','generics','G06',
+       'enum Choice<T> { First(T), Second(T) }\n'
+       'func probe<T>(subject:in Choice<T>) i32 {\n'
+       'switch subject {Choice.First(ref cb),Choice.Second(ref cb)=>cb()} // BAD\n}',
+       'switch subject {Choice.First(ref cb),Choice.Second(ref cb)=>1}',
+       'requires a declared callable constraint')
+reject('boundary.generic-pattern-result-payload-move','generics','G06',
+       'func probe<T:Movable>(subject:mut !T) !void {\n'
+       'switch subject! {ref# item=>{var detached=move item;}} // BAD\n}',
+       'switch subject! {ref# item=>{}}',
+       'move requires a complete writable owning binding')
+reject('boundary.generic-iteration-array-callable','generics','G06',
+       'type Items<F> = [2]F;\nfunc probe<F>(items:in Items<F>) void {\n'
+       'for ref callback in items {callback();} // BAD\n}',
+       'for ref callback in items {}',
+       'requires a declared callable constraint')
+reject('boundary.generic-loop-initializer-callable','generics','G06',
+       'func probe<F:Copyable>(callback:F, flag:bool) void {\n'
+       'for var callback=callback; flag; {callback(); break;} // BAD\n}',
+       'for var callback=callback; flag; {break;}',
+       'requires a declared callable constraint')
+run('boundary.generic-pattern-and-iteration-shadow-control','generics','G06',main(
+    'var items=[2](func() i32){one,two}; var pair=some((one,0)); '
+    'out(pick(in pair)); enumerate(in items); out(shadow(0));',
+    '''
+    func one() i32 {7}
+    func two() i32 {9}
+    func pick<F:func() i32>(item:in ?(F,i32)) i32 {
+        if let some((ref f,_)) = item { f() } else { 0 }
+    }
+    func enumerate<F:func() i32>(items:in [2]F) void {
+        for ref f in items {out(f());}
+    }
+    func shadow<F>(f:in F) i32 {switch some(one) {some(f)=>f(),null=>0}}
+    '''),'7\n7\n9\n7\n')
+add('boundary.generic-iteration-slice-value-copy','generics','G04 G06','reject',
+    unit('func probe<T>(items:in []const T) void {\nfor item in items {} // BAD\n}'),
+    control=unit('func probe<T:Copyable>(items:in []const T) void {\nfor item in items {}\n}'),
+    diagnostic='iterating this generic element by value requires a declared Copyable proof',phase='semantic')

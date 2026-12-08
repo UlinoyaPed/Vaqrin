@@ -2437,6 +2437,28 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
   };
+  // Keep projected structural types only when every substituted component
+  // can be expressed in this declaration's type environment.
+  auto localType = [&](auto &&self, AuditType type) -> Ast {
+    Ast result;
+    withExpandedAuditType(program, type, [&](AuditType expanded) {
+      const auto &node = expanded.node;
+      if (!expanded.alias && &expanded.facts == &facts) {
+        result = node;
+        return;
+      }
+      if (node->kind != NodeKind::TypeTuple && node->kind != NodeKind::TypePrefix) return;
+      auto structural = std::make_shared<Node>(*node);
+      structural->children.clear();
+      for (const auto &part : node->children) {
+        auto component = self(self, {part, expanded.file, expanded.facts, expanded.alias});
+        if (!component) return;
+        structural->children.push_back(std::move(component));
+      }
+      result = std::move(structural);
+    });
+    return result;
+  };
   // Walk a syntactically known place using each member's declared type.
   // Keep the scope frames live until the terminal type has been inspected.
   using PlaceVisitor = llvm::function_ref<void(AuditType, bool)>;
@@ -2446,9 +2468,17 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         visit({found->second.dataType, file, facts}, found->second.passing == ParameterMode::In);
       return;
     }
-    if (place->kind != NodeKind::Member && place->kind != NodeKind::Index) return;
+    const bool unwrap = place->kind == NodeKind::Unary &&
+                        (place->text == "post!" || place->text == "post?");
+    if (place->kind != NodeKind::Member && place->kind != NodeKind::Index && !unwrap) return;
     self(self, place->children.front(), bindings, [&](AuditType base, bool readOnly) {
       withExpandedAuditType(program, base, [&](AuditType type) {
+        if (unwrap) {
+          if (type.node->kind == NodeKind::TypePrefix &&
+              type.node->text == (place->text == "post!" ? "!" : "?"))
+            visit({type.node->children.front(), type.file, type.facts, type.alias}, readOnly);
+          return;
+        }
         if (place->kind == NodeKind::Index) {
           if (type.node->kind == NodeKind::TypeArray)
             visit({type.node->children[1], type.file, type.facts, type.alias}, readOnly);
@@ -2498,16 +2528,94 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     std::optional<BindingType> result;
     visitPlace(visitPlace, place, bindings, [&](AuditType type, bool readOnly) {
-      withExpandedAuditType(program, type, [&](AuditType leaf) {
-        if (leaf.alias || &leaf.facts != &facts) return;
-        auto binding = declaredBinding(leaf.node, readOnly ? ParameterMode::In : ParameterMode::Mut);
-        if (binding.genericAtom) result = std::move(binding);
-      });
+      if (auto syntax = localType(localType, type))
+        result = declaredBinding(syntax, readOnly ? ParameterMode::In : ParameterMode::Mut);
     });
     return result;
   };
   auto sameGenericType = [](const BindingType &a, const BindingType &b) {
     return a.genericAtom && b.genericAtom && a.dataType->text == b.dataType->text;
+  };
+  auto patternBindings = [&](const Ast &arm, const Ast &subject, const Bindings &outer,
+                             Names &hidden, bool diagnose) {
+    Bindings common;
+    if (!subject) return common;
+    const bool transfers = subject->kind == NodeKind::Move;
+    const auto &place = transfers ? subject->children.front() : subject;
+    bool first = true;
+    for (const auto &pattern : arm->children) {
+      collectPatternNames(collectPatternNames, pattern, hidden);
+      Bindings selected;
+      auto project = [&](auto &&self, const Ast &pat, AuditType input, bool readOnly) -> void {
+        if (pat->kind == NodeKind::PatternName || pat->kind == NodeKind::PatternRef ||
+            pat->kind == NodeKind::PatternMutRef) {
+          const bool owns = pat->kind == NodeKind::PatternName;
+          auto syntax = localType(localType, input);
+          if (!syntax) return;
+          auto binding = declaredBinding(syntax, owns ? ParameterMode::Move
+              : readOnly || pat->kind == NodeKind::PatternRef ? ParameterMode::In : ParameterMode::Mut);
+          if (diagnose && binding.genericAtom && owns && !transfers) {
+            ActiveCopyTypes active;
+            if (lacksGenericCopy(proveGenericCopy(program, file, syntax, facts, active)))
+              fail(pat->span, "binding this generic payload by value requires a declared Copyable proof", "E230");
+          }
+          selected.emplace(pat->text, std::move(binding));
+          return;
+        }
+        withExpandedAuditType(program, input, [&](AuditType type) {
+          const auto &node = type.node;
+          auto projectParts = [&](const auto &parts, const File &scope, const GenericCopyFacts &proofs,
+                                  const AuditTypeScope *alias) {
+            if (parts.size() != pat->children.size()) return;
+            for (unsigned i = 0; i < parts.size(); ++i)
+              self(self, pat->children[i], {parts[i], scope, proofs, alias}, readOnly);
+          };
+          if (pat->kind == NodeKind::PatternTuple && node->kind == NodeKind::TypeTuple)
+            return projectParts(node->children, type.file, type.facts, type.alias);
+          if (pat->kind != NodeKind::PatternCase) return;
+          if (node->kind == NodeKind::TypePrefix && node->text == "?" && pat->text == "some")
+            return projectParts(node->children, type.file, type.facts, type.alias);
+          const auto dot = pat->text.rfind('.');
+          if (dot == std::string::npos || node->kind != NodeKind::TypeName ||
+              (node->children.empty() && type.facts.contains(node->text))) return;
+          auto enumeration = program.resolve(type.file, node->text, node->span);
+          auto qualifier = program.resolve(file, pat->text.substr(0, dot), pat->span);
+          if (enumeration.size() != 1 || qualifier.size() != 1 ||
+              enumeration.front().decl != qualifier.front().decl) return;
+          const auto &definition = enumeration.front();
+          const auto &record = *definition.decl;
+          if (record.kind != DeclKind::Enum || record.generics.size() != node->children.size() ||
+              std::ranges::any_of(record.generics, &Parameter::comptime)) return;
+          auto variant = std::ranges::find_if(record.members, [&](const Decl &member) {
+            return member.kind == DeclKind::Variant && member.name == pat->text.substr(dot + 1);
+          });
+          if (variant == record.members.end() || variant->params.size() != pat->children.size()) return;
+          auto substituted = auditTypeArguments(program, type, record);
+          AuditTypeScope scope{record, type};
+          for (unsigned i = 0; i < variant->params.size(); ++i)
+            self(self, pat->children[i], {variant->params[i].type, *definition.file, substituted, &scope}, readOnly);
+        });
+      };
+      visitPlace(visitPlace, place, outer, [&](AuditType type, bool readOnly) {
+        project(project, pattern, type, readOnly);
+      });
+      if (first) {
+        common = std::move(selected);
+        first = false;
+      } else {
+        std::erase_if(common, [&](const auto &item) {
+          auto other = selected.find(item.first);
+          return other == selected.end() || other->second.passing != item.second.passing ||
+                 !(other->second.dataType == item.second.dataType || sameGenericType(other->second, item.second));
+        });
+      }
+    }
+    return common;
+  };
+  auto enterPattern = [&](const Ast &arm, const Ast &subject, Bindings &scope, Names &hidden, bool diagnose) {
+    auto projected = patternBindings(arm, subject, scope, hidden, diagnose);
+    for (const auto &name : hidden) scope.erase(name);
+    scope.merge(projected);
   };
   auto introduceBinding = [&](const Ast &statement, Bindings &scope, const auto &knownValue) {
     std::optional<BindingType> binding;
@@ -2556,9 +2664,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         Ast tail = branch;
         if (branch && branch->kind == NodeKind::Arm) {
           Names hidden(branch->names.begin(), branch->names.end());
-          for (const auto &pattern : branch->children)
-            collectPatternNames(collectPatternNames, pattern, hidden);
-          for (const auto &name : hidden) scope.erase(name);
+          enterPattern(branch, node->children.front(), scope, hidden, false);
           tail = branch->tail;
         }
         auto value = self(self, tail, scope);
@@ -2762,8 +2868,19 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     if (node->kind == NodeKind::If || node->kind == NodeKind::Switch) {
       self(self, node->children.front(), shadowed, bindings);
-      for (std::size_t i = 1; i < node->children.size(); ++i)
-        self(self, node->children[i], shadowed, bindings, valueUse, expected);
+      for (const auto &branch : llvm::drop_begin(node->children)) {
+        if (!branch || branch->kind != NodeKind::Arm) {
+          self(self, branch, shadowed, bindings, valueUse, expected);
+          continue;
+        }
+        for (const auto &pattern : branch->children) self(self, pattern, shadowed, bindings);
+        Names hidden(branch->names.begin(), branch->names.end());
+        auto scope = bindings;
+        enterPattern(branch, node->children.front(), scope, hidden, true);
+        auto lexical = shadowed;
+        lexical.insert(hidden.begin(), hidden.end());
+        self(self, branch->tail, lexical, scope, valueUse, expected);
+      }
       return;
     }
     llvm::SaveAndRestore permission(unsafe, unsafe || node->kind == NodeKind::Unsafe);
@@ -2794,8 +2911,31 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       auto receivers = bindings;
       if (node->kind == NodeKind::ForIn) {
         for (const auto &name : node->names) receivers.erase(name);
+        visitPlace(visitPlace, node->children.front(), bindings, [&](AuditType type, bool readOnly) {
+          withExpandedAuditType(program, type, [&](AuditType collection) {
+            const auto &syntax = collection.node;
+            const bool array = syntax->kind == NodeKind::TypeArray;
+            const bool slice = syntax->kind == NodeKind::TypePrefix &&
+                               (syntax->text == "[]" || syntax->text == "[]const");
+            if (!array && !slice) return;
+            const auto mode = node->iterationBinding == IterationBinding::Value ? ParameterMode::Move
+                : node->iterationBinding == IterationBinding::Shared ||
+                  (array ? readOnly : syntax->text == "[]const") ? ParameterMode::In : ParameterMode::Mut;
+            auto element = localType(localType, {syntax->children[array ? 1 : 0], collection.file,
+                                                collection.facts, collection.alias});
+            if (!element || node->names.size() != 1 || node->names.front() == "_") return;
+            auto item = declaredBinding(element, mode);
+            if (item.genericAtom && mode == ParameterMode::Move) {
+              ActiveCopyTypes active;
+              if (lacksGenericCopy(proveGenericCopy(program, file, element, facts, active)))
+                fail(node->bindingSpans.front(),
+                     "iterating this generic element by value requires a declared Copyable proof", "E230");
+            }
+            receivers.emplace(node->names.front(), std::move(item));
+          });
+        });
       } else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding) {
-        for (const auto &name : init->names) receivers.erase(name);
+        introduceBinding(init, receivers, knownValue);
       }
       for (std::size_t i = 1; i < node->children.size(); ++i)
         self(self, node->children[i], lexical, receivers);

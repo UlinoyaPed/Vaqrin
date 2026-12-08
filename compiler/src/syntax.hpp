@@ -165,6 +165,15 @@ struct File {
   std::string identity;
 };
 
+// Formatting consumes parser-confirmed layout boundaries, not the source's
+// original line breaks. These events are ephemeral and never enter AST caches.
+enum class FormatRole { Block, Line, Blank, TightBefore, SpaceBefore };
+struct FormatEvent {
+  FormatRole role;
+  std::size_t offset;
+};
+File parseForFormat(const Source &source, const std::vector<Token> &tokens,
+                    std::vector<FormatEvent> &events);
 File parse(const Source &source);
 File parse(const Source &source, std::vector<Token> tokens);
 void deriveSerde(File &file);

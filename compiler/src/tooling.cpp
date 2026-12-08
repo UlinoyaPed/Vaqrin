@@ -47,31 +47,6 @@ std::pair<int64_t, int64_t> position(std::string_view bytes, std::size_t offset)
   return {line, column};
 }
 
-struct Comment {
-  std::size_t start;
-  std::size_t end;
-};
-
-std::vector<Comment> blockComments(std::string_view code, const std::vector<Token> &tokens) {
-  std::vector<Comment> comments;
-  std::size_t start = 0;
-  for (const auto &token : tokens) {
-    for (auto at = start; at < token.span.begin;) {
-      if (code.substr(at).starts_with("/*")) {
-        const auto end = code.find("*/", at + 2) + 2;
-        comments.push_back({at, end});
-        at = end;
-      } else if (code.substr(at).starts_with("//")) {
-        at = code.find_first_of("\r\n", at + 2);
-      } else {
-        ++at;
-      }
-    }
-    start = token.span.end;
-  }
-  return comments;
-}
-
 char closing(char opener) {
   switch (opener) {
   case '{': return '}';
@@ -83,7 +58,11 @@ char closing(char opener) {
 
 struct Layout {
   std::set<std::size_t> operators;
-  std::set<std::size_t> calls;
+  std::set<std::size_t> prefixes;
+  std::set<std::size_t> tightBefore;
+  std::set<std::size_t> spaceBefore;
+  std::set<std::size_t> blocks;
+  std::map<std::size_t, unsigned> lines;
   std::set<std::size_t> firstBounds;
   std::set<std::size_t> callableBounds;
   std::set<std::size_t> followingBounds;
@@ -102,8 +81,16 @@ struct Layout {
       operators.insert(node->span.begin);
     if (node->kind == NodeKind::Compare)
       for (auto span : node->bindingSpans) operators.insert(span.begin);
-    if (node->kind == NodeKind::Call && node->children.size() > 2)
-      calls.insert(node->span.begin);
+    if (node->kind == NodeKind::Index || node->kind == NodeKind::Slice)
+      tightBefore.insert(node->span.begin);
+    if (node->kind == NodeKind::Fields && node->children.size() > node->names.size())
+      tightBefore.insert(node->span.begin);
+    if ((node->kind == NodeKind::Unary &&
+         (node->text == "!" || node->text == "-" || node->text == "~" || node->text == "*")) ||
+        (node->kind == NodeKind::TypePrefix &&
+         (node->text == "!" || node->text == "?" || node->text == "^" ||
+          node->text == "*" || node->text == "*const")))
+      prefixes.insert(node->span.begin);
     if (node->kind == NodeKind::Call && node->text == "#")
       receiverMarkers.insert(node->bindingSpans.front().begin);
     if (node->kind == NodeKind::Unary && (node->text == "post!" || node->text == "post?"))
@@ -142,69 +129,83 @@ struct Layout {
 
 bool horizontal(std::string_view gap) { return gap.find_first_not_of(" \t") == gap.npos; }
 
-std::string_view tokenGap(const Token &prior, const Token &next, std::string_view gap, const Layout &layout) {
-  if (!horizontal(gap)) return gap;
-  if (layout.referenceMarkers.contains(next.span.begin) || layout.propagationSuffixes.contains(next.span.begin))
+bool punctuation(const Token &token, std::string_view spelling) {
+  return token.kind == TokenKind::Punctuation && token.text == spelling;
+}
+
+bool word(const Token &token) {
+  return token.kind == TokenKind::Name || token.kind == TokenKind::Keyword;
+}
+
+std::string_view spelling(const Source &source, const Token &token) {
+  return std::string_view(source.bytes).substr(token.span.begin, token.span.end - token.span.begin);
+}
+
+// A grammar role decides the normal gap. Lexical maximal munch is checked
+// separately; changing indentation must never turn ! = into !=, or > > into >>.
+std::string_view tokenGap(const Token &prior, const Token &next, const Layout &layout) {
+  const auto is = [&](std::string_view s) { return punctuation(next, s); };
+  const auto was = [&](std::string_view s) { return punctuation(prior, s); };
+  if (layout.spaceBefore.contains(next.span.begin)) return " ";
+  if (is(";") && word(prior) && prior.text == "for") return " ";
+  if (is(")") || is("]") || is("}") || is(",") || is(";") || is(".") || is("++") || is("--"))
     return "";
+  if (layout.referenceMarkers.contains(next.span.begin) ||
+      layout.receiverMarkers.contains(next.span.begin) ||
+      layout.propagationSuffixes.contains(next.span.begin))
+    return "";
+  if (was("(") || was("[") || was("{") || was(".")) return "";
+  if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin) ||
+      is("=>") || was("=>")) return " ";
   if (layout.referenceMarkers.contains(prior.span.begin)) return " ";
-  if (layout.receiverMarkers.contains(next.span.begin)) return "";
   if (layout.receiverMarkers.contains(prior.span.begin))
-    return next.text == "(" || next.text == "<" ? "" : " ";
+    return is("(") || is("<") ? "" : " ";
+  if (layout.tightBefore.contains(next.span.begin)) return "";
+  if (layout.blocks.contains(next.span.begin)) return " ";
+  if (was(",") || was(";") || was(":")) return " ";
+  if (is(":")) return "";
   if (layout.movePrefixes.contains(prior.span.begin)) return " ";
-  if (prior.text == ":" && layout.aggregateFields.contains(prior.span.begin)) return " ";
-  if (next.text == ":" && layout.aggregateFields.contains(next.span.begin)) return "";
-  if (next.kind == TokenKind::Punctuation && next.text == ",") return "";
-  if (layout.operators.contains(prior.span.begin) || layout.operators.contains(next.span.begin)) return " ";
-  if ((prior.text == ":" && layout.firstBounds.contains(next.span.begin)) ||
-      (next.text == "func" && layout.callableBounds.contains(prior.span.begin)))
-    return " ";
-  if (prior.kind == TokenKind::Punctuation && prior.text == "," &&
-      !(next.kind == TokenKind::Punctuation &&
-        (next.text == ")" || next.text == "]" || next.text == "}" || next.text.starts_with(">"))))
-    return " ";
-  return gap;
-}
-
-std::vector<std::size_t> wrapCall(const std::vector<Token> &tokens, std::size_t index,
-                                  std::size_t lineEnd) {
-  std::string delimiters(")");
-  std::vector<std::size_t> breaks;
-  for (auto at = index + 1; at < tokens.size() && tokens[at].span.begin < lineEnd; ++at) {
-    const auto &token = tokens[at];
-    if (token.kind != TokenKind::Punctuation) continue;
-    if (token.text == "<" || token.text == ">" || token.text == ">>" || token.text == "=>")
-      return {};
-    if (token.text.size() != 1) continue;
-    auto character = token.text.front();
-    if (character == delimiters.back()) {
-      delimiters.pop_back();
-      if (delimiters.empty()) {
-        if (!breaks.empty()) {
-          breaks.insert(breaks.begin(), index + 1);
-          if (breaks.back() != at) breaks.push_back(at);
-        }
-        return breaks;
-      }
-    } else if (auto closer = closing(character)) {
-      delimiters.push_back(closer);
-    } else if (delimiters.size() == 1 && character == ',') {
-      breaks.push_back(at + 1);
+  if (layout.prefixes.contains(prior.span.begin)) return "";
+  if (was("#")) return "";
+  if (is("<") || was("<") ||
+      (next.kind == TokenKind::Punctuation && next.text.starts_with(">")) ||
+      is("..") || is("..=") || was("..") || was("..=") ||
+      is("/") || was("/")) return "";
+  if (is("(")) {
+    // Control and value-prefix words are not calls. Actual invocation,
+    // function signatures and generic/receiver suffixes remain tight.
+    if (word(prior)) {
+      for (auto keyword : {"if", "for", "switch", "select", "return", "yield",
+                           "catch", "orelse", "in", "mut", "move", "raw", "defer", "import"})
+        if (prior.text == keyword) return " ";
     }
+    return "";
   }
-  return {};
+  if (is("#")) return "";
+  return " ";
 }
 
-struct Indentation {
-  unsigned width = 4;
-  bool tabs = false;
-
-  void append(std::string &text, std::size_t depth) const {
-    if (tabs)
-      text.append(depth, '\t');
-    else
-      text.append(depth * width, ' ');
+std::string_view safeGap(const Source &source, const std::vector<Token> &tokens,
+                         std::size_t index, const Layout &layout) {
+  const auto &prior = tokens[index - 1], &next = tokens[index];
+  auto gap = tokenGap(prior, next, layout);
+  if (!gap.empty()) return gap;
+  if (prior.kind == TokenKind::Number && punctuation(next, ".") &&
+      (index < 2 || !punctuation(tokens[index - 2], ".")) &&
+      index + 1 < tokens.size() && tokens[index + 1].kind == TokenKind::Number)
+    return " "; // avoid converting numeric tuple selection into a float literal
+  if (prior.span.end == next.span.begin || prior.kind != TokenKind::Punctuation ||
+      next.kind != TokenKind::Punctuation) return gap;
+  Source joined{"<format-token-pair>", std::string(spelling(source, prior)) + std::string(spelling(source, next))};
+  try {
+    auto pair = lex(joined);
+    if (pair.size() == 3 && pair[0].kind == prior.kind && pair[0].text == prior.text &&
+        pair[1].kind == next.kind && pair[1].text == next.text) return gap;
+  } catch (const Diagnostic &) {
+    // The joined spelling may itself be an obsolete or invalid operator.
   }
-};
+  return " ";
+}
 
 std::optional<std::string> simplifyMoveOperandGroups(const Source &source,
                                                      const std::vector<Token> &tokens,
@@ -232,134 +233,199 @@ std::optional<std::string> simplifyMoveOperandGroups(const Source &source,
   return code;
 }
 
-std::string format(const Source &source, Indentation indent) {
-  const auto file = parse(source);
+// Compare syntax without source offsets. Newlines can affect attributes and
+// labeled jumps, so token equality alone is not a sufficient safety check.
+bool sameAst(const Ast &left, const Ast &right);
+bool sameParameters(const std::vector<Parameter> &left, const std::vector<Parameter> &right) {
+  if (left.size() != right.size()) return false;
+  for (std::size_t i = 0; i < left.size(); ++i)
+    if (left[i].name != right[i].name || left[i].comptime != right[i].comptime ||
+        !sameAst(left[i].type, right[i].type)) return false;
+  return true;
+}
+bool sameNodes(const std::vector<Ast> &left, const std::vector<Ast> &right) {
+  if (left.size() != right.size()) return false;
+  for (std::size_t i = 0; i < left.size(); ++i)
+    if (!sameAst(left[i], right[i])) return false;
+  return true;
+}
+bool sameAst(const Ast &left, const Ast &right) {
+  if (!left || !right) return !left && !right;
+  return left->kind == right->kind && left->text == right->text && left->names == right->names &&
+      left->iterationBinding == right->iterationBinding && left->callableReceiver == right->callableReceiver &&
+      sameParameters(left->parameters, right->parameters) &&
+      sameNodes(left->children, right->children) && sameAst(left->type, right->type) &&
+      sameAst(left->tail, right->tail);
+}
+bool sameDeclarations(const std::vector<Decl> &left, const std::vector<Decl> &right) {
+  if (left.size() != right.size()) return false;
+  for (std::size_t i = 0; i < left.size(); ++i) {
+    const auto &a = left[i], &b = right[i];
+    if (a.kind != b.kind || a.name != b.name || a.visible != b.visible || a.external != b.external ||
+        a.exported != b.exported || a.readOnly != b.readOnly || a.comptime != b.comptime ||
+        a.unsafe != b.unsafe || a.associated != b.associated || a.embed != b.embed ||
+        a.generator != b.generator || a.consumingReceiver != b.consumingReceiver ||
+        a.borrowSource != b.borrowSource || !sameAst(a.type, b.type) || !sameAst(a.body, b.body) ||
+        !sameParameters(a.params, b.params) || !sameParameters(a.generics, b.generics) ||
+        a.attributes.size() != b.attributes.size() || a.initializers.size() != b.initializers.size() ||
+        !sameDeclarations(a.members, b.members) || !sameDeclarations(a.otherwise, b.otherwise))
+      return false;
+    for (std::size_t j = 0; j < a.attributes.size(); ++j)
+      if (a.attributes[j].name != b.attributes[j].name || a.attributes[j].value != b.attributes[j].value ||
+          !sameNodes(a.attributes[j].types, b.attributes[j].types)) return false;
+    for (std::size_t j = 0; j < a.initializers.size(); ++j)
+      if (a.initializers[j].first != b.initializers[j].first ||
+          !sameAst(a.initializers[j].second, b.initializers[j].second)) return false;
+  }
+  return true;
+}
+bool sameSyntax(const File &a, const File &b) {
+  if (a.package != b.package || a.imports.size() != b.imports.size()) return false;
+  for (std::size_t i = 0; i < a.imports.size(); ++i)
+    if (a.imports[i].path != b.imports[i].path || a.imports[i].alias != b.imports[i].alias ||
+        a.imports[i].filePath != b.imports[i].filePath) return false;
+  return sameDeclarations(a.declarations, b.declarations);
+}
+
+struct SourcePrinter {
+  std::string out;
+
+  void newline(unsigned count = 1) {
+    if (out.empty()) return;
+    unsigned present = 0;
+    for (std::size_t i = out.size(); i && out[i - 1] == '\n'; --i) ++present;
+    if (present < count) out.append(count - present, '\n');
+  }
+  void space() {
+    if (!out.empty() && out.back() != '\n' && out.back() != ' ' && out.back() != '\t')
+      out.push_back(' ');
+  }
+  void write(std::string_view bytes, std::size_t depth) {
+    if (bytes.empty()) return;
+    if (out.empty() || out.back() == '\n') out.append(depth * 4, ' ');
+    out.append(bytes);
+  }
+
+  // Preserve exact comment bytes and order, including multiline comment
+  // interiors. Source newlines only influence comment attachment, never
+  // ordinary token layout. A trailing comment stays with its preceding token.
+  void gap(std::string_view bytes, unsigned lines, std::string_view normal,
+           std::size_t depth, bool eof) {
+    std::size_t i = 0;
+    bool hadComment = false;
+    while (i < bytes.size()) {
+      auto start = bytes.find_first_not_of(" \t\r\n", i);
+      if (start == bytes.npos) break;
+      bool standalone = out.empty() ||
+          bytes.substr(i, start - i).find_first_of("\r\n") != bytes.npos;
+      bool line = bytes.substr(start).starts_with("//");
+      auto end = line ? bytes.find_first_of("\r\n", start + 2) : bytes.find("*/", start + 2);
+      if (end == bytes.npos) end = bytes.size();
+      else if (!line) end += 2;
+      if (standalone) {
+        newline(std::max(1u, lines));
+        lines = 1;
+      } else {
+        space();
+      }
+      write(bytes.substr(start, end - start), depth);
+      hadComment = true;
+      if (line) {
+        newline();
+        lines = std::max(1u, lines);
+      }
+      i = end;
+    }
+    if (eof) {
+      newline();
+      return;
+    }
+    if (hadComment && bytes.substr(i).find_first_of("\r\n") != bytes.npos)
+      lines = std::max(1u, lines);
+    if (lines) newline(lines);
+    else if (hadComment || !normal.empty()) space();
+  }
+};
+
+std::string format(const Source &source) {
+  auto tokens = lex(source);
+  std::vector<FormatEvent> events;
+  const auto file = parseForFormat(source, tokens, events);
   Layout layout;
   for (const auto &decl : file.declarations) layout.visit(decl);
-  auto tokens = lex(source);
-  std::set<std::size_t> aggregateColons;
-  for (std::size_t i = 1; i < tokens.size(); ++i)
-    if (tokens[i].text == ":" && layout.aggregateFields.contains(tokens[i - 1].span.end))
-      aggregateColons.insert(tokens[i].span.begin);
-  layout.aggregateFields = std::move(aggregateColons);
-  if (auto simplified = simplifyMoveOperandGroups(source, tokens, layout))
-    return format({source.path, std::move(*simplified)}, indent);
+  for (auto event : events) {
+    switch (event.role) {
+    case FormatRole::Block: layout.blocks.insert(event.offset); break;
+    case FormatRole::Line: layout.lines[event.offset] = std::max(1u, layout.lines[event.offset]); break;
+    case FormatRole::Blank: layout.lines[event.offset] = 2; break;
+    case FormatRole::TightBefore: layout.tightBefore.insert(event.offset); break;
+    case FormatRole::SpaceBefore: layout.spaceBefore.insert(event.offset); break;
+    }
+  }
+  if (auto simplified = simplifyMoveOperandGroups(source, tokens, layout)) {
+    Source replacement{source.path, std::move(*simplified)};
+    if (!sameSyntax(file, parse(replacement)))
+      fail(file.span, "formatter move normalization changed syntax", "E302");
+    return format(replacement);
+  }
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     const auto &token = tokens[i];
-    if (i && token.text == "#" && tokens[i - 1].text == "ref")
+    if (i && punctuation(token, "#") && word(tokens[i - 1]) && tokens[i - 1].text == "ref")
       layout.referenceMarkers.insert(token.span.begin);
-    if (i && token.text == "#" && (tokens[i - 1].text == "func" || tokens[i - 1].text == "method"))
+    if (i && punctuation(token, "#") && word(tokens[i - 1]) &&
+        (tokens[i - 1].text == "func" || tokens[i - 1].text == "method"))
       layout.receiverMarkers.insert(token.span.begin);
-    if (token.kind == TokenKind::Punctuation && (token.text == "=" || token.text == ":="))
+    if (punctuation(token, "=") || punctuation(token, ":="))
       layout.operators.insert(token.span.begin);
-    if (token.kind == TokenKind::Punctuation && token.text == "+" && i + 1 < tokens.size() &&
+    if (punctuation(token, "+") && i + 1 < tokens.size() &&
         layout.followingBounds.contains(tokens[i + 1].span.begin))
       layout.operators.insert(token.span.begin);
   }
+  struct Frame { char closer; std::size_t index; bool block; };
+  std::vector<Frame> stack;
+  SourcePrinter printer;
+  std::size_t previous = 0;
   std::string_view code = source.bytes;
-  auto comments = blockComments(code, tokens);
-  std::string expected, out;
-  std::size_t tokenIndex = 0, commentIndex = 0;
-  std::string_view newline = "\n";
-  for (std::size_t start = 0; start < code.size();) {
-    auto end = code.find_first_of("\r\n", start);
-    if (end == code.npos) end = code.size();
-    auto next = end;
-    if (next < code.size()) {
-      ++next;
-      if (code[end] == '\r' && next < code.size() && code[next] == '\n') ++next;
-      newline = code.substr(end, next - end);
+  for (std::size_t i = 0; i < tokens.size(); ++i) {
+    const auto &token = tokens[i];
+    auto trivia = code.substr(previous, token.span.begin - previous);
+    bool eof = token.kind == TokenKind::End;
+    auto character = token.kind == TokenKind::Punctuation && token.text.size() == 1 ? token.text.front() : '\0';
+    bool closes = !stack.empty() && character == stack.back().closer;
+    unsigned lines = 0;
+    if (auto it = layout.lines.find(token.span.begin); it != layout.lines.end()) lines = it->second;
+    if (!stack.empty() && stack.back().block) {
+      bool empty = closes && stack.back().index + 1 == i && trivia.find_first_of("/") == trivia.npos;
+      if (!empty && (closes || stack.back().index + 1 == i)) lines = std::max(1u, lines);
     }
-    auto line = code.substr(start, end - start);
-    auto first = line.find_first_not_of(" \t");
-    auto last = line.find_last_not_of(" \t");
-    while (commentIndex < comments.size() && comments[commentIndex].end <= start) ++commentIndex;
-    bool insideComment = commentIndex < comments.size() && comments[commentIndex].start < start;
-
-    auto indentation = expected.size();
-    auto firstToken = tokenIndex;
-    auto leading = start + (first == line.npos ? line.size() : first);
-    bool prefix = true;
-    for (; tokenIndex < tokens.size() && tokens[tokenIndex].span.begin < end; ++tokenIndex) {
-      const auto &token = tokens[tokenIndex];
-      auto punctuation = token.kind == TokenKind::Punctuation && token.text.size() == 1 ? token.text.front() : '\0';
-      if (!expected.empty() && punctuation == expected.back()) {
-        expected.pop_back();
-        if (prefix && token.span.begin == leading) {
-          indentation = expected.size();
-          leading = code.find_first_not_of(" \t", token.span.end);
-        } else {
-          prefix = false;
-        }
-      } else {
-        if (auto closer = closing(punctuation)) expected.push_back(closer);
-        prefix = false;
-      }
-    }
-
-    if (insideComment) {
-      out.append(line);
-    } else if (first != line.npos) {
-      indent.append(out, indentation);
-      auto previous = start + first;
-      std::set<std::size_t> breaks;
-      auto length = last - first + 1 + indentation * indent.width;
-      for (auto index = firstToken + 1; index < tokenIndex; ++index) {
-        const auto &token = tokens[index];
-        const auto &prior = tokens[index - 1];
-        auto gap = code.substr(prior.span.end, token.span.begin - prior.span.end);
-        length = length - gap.size() + tokenGap(prior, token, gap, layout).size();
-      }
-      std::size_t wrapEnd = 0;
-      std::size_t wrapIndent = 0;
-      if (length > 100) {
-        // Split at arguments of the outer eligible call only. Nested calls and
-        // lines containing comments can be formatted independently.
-        if (code.substr(start, end - start).find("//") == code.npos &&
-            code.substr(start, end - start).find("/*") == code.npos) {
-          for (auto index = firstToken; index < tokenIndex; ++index) {
-            if (!layout.calls.contains(tokens[index].span.begin)) continue;
-            auto sites = wrapCall(tokens, index, end);
-            if (sites.empty()) continue;
-            wrapEnd = sites.back();
-            wrapIndent = indentation;
-            std::string context;
-            for (auto i = firstToken; i < index; ++i) {
-              const auto &item = tokens[i];
-              if (item.kind != TokenKind::Punctuation || item.text.size() != 1) continue;
-              auto character = item.text.front();
-              if (!context.empty() && context.back() == character) context.pop_back();
-              else if (auto closer = closing(character)) context.push_back(closer);
-            }
-            // Keep inline blocks on one line. Otherwise a break inside a call
-            // could leave the block opener and its statement on the same line.
-            if (!context.empty()) continue;
-            breaks.insert(sites.begin(), sites.end());
-            break;
-          }
-        }
-      }
-      for (auto index = firstToken; index < tokenIndex; ++index) {
-        const auto &token = tokens[index];
-        auto gap = code.substr(previous, token.span.begin - previous);
-        if (breaks.contains(index)) {
-          out.append(newline);
-          indent.append(out, wrapIndent + (index == wrapEnd ? 0 : 1));
-        } else if (index > firstToken) {
-          out.append(tokenGap(tokens[index - 1], token, gap, layout));
-        } else {
-          out.append(gap);
-        }
-        out.append(code.substr(token.span.begin, token.span.end - token.span.begin));
-        previous = token.span.end;
-      }
-      out.append(code.substr(previous, start + last + 1 - previous));
-    }
-    out.append(code.substr(end, next - end));
-    start = next;
+    auto gap = i && !eof ? safeGap(source, tokens, i, layout) : std::string_view{};
+    printer.gap(trivia, lines, gap, stack.size(), eof);
+    if (eof) break;
+    if (closes) stack.pop_back();
+    printer.write(spelling(source, token), stack.size());
+    if (auto closer = closing(character))
+      stack.push_back({closer, i, layout.blocks.contains(token.span.begin)});
+    previous = token.span.end;
   }
-  if (!out.empty() && out.back() != '\n' && out.back() != '\r') out.append(newline);
-  return out;
+  Source rendered{source.path, std::move(printer.out)};
+  try {
+    auto result = lex(rendered);
+    if (tokens.size() != result.size())
+      fail(file.span, "formatter changed token count", "E302");
+    for (std::size_t i = 0; i < tokens.size(); ++i)
+      if (tokens[i].kind != result[i].kind || tokens[i].text != result[i].text ||
+          spelling(source, tokens[i]) != spelling(rendered, result[i]))
+        fail(tokens[i].span, "formatter changed token spelling or boundary", "E302");
+    if (!sameSyntax(file, parse(rendered)))
+      fail(file.span, "formatter changed parsed syntax", "E302");
+  } catch (const Diagnostic &error) {
+    // A diagnostic from the temporary output must not retain a dangling
+    // Source pointer; report the original file and leave it untouched.
+    if (error.span.source == &rendered)
+      fail(file.span, "formatter produced invalid syntax: " + std::string(error.what()), "E302");
+    throw;
+  }
+  return std::move(rendered.bytes);
 }
 
 void replaceSource(const fs::path &path, const std::string &formatted) {
@@ -411,23 +477,23 @@ int formatCommand(int argc, char **argv) {
   try {
     enum class Mode { Print, Check, Write };
     Mode mode = Mode::Print;
-    Indentation indent;
     std::vector<fs::path> paths;
     for (int i = 2; i < argc; ++i) {
       std::string_view arg(argv[i]);
       if (arg == "--help" || arg == "-h") {
-        llvm::outs() << "usage: vaqc fmt [--tab-size=N] [--use-tabs] [--check | --write] FILE...\n"
-                        "       vaqc fmt [--tab-size=N] [--use-tabs] [--diagnostics=json] -\n";
+        llvm::outs() << "usage: vaqc fmt [--check | --write] FILE...\n"
+                        "       vaqc fmt [--diagnostics=json] -\n";
         return 0;
       } else if (arg == "--diagnostics=json") {
         continue;
       } else if (arg == "--use-tabs") {
-        indent.tabs = true;
+        // Legacy compatibility option; canonical formatting ignores editor style.
       } else if (arg.starts_with("--tab-size=")) {
         auto value = arg.substr(11);
-        auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), indent.width);
-        if (error != std::errc{} || end != value.data() + value.size() || indent.width < 1 ||
-            indent.width > 32)
+        unsigned legacyWidth = 0;
+        auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), legacyWidth);
+        if (error != std::errc{} || end != value.data() + value.size() || legacyWidth < 1 ||
+            legacyWidth > 32)
           fail({}, "format tab size must be an integer from 1 to 32", "E300");
       } else if (arg == "--check" || arg == "--write" || arg == "-w") {
         if (mode != Mode::Print) fail({}, "format modes are mutually exclusive", "E300");
@@ -449,7 +515,7 @@ int formatCommand(int argc, char **argv) {
         if (path.extension() != ".vqr") fail({}, "format requires .vqr source files", "E300");
         source = readSource(path, path);
       }
-      const auto formatted = format(source, indent);
+      const auto formatted = format(source);
       if (mode == Mode::Print) {
         llvm::outs() << formatted;
       } else if (formatted != source.bytes) {

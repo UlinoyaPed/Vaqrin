@@ -1257,10 +1257,7 @@ class Server:
             return []
         _, text = document
         try:
-            options = params.get("options", {})
-            command = [compiler, "fmt", "--diagnostics=json", f"--tab-size={options.get('tabSize', 4)}"]
-            if not options.get("insertSpaces", True):
-                command.append("--use-tabs")
+            command = [compiler, "fmt", "--diagnostics=json"]
             payload = text.encode("utf-8")
             result = subprocess.run([*command, "-"], input=payload, cwd=self.root,
                                     capture_output=True, timeout=10)

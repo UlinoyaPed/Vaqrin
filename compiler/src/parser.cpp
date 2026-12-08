@@ -41,11 +41,20 @@ constexpr std::string_view assignments[] = {
 
 class Parser {
 public:
-  explicit Parser(std::vector<Token> tokens) : tokens(std::move(tokens)) {}
+  explicit Parser(std::vector<Token> tokens, std::vector<FormatEvent> *events = nullptr)
+      : tokens(std::move(tokens)), formatEvents(events) {}
   File file();
 
 private:
   std::vector<Token> tokens;
+  std::vector<FormatEvent> *formatEvents;
+  void mark(FormatRole role) {
+    if (formatEvents) formatEvents->push_back({role, current().span.begin});
+  }
+  std::size_t formatCheckpoint() const { return formatEvents ? formatEvents->size() : 0; }
+  void restoreFormat(std::size_t checkpoint) {
+    if (formatEvents) formatEvents->resize(checkpoint);
+  }
   std::size_t pos = 0;
   unsigned split = 0, depth = 0;
   bool armExpression = false, patternOperand = false;
@@ -168,7 +177,9 @@ File Parser::file() {
     f.package = name().text;
     eat(";");
   }
-  while (eat("import")) {
+  while (at("import")) {
+    mark(f.imports.empty() ? FormatRole::Blank : FormatRole::Line);
+    take();
     require("(");
     if (at(")")) fail(current().span, "import requires at least one item", "E110");
     list(")", [&] {
@@ -186,14 +197,17 @@ File Parser::file() {
     });
     eat(";");
   }
-  while (current().kind != TokenKind::End)
+  while (current().kind != TokenKind::End) {
+    mark(FormatRole::Blank);
     f.declarations.push_back(declaration());
+  }
   return f;
 }
 
 std::vector<Attribute> Parser::attributes() {
   std::vector<Attribute> out;
   while (at("#")) {
+    mark(FormatRole::Line);
     take();
     auto t = at("move") ? take() : name();
     if (t.text == "return_borrow")
@@ -222,6 +236,7 @@ std::vector<Attribute> Parser::attributes() {
     eat(";");
     out.push_back({t.text, t.span, value});
   }
+  if (!out.empty()) mark(FormatRole::Line);
   return out;
 }
 
@@ -367,13 +382,16 @@ Decl Parser::declaration(bool member, bool iface) {
       for (const auto &param : d.params)
         if (parameterMode(param.type) == ParameterMode::In || parameterMode(param.type) == ParameterMode::Mut)
           fail(param.span, "a generator cannot retain an in or mut parameter", "E230");
-    if (!(specialMember && (d.name == "deinit" || (d.name == "init" && (at(":") || at("{"))))))
+    if (!(specialMember && (d.name == "deinit" || (d.name == "init" && (at(":") || at("{")))))) {
+      mark(FormatRole::SpaceBefore);
       d.type = type();
-    else
+    } else
       d.type = make(NodeKind::TypeName, n.span, "void");
     if (atWord("from"))
       fail(current().span, "'from' return source clauses have been removed; return an ordinary pointer or view", "E110");
-    if (eat(":")) {
+    if (at(":")) {
+      mark(FormatRole::SpaceBefore);
+      take();
       if (d.generator) fail(d.span, "a generator cannot have constructor initializers", "E110");
       do {
         auto field = at("self") ? take() : name();
@@ -435,11 +453,13 @@ Decl Parser::declaration(bool member, bool iface) {
   d.name = id.text;
   d.nameSpan = id.span;
   genericParameters(d);
+  mark(FormatRole::Block);
   require("{");
   auto inside = attributes();
   d.attributes.insert(d.attributes.end(), inside.begin(), inside.end());
   if (d.kind == DeclKind::Enum || d.kind == DeclKind::Error) {
     list("}", [&] {
+      mark(FormatRole::Line);
       auto v = name();
       Decl m{};
       m.kind = DeclKind::Variant;
@@ -460,6 +480,7 @@ Decl Parser::declaration(bool member, bool iface) {
 void Parser::members(std::vector<Decl> &out, bool iface) {
   Nest nesting(*this);
   while (!eat("}")) {
+    mark(FormatRole::Line);
     if (at("public") || at("private"))
       fail(current().span, "use 'pub' on each public member; class members are private by default", "E110");
     if (!iface && at("comptime") && current(1).kind == TokenKind::Keyword && current(1).text == "if") {
@@ -468,9 +489,11 @@ void Parser::members(std::vector<Decl> &out, bool iface) {
       conditional.span = take().span;
       require("if");
       conditional.body = expression(1, true);
+      mark(FormatRole::Block);
       require("{");
       members(conditional.members, false);
       if (eat("else")) {
+        mark(FormatRole::Block);
         require("{");
         members(conditional.otherwise, false);
       }
@@ -495,11 +518,13 @@ std::vector<Ast> Parser::genericArguments() {
     else if (at("(")) {
       auto oldPos = pos;
       auto oldSplit = split;
+      auto oldFormat = formatCheckpoint();
       try {
         items.push_back(type());
       } catch (const Diagnostic &) {
         pos = oldPos;
         split = oldSplit;
+        restoreFormat(oldFormat);
         require("(");
         items.push_back(expression());
         require(")");
@@ -541,6 +566,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
   }
   if (eat("[")) {
     if (eat("]")) {
+      mark(FormatRole::TightBefore);
       auto key = eat("const") ? "[]const" : "[]";
       return make(NodeKind::TypePrefix, start.span, key, {type()});
     }
@@ -550,6 +576,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     } else
       count = expression();
     require("]");
+    mark(FormatRole::TightBefore);
     return make(NodeKind::TypeArray, start.span, "", {count, type()});
   }
   if (eat("(")) {
@@ -593,6 +620,7 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     if (markedReceiver) n->callableReceiver = ParameterMode::Mut;
     if (atWord("borrow") && current(1).text == "(")
       fail(current().span, "borrow(...) has been removed; return an ordinary pointer or view", "E110");
+    mark(FormatRole::SpaceBefore);
     n->type = type();
     if (atWord("from"))
       fail(current().span, "'from' return source clauses have been removed; return an ordinary pointer or view", "E110");
@@ -693,10 +721,12 @@ Ast Parser::fields(Ast target) {
 
 Ast Parser::block() {
   Nest nesting(*this);
+  mark(FormatRole::Block);
   auto t = require("{");
   auto block = make(NodeKind::Block, t.span);
   auto previous = std::exchange(armExpression, false);
   while (!eat("}")) {
+    mark(FormatRole::Line);
     Ast n;
     if (at("drop")) {
       auto start = take();
@@ -788,6 +818,7 @@ Ast Parser::loop() {
   if (atWord("let") && !bindingAhead()) {
     auto oldPos = pos;
     auto oldSplit = split;
+    auto oldFormat = formatCheckpoint();
     auto let = take();
     Ast matched;
     try {
@@ -809,6 +840,7 @@ Ast Parser::loop() {
     }
     pos = oldPos;
     split = oldSplit;
+    restoreFormat(oldFormat);
   }
   Ast first, condition, step;
   if (!at(";")) first = statement(true);
@@ -869,8 +901,10 @@ Ast Parser::pattern() {
 Ast Parser::match() {
   auto t = require("switch");
   auto n = make(NodeKind::Switch, t.span, "", {expression(1, true)});
+  mark(FormatRole::Block);
   require("{");
   while (!eat("}")) {
+    mark(FormatRole::Line);
     auto a = make(NodeKind::Arm, current().span);
     if (at("else")) fail(current().span, "use '_' instead of 'else' for a switch catch-all", "E110");
     do {
@@ -889,9 +923,11 @@ Ast Parser::match() {
 Ast Parser::selection() {
   auto token = require("select");
   auto result = make(NodeKind::Select, token.span);
+  mark(FormatRole::Block);
   require("{");
   bool hasElse = false;
   while (!eat("}")) {
+    mark(FormatRole::Line);
     auto arm = make(NodeKind::Arm, current().span);
     if (eat("else")) {
       if (hasElse) fail(arm->span, "select has more than one else arm", "E110");
@@ -946,6 +982,7 @@ Ast Parser::lambda(bool excludeFields) {
   if (!at("[") && !at("(")) return nullptr;
   auto oldPos = pos;
   auto oldSplit = split;
+  auto oldFormat = formatCheckpoint();
   auto node = make(NodeKind::Lambda, start.span);
   std::optional<Span> legacyCapture;
   try {
@@ -982,11 +1019,15 @@ Ast Parser::lambda(bool excludeFields) {
           node->parameters[untyped].type = t;
       }
     });
-    if (!at("=>")) node->type = type();
+    if (!at("=>")) {
+      mark(FormatRole::SpaceBefore);
+      node->type = type();
+    }
     require("=>");
   } catch (const Diagnostic &) {
     pos = oldPos;
     split = oldSplit;
+    restoreFormat(oldFormat);
     return nullptr;
   }
   if (legacyCapture)
@@ -1049,6 +1090,7 @@ Ast Parser::primary(bool excludeFields) {
     auto n = make(NodeKind::Array, t.span);
     n->type = type(true);
     if (n->type->kind != NodeKind::TypeArray) fail(t.span, "expected fixed array constructor", "E110");
+    mark(FormatRole::TightBefore);
     require("{");
     n->children = args("}");
     return n;
@@ -1158,17 +1200,20 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
     } else if (at("<") && (base->kind == NodeKind::Name || base->kind == NodeKind::Member)) {
       auto oldPos = pos;
       auto oldSplit = split;
+      auto oldFormat = formatCheckpoint();
       std::vector<Ast> types;
       try {
         types = genericArguments();
       } catch (const Diagnostic &) {
         pos = oldPos;
         split = oldSplit;
+        restoreFormat(oldFormat);
         break;
       }
       if (types.empty() || !(at("(") || at("#") || at(".") || (!excludeFields && at("{")))) {
         pos = oldPos;
         split = oldSplit;
+        restoreFormat(oldFormat);
         break;
       }
       types.insert(types.begin(), base);
@@ -1241,6 +1286,13 @@ void show(const Ast &node, unsigned indent) {
   }
 }
 } // namespace
+
+File parseForFormat(const Source &source, const std::vector<Token> &tokens,
+                    std::vector<FormatEvent> &events) {
+  events.clear();
+  validateIndexedTokens(source, tokens);
+  return Parser(tokens, &events).file();
+}
 
 File parse(const Source &source) {
   return Parser(lex(source)).file();

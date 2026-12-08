@@ -999,6 +999,8 @@ ValueAt Body::chain(const Ast &n) {
 }
 
 void Body::propagateTo(PropagationHandler &handler, Value *error) {
+  // Cleanup changes allocation liveness only on the signal edge.
+  llvm::SaveAndRestore successState(initialized);
   clean(handler.depth);
   if (handler.error) handler.error->addIncoming(error, ir.GetInsertBlock());
   handler.states.push_back(initialized);

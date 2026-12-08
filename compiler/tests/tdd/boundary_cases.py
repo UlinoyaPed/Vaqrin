@@ -541,6 +541,34 @@ run('boundary.box-propagation-failure-does-not-kill-success-owner','ownership','
     'var b=new i32(4)!; var p=raw *b; succeed()!; out(*p);',
     'func succeed() !void {}',result='!void'),'4\n')
 
+run('boundary.box-lexical-handler-keeps-success-owner','ownership','L05 PROVENANCE',main(
+    'use(false); use(true);',TRACED+ERROR+
+    """
+    func check(fail:bool) !void { if fail { return TestError.Bad; } }
+    func use(fail:bool) void {
+        {
+            var b=new Resource(4)! catch { panic("allocation"); };
+            var p=raw *b;
+            check(fail)!;
+            out(p.id+100);
+        } catch { out(9); };
+    }
+    """),'104\n4\n4\n9\n')
+reject('boundary.box-lexical-handler-ends-failed-owner','ownership','L05 PROVENANCE',
+       ERROR+"""
+func check() !void { return TestError.Bad; }
+func f() void {
+    var outside=1; var p=raw outside;
+    {
+        var b=new i32(4)! catch { panic("allocation"); };
+        p=raw *b;
+        check()!;
+    } catch {
+        var dead=*p; // BAD
+    };
+}
+""", 'var alive=outside;', 'Box allocation lifetime has ended')
+
 run('boundary.box-allocation-liveness-is-not-loop-binding-state','ownership','L05 PROVENANCE',main(
     'var b=new [2]i32([2]i32{3,4})!; var p=raw *b; '
     'for x in *b {out(x);} out((*p)[1]);',result='!void'),'3\n4\n4\n')

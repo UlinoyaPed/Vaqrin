@@ -366,6 +366,30 @@ run('boundary.generic-callable-forward-conditional-control','generics','G06',mai
     }
     """),'7\n9\n7\n')
 
+CALLABLE_SWITCH = """
+type Same<A> = A;
+func choose<F:Copyable>(first:Same<F>, second:F, flag:bool) i32 {
+    var local=switch flag { true => { first }, false => { second } }; invoke(in local) // BAD
+}
+"""
+reject('boundary.generic-callable-forward-switch-alias','generics','G06',
+       CALLABLE_FORWARD+CALLABLE_SWITCH,
+       'var local=switch flag { true => { first }, false => { second } }; 0',
+       'generic call requires a declared callable constraint')
+run('boundary.generic-callable-forward-switch-control','generics','G06',main(
+    'out(choose(one,two,true)); out(choose(one,two,false)); out(shadow(2));',
+    CALLABLE_FORWARD+CALLABLE_SWITCH.replace('F:Copyable','F:Copyable + func() i32').replace('// BAD','')+
+    """
+    func one() i32 { 7 }
+    func two() i32 { 9 }
+    func shadow<F>(first:F) i32 {
+        var local:func() i32 = switch (one,0) { (first,_) => first }; invoke(in local)
+    }
+    """),'7\n9\n7\n')
+COPY_SWITCH = 'type Same<A> = A;\nfunc read<T>(left:in Same<T>, right:in T, flag:bool) T {\nswitch flag { true => { left }, false => { right } } // BAD\n}'
+add('boundary.generic-copy-switch-alias','generics','G04 G06','reject',unit(COPY_SWITCH),
+    control=unit(COPY_SWITCH.replace('read<T>', 'read<T:Copyable>').replace('// BAD','')),
+    diagnostic='requires a declared Copyable proof',phase='semantic')
 copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
     ref alias=input;
     if flag {(alias,1)} else {(input,2)} // BAD

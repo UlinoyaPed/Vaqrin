@@ -2490,15 +2490,35 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (!node) return {};
     if (node->kind == NodeKind::Block && node->children.empty())
       return self(self, node->tail, bindings);
-    if (node->kind != NodeKind::If) return knownPlace(node, bindings);
-    const auto left = self(self, node->children[1], bindings);
-    const auto right = self(self, node->children[2], bindings);
-    // Both arms must name the same generic binder in this declaration.
-    // A mixed or unknown result does not establish a callable contract.
-    if (!left || !right || !left->genericAtom || !right->genericAtom ||
-        left->dataType->text != right->dataType->text)
-      return {};
-    return left;
+    if (node->kind == NodeKind::If || node->kind == NodeKind::Switch) {
+      std::optional<BindingType> result;
+      for (const auto &branch : llvm::drop_begin(node->children)) {
+        auto scope = bindings;
+        Ast tail = branch;
+        if (branch && branch->kind == NodeKind::Arm) {
+          Names hidden(branch->names.begin(), branch->names.end());
+          for (const auto &pattern : branch->children)
+            collectPatternNames(collectPatternNames, pattern, hidden);
+          for (const auto &name : hidden) scope.erase(name);
+          tail = branch->tail;
+        }
+        auto value = self(self, tail, scope);
+        // A mixed or unknown arm does not establish one generic identity.
+        if (!value || !value->genericAtom ||
+            (result && result->dataType->text != value->dataType->text))
+          return {};
+        result = std::move(value);
+      }
+      return result;
+    }
+    auto place = knownPlace(node, bindings);
+    if (!place || place->genericAtom) return place;
+    withExpandedAuditType(program, {place->dataType, file, facts}, [&](AuditType type) {
+      if (type.alias || &type.facts != &facts) return;
+      auto expanded = declaredBinding(type.node, place->passing);
+      if (expanded.genericAtom) place = std::move(expanded);
+    });
+    return place;
   };
   auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
     auto callee = call->children.front();
@@ -2604,14 +2624,14 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Bindings &bindings,
                   bool valueUse = false, const Ast &expected = {}) -> void {
     if (!node || node->kind == NodeKind::Lambda) return;
-    if (valueUse && node->kind == NodeKind::Name) {
-      auto known = bindings.find(node->text);
-      if (known != bindings.end() && known->second.genericAtom) {
+    if (valueUse && (node->kind == NodeKind::Name || node->kind == NodeKind::Switch)) {
+      auto known = knownValue(knownValue, node, bindings);
+      if (known && known->genericAtom) {
         ActiveCopyTypes active;
-        if (lacksGenericCopy(proveGenericCopy(program, file, known->second.dataType, facts, active)))
+        if (lacksGenericCopy(proveGenericCopy(program, file, known->dataType, facts, active)))
           fail(node->span, "reading this generic place by value requires a declared Copyable proof", "E230");
       }
-      return;
+      if (node->kind == NodeKind::Name) return;
     }
     if (node->kind == NodeKind::Binding) {
       if (!node->children.empty())

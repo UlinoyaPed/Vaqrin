@@ -11,6 +11,7 @@
 | 只读/可写引用遍历数组字段、裸地址目标、固定别名 | 合法位置接受；只读写入与确知失效仍拒绝；不要求完整局部所有者 |
 | raw/ref/mut/let 等保留字用于绑定或形参 | 语法拒绝，改名对照合法；保留合法 raw/ref/mut/let 操作 |
 | ADR-011 core.Tuple/core.tuple 构造、标准包别名与类型身份 | 一元、多元、泛型别名、move 成员与元数检查；不将标量与一元元组折叠 |
+| Vec 现有下标及 stdlib receiver marker | Vec 下标读写真实位置、mut swap、只读拒绝；io/fmt 的 flush、bufio.readString 可正常通过公开 API；显式和推导 println 等价 |
 | 新 formatter | 既有 golden、幂等与语义校验；额外以真实项目和 CI 结果核查 |
 
 详见 [复核报告](semantic-usability-review.md) 与 `compiler/tests/tdd/review_cases.py`、`semantic_audit.py`。未执行的条目保持待验收，提案测试单列。

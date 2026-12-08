@@ -1,5 +1,5 @@
 """2026-12-08 audit: ratified semantics and separately labeled usability proposals."""
-from case_common import run, reject, main, RESOURCE, TRACED, COUNTED, ERROR
+from case_common import run, reject, main, RESOURCE, TRACED, COUNTED
 
 # ADR-011: all three spellings have one structural type, not wrapper classes.
 run('review.tuple.explicit-identity','syntax','SYNTAX',main(
@@ -22,14 +22,14 @@ reject('review.tuple.explicit-no-scalar-collapse','syntax','SYNTAX',
        r'type|convert|expected.*i32',imports=('core',))
 
 # Existing grammar and semantic contract, not new library design.
-for name,bad,good,decl,_ in [
-    ('unwrap','x.unwrap<i64>()','x.unwrap()','func f(x:?i32) i32',''),
-    ('len','x.len<i64>()','x.len()','func f(x:[]const i32) usize',''),
-    ('byte-len','x.byteLen<i64>()','x.byteLen()','func f(x:str) usize',''),
-    ('as-bytes','x.asBytes<i64>()','x.asBytes()','func f(x:str) []const u8',''),
-    ('some','some<i64>(7)','some(7)','func f() ?i32',''),
-    ('ok','ok<i64>(7)','ok(7)','func f() !i32',''),
-    ('panic','panic<i64>("stop")','panic("stop")','func f() never',''),
+for name,bad,good,decl in [
+    ('unwrap','x.unwrap<i64>()','x.unwrap()','func f(x:?i32) i32'),
+    ('len','x.len<i64>()','x.len()','func f(x:[]const i32) usize'),
+    ('byte-len','x.byteLen<i64>()','x.byteLen()','func f(x:str) usize'),
+    ('as-bytes','x.asBytes<i64>()','x.asBytes()','func f(x:str) []const u8'),
+    ('some','some<i64>(7)','some(7)','func f() ?i32'),
+    ('ok','ok<i64>(7)','ok(7)','func f() !i32'),
+    ('panic','panic<i64>("stop")','panic("stop")','func f() never'),
 ]:
     reject('review.intrinsic.generic-'+name,'parameters','CALL.CONTRACT',
            f'{decl} {{ {bad} }} // BAD',f'{decl} {{ {good} }}',
@@ -78,6 +78,32 @@ for word in ('raw','ref','mut','let'):
            'func f(value:i32) i32 {7}',
            r'expected an identifier|reserved|keyword',phase='syntax')
 
+# Existing Vec indexing is a compiler-specialized asSlice path, not a new proposal.
+run('review.vec.index-place','containers','S08',main(
+    'var a=coll.Vec<i32>(); a.push#(3)!; a.push#(5)!; '
+    'a[0]++; core.swap(mut a[0],mut a[1]); out(a[0]); out(a[1]);',result='!void'),
+    '5\n4\n',imports=('coll','core'))
+reject('review.vec.index-readonly','containers','S08',
+       'func f(a:in coll.Vec<i32>) void {a[0]++;} // BAD',
+       'func f(a:in coll.Vec<i32>) void {var n=a[0];}',
+       r'read.only|permission|writ|const',imports=('coll',))
+
+# Library call sites must obey the same receiver marker and type contracts.
+run('review.io.println-specialization-equivalence','programs','IO',main(
+    'io.println(7)!; io.println<i32>(7)!;',result='!void'),
+    '7\n7\n',imports=('io',),trace=False)
+run('review.io.flush-stdout','programs','IO',main(
+    'io.print("x")!; io.flushStdout()!;',result='!void'),'x',imports=('io',),trace=False)
+run('review.fmt.print-flush','programs','IO',main(
+    'fmt.print("x")!; fmt.println(fmt.arg(7))!;',result='!void'),
+    'x7\n',imports=('fmt',),trace=False)
+run('review.bufio.read-string-marker','programs','IO',main(
+    'var source=io.MemoryReader("abc,def".asBytes()); var reader=bufio.BufferedReader(raw source,4)!; '
+    'var a=reader.readString#(44u8,16)!? orelse panic("missing a"); '
+    'var b=reader.readString#(44u8,16)!? orelse panic("missing b"); '
+    'out(i32(a.byteLen())!); out(i32(b.byteLen())!);',result='!void'),
+    '3\n3\n',imports=('io','bufio'))
+
 # User-facing conveniences are executable design probes, not normative tests.
 P='proposal'
 run('proposal.review.result-unwrap','signals','E03',main(
@@ -86,10 +112,6 @@ run('proposal.review.pattern-bindings','syntax','SYNTAX',main(
     'var (a,b)=(1,2); const (c,)=(3,); a+=b; out(a+c);'),'6\n',suite=P)
 run('proposal.review.same-type-declaration','syntax','SYNTAX',main(
     'var a,b:i32; a=1; b=2; out(a+b);'),'3\n',suite=P)
-run('proposal.review.vec-index-place','containers','S08',main(
-    'var a=coll.Vec<i32>(); a.push#(3)!; a.push#(5)!; '
-    'a[0]++; core.swap(mut a[0],mut a[1]); out(a[0]); out(a[1]);',result='!void'),
-    '5\n4\n',imports=('coll','core'),suite=P)
 run('proposal.review.core-replace','replace-take','SW01',main(
     'var x=3; out(core.replace(mut x,7)); out(x);'),'3\n7\n',imports=('core',),suite=P)
 run('proposal.review.typed-read','programs','IO',main(

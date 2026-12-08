@@ -2485,6 +2485,21 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     });
     return result;
   };
+  auto knownValue = [&](auto &&self, const Ast &node, const Bindings &bindings)
+      -> std::optional<BindingType> {
+    if (!node) return {};
+    if (node->kind == NodeKind::Block && node->children.empty())
+      return self(self, node->tail, bindings);
+    if (node->kind != NodeKind::If) return knownPlace(node, bindings);
+    const auto left = self(self, node->children[1], bindings);
+    const auto right = self(self, node->children[2], bindings);
+    // Both arms must name the same generic binder in this declaration.
+    // A mixed or unknown result does not establish a callable contract.
+    if (!left || !right || !left->genericAtom || !right->genericAtom ||
+        left->dataType->text != right->dataType->text)
+      return {};
+    return left;
+  };
   auto checkForwardedContracts = [&](const Ast &call, const Names &shadowed, const Bindings &bindings) {
     auto callee = call->children.front();
     const auto explicitTypes = callee->kind == NodeKind::Generic ? callee : Ast{};
@@ -2635,7 +2650,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           } else if (!statement->children.empty()) {
             auto source = statement->children.front();
             if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
-            contract = knownPlace(source, receivers);
+            contract = fixed ? knownPlace(source, receivers) : knownValue(knownValue, source, receivers);
             if (contract) {
               if (!fixed) {
                 // Copy or move preserves the type's declared contract.

@@ -346,6 +346,26 @@ add('boundary.generic-callable-forward-field-control','generics','G06','project'
               }
               """),('shapes',),trace=True),files={'shapes/holder.vqr':CALLABLE_PROJECTION_MODULE},
     entry='main::main',stdout='17\n19\n')
+CALLABLE_CONDITIONAL = """
+func choose<F:Copyable>(first:F, second:F, flag:bool) i32 {
+    var local=if flag { first } else { second }; invoke(in local) // BAD
+}
+"""
+reject('boundary.generic-callable-forward-conditional','generics','G06',
+       CALLABLE_FORWARD+CALLABLE_CONDITIONAL,
+       'var local=if flag { first } else { second }; 0',
+       'generic call requires a declared callable constraint')
+run('boundary.generic-callable-forward-conditional-control','generics','G06',main(
+    'out(choose(one,two,true)); out(choose(one,two,false)); out(shadow(0));',
+    CALLABLE_FORWARD+CALLABLE_CONDITIONAL.replace('F:Copyable','F:Copyable + func() i32').replace('// BAD','')+
+    """
+    func one() i32 { 7 }
+    func two() i32 { 9 }
+    func shadow<F>(first:F) i32 {
+        { var first=one; var local=if true { first } else { two }; invoke(in local) }
+    }
+    """),'7\n9\n7\n')
+
 copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
     ref alias=input;
     if flag {(alias,1)} else {(input,2)} // BAD

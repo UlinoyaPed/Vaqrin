@@ -241,6 +241,7 @@ struct ValueAt {
   OwnedAllocations ownedAllocations{};
   int receiverPointerField = -1;
   bool constructedInPlace = false;
+  bool indirectPlace = false;
 
   bool hasBorrowPayload() const {
     auto *constant = dyn_cast_or_null<Constant>(value);

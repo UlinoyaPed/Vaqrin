@@ -668,6 +668,7 @@ ValueAt Body::dereference(ValueAt v, Span span, bool implicit) {
   auto origin = t->kind == Kind::Reference || stored.raw || hiddenReceiver ? stored : Borrow{};
   if (hiddenReceiver) origin.raw = false;
   ValueAt pointee{t->parts[0], nullptr, read(v, span, false), !t->readOnly, -1, true, v.temporaryBorrow, origin};
+  pointee.indirectPlace = t->kind == Kind::Pointer;
   if (t->kind == Kind::Pointer && owner && owner->kind == Kind::Class &&
       v.origin.root >= 0 && v.origin.fields.size() == 1 &&
       locals[v.origin.root].name == "self" && locals[v.origin.root].borrowedParameter) {
@@ -757,7 +758,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     fail(span, "safe reference cannot be derived from an untracked closure capture", "E230");
   // An explicit dereference supplies existing storage even if its owner
   // is opaque. That is distinct from a temporary materialized for in.
-  const bool existingRawPlace = v.origin.raw;
+  const bool existingIndirectPlace = v.indirectPlace || v.origin.raw;
   checkAccess(v, !t->readOnly, span);
   v.origin.raw = false;
   if (ordinaryBorrowPosition) trackSubposition(v.origin);
@@ -767,7 +768,7 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     // checked storage still cannot escape on the strength of this origin.
     if (!ordinaryBorrowPosition) v.temporaryBorrow = true;
   } else if (v.origin.root < 0 && ordinaryBorrowPosition && t->parameterMode != ParameterMode::Value) {
-    v.temporaryBorrow |= !existingRawPlace;
+    v.temporaryBorrow |= !existingIndirectPlace;
   } else if (v.origin.root < 0 && explicitBorrowDepth) {
     if (!unsafeDepth || t->parameterMode == ParameterMode::Value)
       fail(span, "cannot prove the lifetime of the reference source", "E230");
@@ -1850,6 +1851,7 @@ ValueAt Body::payload(ValueAt source, unsigned i, Type *t) {
     ValueAt projected{t, nullptr, address, source.writable, source.local, source.borrowed,
                       source.temporaryBorrow, origin};
     projected.receiverPointerField = source.receiverPointerField;
+    projected.indirectPlace = source.indirectPlace;
     return projected;
   }
   auto origin = source.origin;
@@ -3104,23 +3106,34 @@ ValueAt Body::loop(const Ast &n) {
     step = n->children[2];
     body = n->children[3];
   }
+  const auto *first = each && !iterator.type ? dyn_cast<ConstantInt>(start.value) : nullptr;
+  const auto *limit = each && !iterator.type ? dyn_cast<ConstantInt>(last.value) : nullptr;
+  bool bodyCanRun = true;
+  bool singleIteration = false;
+  if (first && limit) {
+    const auto &a = first->getValue();
+    const auto &b = limit->getValue();
+    bodyCanRun = (start.type->sign ? a.slt(b) : a.ult(b)) || (closed && a == b);
+    singleIteration = bodyCanRun && (closed ? a == b : (b - a).isOne());
+  }
   auto *header = block("loop.test"), *iteration = block("loop.body"), *next = block("loop.next"),
        *end = block("loop.end");
   ir.CreateBr(header);
   ir.SetInsertPoint(header);
   const auto entryState = initialized;
   // A raw address retained by a back edge may have been changed or invalidated in the preceding iteration.
-  for (std::size_t i = 0; i < locals.size(); ++i) {
-    const auto &origin = bindingOrigin(i);
-    if ((origin.rawSources && locals[i].writable) ||
-        (origin.raw && origin.root >= 0 &&
-         (locals[i].writable || p.drops(locals[origin.root].type))))
-      setBindingOrigin(i, {});
+  if (!singleIteration) {
+    for (std::size_t i = 0; i < locals.size(); ++i) {
+      const auto &origin = bindingOrigin(i);
+      if ((origin.rawSources && locals[i].writable) ||
+          (origin.raw && origin.root >= 0 &&
+           (locals[i].writable || p.drops(locals[origin.root].type))))
+        setBindingOrigin(i, {});
+    }
   }
   auto initial = initialized;
   std::vector<BindingStates> exits;
   bool headerCanExit = false;
-  bool bodyCanRun = true;
   Value *counter = nullptr;
   if (iterator.type) {
     nextItem = invoke(nextCall, p.methods(iterator.type, "next", false), {}, iterator, iterator.type);
@@ -3138,13 +3151,6 @@ ValueAt Body::loop(const Ast &n) {
     // The first test uses the evaluated starting bound, not the loop's
     // conservative back-edge state. Keep the entry state only if the
     // iteration may be empty, and keep the later header exit separately.
-    const auto *first = dyn_cast<ConstantInt>(start.value);
-    const auto *limit = dyn_cast<ConstantInt>(last.value);
-    if (first && limit) {
-      const auto &a = first->getValue();
-      const auto &b = limit->getValue();
-      bodyCanRun = (start.type->sign ? a.slt(b) : a.ult(b)) || (closed && a == b);
-    }
     if (!first || !limit || !bodyCanRun) exits.push_back(entryState);
   } else if (condition) {
     llvm::SaveAndRestore headerScope(repeatedHeaderScope,
@@ -3272,14 +3278,16 @@ ValueAt Body::loop(const Ast &n) {
     } else if (step)
       statement(step);
     if (live()) {
-      for (const auto &[id, span] : loops.back().directInitializations)
-        if (!initialized[id].uninitialized())
-          fail(span, "loop back edge may reinitialize an immovable aggregate", "E230");
-      for (std::size_t i = 0; i < initial.size(); ++i) {
-        if (!initial[i].mayHaveEnded() && initialized[i].mayHaveEnded())
-          fail(n->span, "loop back edge may reach a binding ended by drop: '" + locals[i].name + "'", "E230");
-        if (initial[i] && !initialized[i])
-          fail(n->span, "loop back edge may reach an uninitialized local '" + locals[i].name + "'", "E230");
+      if (!singleIteration) {
+        for (const auto &[id, span] : loops.back().directInitializations)
+          if (!initialized[id].uninitialized())
+            fail(span, "loop back edge may reinitialize an immovable aggregate", "E230");
+        for (std::size_t i = 0; i < initial.size(); ++i) {
+          if (!initial[i].mayHaveEnded() && initialized[i].mayHaveEnded())
+            fail(n->span, "loop back edge may reach a binding ended by drop: '" + locals[i].name + "'", "E230");
+          if (initial[i] && !initialized[i])
+            fail(n->span, "loop back edge may reach an uninitialized local '" + locals[i].name + "'", "E230");
+        }
       }
       // A later header exit can follow this back edge. Preserve positions
       // acquired in an iteration, as well as any proved invalidations there.

@@ -614,14 +614,10 @@ ValueAt Body::index(const Ast &n, Type *expected) {
       }
     }
     if (t->kind == Kind::Slice && origin.root < 0) origin.untrackedSliceElement = true;
-    return {element,
-            nullptr,
-            offset(i),
-            writable,
-            t->kind == Kind::Array ? v.local : -1,
-            true,
-            v.temporaryBorrow,
-            std::move(origin)};
+    ValueAt item{element, nullptr, offset(i), writable, t->kind == Kind::Array ? v.local : -1,
+                 true, v.temporaryBorrow, std::move(origin)};
+    item.indirectPlace = v.indirectPlace;
+    return item;
   }
   Value *lo = zero, *hi = count;
   if (n->children.size() > 1) {

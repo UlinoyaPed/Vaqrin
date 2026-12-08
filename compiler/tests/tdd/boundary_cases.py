@@ -1011,3 +1011,28 @@ reject('boundary.payload-parameter-optional-take-invalidated','lifetime','S04 S0
 reject('boundary.payload-parameter-temporary-does-not-escape','lifetime','S04 S06',
        PAYLOAD_FORWARD+'func escape() void {\nvar saved=readOptional(in some(9)); // BAD\n}',
        'var scalar=*readOptional(in some(9)).unwrap();','temporary',imports=('opt','result'))
+
+run('boundary.payload-parameter-opaque-pointer-is-existing-storage','lifetime','S04 S06',main(
+    'var data=Pair{left:some(7),right:some(9)}; out(*throughMember(raw data)); '
+    'out(*throughDeref(raw data.right));',
+    '''
+    class Pair { pub var left:?i32; pub var right:?i32; }
+    func throughMember(p:*const Pair) *const i32 { opt.asPtr<i32>(in p.left).unwrap() }
+    func throughDeref(p:*const ?i32) *const i32 { opt.asPtr<i32>(in *p).unwrap() }
+    '''),'7\n9\n',imports=('opt',))
+
+reject('boundary.raw-single-iteration-keeps-all-invalid-projections','lifetime','S04 S06',
+       'func f(flag:bool) i32 {var a=(1,2); var b=(3,4);\n'
+       'var p=if flag {raw a.0} else {raw b.0};\n'
+       'for i in 0..1 {a=(5,6); b=(7,8);}\nreturn *p; // BAD\n}',
+       'return a.0;', 'all possible address targets have ended')
+run('boundary.raw-single-iteration-allows-live-projection','lifetime','S04 S06',main(
+    'out(f(false));',
+    '''
+    func f(flag:bool) i32 {
+        var a=(1,2); var b=(3,4);
+        var p=if flag {raw a.0} else {raw b.0};
+        for i in 0..1 {a=(5,6);}
+        return *p;
+    }
+    '''),'3\n')

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Vaqrin",
+  "scopeName": "source.vaqrin",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.vaqrin",
+      "match": "//.*$"
+    },
+    {
+      "name": "comment.block.vaqrin",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
+      "name": "string.quoted.double.vaqrin",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.vaqrin",
+          "match": "\\\\(?:u\\{[0-9A-Fa-f]+\\}|x[0-9A-Fa-f]{2}|[^\\r\\n])"
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.vaqrin",
+      "begin": "'",
+      "end": "'|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.vaqrin",
+          "match": "\\\\(?:u\\{[0-9A-Fa-f]+\\}|x[0-9A-Fa-f]{2}|[^\\r\\n])"
+        }
+      ]
+    },
+    {
+      "match": "\\b(package)(\\s+)([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.import.vaqrin"
+        },
+        "3": {
+          "name": "entity.name.namespace.vaqrin"
+        }
+      }
+    },
+    {
+      "name": "meta.import.vaqrin",
+      "begin": "\\b(import)\\s*(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.import.vaqrin"
+        },
+        "2": {
+          "name": "punctuation.section.group.begin.vaqrin"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.group.end.vaqrin"
+        }
+      },
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.vaqrin",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.vaqrin",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "name": "keyword.control.import.vaqrin",
+          "match": "\\bas\\b"
+        },
+        {
+          "name": "entity.name.namespace.vaqrin",
+          "match": "[_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*"
+        }
+      ]
+    },
+    {
+      "match": "\\b(func|method|generator)#?(\\s+)([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.function.vaqrin"
+        },
+        "3": {
+          "name": "entity.name.function.vaqrin"
+        }
+      }
+    },
+    {
+      "match": "\\b(class|interface|enum|error|type)(\\s+)([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.vaqrin"
+        },
+        "3": {
+          "name": "entity.name.type.vaqrin"
+        }
+      }
+    },
+    {
+      "match": "\\b(var|const)(\\s+)([_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.vaqrin"
+        },
+        "3": {
+          "name": "variable.other.definition.vaqrin"
+        }
+      }
+    },
+    {
+      "name": "storage.modifier.attribute.vaqrin",
+      "match": "#[_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*"
+    },
+    {
+      "name": "constant.language.vaqrin",
+      "match": "\\b(?:true|false|null)\\b"
+    },
+    {
+      "name": "variable.language.self.vaqrin",
+      "match": "\\bself\\b"
+    },
+    {
+      "name": "keyword.control.vaqrin",
+      "match": "\\b(?:if|let|else|switch|select|for|in|break|continue|return|yield|orelse|catch|defer|drop)\\b"
+    },
+    {
+      "name": "storage.modifier.vaqrin",
+      "match": "\\b(?:as|pub|var|const|comptime|func|method|generator|class|interface|enum|error|type|static|operator|embed|extern|export|unsafe|move|mut|raw|ref|new|import|package)\\b"
+    },
+    {
+      "name": "support.type.primitive.vaqrin",
+      "match": "\\b(?:[iu](?:8|16|32|64|128|size)|f(?:16|32|64)|bool|char|str|string|void|never|ErrorId|Self|c_int|c_char)\\b"
+    },
+    {
+      "name": "constant.numeric.vaqrin",
+      "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9][0-9_]*)?)(?:[iuf][0-9]+|[iu]size)?\\b"
+    },
+    {
+      "name": "entity.name.function.vaqrin",
+      "match": "\\b[_\\p{L}\\p{Nl}][_\\p{L}\\p{Nl}\\p{N}\\p{M}\\p{Pc}]*(?=\\s*(?:#<|\\())"
+    },
+    {
+      "name": "keyword.operator.vaqrin",
+      "match": "\\.\\.=|\\.\\.|=>|:=|<<%=?|(?:<<|>>|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|[+*\\-]%=?|[+*/%&^|\\-]=|[-+*/%&^|~!?<>=#])"
+    }
+  ]
+}

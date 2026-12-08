@@ -1,0 +1,154 @@
+{
+  "name": "vaqrin",
+  "displayName": "Vaqrin",
+  "description": "Language support and native debugging for Vaqrin",
+  "version": "0.1.0",
+  "publisher": "ulinoyaped",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UlinoyaPed/Vaqrin.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Formatters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onDebugResolve:vaqrin"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "vaqrin",
+        "aliases": [
+          "Vaqrin",
+          "vaqrin"
+        ],
+        "extensions": [
+          ".vqr"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "vaqrin",
+        "scopeName": "source.vaqrin",
+        "path": "./syntaxes/vaqrin.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Vaqrin",
+      "properties": {
+        "vaqrin.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "scope": "machine",
+          "description": "Python 3.10 or later for the Vaqrin language server and debug adapter. Restart VS Code after changing this setting."
+        },
+        "vaqrin.compilerPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to vaqc, absolute or relative to the workspace. Leave empty to use VAQC, the Vaqrin workspace build, or PATH. Restart VS Code after changing this setting."
+        },
+        "vaqrin.lldbDapPath": {
+          "type": "string",
+          "default": "lldb-dap",
+          "scope": "machine",
+          "description": "Executable or absolute path to lldb-dap."
+        },
+        "vaqrin.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace communication with the Vaqrin language server."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[vaqrin]": {
+        "editor.defaultFormatter": "ulinoyaped.vaqrin",
+        "editor.tabSize": 4
+      }
+    },
+    "breakpoints": [
+      {
+        "language": "vaqrin"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "vaqrin",
+        "label": "Vaqrin (LLDB)",
+        "languages": [
+          "vaqrin"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to a compiled Vaqrin executable with debug information."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory of the program."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "runInTerminal": {
+                "type": "boolean",
+                "default": true
+              },
+              "disableASLR": {
+                "type": "boolean",
+                "default": false
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "node prepare.js",
+    "package": "vsce package",
+    "test": "node --test test/syntax.js"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.3.2"
+  }
+}

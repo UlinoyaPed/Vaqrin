@@ -1,0 +1,6 @@
+.gitignore
+.vscodeignore
+prepare.js
+package-lock.json
+*.vsix
+test/**

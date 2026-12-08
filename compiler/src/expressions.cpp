@@ -2005,10 +2005,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto *t = best->parameters[i - 1 + offset];
     if (defer && scopedCallableInput(t))
       fail(n->children[i]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
-    const bool placed = entry && entry->valueParametersInPlace && p.inPlaceValueParameter(t);
-    if (dynamic && !p.movable(t))
+    const bool placed = (dynamic || (entry && entry->valueParametersInPlace)) && p.inPlaceValueParameter(t);
+    if (dynamic && !placed && !p.movable(t))
       fail(n->children[i]->span, "this call cannot take an immovable Value argument", "E290");
-    auto value = placed ? placedValueArgument(n->children[i], t, defer != nullptr)
+    auto value = placed ? placedValueArgument(n->children[i], t, defer)
                         : argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
     temporaryBorrow |= value.temporaryBorrow;
     if (!addressArguments.empty()) {
@@ -2417,7 +2417,8 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
     auto mode = param.type ? parameterMode(param.type) : signature[i]->parameterMode;
     if (std::ranges::find(moveParameters, i) != moveParameters.end()) mode = ParameterMode::Move;
     p.verifyValueParameter(signature[i], mode, param.span);
-    irArgs.push_back(p.storage(signature[i]));
+    irArgs.push_back(mode == ParameterMode::Value && p.inPlaceValueParameter(signature[i])
+        ? PointerType::getUnqual(p.context) : p.storage(signature[i]));
   }
   auto name = "vqr.lambda." + std::to_string(p.lambdaCount++);
   Type *t = nullptr;
@@ -2518,7 +2519,10 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
     const auto &param = n->parameters[i];
     auto *value = function->getArg(arg++);
     value->setName(param.name);
-    auto id = body.bind(param.name, signature[i], true, value, param.span);
+    const bool placed = std::ranges::find(moveParameters, i) == moveParameters.end() &&
+                        p.inPlaceValueParameter(signature[i]);
+    auto id = body.bind(param.name, signature[i], true, placed ? nullptr : value, param.span,
+                        {}, placed ? value : nullptr);
     body.indexLocal(id, param.span);
     parameterLocals.push_back(id);
     const bool movedClosure = signature[i]->kind == Kind::Closure &&
@@ -3118,10 +3122,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (defer && scopedCallableInput(parts[i]))
       fail(n->children[i + 1]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     auto *parameter = parts[i];
-    const bool placed = !closureCall && !target.type->cAbi && !moves && p.inPlaceValueParameter(parameter);
+    const bool placed = !target.type->cAbi && !moves && p.inPlaceValueParameter(parameter);
     if (!placed && !p.movable(parameter))
       fail(n->children[i + 1]->span, "this indirect call cannot take an immovable Value argument", "E290");
-    auto v = placed ? placedValueArgument(n->children[i + 1], parameter, defer != nullptr)
+    auto v = placed ? placedValueArgument(n->children[i + 1], parameter, defer)
                     : argument(n->children[i + 1], parameter, moves);
     if (!live()) {
       leave();

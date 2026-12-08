@@ -975,9 +975,9 @@ GlobalVariable *Program::interfaceTable(Type *type, Type *interface, Span span) 
 }
 
 Function *Program::interfaceThunk(Type *type, const Definition &method, FunctionEntry &entry) {
-  if (entry.valueParametersInPlace && std::ranges::any_of(entry.parameters,
+  if (!entry.valueParametersInPlace && std::ranges::any_of(entry.parameters,
         [&](Type *t) { return inPlaceValueParameter(t); }))
-    fail(method.decl->nameSpan, "dynamic interface dispatch cannot take immovable values by Value", "E290");
+    fail(method.decl->nameSpan, "the interface implementation lacks a final-slot Value parameter ABI", "E290");
   if (entry.returnsInPlace)
     fail(method.decl->nameSpan, "dynamic interface dispatch cannot return immovable values", "E290");
   if (method.receiverPath.empty()) return entry.ir;

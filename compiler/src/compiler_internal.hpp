@@ -474,10 +474,12 @@ private:
       bool frameRelative;
     };
     std::vector<Argument> arguments;
+    bool requiresFixedFrame = false;
   };
   struct DeferRegistration {
     std::size_t scope;
     bool completed = false;
+    bool requiresFixedFrame = false;
   };
   std::vector<Local> locals;
   std::vector<int> exposedBorrowContents;
@@ -550,7 +552,7 @@ private:
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
-  ValueAt placedValueArgument(const Ast &syntax, Type *t, bool deferred);
+  ValueAt placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
   bool tracksPointerPayload(int id) const;

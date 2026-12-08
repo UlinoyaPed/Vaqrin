@@ -1303,11 +1303,77 @@ run('aggregate.value-parameter-defer-failed-registration','cleanup','G02 D07',ma
 
 reject('aggregate.value-parameter-defer-generator-frame','cleanup','G02 D07',
        'class PinnedValue { #move: disabled; pub var n:i32; }\n'
-       'func consume(value:PinnedValue) void {}\nfunc consumeNow(value:i32) void {}\n'
-       'generator producer() i32 {\ndefer consume(PinnedValue{n:1}); // BAD\nyield 9;\n}',
-       'defer consumeNow(1);', 'generator cannot retain an immovable Value argument')
+       'func consume(value:PinnedValue) void {}\n'
+       'generator producer() i32 {\ndefer consume(PinnedValue{n:1});\nyield 9; // BAD\n}',
+       'return;', 'immovable deferred Value argument cannot remain active across yield')
 
 run('aggregate.value-parameter-defer-loop-exits','cleanup','G02 D07',main(
     'outer: for i in 1..=2 { { defer show(DeferredValue(i),i); '
     'if i==1 {continue outer;} break outer; } } out(60);',
     DEFER_VALUE_ANCHOR),'1\n1\n102\n2\n2\n103\n60\n',imports=('mmio',))
+
+run('aggregate.value-parameter-generator-scoped-defer','cleanup','G02 D07 GENERATOR',main(
+    'var g=produce(); out(g.next#()? orelse 0); var resumed=move g; '
+    'out(resumed.next#()? orelse 0); resumed.close#(); '
+    'var closed=produce(); out(closed.next#()? orelse 0); closed.close#();',
+    DEFER_VALUE_ANCHOR+'''
+    generator produce() i32 {
+        { defer show(DeferredValue(5),8); out(40); }
+        yield 60;
+        { defer show(DeferredValue(7),9); out(70); }
+    }
+    '''),'40\n5\n8\n106\n60\n70\n7\n9\n108\n0\n40\n5\n8\n106\n60\n',imports=('mmio',))
+
+run('aggregate.value-parameter-closure-final-slot','ownership','G02 AGGREGATE',main(
+    'var source=ValueAnchor(7); var base=40; '
+    'var action=[base](value:ValueAnchor, marker:i32) void => {out(base+value.id()); value.n++; out(marker);}; '
+    'action(source,nextMarker()); action(ValueAnchor(5),nextMarker()); '
+    'var plain:func(ValueAnchor,i32) void=(value,marker)=>{out(value.id()); out(marker);}; '
+    'plain(ValueAnchor(3),nextMarker());',
+    VALUE_ANCHOR),'207\n50\n47\n9\n108\n50\n45\n9\n106\n50\n3\n9\n103\n107\n')
+
+VALUE_INTERFACE = '''
+interface ValueObserver {
+    method observe(item:ValueAnchor, marker:i32) void;
+}
+class ValueReceiver {
+    #implements: ValueObserver
+    pub var base:i32;
+    pub method observe(item:ValueAnchor, marker:i32) void {out(base+item.id()); item.n++; out(marker);}
+}
+func callDynamic(receiver:*const ValueObserver, item:in ValueAnchor) void {
+    receiver.observe(item,nextMarker());
+    receiver.observe(ValueAnchor(5),nextMarker());
+}
+'''
+run('aggregate.value-parameter-dynamic-final-slot','ownership','G02 AGGREGATE',main(
+    'var source=ValueAnchor(7); var receiver=ValueReceiver{base:40}; '
+    'var erased:*const ValueObserver=raw receiver; callDynamic(erased,in source); out(source.id());',
+    VALUE_ANCHOR+VALUE_INTERFACE),'207\n50\n47\n9\n108\n50\n45\n9\n106\n7\n107\n')
+
+run('aggregate.value-parameter-dynamic-failed-argument','cleanup','G02 D07',main(
+    'var receiver=ValueReceiver{base:40}; var erased:*const ValueObserver=raw receiver; attempt(erased)! catch {out(90);};',
+    VALUE_ANCHOR+VALUE_INTERFACE+ERROR+'''
+    func fail() !i32 {out(50); TestError.Bad}
+    func attempt(receiver:*const ValueObserver) !void {
+        receiver.observe(ValueAnchor(5),fail()!);
+        return;
+    }
+    '''),'50\n105\n90\n')
+
+reject('aggregate.value-parameter-lambda-rejects-noncopyable','ownership','G02 AGGREGATE',
+       RETURN_ANCHOR+'func f() void {\nvar action=(item:ReturnAnchor) void => {}; // BAD\n}',
+       'var action=(item:in ReturnAnchor) void => {};',
+       'Value parameter requires a Copyable type',trace=True)
+
+run('aggregate.value-parameter-generator-defer-failed-registration','cleanup','G02 D07 GENERATOR',main(
+    'var g=produce(); out(g.next#()? orelse 0); var moved=move g; moved.close#();',
+    DEFER_VALUE_ANCHOR+ERROR+'''
+    func fail() !i32 {out(50); TestError.Bad}
+    func missing() ?i32 {out(55); null}
+    generator produce() i32 {
+        { defer show(DeferredValue(5),fail()!); } catch {out(90);};
+        { defer show(DeferredValue(missing()?),9); } orelse {out(95);};
+        yield 60;
+    }
+    '''),'50\n105\n90\n55\n95\n60\n',imports=('mmio',))

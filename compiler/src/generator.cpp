@@ -138,7 +138,12 @@ void Body::validateGeneratorLoans(Span span) {
   for (std::size_t s = 0; s + 1 < scopes.size(); ++s)
     for (int i : scopes[s]) {
       const auto &local = locals[i];
-      if (!local.slot || local.constant || local.relocatedDeferLoan || !initialized[i]) continue;
+      if (!initialized[i]) continue;
+      // Offsets relocate addresses, not immovable objects. A registered
+      // action may use the inline slot only before this invocation suspends.
+      if (local.deferredCall && deferredCalls[*local.deferredCall].requiresFixedFrame)
+        fail(span, "an immovable deferred Value argument cannot remain active across yield", "E230");
+      if (!local.slot || local.constant || local.relocatedDeferLoan) continue;
       if (!p.movable(local.type))
         fail(span, "immovable local '" + local.name + "' cannot remain active across yield", "E230");
       const auto &origin = bindingOrigin(i);

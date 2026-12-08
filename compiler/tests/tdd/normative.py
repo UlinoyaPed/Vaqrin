@@ -384,6 +384,23 @@ run('aggregate.return-fallible-function-value-callee-order','result-location','A
     func argument() bool { out(2); false }
     """,result='!void'),'1\n2\n7\n50\n108\n107\n')
 
+run('aggregate.assign-empty-fallible-function-value','result-location','AGGREGATE',main(
+    'use(false)! catch { out(91); }; use(true)! catch { out(90); };',CATCH_RETURN_PACKET+
+    """
+    func use(fail:bool) !void {
+        var factory:func(bool) !CatchPacket = make;
+        var packet:CatchPacket;
+        packet=factory(fail)!;
+        out(packet.first.id());
+        out(packet.second.id());
+        return;
+    }
+    """),'7\n8\n50\n108\n107\n107\n90\n')
+reject('aggregate.assign-live-fallible-function-value','result-location','AGGREGATE',
+       CATCH_RETURN_PACKET+'\nfunc use(factory:func(bool) !CatchPacket) !void { var packet=factory(false)!; packet=factory(false)!; return; } // BAD',
+       'func use(factory:func(bool) !CatchPacket) !void { var packet:CatchPacket; packet=factory(false)!; return; }',
+       'cannot replace an immovable value',trace=True)
+
 run('aggregate.return-function-value-final-address','result-location','AGGREGATE',main(
     'var first=choose()(argument()); var second=forward(make); out(first.item.id()); out(second.item.id());',
     RETURN_ANCHOR+

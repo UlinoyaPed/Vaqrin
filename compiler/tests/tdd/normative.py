@@ -441,10 +441,10 @@ run('aggregate.return-function-value-final-address','result-location','AGGREGATE
 # verify distinct identity, and reject only the still-invalid cases.
 run('tuple.singleton-type-value-pattern','syntax','SYNTAX',main(
     'var a=(7,); out(a.0); out(identity(a).0); out(unpack(a)); out((9));',
-    'func identity(x:(i32,)) (i32,) { x }\nfunc unpack(x:(i32,)) i32 { switch x { (a,) => a } }'.replace('\n','\n')),
+    'func identity(x:(i32,)) (i32,) { x }\nfunc unpack(x:(i32,)) i32 { switch x { (a,) => a } }'),
     '7\n7\n7\n9\n')
 run('tuple.singleton-nested','generics','SYNTAX',main(
-    'var a=((2,),); out(a.0.0); out(pick((3,)));',
+    'var a=((2,),); out((a.0).0); out(pick((3,)));',
     'func pick<T: Copyable>(x:(T,)) T { x.0 }'),'2\n3\n')
 reject('tuple.singleton-scalar-distinct','syntax','SYNTAX',
        'func f() (i32,) { 1 } // BAD','func f() (i32,) { (1,) }','type|convert|expected|tuple')

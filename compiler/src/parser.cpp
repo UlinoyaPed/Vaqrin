@@ -557,7 +557,6 @@ Ast Parser::type(bool inferArray, bool callableConstraint) {
     auto first = type();
     if (eat(")")) return first;
     require(",");
-    if (at(")")) fail(current().span, "tuple type requires at least two elements", "E110");
     std::vector<Ast> parts{first};
     list(")", [&] { parts.push_back(type()); });
     return make(NodeKind::TypeTuple, start.span, "", std::move(parts));
@@ -850,7 +849,6 @@ Ast Parser::pattern() {
     auto first = pattern();
     if (eat(")")) return first;
     require(",");
-    if (at(")")) fail(current().span, "tuple pattern requires at least two elements", "E110");
     auto p = make(NodeKind::PatternTuple, t.span, "", {first});
     list(")", [&] { p->children.push_back(pattern()); });
     return p;
@@ -1043,7 +1041,6 @@ Ast Parser::primary(bool excludeFields) {
     auto n = expression();
     if (eat(")")) return n;
     require(",");
-    if (at(")")) fail(current().span, "tuple value requires at least two elements", "E110");
     std::vector<Ast> items{n};
     list(")", [&] { items.push_back(expression()); });
     return make(NodeKind::Tuple, t.span, "", std::move(items));

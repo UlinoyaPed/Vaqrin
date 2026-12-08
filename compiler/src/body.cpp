@@ -946,7 +946,7 @@ std::string bindingType(Type *type, const Source *source) {
     return list;
   };
   switch (type->kind) {
-  case Kind::Tuple: return "(" + arguments(type->parts) + ")";
+  case Kind::Tuple: return "(" + arguments(type->parts) + (type->parts.size() == 1 ? ",)" : ")");
   case Kind::Array: return "[" + std::to_string(type->count) + "]" + bindingType(type->parts[0], source);
   case Kind::Optional: return "?" + bindingType(type->parts[0], source);
   case Kind::Result: return "!" + bindingType(type->parts[0], source);

@@ -2,6 +2,10 @@
 
 基线为 `main` 的 `2726222`，开发在 `feature/v0.2.0`。现行已发布规范仍为 v0.1.5。当前标准库范围、迁移缺口和安装验证见[标准库符合性核对](stdlib-migration.md#符合性核对)。
 
+## 单元素元组与高级 I/O（ADR-011 / 后续提案）
+
+先恢复单元素类型、字面量和匹配模式；同步类型显示、AST 缓存和规范正反用例。再实现由标准 core 模块身份解析的结构类型构造器与显式构造函数，复用现有元组 lowering，检查泛型推导、非 Copyable/Movable、析构、别名与 IDE。参数包和高级文本 I/O 按 [专项提案](typed-io-proposal.md) 分阶段推进；尚无本次构建、运行或 CI 证据，所有验收保持 Pending。
+
 ## 类聚合初始化（ADR-010）
 
 语言规则以[规范](specification-draft.md#类的聚合初始化adr-010)和 [EBNF](grammar.ebnf) 为准。以下是开发分支上的实现范围，最终验收仍以同一提交上的正式结果为准。
@@ -94,7 +98,7 @@ Move 的类型资格只要求 Movable，Copyable 独立；移动可复制值也�
 
 本轮只更新目标设计与文法，不将历史测试通过当作新实现证据。先固定新版规范，再迁移编译器、库及工具；下方历史进度仍为历史记录。
 
-1. 词法/解析：保留 raw/ref/in/mut/move/let/for（while 不再保留），移除独立 const 类型、单元素元组、旧 const func、from、独立 ?.、switch else；以 `ref#`、`func#`、`f#<T>()` 替换旧 `ref mut`、`mut func` 和前缀 mut 调用；保留普通参数 `mut`。解析前缀 move、实参模式、显式常量模式、无名称查找回退的泛型及新位运算优先级。修订 AST 缓存、formatter、Zed/LSP；验证 # 属性不受影响、# 只能在合法位置、空白不改变 token 含义。
+1. 词法/解析：保留 raw/ref/in/mut/move/let/for（while 不再保留），移除独立 const 类型、旧 const func（ADR-011 恢复单元素元组）、from、独立 ?.、switch else；以 `ref#`、`func#`、`f#<T>()` 替换旧 `ref mut`、`mut func` 和前缀 mut 调用；保留普通参数 `mut`。解析前缀 move、实参模式、显式常量模式、无名称查找回退的泛型及新位运算优先级。修订 AST 缓存、formatter、Zed/LSP；验证 # 属性不受影响、# 只能在合法位置、空白不改变 token 含义。
 2. 参数与权限：优先让直接调用、方法、构造器、接口、间接函数值、Lambda、泛型回调、defer/select 共用调用契约检查。`f(mut x)`、`f(move x)`、`f#(args)` 与 `(move f)(args)` 按签名验证；`f(x)` / `f(in x)` 对 in 参数等义，先以 Dijkstra 的 `weight(in edge)` / `weight(edge)` 和实际库代码检验手感，不强制 in。验证 `f(mut *obj.getPtr())`、`f(obj.update#())`、`f(mut *obj.update#())`（对应指针返回）、泛型 `obj.update#<T>()`、链式调用和传播后缀，拒绝旧接收者拼写、错配标记、无接收者的 #、`obj.update<T>#()`；formatter 不改变解析及显式 in。泛型按声明的 `func#` 契约检查，实例化为只读闭包仍须接受合法的 `f#(...)` 调用。
 3. 生命周期和 unsafe：移除来源标注及来源相关类型身份；保留编译器内部来源、投影、临时及逃逸分析，词法清理、明确悬垂错误和可选风险审计。普通 raw 取址、裸指针/Box 显式解引用、读写、借用不需 unsafe；危险函数权限进入函数值、泛型和接口检查。验证危险函数不能转安全函数、授权不泄漏到独立执行体。
 4. 传播与清理（独立阶段，在统一调用检查后、全库迁移前）：实现缺失和错误词法处理栈。`?`/`!` 各解一层，`?.` 为 ? 和点；`orelse`/`catch` 捕获左侧显式后缀发出的对应信号，正常结果原样保留（不再隐式解包）。覆盖 `user?.age? orelse 0`（age: ?i32）、`user?.age? orelse 0`、`x? orelse some(0)` 与 `x?? orelse 0`（嵌套 Optional）、`(if flag { a?; some(1) } else { null }) orelse null` 的三条路径及对称的 Result 用例，确认类型、原错误标识及非递归展平。测试最近同类处理器、后备不被自身处理器捕获、交叉通道、函数/Lambda/生成器/defer 边界、无相容返回通道拒绝、单次求值、短路、RAII 逆序、条件初始化及已移动状态不回滚。

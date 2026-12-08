@@ -1,5 +1,9 @@
 # v0.2.0 标准库符合性与迁移
 
+## 高级文本 I/O（后续设计）
+
+保留现有 Reader/Writer、bufio.Scanner、parse 与 fmt.FormatArg 动态路径，不把已有字符串输出重新解释为模板。拟新增静态类型安全参数包、fmt 格式化、f-string 与共享输入游标；分阶段 API 及兼容策略见 [专项提案](typed-io-proposal.md)。现有实现未因文档更新而自动获得新接口。
+
 ## 新安全定位下的迁移要求
 
 **当前迁移目标（覆盖下方全部历史进度/旧 API 示例）：** `move` 仅要求 Movable，允许显式移动 Copyable 但不自动改变既有按值 API 的复制契约；Box 具名提取统一 `(move box).intoInner()`，消除隐式消费。允许任意有限层直接 ?/! 包装，别名可选。所有循环统一 for，含 for let；裸指针/Box 点号单层自动解引用，整体值不自动解引用。switch 裸名绑定或 `_` 都可穷尽，引用只保留固定位置绑定，删除 from/toRaw。按调用点逐项迁移，不把非 Copyable 的历史实现记录当作新 Move 资格。以下未明确标记目标的旧记录均为历史，不新增语言限制。

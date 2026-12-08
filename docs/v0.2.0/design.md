@@ -33,7 +33,7 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 借用模式的泛型推导先看实参的目标位置类型。若形参的具体类型已经确定，则按其精确匹配规则处理。Value/Move 模式的能力保证由形参签名引入，实例化继续验证。不同参数模式参与函数类型身份，不能用类型转换改变调用契约。仅靠参数模式差异形成的同名重载将被拒绝。
 
-绑定可写 `var name: T`、`var name = value`、`const name = value`、`comptime const name = value` 或 `name := value`。普通 `const` 限制绑定及其拥有子对象的写入和移出（不禁止 drop），不构造新的类型、不要求编译期求值；独立指针和切片的目标访问权限由该访问路径决定。删除独立 `const T`，禁止 `var z: const i32`、`ref const T`；保留 `*const T`、`[]const T`，目标权限参与类型身份；ref/ref# 只参与位置绑定。`:=` 引入新局部，解构的非忽略项均为新绑定，不与同作用域仍存活的绑定混用；已确定 drop 的名字可按提前结束规则重新声明。元组类型、字面量和模式均至少两个元素，`(x)` 是分组，`(x,)` 非法；已含至少两项的元组允许尾逗号。单个结果用 T，无结果用 void。
+绑定可写 `var name: T`、`var name = value`、`const name = value`、`comptime const name = value` 或 `name := value`。普通 `const` 限制绑定及其拥有子对象的写入和移出（不禁止 drop），不构造新的类型、不要求编译期求值；独立指针和切片的目标访问权限由该访问路径决定。删除独立 `const T`，禁止 `var z: const i32`、`ref const T`；保留 `*const T`、`[]const T`，目标权限参与类型身份；ref/ref# 只参与位置绑定。`:=` 引入新局部，解构的非忽略项均为新绑定，不与同作用域仍存活的绑定混用；已确定 drop 的名字可按提前结束规则重新声明。元组类型、字面量和模式均至少一个元素。`(T)` / `(x)` 是分组；`(T,)` / `(x,)` 是单元素元组，模式 `(p,)` 匹配恰好一个元素。多元素元组可带尾逗号。单元素元组与元素类型不同，不隐式折叠或包装；`()` 不是值或类型，`void` 表示无结果。标准库结构类型构造器 `core.Tuple<Ts...>` 与相应元组类型完全同一；`core.Tuple<Ts...>(...)` 显式指定元素类型，`core.tuple(...)` 推导元素类型，至少一项，使用普通元组构造的初始化、权限、所有权和清理规则。详见 ADR-011；显式构造器待实现。
 
 形参模式提供公开隐含能力：`x: T` 保证 Copyable(T)，`x: move T` 保证 Movable(T)，`in`/`mut` 不提供额外复制或移动能力。对完整形参类型（含别名、聚合、嵌套签名）建立约束，仅在结构规则允许时推出内部类型能力。`T: Copyable` 与 `x: move T` 可组合，表示同时保证 Copyable 与 Movable；只有真实能力矛盾（如确定不可移动的 Move 形参）才拒绝，实例化/接口/函数值/回调重新验证完整契约。`func identity<T>(x: T) T { x }`、`func forward<T>(x: move T) T { move x }` 合法；仅 `mut T` 的复制仍需 Copyable 保证。不得从任意函数体操作反向推导公开约束；LSP 展示隐含能力。不新增 MoveOnly 或负约束语法。
 
@@ -472,3 +472,8 @@ for-loop         = "for" ( block | iteration-binding "in" expression block | "le
                    | [ simple-statement ] ";" [ expression ] ";" [ simple-statement ] block
                    | expression block ) ;
 ```
+
+
+## 异构参数包与高级文本 I/O（设计追踪）
+
+单元素元组及显式构造形式已由 ADR-011 确定。静态可变参数格式化、多值输入与格式化输入是明确需求；具体参数包文法、插值错误类型、扫描边界与高级 API 契约见 [独立设计提案](typed-io-proposal.md)，未批准的细节不得作为当前已实现语义或发布保证。

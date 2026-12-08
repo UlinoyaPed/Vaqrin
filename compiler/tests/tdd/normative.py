@@ -10,7 +10,6 @@ for name,bad,good,reason in [
  ('reference-field','class C { var a: ref i32; }','class C { var a: *const i32; pub init(a: *const i32): a(a) {} }','reference|ref|type|expected'),
  ('from-return','func f(a: in i32) *const i32 from a { raw a }','func f(a: in i32) *const i32 { raw a }','from|expected|return|syntax'),
  ('standalone-const','func f(a: const i32) void {}','func f(a: in i32) void {}','const|type|expected'),
- ('singleton-tuple','func f() (i32,) { (1) }','func f() i32 { 1 }','tuple|comma|expected|singleton'),
  ('instance-func','class C { func f() void {} }','class C { method f() void {} }','method|instance|func|expected'),
  ('old-constructor','class C { func init() {} }','class C { init() {} }','init|constructor|method|expected'),
  ('old-deinit','class C { func deinit() void {} }','class C { deinit() {} }','deinit|destructor|method|expected'),
@@ -18,7 +17,6 @@ for name,bad,good,reason in [
  ('old-mut-reference','func f() void { var x = 1; ref mut r = x; }','func f() void { var x = 1; ref# r = x; }','ref|mut|expected'),
 
 
- ('direct-singleton-value','func f() void { var x = (1,); }','func f() void { var x = (1); }','tuple|comma|expected|singleton'),
  ('old-binary-coalesce','func f(x: ?i32) i32 { x ?? 0 }','func f(x: ?i32) i32 { x? orelse 0 }',r'operator|expected|optional|unwrap|orelse|\?'),
  ('unknown-attribute','class C { #nonesuch: 7; init() {} }','class C { init() {} }','attribute|nonesuch|unknown'),
  ('loop-parentheses','func f() void { for (var i = 0; i < 3; i++) {} }','func f() void { for var i = 0; i < 3; i++ {} }','for|loop|expected|parenthes'),
@@ -439,15 +437,24 @@ run('aggregate.return-function-value-final-address','result-location','AGGREGATE
     func forward(callback:func(i32) ReturnPacket) ReturnPacket { callback(8) }
     """),'1\n2\n7\n8\n108\n107\n')
 
-# Syntax-only rejection avoids counting a later type error as parser support.
-for part, bad, good in [
-    ('type', 'func f(a: (i32,)) void {}', 'func f(a: (i32, i32,)) void {}'),
-    ('value', 'func f() void { var x = (1,); }', 'func f() void { var x = (1, 2,); }'),
-    ('pattern', 'func f(x: i32) i32 { switch x { (a,) => a } }',
-                'func f(x: i32) i32 { switch x { a => a } }'),
-]:
-    reject('syntax.singleton-' + part + '-parser', 'syntax', 'SYNTAX', bad + ' // BAD', good,
-           'tuple|comma|singleton|expected', phase='syntax')
+# ADR-011 reverses the historical singleton removal. Preserve group semantics,
+# verify distinct identity, and reject only the still-invalid cases.
+run('tuple.singleton-type-value-pattern','syntax','SYNTAX',main(
+    'var a=(7,); out(a.0); out(identity(a).0); out(unpack(a)); out((9));',
+    'func identity(x:(i32,)) (i32,) { x }\nfunc unpack(x:(i32,)) i32 { switch x { (a,) => a } }'.replace('\n','\n')),
+    '7\n7\n7\n9\n')
+run('tuple.singleton-nested','generics','SYNTAX',main(
+    'var a=((2,),); out(a.0.0); out(pick((3,)));',
+    'func pick<T: Copyable>(x:(T,)) T { x.0 }'),'2\n3\n')
+reject('tuple.singleton-scalar-distinct','syntax','SYNTAX',
+       'func f() (i32,) { 1 } // BAD','func f() (i32,) { (1,) }','type|convert|expected|tuple')
+reject('tuple.singleton-pattern-arity','syntax','SYNTAX',
+       'func f(x:i32) i32 { switch x { (a,) => a } } // BAD',
+       'func f(x:i32) i32 { switch x { (a) => a } }','tuple pattern has the wrong type or arity')
+reject('tuple.empty-type','syntax','SYNTAX',
+       'func f(x:()) void {} // BAD','func f(x:(i32,)) void {}','empty tuple type',phase='syntax')
+reject('tuple.empty-value','syntax','SYNTAX',
+       'func f() void { var x=(); } // BAD','func f() void { var x=(1,); }','expected|expression|token',phase='syntax')
 # Writable references are fixed aliases, not storable values or types.
 for part, bad, good in [
     ('nested-type', 'type Pair = (i32, ?ref# i32);', 'type Pair = (i32, ?*i32);'),

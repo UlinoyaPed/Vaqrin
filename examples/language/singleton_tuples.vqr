@@ -1,0 +1,12 @@
+import (io)
+
+func unwrap(value: (i32,)) i32 {
+    switch value { (item,) => item }
+}
+
+func main() !void {
+    var value: (i32,) = (42,);
+    io.println(value.0)!;
+    io.println(unwrap(value))!;
+    io.println((42))!;
+}

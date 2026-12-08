@@ -96,7 +96,7 @@ data-type         = "?", data-type | "!", data-type | "^", data-type
                   | "*", [ "const" ], data-type
                   | "[", "]", [ "const" ], data-type
                   | "[", expression, "]", data-type
-                  | "(", data-type, [ ",", data-type, { ",", data-type }, [ "," ] ], ")"
+                  | "(", data-type, [ ",", [ data-type, { ",", data-type }, [ "," ] ] ], ")"
                   | function-type
                   | qualified-name, [ generic-arguments ] ;
 data-type-list    = data-type, { ",", data-type }, [ "," ] ;
@@ -114,8 +114,11 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    punctuation token in a type context. ? is an individual token in both
    type and expression contexts; there is no ?? token.
    The mode in/mut/move is not a data-type prefix. Standalone const T is
-   invalid; *const and []const qualify the target access path. Tuples have
-   at least two elements; a singleton group cannot have a trailing comma.
+   invalid; *const and []const qualify the target access path. Tuples have at least one element. (T,) / (x,) / (p,) denote singleton
+   tuple type / value / pattern; without a comma the parentheses group.
+   Empty tuples are not admitted. ADR-011: the qualified standard core.Tuple
+   and core.tuple constructors use the existing type-name and call syntax;
+   their canonical type identity and ownership rules are semantic.
    No reference data type, reference return mode or independent ref expression.
    ref/ref# are binding, pattern, iteration and capture markers only.
    Non-owning addresses are ordinary pointer values. Pointer and slice
@@ -175,7 +178,7 @@ switch-expression = "switch", header-expression, "{",
 switch-arm        = pattern, { ",", pattern }, "=>", expression ;
 pattern           = "_" | "null" | identifier
                   | "ref", [ "#" ], identifier
-                  | "(", pattern, [ ",", pattern, { ",", pattern }, [ "," ] ], ")"
+                  | "(", pattern, [ ",", [ pattern, { ",", pattern }, [ "," ] ] ], ")"
                   | qualified-case-name, [ "(", [ pattern-list ], ")" ]
                   | identifier, "(", [ pattern-list ], ")"
                   | "=", range-expression | value-pattern ;
@@ -260,7 +263,7 @@ expression-list   = expression, { ",", expression }, [ "," ] ;
 call-expression   = postfix-expression, ( arguments | writable-call-suffix ) ;
 place             = prefix-expression ;
 atom              = literal | identifier | "self"
-                  | "(", expression, [ ",", expression, { ",", expression }, [ "," ] ], ")"
+                  | "(", expression, [ ",", [ expression, { ",", expression }, [ "," ] ] ], ")"
                   | array-literal | aggregate-literal | block-expression | select-expression | lambda
                   | "new", data-type, arguments
                   | return-expression | jump ;

@@ -275,6 +275,7 @@ struct FunctionEntry {
   Function *cBridge = nullptr;
   Type *generatorItem = nullptr;
   bool returnsInPlace = false;
+  bool valueParametersInPlace = false;
   // Source slot and (for direct pointer results) proven field path.
   int returnedAddressParameter = -1;
   std::vector<unsigned> returnedAddressFields{};
@@ -393,7 +394,7 @@ public:
   void debugValue(int id, bool alive);
   void emitDrop(Type *t, Value *address);
   void dropRemainder(Type *t, Value *address, const Ast &pattern);
-  Value *emitCopy(Type *t, Value *address, Span span);
+  void emitCopy(Type *t, Value *source, Value *destination, Span span);
   BodyBuilder ir;
 
 private:
@@ -452,6 +453,7 @@ private:
   LocalConstruction *localConstruction = nullptr;
   Value *returnDestination = nullptr;
   bool constructingReturn = false;
+  bool constructingCopyResult = false;
   Value *callResultSlot(const Ast &call, Type *object, bool fallible);
   ValueAt finishPlacedCall(Type *object, Value *address, Value *status,
                            bool temporaryBorrow = false, Borrow origin = {});
@@ -548,6 +550,7 @@ private:
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
   ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
+  ValueAt placedValueArgument(const Ast &syntax, Type *t);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
   bool tracksPointerPayload(int id) const;
@@ -750,6 +753,7 @@ public:
                           Constants values = {});
   void lower(FunctionEntry &entry, bool needBody = false);
   Type *inPlaceReturnObject(Type *result);
+  bool inPlaceValueParameter(Type *t);
   FunctionType *loweredFunctionType(Type *result, std::vector<llvm::Type *> parameters, bool inPlace);
   Type *signature(FunctionEntry &entry);
   std::pair<Type *, Constant *> evaluate(const Ast &node, const File &file, Type *expected,

@@ -975,6 +975,9 @@ GlobalVariable *Program::interfaceTable(Type *type, Type *interface, Span span) 
 }
 
 Function *Program::interfaceThunk(Type *type, const Definition &method, FunctionEntry &entry) {
+  if (entry.valueParametersInPlace && std::ranges::any_of(entry.parameters,
+        [&](Type *t) { return inPlaceValueParameter(t); }))
+    fail(method.decl->nameSpan, "dynamic interface dispatch cannot take immovable values by Value", "E290");
   if (entry.returnsInPlace)
     fail(method.decl->nameSpan, "dynamic interface dispatch cannot return immovable values", "E290");
   if (method.receiverPath.empty()) return entry.ir;
@@ -1223,12 +1226,14 @@ void Program::buildDropGlue(Type *t, Function *function) {
 
 Function *Program::copyGlue(Type *t, Span span) {
   if (auto i = copyFunctions.find(t); i != copyFunctions.end()) return i->second;
-  auto *signature = FunctionType::get(t->ir, {PointerType::getUnqual(context)}, false);
+  auto *pointer = PointerType::getUnqual(context);
+  auto *signature = FunctionType::get(voidTy->ir, {pointer, pointer}, false);
   auto *f = Function::Create(signature, GlobalValue::InternalLinkage, "vqr.copy." + t->name, *module);
   f->setDoesNotThrow();
   copyFunctions.emplace(t, f);
-  Body body(*this, files.front(), f, t);
-  body.ir.CreateRet(body.emitCopy(t, f->getArg(0), span));
+  Body body(*this, files.front(), f, voidTy);
+  body.emitCopy(t, f->getArg(0), f->getArg(1), span);
+  body.ir.CreateRetVoid();
   return f;
 }
 
@@ -1373,6 +1378,11 @@ Type *Program::inPlaceReturnObject(Type *result) {
   return object->kind == Kind::Class && !movable(object) && !hasReference(result) ? object : nullptr;
 }
 
+bool Program::inPlaceValueParameter(Type *t) {
+  return t->parameterMode == ParameterMode::Value && !movable(t) &&
+         copyable(t) && !hasReference(t);
+}
+
 FunctionType *Program::loweredFunctionType(Type *result, std::vector<llvm::Type *> parameters, bool inPlace) {
   if (!inPlace) return FunctionType::get(result->ir, parameters, false);
   parameters.push_back(PointerType::getUnqual(context));
@@ -1435,10 +1445,6 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     ensureSized(ret, decl.span);
   }
   borrowParameter(d, params, ret, owner && !decl.associated);
-  // A structural Value copy consists of reading the source representation
-  // and initializing the callee's own slot. No live object is relocated.
-  // Custom copy can construct an object before the ABI returns its bits;
-  // that path needs destination-passed construction before it can be pinned.
   const bool nativeValueCopy = !decl.external && !decl.exported && !decl.generator &&
                                !decl.comptime;
   // Special members have additional lowering paths, including copy glue
@@ -1446,9 +1452,12 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   const bool ordinaryNativeCall = !owner ? decl.name != "main"
       : owner->kind == Kind::Class && decl.name != "copy" && decl.name != "clone" &&
         decl.name != "init" && decl.name != "deinit" && !decl.name.starts_with("operator");
-  const bool returnsInPlace = nativeValueCopy && ordinaryNativeCall && inPlaceReturnObject(ret);
+  const bool valueParametersInPlace = nativeValueCopy && ordinaryNativeCall;
+  const bool copyResult = owner && !decl.associated && decl.name == "copy";
+  const bool returnsInPlace = nativeValueCopy && (ordinaryNativeCall || copyResult) && inPlaceReturnObject(ret);
   if ((!movable(ret) && !returnsInPlace) || std::ranges::any_of(params, [&](auto *t) {
-        return !movable(t) && !(nativeValueCopy && copyable(t) && !customCopy(t));
+        return !movable(t) && !(valueParametersInPlace && inPlaceValueParameter(t)) &&
+               !(nativeValueCopy && copyable(t) && !customCopy(t));
       }))
     fail(decl.span, "immovable returns and non-structural immovable Value parameters need final-slot lowering",
          "E290");
@@ -1485,8 +1494,12 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   std::vector<llvm::Type *> args;
   unsigned offset = owner && !decl.associated;
   if (offset) args.push_back(storage(params[0]));
-  for (unsigned i = 0; i < decl.params.size(); ++i)
-    if (!decl.params[i].comptime) args.push_back(storage(params[offset + i]));
+  for (unsigned i = 0; i < decl.params.size(); ++i) {
+    if (decl.params[i].comptime) continue;
+    auto *t = params[offset + i];
+    args.push_back(valueParametersInPlace && inPlaceValueParameter(t)
+        ? PointerType::getUnqual(context) : storage(t));
+  }
   auto *signature = loweredFunctionType(ret, std::move(args), returnsInPlace);
   bool c = decl.external || decl.exported;
   bool publiclyLinked = c || (options.emit != "exe" && decl.visible && !owner && (!d.file->standard || d.file->package == root));
@@ -1511,6 +1524,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
       .first->second;
   entry.cBridge = bridge;
   entry.returnsInPlace = returnsInPlace;
+  entry.valueParametersInPlace = valueParametersInPlace;
   if (item) {
     entry.generatorItem = item;
     ret->generatorFactory = &entry;
@@ -1528,6 +1542,9 @@ Type *Program::signature(FunctionEntry &entry) {
     fail(entry.def.decl->nameSpan, "generator factories must be called directly; function values are not supported", "E290");
   if (hasComptimeParameters(*entry.def.decl))
     fail(entry.def.decl->span, "comptime parameters require a direct call");
+  if (!entry.def.decl->external && !entry.def.decl->exported && !entry.valueParametersInPlace &&
+      std::ranges::any_of(entry.parameters, [&](Type *t) { return inPlaceValueParameter(t); }))
+    fail(entry.def.decl->span, "this function uses a direct-only immovable Value signature", "E290");
   auto types = entry.parameters;
   types.push_back(entry.result);
   auto source = borrowParameter(entry.def, entry.parameters, entry.result, false);

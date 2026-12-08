@@ -884,6 +884,31 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
   return expression(n, t);
 }
 
+ValueAt Body::placedValueArgument(const Ast &syntax, Type *t) {
+  const auto &n = argumentExpression(syntax);
+  auto *destination = slot(t, "argument.destination");
+  LocalConstruction placement{n.get(), t, nullptr, destination};
+  llvm::SaveAndRestore target(localConstruction, &placement);
+  auto value = argument(syntax, t);
+  if (!live()) return value;
+  if (placement.address == destination) return value;
+  if (value.type != t || !value.borrowed || !value.address)
+    fail(n->span, "immovable Value argument requires an existing source or direct construction", "E290");
+  requireInit(value, n->span);
+  checkAccess(value, false, n->span);
+  noteReceiverPointerRead(value);
+  if (p.customCopy(t))
+    ir.CreateCall(p.copyGlue(t, n->span), {value.address, destination});
+  else
+    ir.CreateStore(ir.CreateLoad(p.storage(t), value.address), destination);
+  value.origin = storedBorrow(value);
+  value.address = destination;
+  value.local = -1;
+  value.borrowed = false;
+  value.constructedInPlace = true;
+  return value;
+}
+
 std::string bindingType(Type *type, const Source *source) {
   auto arguments = [&](const auto &parts) {
     std::string list;
@@ -1550,9 +1575,25 @@ ValueAt Body::neverValue() {
   return {p.neverTy};
 }
 
-Value *Body::emitCopy(Type *t, Value *address, Span span) {
+void Body::emitCopy(Type *t, Value *source, Value *destination, Span span) {
+  auto copy = [&](Type *field, Value *from, Value *to) {
+    if (p.customCopy(field))
+      ir.CreateCall(p.copyGlue(field, span), {from, to});
+    else
+      ir.CreateStore(ir.CreateLoad(p.storage(field), from), to);
+  };
+  auto component = [&](Type *field, unsigned i) {
+    copy(field, ir.CreateStructGEP(t->ir, source, i), ir.CreateStructGEP(t->ir, destination, i));
+  };
+  auto copyTag = [&](unsigned index) {
+    ir.CreateStore(Constant::getNullValue(t->ir), destination);
+    auto *tag = ir.CreateLoad(cast<StructType>(t->ir)->getElementType(index),
+                              ir.CreateStructGEP(t->ir, source, index));
+    ir.CreateStore(tag, ir.CreateStructGEP(t->ir, destination, index));
+    return tag;
+  };
   if (t->kind == Kind::Text) {
-    auto *value = ir.CreateLoad(t->ir, address);
+    auto *value = ir.CreateLoad(t->ir, source);
     auto *owner = ir.CreateExtractValue(value, 2);
     auto *retain = block("text.retain"), *end = block("text.done");
     ir.CreateCondBr(ir.CreateIsNotNull(owner), retain, end);
@@ -1561,88 +1602,63 @@ Value *Body::emitCopy(Type *t, Value *address, Span span) {
                        p.module->getDataLayout().getABITypeAlign(p.sizeTy->ir), AtomicOrdering::Monotonic);
     ir.CreateBr(end);
     ir.SetInsertPoint(end);
-    return value;
-  }
-  auto copy = [&](Type *field, Value *source) -> Value * {
-    if (p.customCopy(field)) return ir.CreateCall(p.copyGlue(field, span), {source});
-    return ir.CreateLoad(p.storage(field), source);
-  };
-  auto component = [&](Type *field, unsigned i) {
-    return copy(field, ir.CreateStructGEP(t->ir, address, i));
-  };
-  Value *out = Constant::getNullValue(t->ir);
-  if (t->kind == Kind::Class) {
+    ir.CreateStore(value, destination);
+  } else if (t->kind == Kind::Class) {
     if (p.attribute(*t->def.decl, "copy") == "enable") {
       auto methods = p.methods(t, "copy", false);
       if (!methods.empty()) {
         auto &f = p.function(methods.front(), p.classTypes(t), t);
         p.lower(f, evaluating);
-        return ir.CreateCall(f.ir, {address});
+        if (f.returnsInPlace)
+          ir.CreateCall(f.ir, {source, destination});
+        else
+          ir.CreateStore(ir.CreateCall(f.ir, {source}), destination);
+        return;
       }
     }
-    for (const auto &f : t->fields)
-      out = ir.CreateInsertValue(out, component(f.type, f.index), f.index);
+    for (const auto &f : t->fields) component(f.type, f.index);
   } else if (t->kind == Kind::Closure) {
     for (const auto &c : t->captures) {
       auto *field = c.reference ? p.pointer(c.type, !c.writable) : c.type;
-      out = ir.CreateInsertValue(out, component(field, c.index), c.index);
-      out = ir.CreateInsertValue(out, ir.getTrue(), c.index + 1);
+      component(field, c.index);
+      ir.CreateStore(ir.getTrue(), ir.CreateStructGEP(t->ir, destination, c.index + 1));
     }
   } else if (t->kind == Kind::Tuple) {
-    for (unsigned i = 0; i < t->parts.size(); ++i)
-      out = ir.CreateInsertValue(out, component(t->parts[i], i), i);
+    for (unsigned i = 0; i < t->parts.size(); ++i) component(t->parts[i], i);
   } else if (t->kind == Kind::Array && t->count) {
-    auto *target = slot(t, "copy.array");
     auto *start = ir.GetInsertBlock(), *loop = block("copy.array.loop"), *end = block("copy.array.end");
     ir.CreateBr(loop);
     ir.SetInsertPoint(loop);
     auto *i = ir.CreatePHI(p.sizeTy->ir, 2);
     i->addIncoming(ConstantInt::get(p.sizeTy->ir, 0), start);
-    auto *value = copy(t->parts[0], ir.CreateGEP(t->ir, address, {ir.getInt32(0), i}));
-    ir.CreateStore(value, ir.CreateGEP(t->ir, target, {ir.getInt32(0), i}));
+    copy(t->parts[0], ir.CreateGEP(t->ir, source, {ir.getInt32(0), i}),
+         ir.CreateGEP(t->ir, destination, {ir.getInt32(0), i}));
     auto *next = ir.CreateAdd(i, ConstantInt::get(p.sizeTy->ir, 1));
     i->addIncoming(next, ir.GetInsertBlock());
     ir.CreateCondBr(ir.CreateICmpULT(next, ConstantInt::get(p.sizeTy->ir, t->count)), loop, end);
     ir.SetInsertPoint(end);
-    return ir.CreateLoad(t->ir, target);
   } else if (t->kind == Kind::Optional || t->kind == Kind::Result) {
-    auto *start = ir.GetInsertBlock(), *active = block("copy.present"), *end = block("copy.end");
-    auto *tag = component(t->kind == Kind::Optional ? p.boolTy : p.errorTy, 0);
-    out = ir.CreateInsertValue(out, tag, 0);
+    auto *tag = copyTag(0);
+    auto *active = block("copy.present"), *end = block("copy.end");
     ir.CreateCondBr(t->kind == Kind::Optional ? tag : ir.CreateICmpEQ(tag, ir.getInt32(0)), active, end);
     ir.SetInsertPoint(active);
-    auto *ready = ir.CreateInsertValue(out, component(t->parts[0], 1), 1);
+    component(t->parts[0], 1);
     ir.CreateBr(end);
     ir.SetInsertPoint(end);
-    auto *phi = ir.CreatePHI(t->ir, 2);
-    phi->addIncoming(out, start);
-    phi->addIncoming(ready, active);
-    return phi;
   } else if (t->kind == Kind::Enum) {
-    auto *start = ir.GetInsertBlock(), *end = block("copy.enum.end");
-    auto *tag = component(p.integer(t->bits, t->sign), 0);
-    out = ir.CreateInsertValue(out, tag, 0);
+    auto *tag = copyTag(0);
+    auto *end = block("copy.enum.end");
     auto *dispatch = ir.CreateSwitch(tag, end, t->variants.size());
-    std::vector<std::pair<Value *, BasicBlock *>> values;
     for (const auto &v : t->variants) {
       if (v.fields.empty()) continue;
       auto *active = block("copy.variant");
       dispatch->addCase(ConstantInt::get(p.context, v.tag), active);
       ir.SetInsertPoint(active);
-      auto *ready = out;
-      for (unsigned i = 0; i < v.fields.size(); ++i)
-        ready = ir.CreateInsertValue(ready, component(v.fields[i], v.offset + i), v.offset + i);
-      values.emplace_back(ready, ir.GetInsertBlock());
+      for (unsigned i = 0; i < v.fields.size(); ++i) component(v.fields[i], v.offset + i);
       ir.CreateBr(end);
     }
     ir.SetInsertPoint(end);
-    auto *phi = ir.CreatePHI(t->ir, values.size() + 1);
-    phi->addIncoming(out, start);
-    for (auto [value, from] : values)
-      phi->addIncoming(value, from);
-    return phi;
   }
-  return out;
 }
 
 Value *Body::read(ValueAt v, Span span, bool take) {
@@ -1660,7 +1676,13 @@ Value *Body::read(ValueAt v, Span span, bool take) {
   if (!v.address) fail(span, "expression has no value");
   if (take && v.borrowed) {
     if (!p.copyable(v.type)) fail(span, "cannot copy value of type '" + v.type->name + "'", "E230");
-    if (p.customCopy(v.type)) return ir.CreateCall(p.copyGlue(v.type, span), {v.address});
+    if (p.customCopy(v.type)) {
+      if (!p.movable(v.type))
+        fail(span, "copying this immovable value requires a final construction slot", "E290");
+      auto *destination = slot(v.type, "copy.result");
+      ir.CreateCall(p.copyGlue(v.type, span), {v.address, destination});
+      return ir.CreateLoad(p.storage(v.type), destination);
+    }
   }
   return ir.CreateLoad(p.storage(v.type), v.address);
 }
@@ -2206,6 +2228,7 @@ void Body::build(FunctionEntry &entry) {
   if (entry.returnsInPlace) {
     returnDestination = fn->getArg(fn->arg_size() - 1);
     returnDestination->setName("result.destination");
+    constructingCopyResult = owner && !d.associated && d.name == "copy";
   }
   unsafeDepth = d.unsafe;
   functionName = owner ? owner->name + "." + d.name : d.name;
@@ -2270,7 +2293,8 @@ void Body::build(FunctionEntry &entry) {
     } else {
       auto *arg = fn->getArg(runtime++);
       arg->setName(param.name);
-      auto id = bind(param.name, t, true, arg, param.span);
+      const bool placed = entry.valueParametersInPlace && p.inPlaceValueParameter(t);
+      auto id = bind(param.name, t, true, placed ? nullptr : arg, param.span, {}, placed ? arg : nullptr);
       indexLocal(id, param.span);
       if (auto contract = callableContractSyntax(d, param.type)) {
         locals[id].callableContract = contract->callableReceiver;

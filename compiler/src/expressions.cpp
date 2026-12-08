@@ -2003,7 +2003,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto *t = best->parameters[i - 1 + offset];
     if (defer && scopedCallableInput(t))
       fail(n->children[i]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
-    auto value = argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
+    const bool placed = entry && entry->valueParametersInPlace && p.inPlaceValueParameter(t);
+    if ((defer && placed) || (dynamic && !p.movable(t)))
+      fail(n->children[i]->span, "this call cannot take an immovable Value argument", "E290");
+    auto value = placed ? placedValueArgument(n->children[i], t)
+                        : argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
     temporaryBorrow |= value.temporaryBorrow;
     if (!addressArguments.empty()) {
       if (t->kind == Kind::Reference)
@@ -2021,7 +2025,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (defer)
       if (auto saved = reserveDeferredArgument(value, n->children[i]->span, defer->scope); saved >= 0)
         deferredLoans.push_back(saved);
-    auto *raw = read(value, n->span);
+    auto *raw = placed ? value.address : read(value, n->span);
     if (value.movedBoxFrom >= 0) transferredBoxes.push_back(value.movedBoxFrom);
     if (swapsStorage) swappedSlots[i - 1] = {t->parts[0], nullptr, raw, true, -1, true, false, value.origin};
     if (replacesStorage && i == 1)
@@ -2043,7 +2047,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
     values.push_back(raw);
     if (p.drops(t)) {
-      auto temp = bind(" <argument " + std::to_string(i) + ">", t, true, raw, n->span);
+      auto temp = bind(" <argument " + std::to_string(i) + ">", t, true,
+                       placed ? nullptr : raw, n->span, {}, placed ? raw : nullptr);
       transfers.push_back(temp);
     }
   }
@@ -2237,17 +2242,15 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
   };
   if (pinned && !direct)
     fail(n->span, "immovable construction needs a final local binding or new", "E290");
-  if (!aggregate && direct && returnDestination && localConstruction->destination == returnDestination)
+  if (!aggregate && direct && returnDestination && localConstruction->destination == returnDestination &&
+      !constructingCopyResult)
     fail(n->span, "immovable returns require aggregate construction in the final return slot", "E290");
   if (n->kind == NodeKind::Call && !defs.empty()) {
     auto *address = destination();
     auto result = invoke(n, defs, {}, ValueAt{t, nullptr, address, true}, t);
     if (!live()) return neverValue();
     if (result.type == p.voidTy) {
-      if (direct) {
-        localConstruction->address = address;
-        return {t, nullptr, address};
-      }
+      if (direct) return finishPlacedCall(t, address, nullptr, false, {});
       return {t, ir.CreateLoad(t->ir, address)};
     }
     if (direct)
@@ -2276,8 +2279,7 @@ ValueAt Body::construct(const Ast &n, Type *t, const std::vector<Definition> &de
     if (!direct) return {t, empty};
     auto *address = destination();
     ir.CreateStore(empty, address);
-    localConstruction->address = address;
-    return {t, nullptr, address};
+    return finishPlacedCall(t, address, nullptr, false, {});
   }
   if (!aggregate)
     fail(n->span, "class has no matching constructor; declare an init taking these arguments");
@@ -3110,7 +3112,12 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     bool moves = std::ranges::find(target.type->moveParameters, i) != target.type->moveParameters.end();
     if (defer && scopedCallableInput(parts[i]))
       fail(n->children[i + 1]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
-    auto v = argument(n->children[i + 1], parts[i], moves);
+    auto *parameter = parts[i];
+    const bool placed = !closureCall && !target.type->cAbi && !moves && p.inPlaceValueParameter(parameter);
+    if ((!placed && !p.movable(parameter)) || (placed && defer))
+      fail(n->children[i + 1]->span, "this indirect call cannot take an immovable Value argument", "E290");
+    auto v = placed ? placedValueArgument(n->children[i + 1], parameter)
+                    : argument(n->children[i + 1], parameter, moves);
     if (!live()) {
       leave();
       return neverValue();
@@ -3121,7 +3128,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (defer)
       if (auto saved = reserveDeferredArgument(v, n->children[i + 1]->span, defer->scope); saved >= 0)
         deferredLoans.push_back(saved);
-    auto *value = read(v, n->span);
+    auto *value = placed ? v.address : read(v, n->span);
     if (v.movedBoxFrom >= 0) transferredBoxes.push_back(v.movedBoxFrom);
     temporaryBorrow |= v.temporaryBorrow;
     if (target.type->count == i + 1) {
@@ -3140,9 +3147,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       }
     }
     if (p.drops(v.type))
-      drops.push_back(bind(" <argument " + std::to_string(i) + ">", v.type, true, value, n->span));
+      drops.push_back(bind(" <argument " + std::to_string(i) + ">", v.type, true,
+                           placed ? nullptr : value, n->span, {}, placed ? value : nullptr));
     values.push_back(value);
-    irTypes.push_back(p.storage(parts[i]));
+    irTypes.push_back(placed ? value->getType() : p.storage(parameter));
   }
   if (closureCall) {
     requireInit(target, callee->span);

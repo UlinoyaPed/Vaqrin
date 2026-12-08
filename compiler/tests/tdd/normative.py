@@ -1201,3 +1201,58 @@ reject('syntax.comptime-var-global','syntax','SYNTAX',
 reject('syntax.comptime-var-local','syntax','SYNTAX',
        'func f() i32 {comptime var n=1; n} // BAD',
        'func f() i32 {comptime const n=1; n}','comptime|const|var|expected',phase='removed')
+
+VALUE_ANCHOR = '''
+class ValueAnchor {
+    #copy: enable;
+    #move: disabled;
+    pub var n:i32;
+    var address:?*const i32;
+    pub init(value:i32): n(value), address(null) { address=some(raw n); }
+    copy() Self { out(n+200); Self(n) }
+    pub method id() i32 { if address.unwrap() == raw n { n } else { -1 } }
+    deinit() { out(self.id()+100); }
+}
+func observe(value:ValueAnchor, marker:i32) void {
+    out(value.id());
+    value.n++;
+    out(marker);
+}
+func nextMarker() i32 { out(50); 9 }
+class ValueCalls {
+    pub static func observe(value:ValueAnchor, marker:i32) void {
+        out(value.id());
+        value.n++;
+        out(marker);
+    }
+}
+'''
+run('aggregate.value-parameter-final-slot','ownership','G02 AGGREGATE',main(
+    'var source=ValueAnchor(7); observe(source,nextMarker()); out(source.id()); '
+    'ValueCalls.observe(ValueAnchor(5),nextMarker());',
+    VALUE_ANCHOR),'207\n50\n7\n9\n108\n7\n50\n5\n9\n106\n107\n')
+run('aggregate.value-parameter-native-function-value','ownership','G02 AGGREGATE',main(
+    'var source=ValueAnchor(7); var f:func(ValueAnchor,i32) void=observe; '
+    'f(source,nextMarker()); f(ValueAnchor(5),nextMarker());',
+    VALUE_ANCHOR),'207\n50\n7\n9\n108\n50\n5\n9\n106\n107\n')
+run('aggregate.value-parameter-failure-cleanup','ownership','G02 AGGREGATE',main(
+    'call()! catch {out(90);};',
+    VALUE_ANCHOR+ERROR+'''
+    func fail() !i32 { out(50); TestError.Bad }
+    func call() !void {
+        var source=ValueAnchor(7);
+        observe(source,fail()!);
+        observe(ValueAnchor(5),nextMarker());
+        return;
+    }
+    '''),'207\n50\n107\n107\n90\n')
+run('aggregate.value-parameter-nested-copy-final-slot','ownership','G02 AGGREGATE',main(
+    'var source=ValueBundle{item:ValueAnchor(7)}; consume(source); out(source.item.id());',
+    VALUE_ANCHOR+'''
+    class ValueBundle { pub var item:ValueAnchor; }
+    func consume(value:ValueBundle) void {out(value.item.id()); value.item.n++;}
+    '''),'207\n7\n108\n7\n107\n')
+reject('aggregate.value-parameter-noncopyable','ownership','G02 AGGREGATE',
+       RETURN_ANCHOR+'func consume(value:ReturnAnchor) void {} // BAD',
+       'func consume(value:in ReturnAnchor) void {}',
+       'Value parameter requires a Copyable type',trace=True)

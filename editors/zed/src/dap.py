@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -156,6 +157,11 @@ class DebugSession:
 
 def main():
     worktree, command, *arguments = sys.argv[1:]
+    # LLDB uses argv[0] to find its runInTerminal launcher. Passing only
+    # the basename makes it look for that launcher in the working directory.
+    executable = shutil.which(command)
+    if executable:
+        command = str(Path(executable).absolute())
     directory, prefix = debug_socket_path(worktree)
     if directory is None:
         return subprocess.call([command, *arguments])

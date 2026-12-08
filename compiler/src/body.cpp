@@ -2255,7 +2255,7 @@ void Body::build(FunctionEntry &entry) {
         }
       }
     } else {
-      locals[id].origin = {id, -1, true};
+      setBindingOrigin(id, {id, -1, true});
       locals[id].borrowedParameter = true;
       if (isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class)
         locals[id].addressParameter = 0;
@@ -3072,6 +3072,7 @@ ValueAt Body::loop(const Ast &n) {
        *end = block("loop.end");
   ir.CreateBr(header);
   ir.SetInsertPoint(header);
+  const auto entryState = initialized;
   // A raw address retained by a back edge may have been changed or invalidated in the preceding iteration.
   for (std::size_t i = 0; i < locals.size(); ++i) {
     const auto &origin = bindingOrigin(i);
@@ -3082,6 +3083,8 @@ ValueAt Body::loop(const Ast &n) {
   }
   auto initial = initialized;
   std::vector<BindingStates> exits;
+  bool headerCanExit = false;
+  bool bodyCanRun = true;
   Value *counter = nullptr;
   if (iterator.type) {
     nextItem = invoke(nextCall, p.methods(iterator.type, "next", false), {}, iterator, iterator.type);
@@ -3089,12 +3092,24 @@ ValueAt Body::loop(const Ast &n) {
     element = nextItem.type->parts[0];
     ir.CreateCondBr(ir.CreateExtractValue(read(nextItem, n->span), 0), iteration, end);
     exits.push_back(initialized);
+    headerCanExit = true;
   } else if (each) {
     counter = ir.CreateLoad(start.type->ir, indexSlot);
     auto *test =
         binaryNumber(ir, closed ? "<=" : "<", counter, last.value, start.type->sign, start.type->sign);
     ir.CreateCondBr(test, iteration, end);
-    exits.push_back(initialized);
+    headerCanExit = true;
+    // The first test uses the evaluated starting bound, not the loop's
+    // conservative back-edge state. Keep the entry state only if the
+    // iteration may be empty, and keep the later header exit separately.
+    const auto *first = dyn_cast<ConstantInt>(start.value);
+    const auto *limit = dyn_cast<ConstantInt>(last.value);
+    if (first && limit) {
+      const auto &a = first->getValue();
+      const auto &b = limit->getValue();
+      bodyCanRun = (start.type->sign ? a.slt(b) : a.ult(b)) || (closed && a == b);
+    }
+    if (!first || !limit || !bodyCanRun) exits.push_back(entryState);
   } else if (condition) {
     llvm::SaveAndRestore headerScope(repeatedHeaderScope,
                                     std::optional{repeatedHeaderScope.value_or(scopes.size())});
@@ -3107,6 +3122,7 @@ ValueAt Body::loop(const Ast &n) {
     if (live()) {
       ir.CreateCondBr(test, iteration, end);
       exits.push_back(initialized);
+      headerCanExit = true;
     } else {
       for (auto *unused : {iteration, next, end})
         unused->eraseFromParent();
@@ -3191,16 +3207,16 @@ ValueAt Body::loop(const Ast &n) {
     if (p.drops(v.type) && !v.borrowed) drop(v.type, asPointer(v, body->span).value);
   }
   leave();
-  const bool headerCanExit = !exits.empty();
   auto &current = loops.back();
   std::vector<BindingStates> backEdges;
   if (live()) {
     current.continues.push_back(initialized); // Continue paths carry state to the update.
     ir.CreateBr(next);
   }
-  backEdges = std::move(current.continues);
-  auto breaks = std::move(current.breaks);
-  exits.insert(exits.end(), breaks.begin(), breaks.end());
+  if (bodyCanRun) {
+    backEdges = std::move(current.continues);
+    exits.insert(exits.end(), current.breaks.begin(), current.breaks.end());
+  }
   ir.SetInsertPoint(next);
   if (backEdges.empty())
     ir.CreateUnreachable();

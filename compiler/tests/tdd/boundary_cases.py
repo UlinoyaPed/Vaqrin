@@ -788,3 +788,11 @@ reject('boundary.wrapped-slice-null-join-keeps-source','lifetime','PROVENANCE',
        'if exists {some(v.asSlice())} else {null}}\n'
        'func f() !i32 {var v=coll.Vec<i32>(); v.push#(7)!; var s=pick(v,true).unwrap();\n'
        'drop v; s[0] // BAD\n}', 's[0]', 'target lifetime has ended after drop')
+
+run('boundary.raw-projection-empty-range-keeps-entry-address','positions','S04 S06',main(
+    'var first=7; var pair=(8,9); var p=raw first; '
+    'for i in 0..0 {p=raw pair.0;} pair=(11,12); out(*p);'),'7\n')
+reject('boundary.raw-projection-empty-range-does-not-refresh-address','positions','S04 S06',
+       'func f() i32 {var pair=(8,9); var p=raw pair.0; pair=(11,12);\n'
+       'for i in 0..0 {p=raw pair.0;}\nreturn *p; // BAD\n}',
+       'return pair.0;','projected storage position was invalidated')

@@ -6,3 +6,5 @@ import model_cases  # noqa: F401
 import boundary_cases  # noqa: F401
 import failure_cases  # noqa: F401
 import toolchain_cases  # noqa: F401
+
+import review_cases  # noqa: F401

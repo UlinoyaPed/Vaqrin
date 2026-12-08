@@ -366,7 +366,12 @@ identifier-continue = "_" | unicode-xid-continue ;
    let, for, orelse, catch and other grammar keywords are reserved. While is
    no longer a keyword; there is no while or loop statement. The explicit
    callable-name exceptions select/new apply only in declared positions.
-   from is no longer a return-source keyword. # is a punctuation token,
+   Reserved-word rejection applies consistently to declaration names, fields,
+   type parameters, parameters and local bindings. Documented special-member
+   and callable-name exceptions remain. Built-in non-generic entry points
+   reject generic arguments semantically; same-named user functions retain
+   their declared signatures. from is no longer a return-source keyword.
+   # is a punctuation token,
    used for writable refs, method/callable heads and call suffixes, or
    declaration attributes in attribute context. Canonical ref#, method#, func#,
    f#<T>() have no space before #; spacing does not change token meaning.

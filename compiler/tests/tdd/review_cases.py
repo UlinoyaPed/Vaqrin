@@ -1,0 +1,114 @@
+"""2026-12-08 audit: ratified semantics and separately labeled usability proposals."""
+from case_common import run, reject, main, RESOURCE, TRACED, COUNTED, ERROR
+
+# ADR-011: all three spellings have one structural type, not wrapper classes.
+run('review.tuple.explicit-identity','syntax','SYNTAX',main(
+    'var a:(i32,)=c.Tuple<i32>(7); var b:c.Tuple<i32> = (8,); '
+    'var d=c.tuple(9,true); out(a.0); out(b.0); out(d.0); out(if d.1 {1} else {0});'),
+    '7\n8\n9\n1\n',imports=('core as c',))
+run('review.tuple.explicit-generic-alias','generics','G01',main(
+    'var a:Single<i32> = core.tuple(6); out(a.0);',
+    'type Single<T> = core.Tuple<T>;'),'6\n',imports=('core',))
+run('review.tuple.explicit-owned-member','ownership','M01',main(
+    'var r=Resource(5); var a=core.tuple(move r); out(a.0.id+100);',TRACED),
+    '105\n5\n',imports=('core',))
+reject('review.tuple.explicit-arity','syntax','SYNTAX',
+       'func f() (i32,) { core.Tuple<i32>(1,2) } // BAD',
+       'func f() (i32,) { core.Tuple<i32>(1) }',
+       r'arity|number of (arguments|elements)|expected.*(argument|element)',imports=('core',))
+reject('review.tuple.explicit-no-scalar-collapse','syntax','SYNTAX',
+       'func f() i32 { core.tuple(7) } // BAD',
+       'func f() i32 { core.tuple(7).0 }',
+       r'type|convert|expected.*i32',imports=('core',))
+
+# Existing grammar and semantic contract, not new library design.
+for name,bad,good,decl,_ in [
+    ('unwrap','x.unwrap<i64>()','x.unwrap()','func f(x:?i32) i32',''),
+    ('len','x.len<i64>()','x.len()','func f(x:[]const i32) usize',''),
+    ('byte-len','x.byteLen<i64>()','x.byteLen()','func f(x:str) usize',''),
+    ('as-bytes','x.asBytes<i64>()','x.asBytes()','func f(x:str) []const u8',''),
+    ('some','some<i64>(7)','some(7)','func f() ?i32',''),
+    ('ok','ok<i64>(7)','ok(7)','func f() !i32',''),
+    ('panic','panic<i64>("stop")','panic("stop")','func f() never',''),
+]:
+    reject('review.intrinsic.generic-'+name,'parameters','CALL.CONTRACT',
+           f'{decl} {{ {bad} }} // BAD',f'{decl} {{ {good} }}',
+           r'generic|type argument|non.generic|no matching (method|overload)|unexpected.*argument')
+
+run('review.intrinsic.user-overload','parameters','CALL.CONTRACT',main(
+    'var x=Object(); out(x.unwrap<i32>(7)); out(x.len<i32>(8));',
+    'class Object { pub method unwrap<T:Copyable>(x:T) T {x} '
+    'pub method len<T:Copyable>(x:T) T {x} }'),'7\n8\n')
+run('review.unwrap.one-layer','signals','E03',main(
+    'var x:??i32=some(some(7)); var y:?i32=x.unwrap(); out(y.unwrap()); '
+    'var z:??i32=some(null); var w:?i32=z.unwrap(); out(if w==null {1} else {0});'),
+    '7\n1\n')
+reject('review.unwrap.not-missing-signal','signals','E03',
+       'func f(x:?i32) i32 { x.unwrap() orelse 0 } // BAD',
+       'func f(x:?i32) i32 { x? orelse 0 }',r'orelse|missing.*signal|propagation')
+reject('review.unwrap.no-implicit-owner-transfer','ownership','M01',RESOURCE+
+       '\nfunc f(x:in ?Resource) Resource { x.unwrap() } // BAD',
+       'func f(x:in ?Resource) i32 { x?.id orelse 0 }',
+       r'copy|ownership|borrow|move')
+
+run('review.unwrap.copy-hook','ownership','M01',main(
+    'var x=some(Counted(4)); {var y=x.unwrap(); out(y.id+200);} out(x?.id orelse 0);',COUNTED),
+    '104\n204\n4\n4\n4\n')
+run('review.unwrap.owned-temporary','ownership','M01',main(
+    'var y=some(Resource(5)).unwrap(); out(y.id+100);',TRACED),'105\n5\n')
+
+run('review.place.ref-array-field','positions','S08',main(
+    'var h=Holder{data:[2]i32{2,3}}; for ref# item in h.data {item+=10;} '
+    'out(h.data[0]); out(h.data[1]);',
+    'class Holder {pub var data:[2]i32;}'),'12\n13\n')
+run('review.place.ref-array-pointer','positions','S08',main(
+    'var a=[2]i32{2,3}; edit(raw a); out(a[0]); out(a[1]);',
+    'func edit(p:*[2]i32) void {for ref# item in *p {item+=10;}}'),'12\n13\n')
+reject('review.place.ref-readonly-field','positions','S08',
+       'class Holder {pub var data:[2]i32;}\nfunc f(h:in Holder) void {for ref# item in h.data {item++;}} // BAD',
+       'func f(h:in Holder) void {for ref item in h.data {var n=item;}}',
+       r'read.only|permission|not writable|writable')
+for word in ('raw','ref','mut','let'):
+    reject('review.syntax.reserved-local-'+word,'syntax','SYNTAX',
+           f'func f() i32 {{var {word}=7; 7}} // BAD',
+           'func f() i32 {var value=7; 7}',
+           r'expected an identifier|reserved|keyword',phase='syntax')
+    reject('review.syntax.reserved-param-'+word,'syntax','SYNTAX',
+           f'func f({word}:i32) i32 {{7}} // BAD',
+           'func f(value:i32) i32 {7}',
+           r'expected an identifier|reserved|keyword',phase='syntax')
+
+# User-facing conveniences are executable design probes, not normative tests.
+P='proposal'
+run('proposal.review.result-unwrap','signals','E03',main(
+    'var x:!i32=ok(9); out(x.unwrap());'),'9\n',suite=P)
+run('proposal.review.pattern-bindings','syntax','SYNTAX',main(
+    'var (a,b)=(1,2); const (c,)=(3,); a+=b; out(a+c);'),'6\n',suite=P)
+run('proposal.review.same-type-declaration','syntax','SYNTAX',main(
+    'var a,b:i32; a=1; b=2; out(a+b);'),'3\n',suite=P)
+run('proposal.review.vec-index-place','containers','S08',main(
+    'var a=coll.Vec<i32>(); a.push#(3)!; a.push#(5)!; '
+    'a[0]++; core.swap(mut a[0],mut a[1]); out(a[0]); out(a[1]);',result='!void'),
+    '5\n4\n',imports=('coll','core'),suite=P)
+run('proposal.review.core-replace','replace-take','SW01',main(
+    'var x=3; out(core.replace(mut x,7)); out(x);'),'3\n7\n',imports=('core',),suite=P)
+run('proposal.review.typed-read','programs','IO',main(
+    'a,b:=io.read<i32,i32>()!; out(a+b);',result='!void'),
+    '7\n',imports=('io',),suite=P,stdin='3 4\n')
+run('proposal.review.static-format','programs','IO',main(
+    'fmt.println("{} + {} = {}",3,4,7)!;',result='!void'),
+    '3 + 4 = 7\n',imports=('fmt',),trace=False,suite=P)
+run('proposal.review.f-string','programs','IO',main(
+    'var a=3; var b=4; fmt.println(f"{a} + {b} = {a+b}")!;',result='!void'),
+    '3 + 4 = 7\n',imports=('fmt',),trace=False,suite=P)
+run('proposal.review.scan','programs','IO',main(
+    'a,b:=fmt.scan<i32,i32>("{}:{}")!; out(a+b);',result='!void'),
+    '7\n',imports=('fmt',),suite=P,stdin='3:4')
+reject('proposal.review.static-format-type','programs','IO',
+       'func f() !void {fmt.println("{:x}","text")!;} // BAD',
+       'func f() !void {fmt.println("{:x}",15)!;}',
+       r'format.*(type|integer|specifier)|hexadecimal.*integer',imports=('fmt',),suite=P)
+reject('proposal.review.scan-ambiguous','programs','IO',
+       'func f() !void {a,b:=fmt.scan<i32,i32>("{}{}")!;} // BAD',
+       'func f() !void {a,b:=fmt.scan<i32,i32>("{}:{}")!;}',
+       r'ambig|field.*boundary|delimiter',imports=('fmt',),suite=P)

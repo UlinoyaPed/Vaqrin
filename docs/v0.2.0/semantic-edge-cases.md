@@ -2,6 +2,19 @@
 
 **状态：设计已定案，测试待实现/执行。** 基线 [`1038dc3`](https://github.com/UlinoyaPed/Vaqrin/commit/1038dc36f95e2910ab25688738efbe6e5e23fc71)。以下是验收要求，不是实测记录。以 [规范](specification-draft.md) 与 [EBNF](grammar.ebnf) 为准。片段须分别补足合法构造器、外围签名、导入，包装为独立最小程序；风险例不执行潜在 UB。
 
+## 2026-12-08 语义复核补充（不改变原矩阵 ID）
+
+| 场景 | 预期 |
+| --- | --- |
+| 内建 unwrap/len/byteLen/asBytes/panic/some/ok 接收额外类型实参 | 编译拒绝，正确无泛型实参的对照合法；自定义同名泛型方法合法 |
+| Optional unwrap 正常值、嵌套包装、空值、带 copy/deinit 的载荷 | 一次求值、只解一层、普通复制/所有权、空值 InvalidUnwrap trap；无隐式缺失信号 |
+| 只读/可写引用遍历数组字段、裸地址目标、固定别名 | 合法位置接受；只读写入与确知失效仍拒绝；不要求完整局部所有者 |
+| raw/ref/mut/let 等保留字用于绑定或形参 | 语法拒绝，改名对照合法；保留合法 raw/ref/mut/let 操作 |
+| ADR-011 core.Tuple/core.tuple 构造、标准包别名与类型身份 | 一元、多元、泛型别名、move 成员与元数检查；不将标量与一元元组折叠 |
+| 新 formatter | 既有 golden、幂等与语义校验；额外以真实项目和 CI 结果核查 |
+
+详见 [复核报告](semantic-usability-review.md) 与 `compiler/tests/tdd/review_cases.py`、`semantic_audit.py`。未执行的条目保持待验收，提案测试单列。
+
 ## ADR-011：非空元组专项（待验收）
 
 | 场景 | 预期 |

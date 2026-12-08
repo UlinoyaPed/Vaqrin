@@ -488,6 +488,42 @@ neg('move.box-implicit-consumption','ownership','func f() !i32 {\n var b=new i32
     'func f() !i32 {var b=new i32(3)!; (move b).intoInner()}',r'move|consum|receiver|owner',
     'Box obeys the same explicit consuming receiver contract.','ownership.consume_receiver')
 
+
+# 2026-12-08 independent probes: use existing syntax and contract, not proposal APIs.
+neg('review.generic.unwrap-arity','generic',
+    'func f(x:?i32) i32 {\n x.unwrap<i64>() // BAD\n}',
+    'func f(x:?i32) i32 {x.unwrap()}',
+    r'generic|type argument|non.generic|no matching (method|overload)',
+    'A non-generic builtin must not silently ignore explicit type arguments.',
+    'call.unexpected_generic_arguments')
+neg('review.generic.some-arity','generic',
+    'func f() ?i32 {\n some<i64>(7) // BAD\n}',
+    'func f() ?i32 {some(7)}',r'generic|type argument|non.generic',
+    'Inferred wrapper construction must not silently ignore explicit type arguments.',
+    'call.unexpected_generic_arguments')
+neg('review.grammar.reserved-let','grammar',
+    'func f() i32 {\n var let=7; // BAD\n 7\n}',
+    'func f() i32 {var item=7; 7}',r'expected an identifier|reserved|keyword',
+    'The normative reserved-word list must be honored outside contextual syntax.',
+    'syntax.reserved_word',phase='syntax')
+runtime('review.place.projected-array','place',
+    'var h=Holder{data:[2]i32{1,2}}; for ref# item in h.data {item+=10;} out(h.data[0]); out(h.data[1]);',
+    '11\n12\n','Array fields are stable element places; a named whole owner is not required.',
+    'class Holder {pub var data:[2]i32;}')
+runtime('review.place.pointer-array','place',
+    'var a=[2]i32{3,4}; modify(raw a); out(a[0]); out(a[1]);',
+    '6\n8\n','The programmer may supply an actual array place through a valid pointer.',
+    'func modify(p:*[2]i32) void {for ref# item in *p {item*=2;}}')
+runtime('review.trap.optional-unwrap','signals',
+    'var value=unsafe {getchar()}; out(extract(value));','',
+    'One executable has a valid extraction and a null trap; exact reason is required, not signal-only.',
+    GET+'\nfunc extract(n:i32) i32 {var x:?i32=if n==0 {null} else {some(n)}; x.unwrap()}',
+    trials=[Trial(b'\x07','7\n'),Trial(b'\x00','','InvalidUnwrap')])
+runtime('review.tuple.explicit-constructors','grammar',
+    'var x:(i32,)=c.Tuple<i32>(4); var y:c.Tuple<i32> = c.tuple(5); out(x.0); out(y.0);',
+    '4\n5\n','ADR-011: qualified constructors use the same structural type, including import aliases.',
+    imports=('core as c',))
+
 def validate():
     ids=set()
     for c in CASES:
@@ -506,8 +542,8 @@ def validate():
 
 class HarnessTests(unittest.TestCase):
     def test_manifest(self):
-        self.assertEqual(sum(validate().values()),95)
-        self.assertEqual(Counter(c.mode for c in CASES),{'reject':47,'run':48})
+        self.assertEqual(sum(validate().values()),102)
+        self.assertEqual(Counter(c.mode for c in CASES),{'reject':50,'run':52})
     def test_reject_oracle(self):
         c=next(c for c in CASES if c.id=='generic.copy.binding')
         p=Path('/tmp/main.vqr'); msg={'code':'E230','id':c.future_id,'phase':'semantic','path':str(p),'range':{'start':{'line':2},'end':{'line':2}},'message':'missing Copyable constraint'}

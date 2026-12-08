@@ -1,5 +1,9 @@
 # v0.2.0 标准库符合性与迁移
 
+## 2026-12-08 API 易用性复核（后续迁移）
+
+按 [复核报告](semantic-usability-review.md) 处理同义的只读/可写查询、现有 `opt.take`、`core.Exchange<T>.replace`、`opt.expect` / `result.expect`、`io.println` 支持域和高级 I/O。已有函数不重复建设；先确认边界、Copy/Move、错误及地址失效契约，再收敛名称。新增位置下标、模式声明、泛型能力等为独立提案，不以 API 便利为理由取消显式 `mut`、`move`、受检越界或错误传播。
+
 ## 高级文本 I/O（后续设计）
 
 保留现有 Reader/Writer、bufio.Scanner、parse 与 fmt.FormatArg 动态路径，不把已有字符串输出重新解释为模板。拟新增静态类型安全参数包、fmt 格式化、f-string 与共享输入游标；分阶段 API 及兼容策略见 [专项提案](typed-io-proposal.md)。现有实现未因文档更新而自动获得新接口。

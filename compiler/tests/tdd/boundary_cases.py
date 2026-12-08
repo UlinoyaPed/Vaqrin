@@ -390,6 +390,26 @@ COPY_SWITCH = 'type Same<A> = A;\nfunc read<T>(left:in Same<T>, right:in T, flag
 add('boundary.generic-copy-switch-alias','generics','G04 G06','reject',unit(COPY_SWITCH),
     control=unit(COPY_SWITCH.replace('read<T>', 'read<T:Copyable>').replace('// BAD','')),
     diagnostic='requires a declared Copyable proof',phase='semantic')
+CALLABLE_SCOPED = """
+func choose<F:Copyable>(first:F, second:F, flag:bool) i32 {
+    var local=if flag { var selected=first; selected=second; selected } else {
+        var selected=second; selected=first; selected
+    };
+    invoke(in local) // BAD
+}
+"""
+reject('boundary.generic-callable-forward-scoped-assignment','generics','G06',
+       CALLABLE_FORWARD+CALLABLE_SCOPED, '0',
+       'generic call requires a declared callable constraint')
+run('boundary.generic-callable-forward-scoped-control','generics','G06',main(
+    'out(choose(one,two,true)); out(choose(one,two,false));',
+    CALLABLE_FORWARD+CALLABLE_SCOPED.replace('F:Copyable','F:Copyable + func() i32').replace('// BAD','')+
+    'func one() i32 { 7 } func two() i32 { 9 }'),'9\n7\n')
+COPY_ASSIGNMENT = 'func put<T>(left:mut T, right:in T, flag:bool) void {\nif flag { ref alias=right; left=alias; } else { left=right; } // BAD\n}'
+add('boundary.generic-copy-branch-assignment','generics','G04 G06','reject',unit(COPY_ASSIGNMENT),
+    control=unit(COPY_ASSIGNMENT.replace('put<T>', 'put<T:Copyable>').replace('// BAD','')),
+    diagnostic='requires a declared Copyable proof',phase='semantic')
+
 copy_alias_tuple = """func project<T>(input:in T, flag:bool) (T,i32) {
     ref alias=input;
     if flag {(alias,1)} else {(input,2)} // BAD

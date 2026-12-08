@@ -2485,11 +2485,48 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     });
     return result;
   };
+  auto sameGenericType = [](const BindingType &a, const BindingType &b) {
+    return a.genericAtom && b.genericAtom && a.dataType->text == b.dataType->text;
+  };
+  auto introduceBinding = [&](const Ast &statement, Bindings &scope, const auto &knownValue) {
+    std::optional<BindingType> binding;
+    if (statement->names.size() == 1 && statement->text != "comptime") {
+      const bool fixed = statement->text == "ref" || statement->text == "ref#";
+      const auto owned = statement->text == "const" ? ParameterMode::In : ParameterMode::Move;
+      if (!fixed && statement->type) {
+        binding = declaredBinding(statement->type, owned);
+      } else if (!statement->children.empty()) {
+        auto source = statement->children.front();
+        if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
+        binding = fixed ? knownPlace(source, scope) : knownValue(knownValue, source, scope);
+        if (binding) {
+          if (!fixed)
+            binding->passing = owned;
+          else
+            binding->passing = statement->text == "ref" || binding->passing == ParameterMode::In
+                ? ParameterMode::In : ParameterMode::Mut;
+        }
+      }
+    }
+    for (const auto &name : statement->names) scope.erase(name);
+    if (binding) scope.emplace(statement->names.front(), std::move(*binding));
+  };
   auto knownValue = [&](auto &&self, const Ast &node, const Bindings &bindings)
       -> std::optional<BindingType> {
     if (!node) return {};
-    if (node->kind == NodeKind::Block && node->children.empty())
-      return self(self, node->tail, bindings);
+    if (node->kind == NodeKind::Block) {
+      auto scope = bindings;
+      for (const auto &statement : node->children) {
+        if (statement->kind == NodeKind::Binding) {
+          introduceBinding(statement, scope, self);
+        } else if (statement->kind != NodeKind::Assign || statement->text != "=") {
+          return {};
+        }
+        // Assignment cannot change the type of an existing binding. Its
+        // ownership and copy requirements are checked by the body walk.
+      }
+      return self(self, node->tail, scope);
+    }
     if (node->kind == NodeKind::If || node->kind == NodeKind::Switch) {
       std::optional<BindingType> result;
       for (const auto &branch : llvm::drop_begin(node->children)) {
@@ -2505,7 +2542,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         auto value = self(self, tail, scope);
         // A mixed or unknown arm does not establish one generic identity.
         if (!value || !value->genericAtom ||
-            (result && result->dataType->text != value->dataType->text))
+            (result && !sameGenericType(*result, *value)))
           return {};
         result = std::move(value);
       }
@@ -2633,6 +2670,16 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       }
       if (node->kind == NodeKind::Name) return;
     }
+    if (node->kind == NodeKind::Assign && node->text == "=") {
+      const auto &target = node->children[0];
+      const auto &source = node->children[1];
+      if (auto location = knownPlace(target, bindings); location && location->passing != ParameterMode::In)
+        if (auto value = knownPlace(source, bindings); value && sameGenericType(*location, *value)) {
+          ActiveCopyTypes active;
+          if (lacksGenericCopy(proveGenericCopy(program, file, value->dataType, facts, active)))
+            fail(source->span, "assigning this generic place by value requires a declared Copyable proof", "E230");
+        }
+    }
     if (node->kind == NodeKind::Binding) {
       if (!node->children.empty())
         self(self, node->children.front(), shadowed, bindings,
@@ -2661,33 +2708,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       for (const auto &statement : node->children) {
         self(self, statement, lexical, receivers);
         if (statement->kind != NodeKind::Binding) continue;
-        std::optional<BindingType> contract;
-        if (statement->names.size() == 1 && statement->text != "comptime") {
-          const bool fixed = statement->text == "ref" || statement->text == "ref#";
-          const auto owned = statement->text == "const" ? ParameterMode::In : ParameterMode::Move;
-          if (!fixed && statement->type) {
-            contract = declaredBinding(statement->type, owned);
-          } else if (!statement->children.empty()) {
-            auto source = statement->children.front();
-            if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
-            contract = fixed ? knownPlace(source, receivers) : knownValue(knownValue, source, receivers);
-            if (contract) {
-              if (!fixed) {
-                // Copy or move preserves the type's declared contract.
-                // The local owns its value and has its own access mode.
-                contract->passing = owned;
-              } else {
-                contract->passing = statement->text == "ref" || contract->passing == ParameterMode::In
-                    ? ParameterMode::In : ParameterMode::Mut;
-              }
-            }
-          }
-        }
-        for (const auto &name : statement->names) {
-          lexical.insert(name);
-          receivers.erase(name);
-        }
-        if (contract) receivers.emplace(statement->names.front(), *contract);
+        lexical.insert(statement->names.begin(), statement->names.end());
+        introduceBinding(statement, receivers, knownValue);
       }
       self(self, node->tail, lexical, receivers, valueUse, expected);
       return;

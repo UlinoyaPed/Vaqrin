@@ -1875,12 +1875,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
   if (typeOnly) return {returnType};
-  const bool inPlace = entry && entry->returnsInPlace;
+  const bool inPlace = entry ? entry->returnsInPlace : p.inPlaceReturnObject(returnType) != nullptr;
   const bool fallibleInPlace = inPlace && returnType->kind == Kind::Result;
   auto *returnedObject = fallibleInPlace ? returnType->parts[0] : returnType;
   auto *resultSlot = inPlace ? callResultSlot(n, returnedObject, fallibleInPlace) : nullptr;
-  if (dynamic && !p.movable(returnType))
-    fail(n->span, "dynamic calls cannot return immovable values", "E290");
+  if (dynamic && !inPlace && !p.movable(returnType))
+    fail(n->span, "dynamic calls cannot return this immovable type", "E290");
   if (defer && (returnType != p.voidTy || d.comptime))
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
   int borrowFrom = p.borrowParameter(best->definition, best->parameters, returnType, receiver.has_value());
@@ -2186,7 +2186,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (dynamic) {
     std::vector<llvm::Type *> parameters;
     for (auto *value : values) parameters.push_back(value->getType());
-    called = ir.CreateCall(FunctionType::get(returnType->ir, parameters, false), callee, values);
+    if (resultSlot) values.push_back(resultSlot);
+    called = ir.CreateCall(p.loweredFunctionType(returnType, std::move(parameters), inPlace), callee, values);
     called->setDoesNotThrow();
   } else {
     if (resultSlot) values.push_back(resultSlot);
@@ -2500,16 +2501,22 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   for (const auto &param : n->parameters)
     if (!names.insert(param.name).second)
       fail(param.span, "parameter conflicts with another parameter or capture");
+  bool inPlace = false;
   if (result) {
     p.ensureSized(result, n->span);
-    if (!p.movable(result)) fail(n->span, "lambdas cannot return immovable values", "E290");
+    inPlace = p.inPlaceReturnObject(result) != nullptr;
+    if (!inPlace && !p.movable(result)) fail(n->span, "lambdas cannot return this immovable type", "E290");
   }
-  auto *function = Function::Create(FunctionType::get(result ? result->ir : p.voidTy->ir, irArgs, false),
+  auto *function = Function::Create(p.loweredFunctionType(result ? result : p.voidTy, irArgs, inPlace),
                                     GlobalValue::InternalLinkage, name, *p.module);
   function->setDoesNotThrow();
   Body body(p, lexicalFile(), function, result, generics, evaluating);
   body.functionName = functionName.empty() ? "lambda" : functionName + " (lambda)";
   body.closure = t;
+  if (inPlace) {
+    body.returnDestination = function->getArg(function->arg_size() - 1);
+    body.returnDestination->setName("result.destination");
+  }
   if (hasCaptures)
     for (const auto &c : captures)
       body.bindCapture(c, function->getArg(0), n->span);
@@ -2534,10 +2541,13 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   auto source = result ? p.functionBorrow(signature, result, expected ? expected->count : 0, n->span) : 0;
   body.checkedViewReturn = source && p.checkedViewResult(result);
   if (source) body.returnRoot = parameterLocals[source - 1];
-  auto returned = body.expression(n->tail, result);
+  auto returned = !inPlace ? body.expression(n->tail, result)
+      : n->tail->kind == NodeKind::Block && n->tail->text != "{}"
+          ? body.sequence(n->tail, result, false, true)
+          : body.returnExpression(n->tail);
   if (!result) {
     result = returned.type == p.neverTy ? p.voidTy : returned.type;
-    if (!p.movable(result)) fail(n->span, "lambdas cannot return immovable values", "E290");
+    if (!p.movable(result)) fail(n->span, "immovable lambda returns require an explicit or contextual result type", "E290");
     if (result != p.voidTy) {
       auto *typed = Function::Create(FunctionType::get(result->ir, irArgs, false),
                                      GlobalValue::InternalLinkage, name + ".typed", *p.module);
@@ -3056,7 +3066,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   if (parts.size() != n->children.size()) fail(n->span, "wrong argument count");
   auto *ret = parts.back();
   p.ensureSized(ret, n->span);
-  auto *returnedObject = !closureCall && !target.type->cAbi ? p.inPlaceReturnObject(ret) : nullptr;
+  auto *returnedObject = !target.type->cAbi ? p.inPlaceReturnObject(ret) : nullptr;
   const bool inPlace = returnedObject != nullptr;
   const bool fallibleInPlace = inPlace && ret->kind == Kind::Result;
   if (!inPlace && !p.movable(ret)) fail(n->span, "indirect calls cannot return this immovable type", "E290");

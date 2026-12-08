@@ -978,8 +978,8 @@ Function *Program::interfaceThunk(Type *type, const Definition &method, Function
   if (!entry.valueParametersInPlace && std::ranges::any_of(entry.parameters,
         [&](Type *t) { return inPlaceValueParameter(t); }))
     fail(method.decl->nameSpan, "the interface implementation lacks a final-slot Value parameter ABI", "E290");
-  if (entry.returnsInPlace)
-    fail(method.decl->nameSpan, "dynamic interface dispatch cannot return immovable values", "E290");
+  if (entry.returnsInPlace != (inPlaceReturnObject(entry.result) != nullptr))
+    fail(method.decl->nameSpan, "the interface implementation lacks a final-slot return ABI", "E290");
   if (method.receiverPath.empty()) return entry.ir;
   auto *thunk = Function::Create(entry.ir->getFunctionType(), GlobalValue::InternalLinkage,
                                  "vqr.interface.receiver", *module);
@@ -995,7 +995,7 @@ Function *Program::interfaceThunk(Type *type, const Definition &method, Function
   for (unsigned i = 1; i < thunk->arg_size(); ++i) parameters.push_back(thunk->getArg(i));
   auto *call = builder.CreateCall(entry.ir, parameters);
   if (entry.result == neverTy) builder.CreateUnreachable();
-  else if (entry.result == voidTy) builder.CreateRetVoid();
+  else if (call->getType()->isVoidTy()) builder.CreateRetVoid();
   else builder.CreateRet(call);
   return thunk;
 }

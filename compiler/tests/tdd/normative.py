@@ -283,9 +283,9 @@ reject('aggregate.return-method-requires-writable-marker','result-location','AGG
        'func f(m:mut Maker<i32>) !void { var p=m.make#<i32>(5, 0)!; return; }',
        'writable receiver call must be marked',trace=True)
 reject('aggregate.return-dynamic-method','result-location','AGGREGATE',
-       RETURN_ANCHOR+'\ninterface Factory { method make() ReturnPacket; }\n'
+       RETURN_ANCHOR+'\ninterface Factory { method make() ?ReturnPacket; }\n'
        'func f(m:*const Factory) void { var value=m.make(); } // BAD',
-       'func f(m:*const Factory) void {}','dynamic calls cannot return immovable values',trace=True)
+       'func f(m:*const Factory) void {}','dynamic calls cannot return this immovable type',trace=True)
 
 CATCH_RETURN_PACKET = RETURN_ANCHOR+ERROR+"""
 class CatchPacket {
@@ -1377,3 +1377,58 @@ run('aggregate.value-parameter-generator-defer-failed-registration','cleanup','G
         yield 60;
     }
     '''),'50\n105\n90\n55\n95\n60\n',imports=('mmio',))
+
+DYNAMIC_RETURN_FACTORY = CATCH_RETURN_PACKET+'''
+interface PacketFactory {
+    method single(marker:i32) ReturnPacket;
+    method build(fail:bool) !CatchPacket;
+}
+class PacketMaker {
+    pub var base:i32;
+    pub method single(marker:i32) ReturnPacket { ReturnPacket{item:ReturnAnchor(base+marker)} }
+    pub method build(fail:bool) !CatchPacket {
+        CatchPacket{first:ReturnAnchor(base), second:ReturnAnchor(checkValue(fail)!)}
+    }
+}
+class EmbeddedFactory {
+    #implements: PacketFactory
+    pub var padding:i32;
+    pub embed maker:PacketMaker;
+}
+func factory(p:*const PacketFactory) *const PacketFactory { out(1); p }
+func marker() i32 { out(2); 3 }
+'''
+run('aggregate.return-dynamic-embedded-slot-and-catch','result-location','AGGREGATE',main(
+    'var maker=EmbeddedFactory{padding:99,maker:{base:7}}; var p:*const PacketFactory=raw maker; '
+    '{ var single=factory(p).single(marker()); out(single.item.id()); } '
+    'recover(p,false); recover(p,true);',
+    DYNAMIC_RETURN_FACTORY+'''
+    func recover(p:*const PacketFactory, fail:bool) void {
+        var packet=p.build(fail)! catch {
+            out(90);
+            CatchPacket{first:ReturnAnchor(9),second:ReturnAnchor(10)}
+        };
+        out(packet.first.id()); out(packet.second.id());
+    }
+    '''),'1\n2\n10\n110\n7\n8\n50\n108\n107\n107\n90\n9\n10\n50\n110\n109\n')
+reject('aggregate.return-dynamic-requires-placement','result-location','AGGREGATE',
+       DYNAMIC_RETURN_FACTORY+'func bad(p:*const PacketFactory) void { p.single(7); } // BAD',
+       'func bad(p:*const PacketFactory) void { var item=p.single(7); }',
+       'requires a final construction slot',trace=True)
+
+run('aggregate.return-closure-slot-and-catch','result-location','AGGREGATE',main(
+    'var base=7; var make=[base](fails:bool) !CatchPacket => { '
+    'if fails { return CatchPacket{first:ReturnAnchor(base),second:ReturnAnchor(checkValue(true)!)}; } '
+    'CatchPacket{first:ReturnAnchor(base),second:ReturnAnchor(checkValue(false)!)} }; '
+    '{ var packet=make(false)!; out(packet.first.id()); out(packet.second.id()); } '
+    '{ var packet=make(true)! catch {out(90); CatchPacket{first:ReturnAnchor(9),second:ReturnAnchor(10)}}; '
+    'out(packet.first.id()); out(packet.second.id()); }',
+    CATCH_RETURN_PACKET,result='!void'),'7\n8\n50\n108\n107\n107\n90\n9\n10\n50\n110\n109\n')
+run('aggregate.return-contextual-lambda-final-slot','result-location','AGGREGATE',main(
+    'var build:func(i32) ReturnPacket=(n)=> {item:ReturnAnchor(n)}; '
+    'var packet=build(7); out(packet.item.id());',RETURN_ANCHOR),'7\n107\n')
+reject('aggregate.return-closure-failure-requires-propagation','result-location','AGGREGATE',
+       CATCH_RETURN_PACKET+'func bad(base:i32) !void {\n'
+       'var build=[base]() !CatchPacket => CatchPacket{first:ReturnAnchor(base),second:ReturnAnchor(8)};\n'
+       'var packet=build(); // BAD\nreturn;\n}',
+       'var packet=build()!;', 'fallible immovable aggregate calls require postfix',trace=True)

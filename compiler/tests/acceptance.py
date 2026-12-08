@@ -7060,7 +7060,7 @@ func main() !void {
         )
         self.assertIn(b"one public implementation", failure.stderr)
 
-    def test_v020_immovable_method_rejects_interface_materialization(self):
+    def test_v020_immovable_method_uses_interface_return_slot(self):
         declarations = """
             class Pinned { #move: disabled; pub var value: i32; }
             interface Factory { method build() Pinned; }
@@ -7069,22 +7069,16 @@ func main() !void {
                 pub method build() Pinned { Pinned{value: 7} }
             }
         """
-        self.hosted(declarations + """
-            func main() !void {
-                var maker=Maker{};
-                var pinned=maker.build();
-                io.println(pinned.value)!;
-            }
-        """, "7\n")
-        source = self.source("factory-view.vqr", declarations + """
-            func main() void {
-                var maker=Maker{};
-                var erased:*const Factory=raw maker;
-            }
-        """)
-        result = self.process(VAQC, "check", source, good=False)
-        self.assertIn(b"error[E290]: dynamic interface dispatch cannot return immovable values",
-                      result.stderr)
+        for level in ("-O0", "-O2"):
+            self.hosted(declarations + """
+                func main() !void {
+                    var maker=Maker{};
+                    var direct=maker.build();
+                    var erased:*const Factory=raw maker;
+                    var dispatched=erased.build();
+                    io.println(direct.value + dispatched.value)!;
+                }
+            """, "14\n", level)
 
     def test_interfaces_and_embedded_receivers(self):
         self.hosted("""

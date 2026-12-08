@@ -1087,3 +1087,38 @@ add('boundary.generic-iteration-slice-value-copy','generics','G04 G06','reject',
     unit('func probe<T>(items:in []const T) void {\nfor item in items {} // BAD\n}'),
     control=unit('func probe<T:Copyable>(items:in []const T) void {\nfor item in items {}\n}'),
     diagnostic='iterating this generic element by value requires a declared Copyable proof',phase='semantic')
+
+for form, select in [
+    ('assignment','var p=raw a.0; if flag { p=raw a.0; a=(5,6); } else { p=raw b.0; b=(7,8); }'),
+    ('if-value','var p=if flag { var q=raw a.0; a=(5,6); q } else { var q=raw b.0; b=(7,8); q };'),
+    ('switch-value','var p=switch flag { true=>{ var q=raw a.0; a=(5,6); q }, false=>{ var q=raw b.0; b=(7,8); q } };'),
+]:
+    reject('boundary.correlated-address-join-'+form,'lifetime','S04 S06',
+           'func stale(flag:bool) i32 {var a=(1,2); var b=(3,4);\n'+select+'\nreturn *p; // BAD\n}',
+           'return a.0+b.0;', 'all possible address targets have ended')
+
+run('boundary.correlated-address-join-live-and-unknown','lifetime','S04 S06',main(
+    'var live=9; out(mixed(false,raw live)); out(same(false));',
+    '''
+    func mixed(flag:bool, external:*i32) i32 {
+        var a=(1,2);
+        var p=if flag { var q=raw a.0; a=(5,6); q } else { external };
+        return *p;
+    }
+    func same(flag:bool) i32 {
+        var a=(7,8); var p=raw a.0;
+        var q=if flag { a=(1,2); p } else { p };
+        return *q;
+    }
+    '''),'9\n7\n')
+run('boundary.correlated-address-join-reinitialized-slot-and-box','lifetime','S04 S06',main(
+    'var a=3; var b=4; var p=if true {var saved=raw a; var moved=move a; a=7; saved} else {raw b}; '
+    'out(*p); var first=new i32(8)!; var second=new i32(9)!; '
+    'var heap=if true {raw *first} else {raw *second}; var owner=move first; out(*heap);',
+    result='!void'),'7\n8\n')
+
+reject('boundary.correlated-address-join-orelse','lifetime','S04 S06',
+       'func missing() ?i32 {null}\nfunc stale(flag:bool) i32 {var a=(1,2); var b=(3,4);\n'
+       'var p={ if flag { var signal=missing()?; } var q=raw a.0; a=(5,6); q } '
+       'orelse { var q=raw b.0; b=(7,8); q };\nreturn *p; // BAD\n}',
+       'return a.0+b.0;', 'all possible address targets have ended')

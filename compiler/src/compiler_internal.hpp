@@ -186,6 +186,7 @@ struct RawAddressSource {
   int root;
   int subposition;
   int allocation;
+  bool endedOnSelection = false;
 
   bool operator==(const RawAddressSource &) const = default;
 };
@@ -571,7 +572,9 @@ private:
   void holdBorrow(Borrow &combined, ValueAt value, Value *stored, Span span);
   void holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, int captureIndex, Span span);
   Borrow captureBorrow(std::vector<CapturedLoan> loans, int carrier = -1);
-  void mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span);
+  bool rawSourceEnded(const RawAddressSource &source, llvm::ArrayRef<BindingState> states) const;
+  void mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span,
+                        const BindingStates *incoming = nullptr);
   void setAlive(int local, bool alive);
   void registerDrop(int local, bool alive);
   void merge(const std::vector<BindingStates> &edges, std::size_t size);

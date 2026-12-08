@@ -340,19 +340,25 @@ void Body::trackSubposition(Borrow &origin) {
   origin.subposition = id;
 }
 
+bool Body::rawSourceEnded(const RawAddressSource &source, ArrayRef<BindingState> states) const {
+  auto invalidated = [&](int id) {
+    return id >= 0 && static_cast<std::size_t>(id) < states.size() &&
+           states[id].life == BindingState::Life::Invalidated;
+  };
+  if (source.endedOnSelection) return true;
+  // A Box's former owner can end without ending its independent allocation.
+  if (source.allocation >= 0) return invalidated(source.allocation);
+  if (invalidated(source.subposition)) return true;
+  // Moving a value leaves its complete slot available for reinitialization.
+  // Ending an owned binding is permanent; dropping a borrow only ends its name.
+  return source.root >= 0 && static_cast<std::size_t>(source.root) < states.size() &&
+         !locals[source.root].borrowedParameter && !locals[source.root].refCapture &&
+         locals[source.root].lambdaCapture < 0 && states[source.root].ended();
+}
+
 void Body::requireSubposition(const Borrow &origin, Span span) {
   if (origin.rawSources && std::ranges::all_of(*origin.rawSources, [&](const RawAddressSource &source) {
-        // Allocation ownership may have moved to a new Box binding, so
-        // only the allocation's identity can prove its lifetime ended.
-        if (source.allocation >= 0)
-          return initialized[source.allocation].life == BindingState::Life::Invalidated;
-        if (source.subposition >= 0 &&
-            initialized[source.subposition].life == BindingState::Life::Invalidated)
-          return true;
-        // Dropping a borrowed parameter ends its name, not the caller's
-        // storage. Do not count a possibly ended binding as definitely dead.
-        return source.root >= 0 && !locals[source.root].borrowedParameter &&
-               !locals[source.root].refCapture && initialized[source.root].ended();
+        return rawSourceEnded(source, initialized);
       }))
     fail(span, "all possible address targets have ended", "E230");
   if (origin.heapAllocation >= 0 && initialized[origin.heapAllocation].life == BindingState::Life::Invalidated)
@@ -538,7 +544,9 @@ void Body::holdCaptureBorrow(std::vector<CapturedLoan> &loans, ValueAt value, in
   for (auto &loan : llvm::drop_begin(loans, start)) loan.captureIndex = captureIndex;
 }
 
-void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span) {
+void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span span,
+                            const BindingStates *incoming) {
+  const auto &edge = incoming ? *incoming : initialized;
   const auto allLocal = [&](const Borrow &source) {
     if (!source.raw) return false;
     if (source.allRawOriginsLocal) return true;
@@ -552,7 +560,23 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
     return local(source.root) &&
            (!source.alternatives || std::ranges::all_of(*source.alternatives, local));
   };
-  auto mergeRaw = [&](const Borrow &origin, bool preserveEscapeProof) {
+  auto mergeRaw = [&](Borrow origin, bool preserveEscapeProof) {
+    // Capture permanent invalidations while the producing edge still has
+    // its own binding state. Keep live and unknown candidates in the join.
+    if (origin.raw && !origin.alternatives && !origin.captures) {
+      if (origin.rawSources) {
+        auto sources = *origin.rawSources;
+        for (auto &source : sources) source.endedOnSelection = rawSourceEnded(source, edge);
+        if (sources != *origin.rawSources)
+          origin.rawSources = std::make_shared<const std::vector<RawAddressSource>>(std::move(sources));
+      } else if (origin.root >= 0 || origin.heapAllocation >= 0) {
+        RawAddressSource source{origin.root, origin.subposition, origin.heapAllocation};
+        if ((!origin.independentHeap || source.allocation >= 0) && rawSourceEnded(source, edge)) {
+          source.endedOnSelection = true;
+          origin.rawSources = std::make_shared<const std::vector<RawAddressSource>>(1, source);
+        }
+      }
+    }
     if (!payload) combined = origin;
     else if (combined != origin) {
       const bool local = preserveEscapeProof && allLocal(combined) && allLocal(origin);
@@ -560,7 +584,12 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
       auto collect = [&](const Borrow &candidate) {
         if (!candidate.raw || candidate.alternatives || candidate.captures) return false;
         auto append = [&](RawAddressSource source) {
-          if (std::ranges::find(sources, source) == sources.end()) sources.push_back(source);
+          auto same = std::ranges::find_if(sources, [&](const RawAddressSource &known) {
+            return known.root == source.root && known.subposition == source.subposition &&
+                   known.allocation == source.allocation;
+          });
+          if (same == sources.end()) sources.push_back(source);
+          else same->endedOnSelection &= source.endedOnSelection;
         };
         if (candidate.rawSources) {
           for (const auto &source : *candidate.rawSources) append(source);
@@ -1076,7 +1105,7 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
         for (const auto &state : states)
           mergeValueBorrow(combined, hasValue,
                            {locals[i].type, nullptr, nullptr, false, -1, false, false,
-                            state[i].pointerPayload ? *state[i].pointerPayload : Borrow{}}, {});
+                            state[i].pointerPayload ? *state[i].pointerPayload : Borrow{}}, {}, &state);
         setBindingOrigin(i, std::move(combined));
       }
     }

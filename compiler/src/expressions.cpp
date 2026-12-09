@@ -517,14 +517,24 @@ ValueAt Body::member(const Ast &n) {
   if (constructing && base->kind == NodeKind::Name && base->text == "self") {
     auto *receiver = locals[findLocal("self")].type;
     v = {owner, nullptr, fn->getArg(0), !receiver->readOnly, -1, true};
-  } else
+  } else {
+    // Project through an existing wrapper payload before deciding whether
+    // the selected field must be copied. The wrapper itself is not consumed.
+    llvm::SaveAndRestore guard(positionContext, true);
     v = expression(base);
+  }
   if (v.type == p.neverTy) return v;
   v = dotReceiver(v, n->text, n->span);
   if (v.type->kind == Kind::Pointer || v.type->kind == Kind::Box)
     fail(n->span, "no field '" + n->text + "' on this pointer or Box; only one layer is dereferenced", "E230");
-  if (!v.borrowed && p.drops(v.type))
-    fail(n->span, "bind a resource-owning temporary before projecting one of its fields", "E290");
+  if (!v.borrowed && p.drops(v.type)) {
+    // Keep the complete owner alive until the enclosing expression finishes.
+    // The selected field remains a borrowed place and cannot be moved out.
+    auto id = bind(" <projected temporary " + std::to_string(locals.size()) + ">",
+                   v.type, false, read(v, n->span), n->span, temporaryScope);
+    initialized[id].ownedAllocations = v.ownedAllocations;
+    v = {v.type, nullptr, locals[id].slot, false, id, true, true, v.origin};
+  }
   p.ensureSized(v.type, n->span);
   if (v.type->kind == Kind::Tuple) {
     auto index = tupleIndex(v.type);

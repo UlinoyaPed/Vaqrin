@@ -56,6 +56,13 @@ run('review.unwrap.copy-hook','ownership','M01',main(
     '104\n204\n4\n4\n4\n')
 run('review.unwrap.owned-temporary','ownership','M01',main(
     'var y=some(Resource(5)).unwrap(); out(y.id+100);',TRACED),'105\n5\n')
+run('review.unwrap.temporary-field-cleanup','ownership','M01',main(
+    'out(some(Resource(5)).unwrap().id+100); out(200);',TRACED),
+    '105\n5\n200\n')
+reject('review.unwrap.temporary-field-address-escape','ownership','M01',
+       TRACED+'\nfunc f() *const i32 { raw some(Resource(5)).unwrap().id } // BAD',
+       'func f() i32 { some(Resource(5)).unwrap().id }',
+       r'temporary|outlive|escape|lifetime',trace=True)
 
 run('review.place.ref-array-field','positions','S08',main(
     'var h=Holder{data:[2]i32{2,3}}; for ref# item in h.data {item+=10;} '

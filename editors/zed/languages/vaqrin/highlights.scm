@@ -46,6 +46,10 @@
   [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
  (#eq? @keyword "mut"))
 
+((source_file (delimiter ":") . (identifier) @keyword .
+  [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
+ (#eq? @keyword "owned"))
+
 ; Fixed aliases, reference patterns, iteration and captures. A following
 ; delimiter distinguishes the binder from ordinary identifiers and expressions.
 ((source_file

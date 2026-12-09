@@ -24,7 +24,7 @@ if "read_packet" not in globals():
 KEYWORDS = """package import as pub var const comptime func generator class interface enum error type
 static operator embed self extern export unsafe return yield break continue if else switch
 select for in move new orelse catch defer drop true false null""".split()
-CONTEXTUAL_KEYWORDS = ("let", "mut", "raw", "ref")
+CONTEXTUAL_KEYWORDS = ("let", "mut", "raw", "ref", "owned")
 TYPES = """bool char str string void never ErrorId Self isize usize c_int c_char
 i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f16 f32 f64""".split()
 IDENT = r"[^\W\d]\w*"
@@ -154,7 +154,7 @@ def parameter_bindings(code):
 
 
 def unqualified_type(type_name):
-    return re.sub(r"^(?:(?:[!?*^]\s*|(?:ref#?|const|in|mut|move)\s+))+", "", type_name).strip()
+    return re.sub(r"^(?:(?:[!?*^]\s*|(?:ref#?|const|in|mut|move|owned)\s+))+", "", type_name).strip()
 
 
 def call_tokens(code, start=0):

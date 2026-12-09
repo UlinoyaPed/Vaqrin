@@ -268,3 +268,20 @@ reject('convergence.numeric.not-bool','numeric','G01',
 reject('convergence.numeric.bigint-reject-float','numeric','G01',
        'func f() !num.BigInt {num.BigInt.from(1.0)} // BAD',
        'func f() !num.BigInt {num.BigInt.from(1)}',r'constraint|overload',imports=('num',))
+
+# Unified owned storage preserves independent copies and explicit transfers.
+run('convergence.owned.exchange-copy-move','replace-take','M01 SW01',main(
+    'var a=Counted(1); var b=Counted(2); {var old=core.Exchange<Counted>.replace(mut a,b); '
+    'out(old.id+200); out(b.id+300);} '
+    '{var old=core.Exchange<Counted>.replace(mut a,move b); out(old.id+400);}',
+    COUNTED),'102\n201\n302\n1\n402\n2\n2\n',imports=('core',))
+run('convergence.owned.fixed-capacity-recovery','containers','M01 D01',main(
+    'var v=coll.FixedVec<Counted,1>(); var item=Counted(3); '
+    'switch v.push#(item) {coll.PushResult.Stored=>{}, _=>panic("push")}; '
+    'switch v.push#(move item) {coll.PushResult.Full(recovered)=>{out(recovered.id+200);}, _=>panic("full")}; '
+    'out(v.pop#().unwrap().id+300);',
+    COUNTED),'103\n203\n3\n303\n3\n',imports=('coll',))
+reject('convergence.owned.storage-requires-transfer','ownership','M01',
+       RESOURCE+'\nfunc f() void {var slot=mem.MaybeUninit<Resource>.uninit(); var r=Resource(1); unsafe {slot.write#(r);}} // BAD',
+       'func f() void {var slot=mem.MaybeUninit<Resource>.uninit(); var r=Resource(1); unsafe {slot.write#(move r); slot.assumeInitDrop#();}}',
+       r'owned parameter requires.*non-Copyable',imports=('mem',))

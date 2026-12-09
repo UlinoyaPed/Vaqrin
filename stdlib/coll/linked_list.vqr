@@ -9,20 +9,11 @@ class ListNode<T: Movable> {
     pub var following: ?*ListNode<T>;
     pub var ownerIndex: usize;
 
-    comptime if meta.isCopyable<T>() {
-        pub init(item: T)
-            : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
-              previous(null), following(null), ownerIndex(0) {
-            unsafe { slot.write#(move(item)); }
-            initialized = true;
-        }
-    } else {
-        pub init(item: move T)
-            : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
-              previous(null), following(null), ownerIndex(0) {
-            unsafe { slot.write#(move(item)); }
-            initialized = true;
-        }
+    pub init(item: owned T)
+        : slot(mem.MaybeUninit<T>.uninit()), initialized(false),
+          previous(null), following(null), ownerIndex(0) {
+        unsafe { slot.write#(move(item)); }
+        initialized = true;
     }
 
     pub method valueRef() *const T { slot.asConstPtr() }
@@ -75,7 +66,7 @@ pub class ListIterMut<T: Movable> {
         var node = front.unwrap();
         front = node.following;
         remainingCount--;
-        some(node.valueMut())
+        some(node.valueMut#())
     }
 
     pub method# nextBack() ?*T {
@@ -83,7 +74,7 @@ pub class ListIterMut<T: Movable> {
         var node = back.unwrap();
         back = node.previous;
         remainingCount--;
-        some(node.valueMut())
+        some(node.valueMut#())
     }
 
     pub method remaining() usize { remainingCount }
@@ -92,8 +83,8 @@ pub class ListIterMut<T: Movable> {
 pub class IntoListIter<T: Movable> {
     var source: LinkedList<T>;
     pub init(value: move LinkedList<T>) : source(move(value)) {}
-    pub method# next() ?T { source.popFront() }
-    pub method# nextBack() ?T { source.popBack() }
+    pub method# next() ?T { source.popFront#() }
+    pub method# nextBack() ?T { source.popBack#() }
     pub method remaining() usize { source.len() }
 }
 
@@ -120,32 +111,15 @@ pub class LinkedList<T: Movable> {
     pub method isEmpty() bool { length == 0 }
 
     comptime if mem.hasDefaultAllocator() {
-        comptime if meta.isCopyable<T>() {
-            method# defaultNode(value: T) !^ListNode<T> { new ListNode<T>(move(value)) }
-        } else {
-            method# defaultNode(value: move T) !^ListNode<T> { new ListNode<T>(move(value)) }
-        }
+        method# defaultNode(value: owned T) !^ListNode<T> { new ListNode<T>(move(value)) }
     } else {
-        comptime if meta.isCopyable<T>() {
-            method# defaultNode(value: T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
-        } else {
-            method# defaultNode(value: move T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
-        }
+        method# defaultNode(value: owned T) !^ListNode<T> { mem.AllocationError.AllocatorUnavailable }
     }
 
-    comptime if meta.isCopyable<T>() {
-        method# newNode(value: T) !^ListNode<T> {
-            switch allocator {
-                null => defaultNode#(move(value))!,
-                some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
-            }
-        }
-    } else {
-        method# newNode(value: move T) !^ListNode<T> {
-            switch allocator {
-                null => defaultNode#(move(value))!,
-                some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
-            }
+    method# newNode(value: owned T) !^ListNode<T> {
+        switch allocator {
+            null => defaultNode#(move(value))!,
+            some(source) => unsafe { new(*source.rawAddress()) ListNode<T>(move(value)) }!,
         }
     }
 
@@ -186,108 +160,53 @@ pub class LinkedList<T: Movable> {
         node.take#()
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# pushFront(value: T) !void {
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
+    pub method# pushFront(value: owned T) !void {
+        var owner = newNode#(move(value))!;
+        var node = owner.asPtr();
+        node.ownerIndex = nodes.len();
+        nodes.push#(move(owner))!;
 
-            node.following = firstNode;
-            switch firstNode {
-                some(oldFirst) => { oldFirst.previous = some(node); },
-                null => { lastNode = some(node); },
-            }
-            firstNode = some(node);
-            length++;
+        node.following = firstNode;
+        switch firstNode {
+            some(oldFirst) => { oldFirst.previous = some(node); },
+            null => { lastNode = some(node); },
         }
-    } else {
-        pub method# pushFront(value: move T) !void {
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
-
-            node.following = firstNode;
-            switch firstNode {
-                some(oldFirst) => { oldFirst.previous = some(node); },
-                null => { lastNode = some(node); },
-            }
-            firstNode = some(node);
-            length++;
-        }
+        firstNode = some(node);
+        length++;
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# pushBack(value: T) !void {
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
+    pub method# pushBack(value: owned T) !void {
+        var owner = newNode#(move(value))!;
+        var node = owner.asPtr();
+        node.ownerIndex = nodes.len();
+        nodes.push#(move(owner))!;
 
-            node.previous = lastNode;
-            switch lastNode {
-                some(oldLast) => { oldLast.following = some(node); },
-                null => { firstNode = some(node); },
-            }
-            lastNode = some(node);
-            length++;
+        node.previous = lastNode;
+        switch lastNode {
+            some(oldLast) => { oldLast.following = some(node); },
+            null => { firstNode = some(node); },
         }
-    } else {
-        pub method# pushBack(value: move T) !void {
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
-
-            node.previous = lastNode;
-            switch lastNode {
-                some(oldLast) => { oldLast.following = some(node); },
-                null => { firstNode = some(node); },
-            }
-            lastNode = some(node);
-            length++;
-        }
+        lastNode = some(node);
+        length++;
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# insert(index: usize, value: T) !void {
-            if index > length { return CapacityError.IndexOutOfBounds; }
-            if index == 0 { pushFront(move(value))!; return; }
-            if index == length { pushBack(move(value))!; return; }
+    pub method# insert(index: usize, value: owned T) !void {
+        if index > length { return CapacityError.IndexOutOfBounds; }
+        if index == 0 { pushFront#(move(value))!; return; }
+        if index == length { pushBack#(move(value))!; return; }
 
-            var current = nodeAt(index).unwrap();
-            var previous = current.previous.unwrap();
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
+        var current = nodeAt(index).unwrap();
+        var previous = current.previous.unwrap();
+        var owner = newNode#(move(value))!;
+        var node = owner.asPtr();
+        node.ownerIndex = nodes.len();
+        nodes.push#(move(owner))!;
 
-            node.previous = some(previous);
-            node.following = some(current);
-            previous.following = some(node);
-            current.previous = some(node);
-            length++;
-        }
-    } else {
-        pub method# insert(index: usize, value: move T) !void {
-            if index > length { return CapacityError.IndexOutOfBounds; }
-            if index == 0 { pushFront(move(value))!; return; }
-            if index == length { pushBack(move(value))!; return; }
-
-            var current = nodeAt(index).unwrap();
-            var previous = current.previous.unwrap();
-            var owner = newNode#(move(value))!;
-            var node = owner.asPtr();
-            node.ownerIndex = nodes.len();
-            nodes.push#(move(owner))!;
-
-            node.previous = some(previous);
-            node.following = some(current);
-            previous.following = some(node);
-            current.previous = some(node);
-            length++;
-        }
+        node.previous = some(previous);
+        node.following = some(current);
+        previous.following = some(node);
+        current.previous = some(node);
+        length++;
     }
 
     pub method# popFront() ?T {
@@ -297,7 +216,7 @@ pub class LinkedList<T: Movable> {
 
     pub method# popBack() ?T {
         if length == 0 { return null; }
-        some(removeNode(lastNode.unwrap()))
+        some(removeNode#(lastNode.unwrap()))
     }
 
     pub method# remove(index: usize) ?T {

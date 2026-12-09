@@ -182,8 +182,9 @@ def main() -> int:
     full_returns = re.findall(
         r"if\s+length\s*==\s*N\s*\{\s*return\s+PushResult<T>\.Full\("
         r"unsafe\s*\{\s*__vqr_slot_take<T>\(raw value\)\s*\}\);\s*\}", fixed)
-    check(len(full_returns) == 4,
-          "FixedVec push and insert must return the owned argument at capacity in both modes", errors)
+    check(len(full_returns) == 2 and "method# tryPush(value: owned T)" in fixed and
+          "method# insert(index: usize, value: owned T)" in fixed,
+          "FixedVec push and insert must return the acquired owner at capacity", errors)
     check("method# splitOff(index: usize) !Self" in fixed,
           "FixedVec splitOff is missing", errors)
 
@@ -208,7 +209,7 @@ def main() -> int:
           "BinaryHeap lacks a stored comparator", errors)
     check("HeapOrder.Min" in adapters and "HeapOrder.Max" in adapters,
           "BinaryHeap lacks min/max ordering", errors)
-    check("method# pushPop(value: T) T" in adapters,
+    check("method# pushPop(value: owned T) T" in adapters,
           "BinaryHeap pushPop is missing", errors)
 
     check(re.search(r"^class HashBucket<", hash_map, re.MULTILINE) is not None and

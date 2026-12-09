@@ -1,6 +1,4 @@
 package core
-import (meta)
-
 pub type Box<T> = ^T;
 pub type Optional<T> = ?T;
 pub type Result<T> = !T;
@@ -31,14 +29,8 @@ pub func swap<T: Movable>(a: mut T, b: mut T) void {
 // Replace an initialized, writable position and return its former
 // owner. The replacement is already owned before the slot is touched.
 pub class Exchange<T: Movable> {
-    comptime if meta.isCopyable<T>() {
-        pub static func replace(dst: mut T, value: T) T {
-            unsafe { __vqr_slot_replace<T>(raw dst, value) }
-        }
-    } else {
-        pub static func replace(dst: mut T, value: move T) T {
-            unsafe { __vqr_slot_replace<T>(raw dst, value) }
-        }
+    pub static func replace(dst: mut T, value: owned T) T {
+        unsafe { __vqr_slot_replace<T>(raw dst, value) }
     }
 }
 

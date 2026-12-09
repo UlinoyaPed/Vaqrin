@@ -16,8 +16,8 @@ class BTreeNode<K: Movable, V: Movable> {
     pub method entryCount() usize { entries.len() }
     pub method childCount() usize { children.len() }
 
-    pub method entryAt(index: usize) *const (K, V) { entries.get(index).unwrap() }
-    pub method# entryAtMut(index: usize) *(K, V) { entries.getMut#(index).unwrap() }
+    pub method entryAt(index: usize) *const (K, V) { entries.getPtr(index).unwrap() }
+    pub method# entryAtMut(index: usize) *(K, V) { entries.getPtr#(index).unwrap() }
 
     comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
         pub method# insertEntry(index: usize, entry: (K, V)) void {
@@ -38,7 +38,7 @@ class BTreeNode<K: Movable, V: Movable> {
     pub method# removeEntry(index: usize) (K, V) { entries.remove#(index).unwrap() }
 
     pub method# childAt(index: usize) *BTreeNode<K, V> {
-        *children.get(index).unwrap()
+        *children.getPtr(index).unwrap()
     }
 
     pub method# insertChild(index: usize, child: *BTreeNode<K, V>) void {
@@ -102,7 +102,7 @@ class BTreeCursor<K: Movable, V: Movable> {
 
     pub method# seekLower(key: *const K, less: func(*const K, *const K) bool) void {
         for !stack.isEmpty() {
-            var frame = stack.lastMut#().unwrap();
+            var frame = stack.lastPtr#().unwrap();
             var node = (*frame).0;
             var index = btreeLowerIndex<K, V>(node, key, less);
             if node.isLeaf() {
@@ -116,7 +116,7 @@ class BTreeCursor<K: Movable, V: Movable> {
 
     pub method# next() ?*(K, V) {
         for !stack.isEmpty() {
-            var frame = stack.lastMut#().unwrap();
+            var frame = stack.lastPtr#().unwrap();
             var node = (*frame).0;
             var leaf = node.isLeaf();
             var eventCount = if leaf { node.entryCount() } else { node.entryCount() * 2 + 1 };
@@ -526,7 +526,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
 
     // A lookup does not retain the tree. Structural changes (including
     // insertion/removal and node rebalancing) can invalidate its addresses.
-    pub method get(query: in K) ?*const V {
+    pub method getPtr(query: in K) ?*const V {
         var key = raw query;
         var current = root;
         for current != null {
@@ -543,7 +543,7 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub method# get(query: in K) ?*V {
+    pub method# getPtr(query: in K) ?*V {
         var key = raw query;
         var current = root;
         for current != null {
@@ -560,7 +560,10 @@ pub class BTreeMap<K: Movable, V: Movable> {
         null
     }
 
-    pub method containsKey(key: in K) bool { get(key) != null }
+    comptime if meta.isCopyable<V>() {
+        pub method get(key: in K) ?V { var p = getPtr(in key)?; some(*p) }
+    }
+    pub method containsKey(key: in K) bool { getPtr(in key) != null }
 
     pub method# removeEntry(key: in K) ?(K, V) {
         switch root {

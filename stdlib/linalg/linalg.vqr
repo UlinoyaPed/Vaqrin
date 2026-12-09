@@ -65,14 +65,15 @@ pub class Vector<T: Copyable + Movable> {
     }
     pub static func fromSlice(values: []const T) !Self { Vector<T>(coll.Vec<T>.fromSlice(values)!) }
     pub method len() usize { values.len() }
-    pub method get(index: usize) ?*const T {
+    pub method getPtr(index: usize) ?*const T {
         if index >= values.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(values.get(index).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.getPtr(index).unwrap()) })
     }
-    pub method# getMut(index: usize) ?*T {
+    pub method# getPtr(index: usize) ?*T {
         if index >= values.len() { return null; }
-        some(unsafe { __vqr_owned_element_address(values.get#(index).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.getPtr#(index).unwrap()) })
     }
+    pub method get(index: usize) ?T { var p = getPtr(index)?; some(*p) }
     pub method asSlice() []const T { values.asSlice() }
     pub method# asMutSlice() []T { values.asSlice#() }
     pub clone() !Self { Vector<T>(values.clone()!) }
@@ -127,16 +128,17 @@ pub class Matrix<T: Copyable + Movable> {
     pub method rows() usize { height }
     pub method cols() usize { width }
     pub method shape() (usize,usize) { (height, width) }
-    pub method get(row: usize, col: usize) ?*const T {
+    pub method getPtr(row: usize, col: usize) ?*const T {
         if row >= height || col >= width { return null; }
-        some(unsafe { __vqr_owned_element_address(values.get(row * width + col).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.getPtr(row * width + col).unwrap()) })
     }
-    pub method# getMut(row: usize, col: usize) ?*T {
+    pub method# getPtr(row: usize, col: usize) ?*T {
         if row >= height || col >= width { return null; }
-        some(unsafe { __vqr_owned_element_address(values.get#(row * width + col).unwrap()) })
+        some(unsafe { __vqr_owned_element_address(values.getPtr#(row * width + col).unwrap()) })
     }
-    pub method at(row: usize, col: usize) T { *get(row, col).unwrap() }
-    pub method# set(row: usize, col: usize, value: T) void { *getMut#(row, col).unwrap() = value; }
+    pub method get(row: usize, col: usize) ?T { var p = getPtr(row, col)?; some(*p) }
+    pub method at(row: usize, col: usize) T { get(row, col).unwrap() }
+    pub method# set(row: usize, col: usize, value: T) void { *getPtr#(row, col).unwrap() = value; }
     pub method row(index: usize) ?[]const T {
         if index >= height { return null; }
         var start = index * width;
@@ -300,9 +302,9 @@ pub class LU<T: Copyable + Movable> {
         var out = Matrix<T>.zeros(size, size)!;
         var basis = Vector<T>.zeros(size)!;
         for j in usize(0)..size {
-            *basis.getMut#(j).unwrap() = T(1);
+            *basis.getPtr#(j).unwrap() = T(1);
             var column = solve(basis)!;
-            *basis.getMut#(j).unwrap() = T(0);
+            *basis.getPtr#(j).unwrap() = T(0);
             var values = column.asSlice();
             for i in usize(0)..size { out.set#(i, j, values[i]); }
         }

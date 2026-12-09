@@ -1,24 +1,24 @@
 """2026-12-08 audit: ratified semantics and separately labeled usability proposals."""
 from case_common import run, reject, main, RESOURCE, TRACED, COUNTED
 
-# ADR-011: all three spellings have one structural type, not wrapper classes.
+# ADR-011: literal and explicit constructor spellings have one structural type, not wrapper classes.
 run('review.tuple.explicit-identity','syntax','SYNTAX',main(
     'var a:(i32,)=c.Tuple<i32>(7); var b:c.Tuple<i32> = (8,); '
-    'var d=c.tuple(9,true); out(a.0); out(b.0); out(d.0); out(if d.1 {1} else {0});'),
+    'var d=c.Tuple(9,true); out(a.0); out(b.0); out(d.0); out(if d.1 {1} else {0});'),
     '7\n8\n9\n1\n',imports=('core as c',))
 run('review.tuple.explicit-generic-alias','generics','G01',main(
-    'var a:Single<i32> = core.tuple(6); out(a.0);',
+    'var a:Single<i32> = core.Tuple(6); out(a.0);',
     'type Single<T> = core.Tuple<T>;'),'6\n',imports=('core',))
 run('review.tuple.explicit-owned-member','ownership','M01',main(
-    'var r=Resource(5); var a=core.tuple(move r); out(a.0.id+100);',TRACED),
+    'var r=Resource(5); var a=core.Tuple(move r); out(a.0.id+100);',TRACED),
     '105\n5\n',imports=('core',))
 reject('review.tuple.explicit-arity','syntax','SYNTAX',
        'func f() (i32,) { core.Tuple<i32>(1,2) } // BAD',
        'func f() (i32,) { core.Tuple<i32>(1) }',
        r'arity|number of (arguments|elements)|expected.*(argument|element)',imports=('core',))
 reject('review.tuple.explicit-no-scalar-collapse','syntax','SYNTAX',
-       'func f() i32 { core.tuple(7) } // BAD',
-       'func f() i32 { core.tuple(7).0 }',
+       'func f() i32 { core.Tuple(7) } // BAD',
+       'func f() i32 { core.Tuple(7).0 }',
        r'type|convert|expected.*i32',imports=('core',))
 
 # Existing grammar and semantic contract, not new library design.

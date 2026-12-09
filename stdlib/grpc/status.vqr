@@ -12,7 +12,7 @@ pub class Status {
     pub var code: StatusCode;
     pub var message: string;
     pub var details: coll.Vec<u8>;
-    pub method# isOk() bool { code == StatusCode.Ok }
+    pub method isOk() bool { code == StatusCode.Ok }
 
     pub init(code: StatusCode, message: string, details: move coll.Vec<u8>)
         : code(code), message(move(message)), details(move(details)) {}

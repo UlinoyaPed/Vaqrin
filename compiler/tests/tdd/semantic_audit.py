@@ -209,7 +209,7 @@ runtime('move.relocation-container-insert','ownership', """var value=Counted(4);
 {
     var heap=coll.Vec<Counted>(); heap.push#(value)!;
     var fixed=coll.FixedVec<Counted,2>(); fixed.push#(value);
-    out(heap[0].id+200); out((*fixed.get(0).unwrap()).id+300);
+    out(heap[0].id+200); out((*fixed.getPtr(0).unwrap()).id+300);
 }
 out(value.id+400);""", '104\n104\n204\n304\n4\n4\n404\n4\n',
         'Value-mode insertion copies once per caller and relocates each argument into its final slot.',
@@ -221,7 +221,7 @@ runtime('move.fixed-vec-full-retains-owner','ownership', """{
         coll.PushResult.Full(returned) => {out(returned.id+100);},
         _ => panic("full insertion"),
     }
-    out(i32(slots.len())!+200); out((*slots.get(0).unwrap()).id+300);
+    out(i32(slots.len())!+200); out((*slots.getPtr(0).unwrap()).id+300);
 }""",'102\n2\n201\n301\n1\n',
         'A full insertion returns its rejected owner and preserves the initialized slot and length.',
         TRACED, ('coll',), result='!void')

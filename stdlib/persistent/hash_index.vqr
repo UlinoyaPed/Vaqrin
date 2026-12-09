@@ -70,7 +70,7 @@ func changeIndex(root: mem.Shared<HashNode>, hash: usize, old: usize,
         return some(HashNode.branch(node.bit, left, changed)!);
     }
     for position in usize(0)..node.indices.len() {
-        if unsafe { *node.indices.get(position).unwrap() } != old { continue; }
+        if unsafe { *node.indices.getPtr(position).unwrap() } != old { continue; }
         if replacement != null {
             return some(HashNode.leaf(hash, node.indices.set(position, replacement.unwrap())!)!);
         }
@@ -78,7 +78,7 @@ func changeIndex(root: mem.Shared<HashNode>, hash: usize, old: usize,
         if last == 0 { return null; }
         var remaining = node.indices.pop()!.unwrap();
         if position != last {
-            remaining = remaining.set(position, unsafe { *node.indices.get(last).unwrap() })!;
+            remaining = remaining.set(position, unsafe { *node.indices.getPtr(last).unwrap() })!;
         }
         return some(HashNode.leaf(hash, remaining)!);
     }

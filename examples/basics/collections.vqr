@@ -11,13 +11,13 @@ func main() !void {
     for index in usize(0)..values.len() {
         var key: i32 = values[index];
         // Bind to the returned position only for the duration of this iteration.
-        ref# count = *counts.getOrInsert#(key, 0)!;
+        ref# count = *counts.getOrInsertPtr#(key, 0)!;
         count++;
     }
 
     // Query in a fixed order so the output is independent of hash order.
     for key in [_]i32{4, 7, 9} {
-        switch counts.get(key) {
+        switch counts.getPtr(key) {
             some(count) => { io.println(*count)!; },
             null => { io.println(0)!; },
         }

@@ -31,9 +31,21 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    pub static func fromUnsigned<T: Copyable>(value: T) !Self {
+    // Migration bridge: the integer intrinsics currently use a u128 carrier.
+    // The Integer constraint and wider carriers are tracked in the API contract.
+    pub static func from<T: Copyable>(value: T) !Self {
         if __vqr_parse_signed<T>() && value < T(0) { return NumError.NegativeValue; }
-        BigUint.fromU128(convert.checkedCast<u128, T>(value)!.unwrap())
+        var rawValue = convert.checkedCast<u128, T>(value)!? orelse { return NumError.Overflow; };
+        BigUint.fromU128(rawValue)
+    }
+
+    pub static func fromUnsigned<T: Copyable>(value: T) !Self { BigUint.from<T>(value) }
+
+    pub method to<T: Copyable>() !T {
+        var limit = __vqr_parse_limit<T>(false);
+        var rawValue = toU128()!;
+        if rawValue > limit { return NumError.Overflow; }
+        __vqr_parse_bits<T>(rawValue)
     }
 
     pub method toU64() !u64 {
@@ -68,6 +80,8 @@ pub class BigUint {
         }
         BigUint(move(words))
     }
+
+    pub static func parse(value: str) !Self { Self.parse(value, 10) }
 
     pub static func parse(value: str, radix: u8) !Self {
         BigUint.parseBytes(value.asBytes(), radix)
@@ -264,7 +278,9 @@ pub class BigUint {
         move(out)
     }
 
-    pub method# toText(radix: u8) !string {
+    pub method# toText(radix: u8) !string { toString(radix) }
+    pub method toString() !string { toString(10) }
+    pub method toString(radix: u8) !string {
         if radix < 2 || radix > 36 { return NumError.InvalidRadix; }
         if isZero() { return "0"; }
         var work = clone()!;
@@ -379,16 +395,21 @@ pub class BigInt {
 
     pub static func fromI64(value: i64) !Self { BigInt.fromInteger<i64>(value) }
 
-    pub static func fromInteger<T: Copyable>(value: T) !Self {
+    pub static func from<T: Copyable>(value: T) !Self {
         var negative = __vqr_parse_signed<T>() && value < T(0);
+        // Complement the negative input before widening, including minValue.
         var magnitudeValue = if negative {
-            convert.checkedCast<u128, T>(~value)!.unwrap() + u128(1)
+            var complement = convert.checkedCast<u128, T>(~value)!? orelse { return NumError.Overflow; };
+            complement + u128(1)
         } else {
-            convert.checkedCast<u128, T>(value)!.unwrap()
+            convert.checkedCast<u128, T>(value)!? orelse { return NumError.Overflow; }
         };
         var mag = BigUint.fromU128(magnitudeValue)!;
         BigInt(if magnitudeValue == 0 { i8(0) } else if negative { i8(-1) } else { i8(1) }, move(mag))
     }
+
+    pub static func fromInteger<T: Copyable>(value: T) !Self { BigInt.from<T>(value) }
+    pub method to<T: Copyable>() !T { toInteger<T>() }
 
     pub method toU64() !u64 {
         if sign < 0 { return NumError.NegativeValue; }
@@ -434,6 +455,8 @@ pub class BigInt {
         var mag = BigUint.fromBytes(little.asConstSlice(), meta.Endian.Little)!;
         BigInt(if mag.isZero() { i8(0) } else { i8(-1) }, move(mag))
     }
+
+    pub static func parse(value: str) !Self { Self.parse(value, 10) }
 
     pub static func parse(value: str, radix: u8) !Self {
         var bytes = value.asBytes();
@@ -556,6 +579,7 @@ pub class BigInt {
         }
     }
 
+    pub method negate() !Self { negated() }
     pub method# negate() !Self { negated() }
 
     pub method# negateInPlace() void { sign = -sign; }
@@ -564,8 +588,10 @@ pub class BigInt {
         BigInt(-sign, magnitude.clone()!)
     }
 
-    pub method# toText(radix: u8) !string {
-        var digits = magnitude.toText#(radix)!;
+    pub method# toText(radix: u8) !string { toString(radix) }
+    pub method toString() !string { toString(10) }
+    pub method toString(radix: u8) !string {
+        var digits = magnitude.toString(radix)!;
         if sign >= 0 { return digits; }
         var out = coll.Vec<u8>.withCapacity(digits.byteLen() + 1)!;
         out.push#(45)!;

@@ -72,8 +72,8 @@ for seed in range(3):
             if index<len(state):state[index]=value
         else: body.append('v.clear#();');state.clear()
         body.append('out(i32(v.len())!);');expected.append(len(state))
-        for i,n in enumerate(state):body.append(f'out(*v.get({i})? orelse -1);');expected.append(n)
-        body.append(f'out(if v.get({len(state)})==null {{1}}else{{0}});');expected.append(1)
+        for i,n in enumerate(state):body.append(f'out(*v.getPtr({i})? orelse -1);');expected.append(n)
+        body.append(f'out(if v.getPtr({len(state)})==null {{1}}else{{0}});');expected.append(1)
     run(f'failure.model-vec-{seed}','containers','P1.CONTAINERS MODEL.CONTAINERS',main('\n'.join(body),result='!void'),lines(expected),imports=('coll',),suite=P,timeout=90)
 
 # All keys collide intentionally. Oracle is a host dictionary, independent
@@ -89,9 +89,9 @@ for seed in range(2):
         elif op=='remove':
             body.append(f'out(m.remove#({key})? orelse -1);');expected.append(state.pop(key,-1))
         else:
-            body.append(f'out(*m.get({key})? orelse -1);');expected.append(state.get(key,-1))
+            body.append(f'out(*m.getPtr({key})? orelse -1);');expected.append(state.get(key,-1))
         body.append('out(i32(m.len())!);');expected.append(len(state))
-        for k in range(11):body.append(f'out(*m.get({k})? orelse -1);');expected.append(state.get(k,-1))
+        for k in range(11):body.append(f'out(*m.getPtr({k})? orelse -1);');expected.append(state.get(k,-1))
     run(f'failure.model-collision-map-{seed}','containers','P1.CONTAINERS P1.HASH MODEL.CONTAINERS',main('\n'.join(body),'func hashAll(x:in i32,seed:u32) usize {0}\nfunc eq(a:in i32,b:in i32) bool {a==b}',result='!void'),lines(expected),imports=('coll',),suite=P,timeout=120)
 body=['var m=coll.BTreeMap<i32,i32>();']; expected=[]
 keys=list(range(24)); random.Random(2026).shuffle(keys)
@@ -112,12 +112,12 @@ var a=FailingAllocator({failAt});var h=unsafe {{mem.AllocatorRef.fromRaw(raw a)}
 {{
     var v=coll.Vec<Resource>.withAllocator(h);
     for n in 1..=4 {{
-        var before=v.capacity();var old=v.get(0);
+        var before=v.capacity();var old=v.getPtr(0);
         var target=before+1;
         v.reserve#(target)! catch (reason) {{
             out(if reason==mem.AllocationError.OutOfMemory {{1}}else{{0}});
             out(if v.capacity()==before {{1}}else{{0}});
-            out(if v.get(0)==old {{1}}else{{0}});
+            out(if v.getPtr(0)==old {{1}}else{{0}});
             if let some(p)=old {{out((*p).id+100);}}
             continue;
         }};

@@ -444,7 +444,7 @@ class ContainerAcceptance(CompilerCase):
                 var incoming = Owned(2, 21);
                 second.insert#(key, move(incoming))!;
                 var previous = second.insert#(key, Owned(2, 22))!.unwrap();
-                if previous.lifetime != 21 || second.get(key).unwrap().lifetime != 22 { panic("wrong value"); }
+                if previous.lifetime != 21 || second.getPtr(key).unwrap().lifetime != 22 { panic("wrong value"); }
 
                 var third = coll.HashMap<Owned, i32>.withHasher(hashOwned, equalOwned);
                 var namedKey = Owned(3, 31);
@@ -542,11 +542,11 @@ class ContainerAcceptance(CompilerCase):
                 var key = Owned(1, 11);
                 var value = Owned(1, 12);
                 {
-                    var inserted = map.getOrInsert#(move(key), move(value))!;
+                    var inserted = map.getOrInsertPtr#(move(key), move(value))!;
                     inserted.id++;
                     if inserted.label != 12 { panic("wrong inserted value"); }
                 }
-                if map.getOrInsert#(Owned(1, 13), Owned(1, 14))!.id != 2 {
+                if map.getOrInsertPtr#(Owned(1, 13), Owned(1, 14))!.id != 2 {
                     panic("hit overwrote stored value");
                 }
                 {
@@ -557,11 +557,11 @@ class ContainerAcceptance(CompilerCase):
                 }
                 {
                     var lookup = Owned(2, 23);
-                    var existing = map.getOrInsertWith#(move(lookup), create)!;
+                    var existing = map.getOrInsertWithPtr#(move(lookup), create)!;
                     if existing.label != 22 { panic("lazy hit called factory"); }
                 }
                 {
-                    var existing = map.getOrInsertWith#(Owned(3, 31), create)!;
+                    var existing = map.getOrInsertWithPtr#(Owned(3, 31), create)!;
                     if existing.label != 32 { panic("lazy miss did not call factory"); }
                 }
                 var set = coll.HashSet<Owned>.withHasher(keyHash, keyEquals);
@@ -569,7 +569,7 @@ class ContainerAcceptance(CompilerCase):
                 if !set.insert#(move(member))! { panic("move-only set insert failed"); }
                 var allocator = RefusingAllocator();
                 var refused = coll.HashMap<Owned, Owned>.withAllocator(keyHash, keyEquals, unsafe { mem.AllocatorRef.fromRaw(raw allocator) });
-                refused.getOrInsert#(Owned(5, 51), Owned(5, 52))! catch (reason) {
+                refused.getOrInsertPtr#(Owned(5, 51), Owned(5, 52))! catch (reason) {
                     if reason != mem.AllocationError.OutOfMemory || !refused.isEmpty() {
                         panic("failed allocation changed the map");
                     }
@@ -581,10 +581,10 @@ class ContainerAcceptance(CompilerCase):
         self.assertEqual(sorted(map(int, output)), [11, 12, 13, 14, 21, 22, 23, 31, 32, 41, 51, 52, 90])
 
         for statement in (
-            "map.getOrInsert#(key, Owned(2, 22))!;",
-            "map.getOrInsert#(Owned(1, 21), value)!;",
+            "map.getOrInsertPtr#(key, Owned(2, 22))!;",
+            "map.getOrInsertPtr#(Owned(1, 21), value)!;",
             "unsafe { var result = map.entry#(key); }",
-            "map.getOrInsertWith#(key, create)!;",
+            "map.getOrInsertWithPtr#(key, create)!;",
             "var result = unsafe { map.entry#(Owned(2, 21)) }; result.orInsert#(value)!;",
         ):
             with self.subTest(statement=statement):
@@ -725,7 +725,7 @@ class ContainerAcceptance(CompilerCase):
                     _ => panic("replace accepted invalid index"),
                 }
                 var old = items.replace#(0, Item(25)).unwrap();
-                if old.id != 23 || items.get(0).unwrap().id != 25 || items.len() != 1 { panic("bad stored item"); }
+                if old.id != 23 || items.getPtr(0).unwrap().id != 25 || items.len() != 1 { panic("bad stored item"); }
             }
         """), ["22", "21", "24", "23", "25"])
         for operation in (
@@ -761,8 +761,8 @@ class ContainerAcceptance(CompilerCase):
                 for i in 0..48 { data.push#(Item{key: (47 - i) % 5, ordinal: i})!; }
                 algo.stableSortBy<Item>(data.asSlice#(), less);
                 for i in usize(1)..data.len() {
-                    var a = data.get(i - 1).unwrap();
-                    var b = data.get(i).unwrap();
+                    var a = data.getPtr(i - 1).unwrap();
+                    var b = data.getPtr(i).unwrap();
                     if a.key > b.key || (a.key == b.key && a.ordinal >= b.ordinal) { panic("unstable sort"); }
                 }
                 var tree = coll.BTreeMap<i32, i32>.withComparator(intLess);
@@ -794,10 +794,10 @@ class ContainerAcceptance(CompilerCase):
                 io.println(total == 424 && valueTotal == 848)!;
                 var factory = () i32 => 700;
                 {
-                    var newEntry = table.getOrInsertWith#(31, factory)!;
+                    var newEntry = table.getOrInsertWithPtr#(31, factory)!;
                     io.println(*newEntry == 700)!;
                 }
-                var existing = table.getOrInsertWith#(31, factory)!;
+                var existing = table.getOrInsertWithPtr#(31, factory)!;
                 io.println(*existing == 700)!;
                 var pair = (5, 10);
                 var pointers = coll.Vec<(*const i32, *const i32)>();
@@ -919,12 +919,12 @@ class ContainerAcceptance(CompilerCase):
                 var removed = source.spliceOwned#(1, 3, move(replacement))!;
                 var tail = removed.nextBack#().unwrap();
                 if tail.id != 2 || source.len() != 8 ||
-                    source.get(1).unwrap().id != 6 || source.get(5).unwrap().id != 3 {
+                    source.getPtr(1).unwrap().id != 6 || source.getPtr(5).unwrap().id != 3 {
                     panic("invalid splice");
                 }
                 var middle = source.drain#(2, 6)!;
                 var first = middle.next#().unwrap();
-                if first.id != 7 || source.len() != 4 || source.get(2).unwrap().id != 4 {
+                if first.id != 7 || source.len() != 4 || source.getPtr(2).unwrap().id != 4 {
                     panic("invalid drain");
                 }
             }
@@ -1010,7 +1010,7 @@ class ContainerAcceptance(CompilerCase):
                         if reason != Injected.Capacity { return reason; }
                     };
                     if copies != 6 || copyDrops != 4 || deque.len() != 2 ||
-                       deque.get#(0).unwrap().id != 2 || deque.get#(1).unwrap().id != 1 ||
+                       deque.getPtr#(0).unwrap().id != 2 || deque.getPtr#(1).unwrap().id != 1 ||
                        front.id != 2 || back.id != 1 { panic("failed pushes changed the ring or consumed a copy source"); }
                     allocator.fail = false;
                     switch deque.pushFrontPreserving#(front) {
@@ -1022,8 +1022,8 @@ class ContainerAcceptance(CompilerCase):
                         _ => panic("back storage should recover"),
                     }
                     if copies != 8 || copyDrops != 4 || deque.len() != 4 ||
-                       deque.get#(0).unwrap().id != 2 || deque.get#(1).unwrap().id != 2 ||
-                       deque.get#(2).unwrap().id != 1 || deque.get#(3).unwrap().id != 1 {
+                       deque.getPtr#(0).unwrap().id != 2 || deque.getPtr#(1).unwrap().id != 2 ||
+                       deque.getPtr#(2).unwrap().id != 1 || deque.getPtr#(3).unwrap().id != 1 {
                         panic("copy path duplicated ownership or lost order during growth");
                     }
                 }
@@ -1062,7 +1062,7 @@ class ContainerAcceptance(CompilerCase):
                         if reason != Injected.Capacity { return reason; }
                     };
                     if ownerDrops != 4 || deque.len() != 2 ||
-                       deque.get#(0).unwrap().id != 20 || deque.get#(1).unwrap().id != 10 {
+                       deque.getPtr#(0).unwrap().id != 20 || deque.getPtr#(1).unwrap().id != 10 {
                         panic("failed growth altered the ring or mishandled an owner");
                     }
                     allocator.fail = false;
@@ -1075,9 +1075,9 @@ class ContainerAcceptance(CompilerCase):
                         coll.PushResult.Stored => {},
                         _ => panic("owning back storage should recover"),
                     }
-                    if deque.len() != 4 || deque.get#(0).unwrap().id != 70 ||
-                       deque.get#(1).unwrap().id != 20 || deque.get#(2).unwrap().id != 10 ||
-                       deque.get#(3).unwrap().id != 80 { panic("recovered ring order is wrong"); }
+                    if deque.len() != 4 || deque.getPtr#(0).unwrap().id != 70 ||
+                       deque.getPtr#(1).unwrap().id != 20 || deque.getPtr#(2).unwrap().id != 10 ||
+                       deque.getPtr#(3).unwrap().id != 80 { panic("recovered ring order is wrong"); }
                 }
                 if ownerDrops != 8 || allocator.live != 0 { panic("move path leaked or double-dropped"); }
             }
@@ -1158,7 +1158,7 @@ class ContainerAcceptance(CompilerCase):
                         var previous = values.replace#(0, two).unwrap();
                         if previous.id != 1 || copies != 8 || drops != 5 { panic("replace made another copy"); }
                     }
-                    if values.get(0).unwrap().id != 2 || values.get(1).unwrap().id != 1 ||
+                    if values.getPtr(0).unwrap().id != 2 || values.getPtr(1).unwrap().id != 1 ||
                        one.id != 1 || two.id != 2 { panic("wrong final slots or consumed copy source"); }
                 }
                 if copies != 8 || drops != 10 { panic("fixed vec dropped the wrong number of copies"); }
@@ -1179,8 +1179,8 @@ class ContainerAcceptance(CompilerCase):
                         var previous = ring.replace#(1, two).unwrap();
                         if previous.id != 11 || copies != 13 || drops != 11 { panic("wrong replacement"); }
                     }
-                    if ring.get#(0).unwrap().id != 12 || ring.get#(1).unwrap().id != 12 ||
-                       ring.get#(2).unwrap().id != 11 { panic("incorrect ring order"); }
+                    if ring.getPtr#(0).unwrap().id != 12 || ring.getPtr#(1).unwrap().id != 12 ||
+                       ring.getPtr#(2).unwrap().id != 11 { panic("incorrect ring order"); }
                 }
                 if copies != 13 || drops != 17 { panic("fixed ring dropped the wrong number of copies"); }
 
@@ -1427,12 +1427,12 @@ class ContainerAcceptance(CompilerCase):
             func main() !void {
                 var list = coll.LinkedList<i32>();
                 for id in 1..6 { list.pushBack#(id)!; }
-                var stable = list.getMut#(3).unwrap();
+                var stable = list.getPtr#(3).unwrap();
                 var tail = list.splitOff#(2)!;
-                if tail.getMut#(1).unwrap() != stable { panic("node moved"); }
+                if tail.getPtr#(1).unwrap() != stable { panic("node moved"); }
                 tail.reverse#();
                 list.append#(mut tail)!;
-                if list.remove#(2).unwrap() != 5 || list.getMut#(2).unwrap() != stable {
+                if list.remove#(2).unwrap() != 5 || list.getPtr#(2).unwrap() != stable {
                     panic("list splice order");
                 }
                 list.clear#();
@@ -1517,7 +1517,7 @@ class ContainerAcceptance(CompilerCase):
                     values.push#(Owner(99, raw drops))!;
                     var owned = coll.BinaryHeap<Owner>.fromOwnedIter<coll.IntoVecIter<Owner>>(
                         coll.Vec<Owner>.intoIter(move(values)), lessOwner, coll.HeapOrder.Min)!;
-                    if owned.peek().unwrap().id != 99 { panic("owning iterator temporary lost"); }
+                    if owned.peekPtr().unwrap().id != 99 { panic("owning iterator temporary lost"); }
                 }
                 if drops != 5 { panic("owning iterator temporary cleanup was not exact"); }
             }
@@ -1606,7 +1606,7 @@ class ContainerAcceptance(CompilerCase):
                     }
                     var firstReturn = heap.pushPop#(later);
                     var secondReturn = heap.replaceTop#(first)!.unwrap();
-                    if firstReturn.id != 5 || secondReturn.id != 20 || heap.peek().unwrap().id != 5 ||
+                    if firstReturn.id != 5 || secondReturn.id != 20 || heap.peekPtr().unwrap().id != 5 ||
                        later.id != 20 || first.id != 5 || copies != 4 || drops != 1 {
                         panic("combined heap operations did not transfer their acquired copy exactly once");
                     }
@@ -1633,7 +1633,7 @@ class ContainerAcceptance(CompilerCase):
                     heap.push#(Owner(raw owners, 19))! catch (reason) {
                         if reason != Injected.Capacity { return reason; }
                     };
-                    if owners != 2 || heap.peek().unwrap().id != 10 { panic("nonpreserving cleanup damaged heap"); }
+                    if owners != 2 || heap.peekPtr().unwrap().id != 10 { panic("nonpreserving cleanup damaged heap"); }
 
                     var higher = Owner(raw owners, 40);
                     var untouched = heap.pushPop#(move(higher));
@@ -1641,7 +1641,7 @@ class ContainerAcceptance(CompilerCase):
                     var lowest = Owner(raw owners, -5);
                     var replaced = heap.replaceTop#(move(lowest))!.unwrap();
                     if untouched.id != 40 || previous.id != 10 || replaced.id != 1 ||
-                       heap.peek().unwrap().id != -5 || owners != 2 {
+                       heap.peekPtr().unwrap().id != -5 || owners != 2 {
                         panic("max heap did not preserve exact owners");
                     }
                     allocator.fail = false;
@@ -1651,7 +1651,7 @@ class ContainerAcceptance(CompilerCase):
                         _ => panic("growth did not recover"),
                     }
                     var restoredTop = heap.pop#().unwrap();
-                    if restoredTop.id != 50 || heap.peek().unwrap().id != -5 || owners != 2 {
+                    if restoredTop.id != 50 || heap.peekPtr().unwrap().id != -5 || owners != 2 {
                         panic("preserving success did not sift the new owner");
                     }
                 }
@@ -1699,13 +1699,13 @@ class ContainerAcceptance(CompilerCase):
                     if value.id != id { panic("wrong removal"); }
                 }
                 for id in 41..81 {
-                    if map.get(id).unwrap().id != id { panic("probe stopped at tombstone"); }
+                    if map.getPtr(id).unwrap().id != id { panic("probe stopped at tombstone"); }
                 }
                 for id in 81..121 { var old = map.insert#(id, Probe{id: id})!; }
                 var key = 55;
                 var replacement = map.insert#(key, Probe{id: 121})!;
                 var old = (move replacement).unwrap();
-                if old.id != 55 || map.get(key).unwrap().id != 121 { panic("replace failed"); }
+                if old.id != 55 || map.getPtr(key).unwrap().id != 121 { panic("replace failed"); }
                 var iterator = map.iterRef()!;
                 var count = 0;
                 for entry in move(iterator) { count++; }
@@ -1832,7 +1832,7 @@ class ContainerAcceptance(CompilerCase):
                 var ownedValue = Owned(1, 21);
                 values.insert#(key, move(ownedValue))!;
                 var previous = values.insert#(key, Owned(1, 22))!.unwrap();
-                if previous.label != 21 || values.get(key).unwrap().label != 22 { panic("wrong owned value"); }
+                if previous.label != 21 || values.getPtr(key).unwrap().label != 22 { panic("wrong owned value"); }
 
                 var keys = coll.BTreeMap<Owned, i32>.withComparator(lessOwned);
                 var ownedKey = Owned(1, 31);
@@ -1916,7 +1916,7 @@ class ContainerAcceptance(CompilerCase):
                         _ => panic("allocation was expected to fail"),
                     }
                     allocator.fail = false;
-                    if values.get(0).unwrap().id != 7 { panic("original slot was invalidated"); }
+                    if values.getPtr(0).unwrap().id != 7 { panic("original slot was invalidated"); }
                     values.push#(Probe{id: 9})!;
                     values.shrinkToFit#()!;
                 }
@@ -1929,7 +1929,7 @@ class ContainerAcceptance(CompilerCase):
                     switch deque.pushBackPreserving#(Probe{id: 32}) {
                         coll.PushResult.Failed(reason, item) => {
                             if reason != Injected.Exhausted || item.id != 32 ||
-                               deque.len() != 1 || deque.get#(0).unwrap().id != 31 {
+                               deque.len() != 1 || deque.getPtr#(0).unwrap().id != 31 {
                                 panic("failed deque growth lost an initialized slot or its input");
                             }
                         },
@@ -1962,28 +1962,28 @@ class ContainerAcceptance(CompilerCase):
                         rejected = true;
                     };
                     var key = 1;
-                    if !rejected || map.len() != 1 || map.get(key).unwrap().id != 3 {
+                    if !rejected || map.len() != 1 || map.getPtr(key).unwrap().id != 3 {
                         panic("failed rehash lost entry");
                     }
                     {
-                        var hit = map.getOrInsert#(1, Probe{id: 4})!;
+                        var hit = map.getOrInsertPtr#(1, Probe{id: 4})!;
                         if hit.id != 3 { panic("getOrInsert replaced a hit"); }
                     }
                     for id in 2..8 {
                         allocator.fail = false;
-                        var item = map.getOrInsert#(id, Probe{id: id + 10})!;
+                        var item = map.getOrInsertPtr#(id, Probe{id: id + 10})!;
                         if item.id != id + 10 { panic("getOrInsert returned the wrong insertion"); }
                     }
                     allocator.fail = true;
                     var insertionFailed = false;
                     for i in 0..1 {
-                        map.getOrInsert#(8, Probe{id: 18})! catch (reason) {
+                        map.getOrInsertPtr#(8, Probe{id: 18})! catch (reason) {
                             if reason != Injected.Exhausted { return reason; }
                             insertionFailed = true;
                             break;
                         };
                     }
-                    if !insertionFailed || map.len() != 7 || map.get(key).unwrap().id != 3 {
+                    if !insertionFailed || map.len() != 7 || map.getPtr(key).unwrap().id != 3 {
                         panic("getOrInsert failed growth changed the map");
                     }
                     allocator.fail = false;
@@ -2035,7 +2035,7 @@ class ContainerAcceptance(CompilerCase):
                 };
                 if !rejected || tree.len() != 7 { return 1; }
                 for key in 0..7 {
-                    if *tree.get(key).unwrap() != key * 3 { return 2; }
+                    if *tree.getPtr(key).unwrap() != key * 3 { return 2; }
                 }
                 var after = tree.insert#(7, 21)!;
                 if after != null || tree.len() != 8 { return 3; }

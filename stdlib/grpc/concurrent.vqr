@@ -96,14 +96,14 @@ class ConcurrentCalls {
     pub method nextDeadline(ceiling: time.Deadline) time.Deadline {
         var first = ceiling;
         for index in usize(0)..running.len() {
-            var call = running.at(index);
+            var call = running.atPtr(index);
             if call.replyable && call.deadline != null {
                 var candidate = call.deadline.unwrap();
                 if candidate.instant().compare(first.instant()) == cmp.Ordering.Less { first = candidate; }
             }
         }
         for index in usize(0)..streaming.len() {
-            var call = streaming.at(index);
+            var call = streaming.atPtr(index);
             if call.replyable && call.deadline != null {
                 var candidate = call.deadline.unwrap();
                 if candidate.instant().compare(first.instant()) == cmp.Ordering.Less { first = candidate; }
@@ -148,7 +148,7 @@ class ConcurrentCalls {
 
     pub method# streamAt(id: i32) ?*PendingStream {
         for index in usize(0)..streaming.len() {
-            var stream = streaming.atMut#(index);
+            var stream = streaming.atPtr#(index);
             if stream.id == id { return some(stream); }
         }
         null
@@ -161,7 +161,7 @@ class ConcurrentCalls {
             return;
         }
         for index in usize(0)..running.len() {
-            var call = running.atMut#(index);
+            var call = running.atPtr#(index);
             if call.stream == stream {
                 call.replyable = false;
                 call.job.cancel();
@@ -174,7 +174,7 @@ class ConcurrentCalls {
         collectStreams#(session)!;
         var index = usize(0);
         for index < running.len() {
-            var call = running.atMut#(index);
+            var call = running.atPtr#(index);
             if call.replyable && call.deadline != null && call.deadline.unwrap().expired()! {
                 call.replyable = false;
                 call.job.cancel();
@@ -200,7 +200,7 @@ class ConcurrentCalls {
     pub method# advanceWrites(session: *http2.Connection) !bool {
         var queued = false;
         for index in usize(0)..streaming.len() {
-            var stream = streaming.atMut#(index);
+            var stream = streaming.atPtr#(index);
             var submitted = stream.advanceWrite#(session)! catch (reason) {
                 if reason != http2.Http2Error.StreamClosed { return reason; }
                 stream.cancel#();
@@ -214,7 +214,7 @@ class ConcurrentCalls {
     method# collectStreams(session: *http2.Connection) !void {
         var index = usize(0);
         for index < streaming.len() {
-            var stream = streaming.atMut#(index);
+            var stream = streaming.atPtr#(index);
             stream.poll#(session)! catch (reason) {
                 if reason == http2.Http2Error.StreamClosed { stream.cancel#(); }
                 else if reason == http2.Http2Error.ResourceLimit || reason == http2.Http2Error.InvalidArgument {

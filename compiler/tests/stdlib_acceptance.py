@@ -134,7 +134,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var vector = persistent.PersistentVec<i32>.empty();
                 for n in 0..64 { vector = vector.push(n)!; }
                 var updated = vector.set(31, 82)!;
-                debug.assert(unsafe { *vector.get(31).unwrap() == 31 && *updated.get(31).unwrap() == 82 });
+                debug.assert(unsafe { *vector.getPtr(31).unwrap() == 31 && *updated.getPtr(31).unwrap() == 82 });
                 var smaller = updated.pop()!.unwrap();
                 debug.assert(smaller.len() == 63 && updated.len() == 64);
                 var map = persistent.PersistentMap<i32, i32>.withEquality(eq);
@@ -231,8 +231,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 }
                 debug.assert(map.len() == 80 && edited.len() == 53);
                 for key in usize(0)..80 {
-                    debug.assert(unsafe { *map.get(raw key).unwrap() } == 2 * key);
-                    var got = edited.get(raw key);
+                    debug.assert(unsafe { *map.getPtr(raw key).unwrap() } == 2 * key);
+                    var got = edited.getPtr(raw key);
                     if key % 3 == 0 { debug.assert(got == null); }
                     else { debug.assert(unsafe { *got.unwrap() } == 5 * key); }
                 }
@@ -242,7 +242,7 @@ class StandardLibraryAcceptance(CompilerCase):
 
                 var linear = persistent.PersistentMap<usize, usize>.withEquality(equal).insert(7, 13)!;
                 var key: usize = 7;
-                debug.assert(*linear.get(raw key).unwrap() == 13);
+                debug.assert(*linear.getPtr(raw key).unwrap() == 13);
                 var set = persistent.PersistentSet<usize>.withEquality(equal).insert(7)!;
                 var items = set.iterRef();
                 debug.assert(*items.next#().unwrap() == 7 && items.next#() == null);
@@ -620,12 +620,12 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(!reports[0].termination().unwrap().success());
                 debug.assert(reports[1].status == testing.IsolatedStatus.TimedOut);
                 debug.assert(reports[2].status == testing.IsolatedStatus.OutputLimit);
-                debug.assert(reports.get(1).unwrap().stdout().len() == 0 && reports.get(1).unwrap().stderr().len() == 0);
-                debug.assert(reports.get(2).unwrap().stdout().len() == 0 && reports.get(2).unwrap().stderr().len() == 0);
-                debug.assert(reports[3].status == testing.IsolatedStatus.Failed && reports.get(3).unwrap().stderr().len() > 0);
+                debug.assert(reports.getPtr(1).unwrap().stdout().len() == 0 && reports.getPtr(1).unwrap().stderr().len() == 0);
+                debug.assert(reports.getPtr(2).unwrap().stdout().len() == 0 && reports.getPtr(2).unwrap().stderr().len() == 0);
+                debug.assert(reports[3].status == testing.IsolatedStatus.Failed && reports.getPtr(3).unwrap().stderr().len() > 0);
                 debug.assert(reports[4].status == testing.IsolatedStatus.Skipped);
                 debug.assert(reports[5].status == testing.IsolatedStatus.Incomplete);
-                debug.assert(reports[6].status == testing.IsolatedStatus.Passed && reports.get(6).unwrap().stdout().len() == 18);
+                debug.assert(reports[6].status == testing.IsolatedStatus.Passed && reports.getPtr(6).unwrap().stdout().len() == 18);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -665,7 +665,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 debug.assert(reports.len() == 2);
                 debug.assert(reports[0].name == "first" && reports[0].status == testing.IsolatedStatus.Passed);
                 debug.assert(reports[1].name == "second" && reports[1].status == testing.IsolatedStatus.Passed);
-                debug.assert(reports.get(0).unwrap().stdout().len() == 6 && reports.get(1).unwrap().stdout().len() == 7);
+                debug.assert(reports.getPtr(0).unwrap().stdout().len() == 6 && reports.getPtr(1).unwrap().stdout().len() == 7);
                 io.println("ok")!;
             }
         """, "ok\n")
@@ -1116,8 +1116,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 switch *table.get("product").unwrap() {
                     toml.Value.Array(ref entries) => {
                         io.println(entries.len() == 2)!;
-                        io.println(childName(entries.get(0).unwrap())! == "one")!;
-                        io.println(childName(entries.get(1).unwrap())! == "two")!;
+                        io.println(childName(entries.getPtr(0).unwrap())! == "one")!;
+                        io.println(childName(entries.getPtr(1).unwrap())! == "two")!;
                     },
                     _ => panic("array of tables missing"),
                 }
@@ -1860,7 +1860,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var matrix = linalg.Matrix<f64>.fromFlat(2, 2, entries[:])!;
                 var b = linalg.Vector<f64>.fromSlice(rhs[:])!;
                 var solution = linalg.solve<f64>(matrix, b)!;
-                io.println(*solution.get(0).unwrap() == 1.0 && *solution.get(1).unwrap() == 2.0)!;
+                io.println(*solution.getPtr(0).unwrap() == 1.0 && *solution.getPtr(1).unwrap() == 2.0)!;
                 io.println(linalg.determinant<f64>(matrix)! == -2.0)!;
                 var inverse = linalg.inverse<f64>(matrix)!;
                 var identity = matrix.matmul(inverse)!;
@@ -1908,23 +1908,23 @@ class StandardLibraryAcceptance(CompilerCase):
             func main() !void {
                 var vector = linalg.Vector<f64>.zeros(2)!;
                 {
-                    ref# slot = *vector.getMut#(1).unwrap();
+                    ref# slot = *vector.getPtr#(1).unwrap();
                     slot = 7.0;
                 }
                 {
-                    ref slot = *vector.get(1).unwrap();
+                    ref slot = *vector.getPtr(1).unwrap();
                     io.println(slot == 7.0)!;
                 }
                 vector.resize#(3, 2.0)!;
-                io.println(*vector.get(2).unwrap() == 2.0)!;
+                io.println(*vector.getPtr(2).unwrap() == 2.0)!;
 
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
                 {
-                    ref# slot = *matrix.getMut#(1, 1).unwrap();
+                    ref# slot = *matrix.getPtr#(1, 1).unwrap();
                     slot = 3.0;
                 }
                 {
-                    var readOnly: *const f64 = matrix.get(1, 1).unwrap();
+                    var readOnly: *const f64 = matrix.getPtr(1, 1).unwrap();
                     matrix.set#(1, 1, 4.0);
                     io.println(*readOnly == 4.0)!;
                 }
@@ -1937,13 +1937,13 @@ class StandardLibraryAcceptance(CompilerCase):
         for case, program, diagnostic in (
             ("drop", """
                 var vector = linalg.Vector<f64>.zeros(2)!;
-                var ptr = vector.get(0).unwrap();
+                var ptr = vector.getPtr(0).unwrap();
                 drop vector;
                 io.println(*ptr)!;
             """, b"error[E230]: the target lifetime has ended after drop"),
             ("readonly", """
                 var matrix = linalg.Matrix<f64>.zeros(2, 2)!;
-                var ptr = matrix.get(1, 1).unwrap();
+                var ptr = matrix.getPtr(1, 1).unwrap();
                 *ptr = 2.0;
             """, b"error[E200]: assignment requires a writable location"),
         ):
@@ -1970,7 +1970,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 matrix.set#(0, 0, 3.0);
                 matrix.set#(0, 1, 4.0);
                 var vector = linalg.Vector<f64>.zeros(2)!;
-                *vector.getMut#(1).unwrap() = 2.0;
+                *vector.getPtr#(1).unwrap() = 2.0;
                 {
                     var flat = elements(matrix);
                     var data = vector.asSlice();
@@ -2128,8 +2128,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 var rhs = linalg.Vector<f64>.fromSlice(measurements[:])!;
                 var factor = linalg.qr<f64>(matrix)!;
                 var coeff = factor.solveLeastSquares(rhs)!;
-                io.println(math.abs<f64>(*coeff.get(0).unwrap() - 7.0 / 6.0) < 0.000001)!;
-                io.println(math.abs<f64>(*coeff.get(1).unwrap() - 0.5) < 0.000001)!;
+                io.println(math.abs<f64>(*coeff.getPtr(0).unwrap() - 7.0 / 6.0) < 0.000001)!;
+                io.println(math.abs<f64>(*coeff.getPtr(1).unwrap() - 0.5) < 0.000001)!;
                 var q = factor.q()!;
                 var r = factor.r()!;
                 var reconstructed = q.matmul(r)!;

@@ -31,7 +31,9 @@ pub class Path {
     var value: string;
     pub init(source: string) : value(move(source)) {}
     pub static func fromString(source: str) !Self { Path(text.fromBytes(source.asBytes())!) }
-    pub method asString() str { value }
+    pub method asStr() str { value }
+    // Compatibility until callers migrate to the borrowed-view name.
+    pub method asString() str { asStr() }
     pub method isAbsolute() bool {
         var bytes = value.asBytes();
         bytes.len() != 0 && bytes[0] == 47u8

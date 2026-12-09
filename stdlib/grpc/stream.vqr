@@ -22,12 +22,12 @@ class DeferredEvents {
     }
     pub method# forStream(stream: i32) ?http2.Event {
         for index in usize(0)..events.len() {
-            if events.get(index).unwrap().stream == stream { return take#(index); }
+            if events.getPtr(index).unwrap().stream == stream { return take#(index); }
         }
         null
     }
     method# take(index: usize) ?http2.Event {
-        var size = events.get(index).unwrap().payload().len();
+        var size = events.getPtr(index).unwrap().payload().len();
         buffered -= size;
         events.remove#(index)
     }

@@ -133,3 +133,7 @@ JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueA
 - 正则编译器在构造时消费解析结果，连接 NFA 片段时消费两段的待回填列表；结果与捕获对象同样接收已明确转移的向量。捕获仍引用原输入，本次不改变其文本视图生命周期。
 
 `units`、`parallel`、`debug`、`testing`、`compress`、`crypto`、`asyncstream`、`persistent` 和 `ffi` 已进入标准库。各包已实现接口和平台范围见[标准包导览](../../stdlib/README.md)与[实现矩阵](../stdlib/Vaqrin-stdlib-package-matrix.md)。
+
+## 2026-12-09 API direction (ADR-013)
+
+The pointer-returning `get/get#` paragraphs above describe the migration baseline, not the final target. See [stdlib-api-v2.md](stdlib-api-v2.md) for the value-first contract, compatibility steps, constructor inference and the per-package audit. The current compatibility bridge introduces explicit pointer names before changing the existing `get` contract; do not claim that the breaking migration is complete.

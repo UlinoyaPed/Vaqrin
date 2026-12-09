@@ -44,14 +44,14 @@ run('proposal.take.copyable-no-copy-hook','replace-take','P0.TAKE',main('var x:?
 
 # Containers: the names in this section are candidate final APIs, not a silent
 # breaking change to the released stdlib. Keep failure cases executable.
-run('proposal.vec.read-write-get','containers','P1.CONTAINERS',main('var v=coll.Vec<i32>(); v.push#(1)!; v.push#(2)!; var p=v.get#(0)? orelse {panic("missing");}; *p=9; out(*v.get(0)? orelse -1); out(v.getCopy(1)? orelse -1); out(if v.get(2)==null {1}else{0}); out(*v.at(0));',result='!void'),'9\n2\n1\n9\n',imports=('coll',),suite=P)
-reject('proposal.vec.get-readonly','containers','P1.CONTAINERS','func f(v: in coll.Vec<i32>) void { var p=v.get(0)? orelse {return;}; *p=7; } // BAD','func f(v: in coll.Vec<i32>) void { var p=v.get(0)? orelse {return;}; var n=*p; }','readonly|read.only|const|permission|write',imports=('coll',),suite=P)
-reject('proposal.vec.noncopy-getCopy','containers','P1.CONTAINERS',RESOURCE+'func f(v: in coll.Vec<Resource>) void { var n=v.getCopy(0); } // BAD','func f(v: in coll.Vec<Resource>) void { var n=v.get(0); }','copy|constraint|member|method|not found',imports=('coll',),suite=P)
-add('proposal.vec.at-missing-trap','containers','P1.CONTAINERS','trap',unit(main('var v=coll.Vec<i32>(); var n=*v.at(0);'),('coll',)),P,stdout='')
+run('proposal.vec.read-write-get','containers','P1.CONTAINERS',main('var v=coll.Vec<i32>(); v.push#(1)!; v.push#(2)!; var p=v.getPtr#(0)? orelse {panic("missing");}; *p=9; out(*v.getPtr(0)? orelse -1); out(v.get(1)? orelse -1); out(if v.get(2)==null {1}else{0}); out(*v.atPtr(0));',result='!void'),'9\n2\n1\n9\n',imports=('coll',),suite=P)
+reject('proposal.vec.get-readonly','containers','P1.CONTAINERS','func f(v: in coll.Vec<i32>) void { var p=v.getPtr(0)? orelse {return;}; *p=7; } // BAD','func f(v: in coll.Vec<i32>) void { var p=v.getPtr(0)? orelse {return;}; var n=*p; }','readonly|read.only|const|permission|write',imports=('coll',),suite=P)
+reject('proposal.vec.noncopy-getCopy','containers','P1.CONTAINERS',RESOURCE+'func f(v: in coll.Vec<Resource>) void { var n=v.get(0); } // BAD','func f(v: in coll.Vec<Resource>) void { var n=v.getPtr(0); }','copy|constraint|member|method|not found',imports=('coll',),suite=P)
+add('proposal.vec.at-missing-trap','containers','P1.CONTAINERS','trap',unit(main('var v=coll.Vec<i32>(); var n=*v.atPtr(0);'),('coll',)),P,stdout='')
 run('proposal.vec.iteration-modes','containers','P1.CONTAINERS',main('var v=coll.Vec<i32>(); v.push#(1)!; v.push#(2)!; for p in v.iter#() { *p+=1; } for p in v.iter() { out(*p); } for x in v.iterCopy() { out(x+10); } var iter=v.iter(); out(*iter.next#()? orelse -1); out(*iter.next#()? orelse -1); out(if iter.next#()==null && iter.next#()==null {1}else{0});',result='!void'),'2\n3\n12\n13\n2\n3\n1\n',imports=('coll',),suite=P)
 run('proposal.vec.consume-early-exit','containers','P1.CONTAINERS M06',main('var v=coll.Vec<Resource>(); v.push#(Resource(1))!; v.push#(Resource(2))!; for item in (move v).intoIter() { out(item.id+100); break; }',TRACED,result='!void'),'101\n1\n2\n',imports=('coll',),suite=P)
-run('proposal.vec.reserve-then-push-address-stable','containers','P1.CONTAINERS',main('var v=coll.Vec<i32>.withCapacity(8)!; v.push#(1)!; var p=v.at#(0); v.push#(2)!; *p=9; out(*v.at(0));',result='!void'),'9\n',imports=('coll',),suite=P)
-run('proposal.vec.swap-buffer-iterator','containers','P1.CONTAINERS SW08',main('var a=coll.Vec<i32>(); var b=coll.Vec<i32>(); a.push#(1)!; b.push#(2)!; var i=a.iter(); core.swap(mut a,mut b); out(*i.next#()? orelse -1); out(*a.at(0)); out(*b.at(0));',result='!void'),'1\n2\n1\n',imports=('coll','core'),suite=P)
+run('proposal.vec.reserve-then-push-address-stable','containers','P1.CONTAINERS',main('var v=coll.Vec<i32>.withCapacity(8)!; v.push#(1)!; var p=v.atPtr#(0); v.push#(2)!; *p=9; out(*v.atPtr(0));',result='!void'),'9\n',imports=('coll',),suite=P)
+run('proposal.vec.swap-buffer-iterator','containers','P1.CONTAINERS SW08',main('var a=coll.Vec<i32>(); var b=coll.Vec<i32>(); a.push#(1)!; b.push#(2)!; var i=a.iter(); core.swap(mut a,mut b); out(i.next#()? orelse -1); out(*a.atPtr(0)); out(*b.atPtr(0));',result='!void'),'1\n2\n1\n',imports=('coll','core'),suite=P)
 add('proposal.vec.append-self-trap','containers','P1.CONTAINERS','trap',unit(main('var a=coll.Vec<i32>(); a.push#(1)!; a.append#(mut a)!;',result='!void'),('coll',)),P,stdout='')
 run('proposal.vec.preserving-allocation-failure','containers','P1.CONTAINERS',main('''
 var bytes=[0]u8{}; var alloc=mem.FixedBufferAllocator(bytes[:]);
@@ -72,13 +72,13 @@ var v=coll.Vec<Resource>.withAllocator(handle); var x=Resource(5);
 v.push#(move x)! catch (reason) { out(if reason==mem.AllocationError.OutOfMemory {1}else{0}); };
 out(if v.isEmpty() {1}else{0});
 ''',TRACED),'5\n1\n1\n',imports=('coll','mem'),suite=P)
-run('proposal.map.default-key-protocol','containers','P1.CONTAINERS P1.HASH',main('var m=coll.HashMap<i32,i32>(); var first=m.insert#(1,10)!; out(if first==null {1}else{0}); var old=m.insert#(1,20)!; out(old? orelse -1); var p=m.get#(1)? orelse {panic("absent");}; *p=30; out(*m.get(1)? orelse -1); out(m.remove#(1)? orelse -1); out(if m.get(1)==null {1}else{0});',result='!void'),'1\n10\n30\n30\n1\n',imports=('coll',),suite=P)
+run('proposal.map.default-key-protocol','containers','P1.CONTAINERS P1.HASH',main('var m=coll.HashMap<i32,i32>(); var first=m.insert#(1,10)!; out(if first==null {1}else{0}); var old=m.insert#(1,20)!; out(old? orelse -1); var p=m.getPtr#(1)? orelse {panic("absent");}; *p=30; out(*m.getPtr(1)? orelse -1); out(m.remove#(1)? orelse -1); out(if m.get(1)==null {1}else{0});',result='!void'),'1\n10\n30\n30\n1\n',imports=('coll',),suite=P)
 reject('proposal.map.iterator-key-readonly','containers','P1.CONTAINERS P1.HASH','func f(m: mut coll.HashMap<i32,i32>) void { for pair in m.iter#() { *pair.0=8; } } // BAD','func f(m: mut coll.HashMap<i32,i32>) void { for pair in m.iter#() { *pair.1=8; } }','read.only|const|writ|permission',imports=('coll',),suite=P)
-run('proposal.map.mutable-values','containers','P1.CONTAINERS',main('var m=coll.HashMap<i32,i32>(); var old=m.insert#(1,4)!; for pair in m.iter#() { *pair.1=8; } out(*m.get(1)? orelse -1);',result='!void'),'8\n',imports=('coll',),suite=P)
+run('proposal.map.mutable-values','containers','P1.CONTAINERS',main('var m=coll.HashMap<i32,i32>(); var old=m.insert#(1,4)!; for pair in m.iter#() { *pair.1=8; } out(*m.getPtr(1)? orelse -1);',result='!void'),'8\n',imports=('coll',),suite=P)
 run('proposal.btree.sorted-keys','containers','P1.CONTAINERS P1.COMPARE',main('var m=coll.BTreeMap<i32,i32>(); var a=m.insert#(3,30)!; var b=m.insert#(1,10)!; var c=m.insert#(2,20)!; for pair in m.iter() { out(*pair.0); out(*pair.1); }',result='!void'),'1\n10\n2\n20\n3\n30\n',imports=('coll',),suite=P)
 # Pointer-returning access is part of the target spec, but the detailed per-
 # container invalidation policies and method names still require API sign-off.
-add('proposal.container.unknown-argument-invalidation','containers','P1.CONTAINERS C08','check',unit('func use(a:mut i32,b:i32) void { a=b; }\nfunc caller(v:mut coll.Vec<i32>, effect:func(mut coll.Vec<i32>) i32) void { var p=v.get#(0)? orelse {return;}; use(mut *p,effect(mut v)); }',('coll',)),P)
+add('proposal.container.unknown-argument-invalidation','containers','P1.CONTAINERS C08','check',unit('func use(a:mut i32,b:i32) void { a=b; }\nfunc caller(v:mut coll.Vec<i32>, effect:func(mut coll.Vec<i32>) i32) void { var p=v.getPtr#(0)? orelse {return;}; use(mut *p,effect(mut v)); }',('coll',)),P)
 
 # Comparison/hash/format proposals, including non-Copyable arguments.
 run('proposal.cmp.partial-vs-total','protocols','P1.COMPARE',main('var zero=0.0; var nan=zero/zero; out(if cmp.partialCmp(nan,1.0)==null {1}else{0}); out(if cmp.totalCmp(nan,nan)==cmp.Ordering.Equal {1}else{0}); out(if cmp.partialCmp(1,2)==some(cmp.Ordering.Less) {1}else{0});'),'1\n1\n1\n',imports=('cmp',),suite=P)
@@ -95,7 +95,7 @@ run('proposal.cmp.borrow-noncopy','protocols','P1.COMPARE',main('var a=Key(1); v
 run('proposal.hash.equal-keys','protocols','P1.HASH',main('var a=123; var b=123; out(if hash.hashKey(in a,17)==hash.hashKey(in b,17) {1}else{0});'),'1\n',imports=('hash',),suite=P)
 # Do not require a particular random seed or numeric hash value; only the
 # relation between equality and hash, and stable lookup with custom policy.
-run('proposal.hash.custom-equality-paired','protocols','P1.HASH',main('var m=coll.HashMap<i32,i32>.withHasher(hashModulo,equalModulo); var a=m.insert#(12,7)!; out(*m.get(22)? orelse -1);', '''func hashModulo(x:in i32,seed:u32) usize { usize(x%10)! catch 0 }
+run('proposal.hash.custom-equality-paired','protocols','P1.HASH',main('var m=coll.HashMap<i32,i32>.withHasher(hashModulo,equalModulo); var a=m.insert#(12,7)!; out(*m.getPtr(22)? orelse -1);', '''func hashModulo(x:in i32,seed:u32) usize { usize(x%10)! catch 0 }
 func equalModulo(a:in i32,b:in i32) bool { a%10==b%10 }''',result='!void'),'7\n',imports=('coll',),suite=P)
 DISPLAY='''class Printable {
     #copy: disabled
@@ -183,15 +183,15 @@ var input=fs.readText("input.txt",4096)!;
 var bytes=input.asBytes(); var counts=coll.HashMap<u8,i32>(); var lines=0;
 for b in bytes {
     if b==10 {lines++;}
-    if let some(ref p)=counts.get(b) { var n=**p+1; var old=counts.insert#(b,n)!; }
+    if let some(ref p)=counts.getPtr(b) { var n=**p+1; var old=counts.insert#(b,n)!; }
     else {var old=counts.insert#(b,1)!;}
 }
 out(i32(bytes.len())!); out(i32(text.scalarCount(input))!); out(lines);
-out(*counts.get(97)? orelse 0);
+out(*counts.getPtr(97)? orelse 0);
 fs.writeFile("output.txt","done\\n".asBytes())!;
 ''',result='!void')
 # Use the pointer value directly rather than a reference type.
-TEXT_PROGRAM=TEXT_PROGRAM.replace('if let some(ref p)=counts.get(b) { var n=**p+1;', 'if let some(p)=counts.get(b) { var n=*p+1;')
+TEXT_PROGRAM=TEXT_PROGRAM.replace('if let some(ref p)=counts.getPtr(b) { var n=**p+1;', 'if let some(p)=counts.getPtr(b) { var n=*p+1;')
 for name,content,expected in [('utf8','a水a\né\n','9\n6\n2\n2\n'),('empty','','0\n0\n0\n0\n'),('combining','a\u0301\n','4\n3\n1\n1\n')]:
     run('program.text-'+name,'programs','P1.PROGRAM TEXT',TEXT_PROGRAM,expected,imports=('fs','text','coll'),suite=P,files={'input.txt':content},checks={'output.txt':'done\n'})
 run('program.text-invalid-utf8','programs','P1.PROGRAM TEXT',main('var input=fs.readText("input.txt",4096)! catch {out(1); return;}; out(0);'),'1\n',imports=('fs',),suite=P,files={'input.txt':{'hex':'ff'}})
@@ -291,7 +291,7 @@ var a=FailingAllocator(2); var h=unsafe {mem.AllocatorRef.fromRaw(raw a)};
 {
     var v=MiniVec(h); v.reserve#(1)!; v.push#(Resource(7))!;
     v.reserve#(3)! catch {out(99);};
-    var p=v.get(0)? orelse {panic("lost value");}; out((*p).id+100);
+    var p=v.getPtr(0)? orelse {panic("lost value");}; out((*p).id+100);
     a.failAt=0; v.reserve#(3)!; v.push#(Resource(8))!;
     out(i32(v.len)!);
 }

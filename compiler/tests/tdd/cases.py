@@ -8,3 +8,5 @@ import failure_cases  # noqa: F401
 import toolchain_cases  # noqa: F401
 
 import review_cases  # noqa: F401
+
+import stdlib_api_cases  # noqa: F401

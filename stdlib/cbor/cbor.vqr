@@ -60,7 +60,7 @@ pub class Encoder {
 
     pub method# writeKey(content: str) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
-        var parent = frames.atMut#(frames.len() - 1);
+        var parent = frames.atPtr#(frames.len() - 1);
         if parent.major != 5 || !parent.key || (parent.remaining != null && parent.remaining.unwrap() == 0) {
             return serde.SerdeError.InvalidState;
         }
@@ -113,7 +113,7 @@ pub class Encoder {
             if root { return serde.SerdeError.InvalidState; }
             root = true;
         } else {
-            var parent = frames.atMut#(frames.len() - 1);
+            var parent = frames.atPtr#(frames.len() - 1);
             if parent.major == 5 && parent.key { return serde.SerdeError.InvalidState; }
             if parent.remaining != null {
                 var left = parent.remaining.unwrap();
@@ -133,7 +133,7 @@ pub class Encoder {
     }
     method# end(major: u8) !void {
         if frames.len() == 0 { return serde.SerdeError.InvalidState; }
-        var parent = frames.at(frames.len() - 1);
+        var parent = frames.atPtr(frames.len() - 1);
         if parent.major != major || (major == 5 && !parent.key) { return serde.SerdeError.InvalidState; }
         if parent.remaining == null { byte#(255)!; }
         else if parent.remaining.unwrap() != 0 { return serde.SerdeError.InvalidLength; }
@@ -326,7 +326,7 @@ pub class Decoder {
     }
     method# available(major: u8) !bool {
         if frames.len() == 0 || ready { return serde.SerdeError.InvalidState; }
-        var frame = frames.atMut#(frames.len() - 1);
+        var frame = frames.atPtr#(frames.len() - 1);
         if frame.major != major { return serde.SerdeError.InvalidState; }
         if frame.remaining == null { return peek()! != 255; }
         var count = frame.remaining.unwrap();
@@ -336,7 +336,7 @@ pub class Decoder {
     }
     method# end(major: u8) !void {
         if frames.len() == 0 || ready { return serde.SerdeError.InvalidState; }
-        var frame = frames.at(frames.len() - 1);
+        var frame = frames.atPtr(frames.len() - 1);
         if frame.major != major { return serde.SerdeError.InvalidState; }
         if frame.remaining == null {
             if peek()! != 255 { return serde.SerdeError.InvalidLength; }

@@ -53,7 +53,7 @@ pub class JsonDomSerializer {
     pub method# beginMap(length: ?usize) !void { frames.push#(JsonWriteFrame(true))!; }
     pub method# writeKey(value: str) !void {
         if frames.isEmpty() { return JsonSerdeError.InvalidState; }
-        var frame = frames.get#(frames.len() - 1).unwrap();
+        var frame = frames.getPtr#(frames.len() - 1).unwrap();
         if !frame.objectMode || frame.pendingKey != null { return JsonSerdeError.InvalidState; }
         frame.pendingKey = some(text.fromBytes(value.asBytes())!);
     }
@@ -73,7 +73,7 @@ pub class JsonDomSerializer {
             root = some(move(value));
             return;
         }
-        var frame = frames.get#(frames.len() - 1).unwrap();
+        var frame = frames.getPtr#(frames.len() - 1).unwrap();
         if frame.objectMode {
             var key = opt.take<string>(mut frame.pendingKey)? orelse { return JsonSerdeError.InvalidState; };
             if frame.object.containsKey(key) { return serde.SerdeError.DuplicateKey; }
@@ -166,7 +166,7 @@ pub class JsonDomDeserializer {
     }
     pub method# nextElement() !bool {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
-        var frame = frames.get#(frames.len() - 1).unwrap();
+        var frame = frames.getPtr#(frames.len() - 1).unwrap();
         if frame.mapMode { return serde.SerdeError.InvalidState; }
         var array = asArray(frame.parent).unwrap();
         if frame.index >= array.len() { current = null; return false; }
@@ -194,7 +194,7 @@ pub class JsonDomDeserializer {
     }
     pub method# nextKey() core.ResultOptional<string> {
         if frames.isEmpty() { return serde.SerdeError.InvalidState; }
-        var frame = frames.get#(frames.len() - 1).unwrap();
+        var frame = frames.getPtr#(frames.len() - 1).unwrap();
         if !frame.mapMode { return serde.SerdeError.InvalidState; }
         var object = asObject(frame.parent).unwrap();
         if frame.index >= object.len() { current = null; return null; }

@@ -131,7 +131,7 @@ pub class Encoder {
                 io.writeString(writer, "[")!;
                 for index in usize(0)..items.len() {
                     writeItemPrefix#(index, depth + 1)!;
-                    writeValue#(*items.get(index).unwrap(), depth + 1)!;
+                    writeValue#(*items.getPtr(index).unwrap(), depth + 1)!;
                 }
                 if items.len() != 0 && options.indent != 0 { writeIndent#(depth)!; }
                 io.writeString(writer, "]")

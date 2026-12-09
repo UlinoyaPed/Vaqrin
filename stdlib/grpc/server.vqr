@@ -313,7 +313,7 @@ pub class Server {
                 http2.EventKind.Data => {
                     if position != null {
                         var index = position.unwrap();
-                        var item = active.get#(index).unwrap();
+                        var item = active.getPtr#(index).unwrap();
                         item.decoder.feed#(event.payload())! catch (reason) {
                             sendError(session, event.stream, if reason == RpcError.MessageTooLarge || reason == RpcError.ResourceExhausted {
                                 StatusCode.ResourceExhausted
@@ -342,7 +342,7 @@ pub class Server {
 
 func callAt(calls: *const coll.Vec<Incoming>, stream: i32) ?usize {
     for index in usize(0)..calls.len() {
-        if calls.get(index).unwrap().stream == stream { return some(index); }
+        if calls.getPtr(index).unwrap().stream == stream { return some(index); }
     }
     null
 }

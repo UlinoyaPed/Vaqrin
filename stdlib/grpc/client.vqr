@@ -168,11 +168,11 @@ pub class ClientConn {
         if call.cancelled { return RpcError.Cancelled; }
         if terminated { return RpcError.ConnectionClosed; }
         var index = findCall(call.stream)? orelse { return RpcError.CallClosed; };
-        if active.at(index).serial != call.id { return RpcError.CallClosed; }
+        if active.atPtr(index).serial != call.id { return RpcError.CallClosed; }
     }
     method findCall(stream: i32) ?usize {
         for i in usize(0)..active.len() {
-            if active.at(i).stream == stream { return some(i); }
+            if active.atPtr(i).stream == stream { return some(i); }
         }
         null
     }

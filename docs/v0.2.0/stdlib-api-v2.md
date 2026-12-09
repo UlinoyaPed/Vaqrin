@@ -1,0 +1,90 @@
+# v0.2.0 — Standard library API convergence (ADR-013)
+
+Approved direction: 2026-12-09, following the user's request to apply the preceding API review. This is a target contract and migration checklist. Source baseline: 5b3506dc0a8c75ea9223a33dd00cfe2cb1896615. This session used GitHub source inspection; no local LLVM build or runtime execution was available. The compatibility bridge is not proof of runtime correctness.
+
+## Naming and ownership
+
+- Types PascalCase; functions/methods/fields camelCase. Use type constructors, not duplicate lowercase factories distinguished only by capitalization. No coll.vec, coll.map, coll.set or core.tuple in the final API.
+- asXxx is a nonowning view/representation; toXxx creates an independent result without consuming its source; intoXxx explicitly consumes an owner; fromXxx constructs from another representation; parse parses text; clone explicitly duplicates. Existing scalar accessors that cannot allocate may return independent scalar values; do not mechanically rename established discriminated-union accessors without checking their semantic contract.
+- get is an optional value copy for Copyable elements; getPtr/getPtr# return optional read/write addresses. No conditional change in return ownership based on T. A non-Copyable get is rejected; no implicit clone or move. getPtr# and getPtr are the only receiver-permission overloads in this pair. getOrInsertPtr# is fallible insertion with a stable slot address on success. Use explicit Ptr for first/last/front/back/peek and other address-returning collection operations. Preserve invalidation contracts; map keys must not become mutable.
+- # conveys writable receiver permission, not exclusive borrow or guaranteed mutation. Pure transformation methods produce independent values; corresponding # variants update in place. Do not change the behavior of an existing mutable spelling until all call sites are migrated. Actual shared-state synchronization may legitimately use readonly receivers.
+- ! communicates recoverable failure. try is reserved for an actually distinct operation, e.g. nonblocking tryLock or optional probing. Preserve errors, don't unwrap expected conversion failures into traps.
+- Prefer in/mut for synchronous borrowed operands; pointers remain for stored addresses, nullable slots, explicit address manipulation, ABI and intentional aliasing. Never turn a stored pointer into a temporary borrow just to match a naming pattern.
+- Avoid duplication of the package name in functions; consolidate equivalent aliases only after checking ABI, public compatibility and actual use.
+
+## Constructors and ownership parameters
+
+Target examples (not all implemented):
+
+```vaqrin
+var a = coll.Vec<i32>();
+var b = coll.Vec<i32>(1, 2, 3)!;
+var c = coll.Vec(1, 2, 3)!;
+var d = coll.Vec<i32>.filled(100, 0)!;
+var e = coll.Vec<i32>.withCapacity(100)!;
+var f = coll.Vec<i32>.generate(100, [](i: usize) !i32 => i32(i)!)!;
+var set = coll.HashSet(1, 2, 3)!;
+var map = coll.HashMap((1, "one"), (2, "two"))!;
+var q = coll.Queue(1, 2, 3)!;
+var tuple = core.Tuple(1, true);
+```
+
+General class constructor inference uses explicit type arguments or uniquely determined argument/context types, not implicit common numeric promotion or field-shape guessing. Default integer literal inference follows the existing numeric rules. No context-only inference from overloaded return type. Empty Vec requires an explicit or independently determined element type; empty construction never allocates. A one-element Vec(10) has one element, not capacity 10. Nonempty constructors reserve once, evaluate once in source order, and clean up acquired values on failure. Map duplicate keys use last value; provide a strict duplicate-checking constructor separately. Default key hash/order is available only under an appropriate capability; custom strategies remain possible. Existing aggregate initializer rules remain unchanged.
+
+Implement homogeneous argument packs and explicit conditional ownership before switching constructors. Proposed spelling for the internal declaration is not ratified: a parameter that accepts either Copyable by-value or explicitly moved Movable owners needs a distinct static contract (not mode-only overloaded declarations). Plain named non-Copyable operands fail; explicit move invalidates the source; no implicit moves from borrowed or const locations. Mixed copy/move arguments must preserve per-argument evaluation and cleanup. Temporary fresh owners may be directly materialized under the consuming contract. Ordinary parameter modes and function value identity are unchanged until the feature is specified, including interface matching, ABI, overload resolution and forwarding. Do not solve this with C varargs or type erasure.
+
+ADR-011 revised: core.Tuple<Ts...>(...) and core.Tuple(...) use one structural identity, nonempty, no scalar collapse. Existing literal and pattern forms unchanged. Lowercase core.tuple is removed from target tests, not added as a second factory.
+
+## Containers
+
+- Vec, FixedVec, VecDeque, FixedDeque, LinkedList, Stack, Queue, BinaryHeap, HashMap, BTreeMap, persistent vectors/maps and linalg vectors/matrices: copy getters only when legal; explicit pointer getters for address access; checked indexing uses existing true places. No implicit insertion on map indexing; defer generalized indexing protocol.
+- Iteration: iter copies values, iterPtr yields readonly pointers, iterPtr# yields writable pointers (map keys readonly). intoIter consumes and yields owners; use lazy adapters, no hidden cloning. Chain adapters need general iterator protocol or method extension support. Callback ownership must be explicit.
+- Queue push/pop means FIFO; Stack push/pop LIFO. Deque pushFront/pushBack/popFront/popBack. Keep ordered map first/last entry semantics explicit.
+- insert/remove/replace/extend/append/retain/clear have consistent meanings. append moves elements out of a mutable source; extend consumes or copies a sequence according to its input contract. Preserve fixed-capacity failure payloads and preserving APIs; do not silently discard values on error.
+- filled requires Copyable; each slot independently copies; generate invokes callback once per index in ascending order, zero times for zero length. Fallible allocation/callback failure drops only live owned slots exactly once.
+- asSlice/asSlice# and asPtr/asPtr# share permission pairs. All pointer/view APIs document invalidation on realloc, removal, replacement, destruction and relevant concurrent mutations.
+
+## Text
+
+text owns UTF-8 and scalar-level operations; unicode owns full Unicode properties, casing, normalization and graphemes. No circular text -> unicode import. Byte search positions are byte offsets. sliceBytes validates bounds and UTF-8 boundaries; sliceScalars uses half-open scalar indices. Empty find returns 0, empty findLast returns byteLen, empty count counts scalar boundaries. split with empty delimiter yields Unicode scalars (empty input gives no items); nonempty delimiter preserves all empty fields including trailing ones. splitOnce uses first match; empty delimiter splits at start. words/trim use Unicode White_Space; lines accepts LF/CRLF, retains interior empty lines, no extra trailing line. Nonempty replacement uses nonoverlapping matches; empty replacement pattern matches scalar boundaries, including both ends; replaceFirst matches once. All borrowed views require live unchanged source storage. join, repeat, replace, concat and case transformations allocate and return !string. ASCII case transformations preserve non-ASCII bytes. StringBuilder snapshot build preserves builder; intoString consumes and may reuse storage, not a guarantee of zero-copy. Writer-based formatting avoids dependency cycles.
+
+## Numeric, binary, parsing and formatting
+
+BigUint/BigInt.from<T: Integer> and to<T: Integer> are canonical, with inference on from. Negative to unsigned gives NegativeValue; out-of-range gives Overflow; no expected unwrap traps. Support every compiler-supported integer width, including min signed, zero and maximum values. The current compatibility implementation still uses u128 intrinsics, so wider widths and actual Integer constraints are open. Separate byte encodings, explicit radix and parsing; default radix 10. toString is readonly. For BigInt shift/negate, separate pure and in-place forms; inplace operations have no recoverable partial update. Retain existing negate# behavior until migration. Numeric constraints Integer/SignedInteger/UnsignedInteger/Float/Numeric must specify operations and use built-in types initially, with compile-time rejection of invalid types. No implicit mixed-width promotion.
+
+binary.read<T>/write/toBytes and cursor read#<T>/write# unify fixed-width primitives; explicit varint, zigzag and twos-complement remain separate. Endian canonical type belongs in meta; Native must be normalized for every consumer before aliasing the existing binary.Endian. No padding-based native serialization. Buffer bounds failure must not advance cursor or partially write. Keep exact width/endianness tests, including f32/f64 bit preservation.
+parse.int/float/value<T> with full-token and explicit prefix variants; fmt.formatInt<T> covers signed/unsigned; formatting protocol, typed I/O and f-string follow typed-io-proposal. random.next<T>, rangeInt<T>, rangeFloat<T> and mut RNG parameters; do not lose unbiased bounded sampling, determinism or CSPRNG guarantees. io byte streams remain separate from fmt formatting. serde default encode/decode should select derived codec, with explicit codec variants retained; do not duplicate serialization logic.
+
+## Source audit and implementation queue
+
+The following is package-level inspection of representative public declarations and the stdlib tree, not a completed line-by-line semantic audit. Additional packages and call sites require checking before migration.
+
+| Package | Source finding / next action |
+|---|---|
+| coll | vec, fixed, deque, linked_list, adapters, hash_map, btree: address getter families inconsistent, including missing receiver markers; add explicit addresses, migrate all pointer callers before value getter switch. |
+| core/opt/result | Duplicate state helpers, Exchange.replace wrapper, asMutPtr, Owned transforms; preserve eager vs lazy fallback and wrapper nesting, unify only equivalent contracts. |
+| iter/asyncstream | Owned variants and callback combinations, inconsistent pointer naming; general protocol and conditional ownership. |
+| num/math/bits/convert | Copyable numeric constraints too wide, integer width-specific conversions, checkedCast returns !?; preserve distinct failure channels and rounding/overflow semantics. |
+| text/unicode/bytes | Missing UTF-8 operations despite byte equivalents; add scalar-safe operations, casing and shared White_Space tests. |
+| binary/protobuf/cbor | Width-specific APIs; binary cursor missing # at several call sites. Generic binary access first; protocol wire types remain explicit where semantically required. |
+| parse/fmt/io/bufio | Redundant prefix, static format/input pending; shared cursor, borrow stream args where lifetime allows, no dependency cycle. |
+| parallel/algo | Repeated parallel prefix; comparator pointers and callback ownership need review. Never weaken parallel Sendable requirements or ordering. |
+| random | randomU64/U32/Bool and raw RNG pointer; generic next and mut, bounded sampling tests. |
+| path/fs/env/process | PathBuf alias and asString borrowed view; package/method duplication; distinguish file handles, owning paths and borrowed data; path join borrowed vs consumed must be documented. |
+| time/units/meta | Duration millis duplicate; distinct units remain explicit; binary.Endian vs meta.Endian conflict. |
+| linalg/simd | Pointer-returning scalar getters, asMutSlice, generic numeric constraints; retain dimensions/layout and vectorized scalar fallback. |
+| persistent | Copyable values yet pointer-returning get; retain persistence sharing, no mutable access to shared historical storage. |
+| cell/mem/sync/atomic | get returns address in guards/cells, asConstPtr naming, new factories and stored addresses. Guard lifetime and synchronization semantics take priority over cosmetic renaming. |
+| task/thread/channel/context | spawnOwned duplication; shared send/cancel semantics legitimate; stored handles, cancellation and join ownership must remain correct. |
+| json/toml/csv/serde | DOM pointer access vs copied scalars, derived encode/decode ergonomics; avoid copying non-Copyable DOM; explicit codec paths retained. |
+| net/http/http2/grpc/tls/reactor/url | Status.isOk# unnecessarily writable; partial IO and explicit deadlines; generated gRPC names, native callbacks and stored pointers require special review. |
+| ffi/mmio | cString/CString name pair, CStr.toBytes/toStr are borrowed; keep unsafe address and volatile contracts, no cosmetic permission weakening. |
+| log/errors/debug/testing | Attr.asString returns str, errors/debug duplicate SourceLocation, formatting writer pointers and callback pointers; preserve reporting/ABI and add canonical naming where equivalent. |
+| encoding/compress/crypto/hash/cmp/regex | Consistent conversion names; preserve security-specific constant-time/secret storage and streaming semantics, regex borrowed Match views, explicit comparators. |
+| math_ffi | Internal ABI package, exempt public ergonomics but audit ABI and ownership. |
+
+## Acceptance and staging
+
+Bridge stage: add explicit pointer names and constructor helpers without changing old getter result types; add text functions and generic high-precision conversion bridge; repair directly observed missing receiver markers; document Path.asStr. New code uses target names where they exist. Runtime tests for this stage are separately registered; no test result is asserted by the source commit.
+
+Next stages: (1) finish generic constructor/pack/conditional ownership and numeric constraints; (2) audit compiler-specific fast paths, stdlib, tests, examples, generated code and docs; atomically migrate pointer calls to Ptr, then change get and remove duplicate factories; (3) apply remaining package renames/ownership contracts; (4) run normative TDD, proposal probes, independent audit, legacy and installed-library tests on exact commit, O0/O2, LLVM20/22. Test zero, one, many, overflow, move-only elements, copy-hook counts, invalid pointers, failed allocation/callback cleanup, UTF-8 invalid boundaries, Unicode whitespace, duplicate keys, signed min/max, bad generic arguments and endian cursors. A red probe is not an implemented feature.

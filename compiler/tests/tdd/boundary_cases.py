@@ -734,50 +734,50 @@ reject('boundary.pointer-forwarding-preserves-outer-local','lifetime','PROVENANC
 
 run('boundary.linalg-element-pointers-are-ordinary-aliases','positions','PROVENANCE',main(
     'var m=linalg.Matrix<i32>.zeros(2,2)! catch {panic("allocation");}; '
-    'var a:*const i32=m.get(1,1).unwrap(); var b:*i32=m.getMut#(1,1).unwrap(); '
+    'var a:*const i32=m.getPtr(1,1).unwrap(); var b:*i32=m.getPtr#(1,1).unwrap(); '
     '*b=7; out(*a); m.set#(1,1,8); out(*a);',
     ''),'7\n8\n',imports=('linalg',))
 reject('boundary.linalg-element-pointer-owner-replacement','lifetime','PROVENANCE',
        'import (linalg)\nfunc f() i32 {var v=linalg.Vector<i32>.zeros(2)! catch {panic("allocation");};\n'
-       'var p=v.get(0).unwrap(); v=linalg.Vector<i32>.zeros(2)! catch {panic("allocation");};\n'
-       '*p // BAD\n}', '*v.get(0).unwrap()','projected storage position was invalidated')
+       'var p=v.getPtr(0).unwrap(); v=linalg.Vector<i32>.zeros(2)! catch {panic("allocation");};\n'
+       '*p // BAD\n}', '*v.getPtr(0).unwrap()','projected storage position was invalidated')
 reject('boundary.linalg-element-pointer-owner-return','lifetime','PROVENANCE',
        'import (linalg)\nfunc f(owner:in linalg.Matrix<i32>) ?*const i32 {\n'
        'var m=linalg.Matrix<i32>.zeros(1,1)! catch {panic("allocation");};\n'
-       'm.get(0,0) // BAD\n}', 'owner.get(0,0)','address of local storage cannot escape')
+       'm.getPtr(0,0) // BAD\n}', 'owner.getPtr(0,0)','address of local storage cannot escape')
 
 run('boundary.btree-get-marked-and-unmarked','positions','PROVENANCE',main(
     'var tree=coll.BTreeMap<i32,i32>.withComparator(less); tree.insert#(3,30)!; '
-    'var p:*const i32=tree.get(3).unwrap(); var q:*i32=tree.get#(3).unwrap(); '
-    '*q=41; out(*p); if tree.get#(0)==null && tree.get(0)==null {out(1);}',
+    'var p:*const i32=tree.getPtr(3).unwrap(); var q:*i32=tree.getPtr#(3).unwrap(); '
+    '*q=41; out(*p); if tree.getPtr#(0)==null && tree.getPtr(0)==null {out(1);}',
     'func less(a:*const i32,b:*const i32) bool {*a < *b}',result='!void'),
     '41\n1\n',imports=('coll',))
 reject('boundary.btree-get-rejects-address-after-owner-drop','lifetime','PROVENANCE',
        'import (coll)\nfunc f() !i32 {var tree=coll.BTreeMap<i32,i32>.withComparator(less);\n'
-       'tree.insert#(3,30)!; var p=tree.get(3).unwrap();\n'
+       'tree.insert#(3,30)!; var p=tree.getPtr(3).unwrap();\n'
        'drop tree; *p // BAD\n}\nfunc less(a:*const i32,b:*const i32) bool {*a < *b}',
        '*p','target lifetime has ended after drop')
 
 run('boundary.hash-map-get-marked-and-unmarked','positions','PROVENANCE',main(
-    'var m=coll.i32Map<i32>(); m.insert#(2,3)!; var a:*const i32=m.get(2).unwrap(); '
-    'var b:*i32=m.get#(2).unwrap(); *b=4; out(*a); '
-    'if m.get(7)==null && m.get#(7)==null {out(1);}', '',result='!void'),
+    'var m=coll.i32Map<i32>(); m.insert#(2,3)!; var a:*const i32=m.getPtr(2).unwrap(); '
+    'var b:*i32=m.getPtr#(2).unwrap(); *b=4; out(*a); '
+    'if m.getPtr(7)==null && m.getPtr#(7)==null {out(1);}', '',result='!void'),
     '4\n1\n',imports=('coll',))
 reject('boundary.hash-map-get-rejects-address-after-owner-drop','lifetime','PROVENANCE',
        'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>();\n'
-       'm.insert#(2,3)!; var p=m.get(2).unwrap();\n'
+       'm.insert#(2,3)!; var p=m.getPtr(2).unwrap();\n'
        'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')
 
 run('boundary.map-insertion-pointer-keeps-lazy-and-hit-behavior','positions','PROVENANCE',main(
-    'var m=coll.i32Map<i32>(); var first:*i32=m.getOrInsert#(2,3)!; *first=4; '
-    'var hit:*i32=m.getOrInsertWith#(2,() i32 => 7)!; out(*hit); '
-    'var miss:*i32=m.getOrInsertWith#(5,() i32 => 6)!; out(*miss);',
+    'var m=coll.i32Map<i32>(); var first:*i32=m.getOrInsertPtr#(2,3)!; *first=4; '
+    'var hit:*i32=m.getOrInsertWithPtr#(2,() i32 => 7)!; out(*hit); '
+    'var miss:*i32=m.getOrInsertWithPtr#(5,() i32 => 6)!; out(*miss);',
     '',result='!void'),'4\n6\n',imports=('coll',))
 reject('boundary.map-insertion-pointer-owner-return','lifetime','PROVENANCE',
        'import (coll)\nfunc f(owner:mut coll.HashMap<i32,i32>) !*i32 {var m=coll.i32Map<i32>();\n'
-       'm.getOrInsert#(1,2) // BAD\n}', 'owner.getOrInsert#(1,2)','address of local storage cannot escape')
+       'm.getOrInsertPtr#(1,2) // BAD\n}', 'owner.getOrInsertPtr#(1,2)','address of local storage cannot escape')
 reject('boundary.map-insertion-pointer-owner-drop','lifetime','PROVENANCE',
-       'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>(); var p=m.getOrInsert#(1,2)!;\n'
+       'import (coll)\nfunc f() !i32 {var m=coll.i32Map<i32>(); var p=m.getOrInsertPtr#(1,2)!;\n'
        'drop m; *p // BAD\n}', '*p','target lifetime has ended after drop')
 
 reject('boundary.json-object-value-address-follows-owner','lifetime','PROVENANCE',
@@ -804,16 +804,16 @@ reject('boundary.toml-document-index-address-follows-owner','lifetime','PROVENAN
 
 run('boundary.vec-get-marked-and-unmarked','positions','PROVENANCE',main(
     'var v=coll.Vec<i32>.withCapacity(4)!; v.push#(2)!; '
-    'var p:*const i32=v.get(0).unwrap(); var q:*i32=v.get#(0).unwrap(); '
-    '*q=7; v.push#(9)!; out(*p); out(*v.get(1).unwrap()); '
-    'if v.get(2)==null && v.get#(2)==null {out(1);}',
+    'var p:*const i32=v.getPtr(0).unwrap(); var q:*i32=v.getPtr#(0).unwrap(); '
+    '*q=7; v.push#(9)!; out(*p); out(*v.getPtr(1).unwrap()); '
+    'if v.getPtr(2)==null && v.getPtr#(2)==null {out(1);}',
     '',result='!void'), '7\n9\n1\n',imports=('coll',))
 reject('boundary.vec-get-known-owner-drop','lifetime','PROVENANCE',
        'import (coll)\nfunc f() !i32 {var v=coll.Vec<i32>(); v.push#(1)!;\n'
-       'var p=v.get(0).unwrap();\n'
+       'var p=v.getPtr(0).unwrap();\n'
        'drop v; *p // BAD\n}', '*p','target lifetime has ended after drop')
 reject('boundary.vec-get-readonly-when-unmarked','positions','PROVENANCE',
-       'import (coll)\nfunc f(v:in coll.Vec<i32>) void { var p=v.get(0)? orelse {return;};\n'
+       'import (coll)\nfunc f(v:in coll.Vec<i32>) void { var p=v.getPtr(0)? orelse {return;};\n'
        '*p=7; // BAD\n}', 'var value=*p;', 'assignment requires a writable location')
 
 run('boundary.vec-slice-forwarded-live-owner','positions','PERMISSION.VIEW PROVENANCE',main(

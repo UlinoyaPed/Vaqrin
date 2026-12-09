@@ -15,25 +15,28 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub method capacity() usize { N }
     pub method isEmpty() bool { length == 0 }
 
-    pub method# asSlice() []T { (*slots.asPtr())[0..length] }
+    pub method# asSlice() []T { (*slots.asPtr#())[0..length] }
     pub method asConstSlice() []const T { (*slots.asConstPtr())[0..length] }
 
-    pub method get(index: usize) ?*const T {
+    pub method getPtr(index: usize) ?*const T {
         if index >= length { return null; }
         some(raw (*slots.asConstPtr())[index])
     }
 
-    pub method# getMut(index: usize) ?*T {
+    pub method# getPtr(index: usize) ?*T {
         if index >= length { return null; }
         some(raw (*slots.asPtr#())[index])
     }
 
-    pub method first() ?*const T { get(0) }
-    pub method# firstMut() ?*T { getMut(0) }
-    pub method last() ?*const T { if length == 0 { null } else { get(length - 1) } }
-    pub method# lastMut() ?*T { if length == 0 { null } else { getMut#(length - 1) } }
+    pub method firstPtr() ?*const T { getPtr(0) }
+    pub method# firstPtr() ?*T { getPtr#(0) }
+    pub method lastPtr() ?*const T { if length == 0 { null } else { getPtr(length - 1) } }
+    pub method# lastPtr() ?*T { if length == 0 { null } else { getPtr#(length - 1) } }
 
     comptime if meta.isCopyable<T>() {
+        pub method get(index: usize) ?T { var p = getPtr(index)?; some(*p) }
+        pub method first() ?T { get(0) }
+        pub method last() ?T { if length == 0 { null } else { get(length - 1) } }
         pub method# push(value: T) PushResult<T> { tryPush#(unsafe { __vqr_slot_take<T>(raw value) }) }
         pub method# tryPush(value: T) PushResult<T> {
             if length == N { return PushResult<T>.Full(unsafe { __vqr_slot_take<T>(raw value) }); }
@@ -178,7 +181,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub method# retain<F: func(*const T) bool + Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
-            if predicate(get(i).unwrap()) {
+            if predicate(getPtr(i).unwrap()) {
                 if kept != i { transfer#(i, kept); }
                 kept++;
             } else {
@@ -189,7 +192,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     }
 
     pub method# swap(a: usize, b: usize) void {
-        core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap());
+        core.swap<T>(mut *getPtr#(a).unwrap(), mut *getPtr#(b).unwrap());
     }
 
     pub method# reverse() void {
@@ -212,7 +215,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         pub method iter() iterator.SliceIter<T> { iterator.SliceIter<T>(asConstSlice()) }
     }
     pub method iterRef() iterator.SliceIterRef<T> { iterator.SliceIterRef<T>(asConstSlice()) }
-    pub method# iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice()) }
+    pub method# iterMut() iterator.SliceIterMut<T> { iterator.SliceIterMut<T>(asSlice#()) }
     pub method reverseIter() iterator.RevIter<iterator.SliceIterRef<T>, *const T> {
         iterator.rev<iterator.SliceIterRef<T>, *const T>(iterRef())
     }

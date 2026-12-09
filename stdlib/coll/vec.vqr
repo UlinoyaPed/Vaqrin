@@ -43,11 +43,28 @@ pub class Vec<T: Movable> {
 
     // Copies each element; this method is available when T is Copyable.
     comptime if meta.isCopyable<T>() {
+        // Copy the same value into n independent initialized slots.
+        pub static func filled(n: usize, value: T) !Self {
+            var out = Vec<T>.withCapacity(n)!;
+            for index in usize(0)..n { out.push#(value)!; }
+            move out
+        }
+
         pub static func fromSlice(values: in []const T) !Self {
             var out = Vec<T>.withCapacity(values.len())!;
             for item in values { out.push#(move(item))!; }
             move(out)
         }
+    }
+
+    // The callback runs once per index; partial construction is owned by out.
+    pub static func generate<F: func#(usize) !T + Movable + Copyable>(n: usize, factory: F) !Self {
+        var out = Vec<T>.withCapacity(n)!;
+        for index in usize(0)..n {
+            var item = factory#(index)!;
+            out.push#(move item)!;
+        }
+        move out
     }
 
     pub static func fromIter<I: Movable + Copyable>(values: I) !Self {
@@ -306,7 +323,7 @@ pub class Vec<T: Movable> {
         var kept: usize = 0;
         for i in usize(0)..length {
             var address = data.unwrap().offset(i);
-            if predicate(get(i).unwrap()) {
+            if predicate(getPtr(i).unwrap()) {
                 if kept != i {
                     unsafe { __vqr_slot_write<T>(data.unwrap().offset(kept), __vqr_slot_take<T>(address)); }
                 }
@@ -450,27 +467,38 @@ pub class Vec<T: Movable> {
 
     // The returned address is non-owning and does not lock the vector.
     // Allocation changes or edits that relocate/remove an element invalidate it.
-    pub method get(index: usize) ?*const T {
+    pub method getPtr(index: usize) ?*const T {
         if index >= length { return null; }
         some(unsafe { __vqr_owned_element_address(raw asSlice()[index]) })
     }
-    pub method# get(index: usize) ?*T {
+    pub method# getPtr(index: usize) ?*T {
         if index >= length { return null; }
         some(unsafe { __vqr_owned_element_address(raw asSlice#()[index]) })
     }
 
-    pub method at(index: usize) *const T { get(index).unwrap() }
-    pub method# atMut(index: usize) *T { get#(index).unwrap() }
-    pub method first() ?*const T { get(0) }
-    pub method# firstMut() ?*T { get#(0) }
-    pub method last() ?*const T {
-        if length == 0 { null } else { get(length - 1) }
-    }
-    pub method# lastMut() ?*T {
-        if length == 0 { null } else { get#(length - 1) }
+    pub method asPtr() ?*const T { asConstPtr() }
+
+    comptime if meta.isCopyable<T>() {
+        pub method get(index: usize) ?T {
+            var address = getPtr(index)?;
+            some(*address)
+        }
+        pub method first() ?T { get(0) }
+        pub method last() ?T { if length == 0 { null } else { get(length - 1) } }
     }
 
-    pub method# swap(a: usize, b: usize) void { core.swap<T>(mut *atMut#(a), mut *atMut#(b)); }
+    pub method atPtr(index: usize) *const T { getPtr(index).unwrap() }
+    pub method# atPtr(index: usize) *T { getPtr#(index).unwrap() }
+    pub method firstPtr() ?*const T { getPtr(0) }
+    pub method# firstPtr() ?*T { getPtr#(0) }
+    pub method lastPtr() ?*const T {
+        if length == 0 { null } else { getPtr(length - 1) }
+    }
+    pub method# lastPtr() ?*T {
+        if length == 0 { null } else { getPtr#(length - 1) }
+    }
+
+    pub method# swap(a: usize, b: usize) void { core.swap<T>(mut *atPtr#(a), mut *atPtr#(b)); }
 
     pub method# reverse() void {
         for i in usize(0)..(length / 2) { swap#(i, length - i - 1); }
@@ -510,7 +538,7 @@ pub class IntoVecIter<T: Movable> {
     pub init(values: move Vec<T>) : source(move(values)), front(0) {}
     pub method# next() ?T {
         if remaining() == 0 { return null; }
-        var slot = source.get#(front).unwrap();
+        var slot = source.getPtr#(front).unwrap();
         front++;
         some(unsafe { __vqr_slot_take<T>(slot) })
     }
@@ -536,9 +564,9 @@ class IteratorSnapshot<T: Copyable + Movable> {
         if front == back { return null; }
         if reverse {
             back--;
-            return some(*entries.get(back).unwrap());
+            return some(*entries.getPtr(back).unwrap());
         }
-        var entry = *entries.get(front).unwrap();
+        var entry = *entries.getPtr(front).unwrap();
         front++;
         some(move(entry))
     }

@@ -29,10 +29,10 @@ pub class Reader {
     pub method# readU16() !u16 { u16(readUnsigned(readBytes#(2)!, 2, endian)!) }
     pub method# readU32() !u32 { u32(readUnsigned(readBytes#(4)!, 4, endian)!) }
     pub method# readU64() !u64 { readUnsigned(readBytes#(8)!, 8, endian) }
-    pub method# readI16() !i16 { bitCast<i16>(readU16()!) }
+    pub method# readI16() !i16 { bitCast<i16>(readU16#()!) }
     pub method# readI32() !i32 { bitCast<i32>(readU32#()!) }
     pub method# readI64() !i64 { bitCast<i64>(readU64#()!) }
-    pub method# readF32() !f32 { bitCast<f32>(readU32()!) }
+    pub method# readF32() !f32 { bitCast<f32>(readU32#()!) }
     pub method# readF64() !f64 { bitCast<f64>(readU64#()!) }
 
     pub method# readVarUint() !u64 {
@@ -79,10 +79,10 @@ pub class Writer {
         writeUnsigned(data[cursor..data.len()], value, 8, endian)!;
         cursor += 8;
     }
-    pub method# writeI16(value: i16) !void { writeU16(bitCast<u16>(value)) }
+    pub method# writeI16(value: i16) !void { writeU16#(bitCast<u16>(value)) }
     pub method# writeI32(value: i32) !void { writeU32#(bitCast<u32>(value)) }
-    pub method# writeI64(value: i64) !void { writeU64(bitCast<u64>(value)) }
-    pub method# writeF32(value: f32) !void { writeU32(bitCast<u32>(value)) }
+    pub method# writeI64(value: i64) !void { writeU64#(bitCast<u64>(value)) }
+    pub method# writeF32(value: f32) !void { writeU32#(bitCast<u32>(value)) }
     pub method# writeF64(value: f64) !void { writeU64#(bitCast<u64>(value)) }
 
     pub method# writeVarUint(value: u64) !void {

@@ -1,0 +1,331 @@
+package text
+import (coll, cmp)
+
+// All inputs are valid UTF-8 str views. Returned str values borrow the source.
+// Byte ranges are half-open; no returned view cuts a UTF-8 scalar.
+pub error TextError { OutOfRange, InvalidBoundary }
+
+func scalarWidthAt(data: []const u8, index: usize) usize {
+    var lead = data[index];
+    if lead < 0x80 { return 1; }
+    if lead < 0xe0 { return 2; }
+    if lead < 0xf0 { return 3; }
+    4
+}
+
+func scalarCodeAt(data: []const u8, index: usize) u32 {
+    var width = scalarWidthAt(data, index);
+    var lead = u32(data[index]);
+    if width == 1 { return lead; }
+    var value = lead & (u32(0x7f) >> (width + 1));
+    for i in usize(1)..width {
+        value = (value << 6) | (u32(data[index + i]) & 0x3f);
+    }
+    value
+}
+
+func scalarBoundary(data: []const u8, index: usize) bool {
+    index == data.len() || (index < data.len() && (data[index] & 0xc0) != 0x80)
+}
+
+func view(data: []const u8, start: usize, end: usize) str {
+    unsafe { __vqr_text_borrow_utf8(data[start..end]) }
+}
+
+pub func isEmpty(value: str) bool { value.byteLen() == 0 }
+
+pub func compare(a: str, b: str) cmp.Ordering {
+    var left = a.asBytes();
+    var right = b.asBytes();
+    var n = if left.len() < right.len() { left.len() } else { right.len() };
+    for index in usize(0)..n {
+        if left[index] < right[index] { return cmp.Ordering.Less; }
+        if left[index] > right[index] { return cmp.Ordering.Greater; }
+    }
+    if left.len() < right.len() { return cmp.Ordering.Less; }
+    if left.len() > right.len() { return cmp.Ordering.Greater; }
+    cmp.Ordering.Equal
+}
+
+func matchesAt(data: []const u8, pattern: []const u8, start: usize) bool {
+    if start > data.len() || pattern.len() > data.len() - start { return false; }
+    for index in usize(0)..pattern.len() {
+        if data[start + index] != pattern[index] { return false; }
+    }
+    true
+}
+
+func findFrom(data: []const u8, pattern: []const u8, start: usize) ?usize {
+    if start > data.len() || pattern.len() > data.len() - start { return null; }
+    if pattern.len() == 0 { return start; }
+    var last = data.len() - pattern.len();
+    var index = start;
+    for index <= last {
+        if matchesAt(data, pattern, index) { return index; }
+        if index == last { break; }
+        index++;
+    }
+    null
+}
+
+pub func find(value: str, pattern: str) ?usize {
+    findFrom(value.asBytes(), pattern.asBytes(), 0)
+}
+
+pub func findLast(value: str, pattern: str) ?usize {
+    var data = value.asBytes();
+    var needle = pattern.asBytes();
+    if needle.len() > data.len() { return null; }
+    var index = data.len() - needle.len();
+    for {
+        if matchesAt(data, needle, index) { return index; }
+        if index == 0 { return null; }
+        index--;
+    }
+    null
+}
+
+pub func contains(value: str, pattern: str) bool { find(value, pattern) != null }
+pub func startsWith(value: str, prefix: str) bool { matchesAt(value.asBytes(), prefix.asBytes(), 0) }
+pub func endsWith(value: str, suffix: str) bool {
+    suffix.byteLen() <= value.byteLen() &&
+        matchesAt(value.asBytes(), suffix.asBytes(), value.byteLen() - suffix.byteLen())
+}
+
+pub func count(value: str, pattern: str) usize {
+    if pattern.byteLen() == 0 { return scalarCount(value) + 1; }
+    var offset: usize = 0;
+    var result: usize = 0;
+    for {
+        var index = findFrom(value.asBytes(), pattern.asBytes(), offset)? orelse { break; };
+        result++;
+        offset = index + pattern.byteLen();
+    }
+    result
+}
+
+pub func sliceBytes(value: str, start: usize, end: usize) !str {
+    var data = value.asBytes();
+    if start > end || end > data.len() { return TextError.OutOfRange; }
+    if !scalarBoundary(data, start) || !scalarBoundary(data, end) { return TextError.InvalidBoundary; }
+    view(data, start, end)
+}
+
+pub func byteOffsetOfScalar(value: str, index: usize) ?usize {
+    var data = value.asBytes();
+    var offset: usize = 0;
+    for i in usize(0)..index {
+        if offset == data.len() { return null; }
+        offset += scalarWidthAt(data, offset);
+    }
+    offset
+}
+
+pub func scalarAt(value: str, index: usize) ?char {
+    var offset = byteOffsetOfScalar(value, index)?;
+    if offset == value.byteLen() { return null; }
+    __vqr_char(scalarCodeAt(value.asBytes(), offset))
+}
+
+pub func sliceScalars(value: str, start: usize, end: usize) !str {
+    if start > end { return TextError.OutOfRange; }
+    var lo = byteOffsetOfScalar(value, start)? orelse { return TextError.OutOfRange; };
+    var hi = byteOffsetOfScalar(value, end)? orelse { return TextError.OutOfRange; };
+    view(value.asBytes(), lo, hi)
+}
+
+pub func stripPrefix(value: str, prefix: str) ?str {
+    if !startsWith(value, prefix) { return null; }
+    view(value.asBytes(), prefix.byteLen(), value.byteLen())
+}
+
+pub func stripSuffix(value: str, suffix: str) ?str {
+    if !endsWith(value, suffix) { return null; }
+    view(value.asBytes(), 0, value.byteLen() - suffix.byteLen())
+}
+
+// Unicode White_Space property. Keep in sync with the Unicode data tests;
+// U+FEFF and U+200B are deliberately not whitespace. No text->unicode cycle.
+func whiteSpace(code: u32) bool {
+    (code >= 9 && code <= 13) || code == 0x20 || code == 0x85 ||
+        code == 0xa0 || code == 0x1680 || (code >= 0x2000 && code <= 0x200a) ||
+        code == 0x2028 || code == 0x2029 || code == 0x202f ||
+        code == 0x205f || code == 0x3000
+}
+
+pub func trimStart(value: str) str {
+    var data = value.asBytes();
+    var offset: usize = 0;
+    for offset < data.len() && whiteSpace(scalarCodeAt(data, offset)) {
+        offset += scalarWidthAt(data, offset);
+    }
+    view(data, offset, data.len())
+}
+
+pub func trimEnd(value: str) str {
+    var data = value.asBytes();
+    var offset: usize = 0;
+    var last: usize = 0;
+    for offset < data.len() {
+        var code = scalarCodeAt(data, offset);
+        offset += scalarWidthAt(data, offset);
+        if !whiteSpace(code) { last = offset; }
+    }
+    view(data, 0, last)
+}
+
+pub func trim(value: str) str { trimEnd(trimStart(value)) }
+
+pub class Split {
+    var source: str;
+    var delimiter: str;
+    var offset: usize;
+    var finished: bool;
+
+    pub init(source: str, delimiter: str)
+        : source(source), delimiter(delimiter), offset(0), finished(false) {}
+
+    pub method# next() ?str {
+        if finished { return null; }
+        var data = source.asBytes();
+        if delimiter.byteLen() == 0 {
+            if offset == data.len() { finished = true; return null; }
+            var start = offset;
+            offset += scalarWidthAt(data, offset);
+            return view(data, start, offset);
+        }
+        var start = offset;
+        switch findFrom(data, delimiter.asBytes(), start) {
+            null => {
+                finished = true;
+                return view(data, start, data.len());
+            },
+            some(index) => {
+                offset = index + delimiter.byteLen();
+                return view(data, start, index);
+            },
+        }
+    }
+}
+
+pub func split(value: str, delimiter: str) Split { Split(value, delimiter) }
+
+pub func splitOnce(value: str, delimiter: str) ?(str, str) {
+    var index = find(value, delimiter)?;
+    some((view(value.asBytes(), 0, index),
+        view(value.asBytes(), index + delimiter.byteLen(), value.byteLen())))
+}
+
+pub class Words {
+    var source: str;
+    var offset: usize;
+    pub init(source: str) : source(source), offset(0) {}
+    pub method# next() ?str {
+        var data = source.asBytes();
+        for offset < data.len() && whiteSpace(scalarCodeAt(data, offset)) {
+            offset += scalarWidthAt(data, offset);
+        }
+        if offset == data.len() { return null; }
+        var start = offset;
+        for offset < data.len() && !whiteSpace(scalarCodeAt(data, offset)) {
+            offset += scalarWidthAt(data, offset);
+        }
+        view(data, start, offset)
+    }
+}
+
+pub func words(value: str) Words { Words(value) }
+
+pub class Lines {
+    var source: str;
+    var offset: usize;
+    pub init(source: str) : source(source), offset(0) {}
+    pub method# next() ?str {
+        var data = source.asBytes();
+        if offset == data.len() { return null; }
+        var start = offset;
+        for offset < data.len() && data[offset] != 10u8 { offset++; }
+        var end = offset;
+        if offset < data.len() {
+            if end > start && data[end - 1] == 13u8 { end--; }
+            offset++;
+        }
+        view(data, start, end)
+    }
+}
+
+pub func lines(value: str) Lines { Lines(value) }
+
+pub func concat(a: str, b: str) !string {
+    var out = StringBuilder();
+    out.append#(a)!;
+    out.append#(b)!;
+    out.build()
+}
+
+pub func join(parts: []const str, separator: str) !string {
+    var out = StringBuilder();
+    for index in usize(0)..parts.len() {
+        if index != 0 { out.append#(separator)!; }
+        out.append#(parts[index])!;
+    }
+    out.build()
+}
+
+pub func repeat(value: str, n: usize) !string {
+    if value.byteLen() == 0 || n == 0 { return ""; }
+    if n > ~usize(0) / value.byteLen() { return coll.CapacityError.Overflow; }
+    var out = StringBuilder.withCapacity(n * value.byteLen())!;
+    for i in usize(0)..n { out.append#(value)!; }
+    out.build()
+}
+
+func replaceLimited(value: str, old: str, replacement: str, limit: usize) !string {
+    var out = StringBuilder();
+    var data = value.asBytes();
+    var offset: usize = 0;
+    var done: usize = 0;
+    if old.byteLen() == 0 {
+        for {
+            if done == limit { break; }
+            out.append#(replacement)!;
+            done++;
+            if offset == data.len() { return out.build(); }
+            var end = offset + scalarWidthAt(data, offset);
+            out.append#(view(data, offset, end))!;
+            offset = end;
+        }
+    } else {
+        for done < limit {
+            var index = findFrom(data, old.asBytes(), offset)? orelse { break; };
+            out.append#(view(data, offset, index))!;
+            out.append#(replacement)!;
+            offset = index + old.byteLen();
+            done++;
+        }
+    }
+    out.append#(view(data, offset, data.len()))!;
+    out.build()
+}
+
+pub func replace(value: str, old: str, replacement: str) !string {
+    replaceLimited(value, old, replacement, ~usize(0))
+}
+
+pub func replaceFirst(value: str, old: str, replacement: str) !string {
+    replaceLimited(value, old, replacement, 1)
+}
+
+func asciiCase(value: str, lower: bool) !string {
+    var data = coll.Vec<u8>.fromSlice(value.asBytes())!;
+    var bytes = data.asSlice#();
+    for index in usize(0)..bytes.len() {
+        var b = bytes[index];
+        if lower && b >= 65u8 && b <= 90u8 { bytes[index] = b + 32u8; }
+        if !lower && b >= 97u8 && b <= 122u8 { bytes[index] = b - 32u8; }
+    }
+    fromBytes(data.asSlice())
+}
+
+pub func toLowerAscii(value: str) !string { asciiCase(value, true) }
+pub func toUpperAscii(value: str) !string { asciiCase(value, false) }

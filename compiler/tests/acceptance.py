@@ -2377,7 +2377,7 @@ class Acceptance(CompilerCase):
                 data.push#(data.len())!;
                 data.push#(data[1] + 2)!;
                 io.println(data.len())!;
-                io.println(*data.get(2).unwrap())!;
+                io.println(*data.getPtr(2).unwrap())!;
             }
         """)
         for level in ("-O0", "-O2"):
@@ -2546,7 +2546,7 @@ class Acceptance(CompilerCase):
                         {
                             var a = owner.explicitView();
                             var b = owner.implicitView();
-                            io.println(a[0] + b[1] + *owner.first())!;
+                            io.println(a[0] + b[1] + *owner.firstPtr())!;
                         }
                         owner.setFirst#(8);
                         io.println(owner.explicitView()[0])!;
@@ -5033,10 +5033,10 @@ func main() !void {
                 var map = coll.i32Map<i32>();
                 map.insert#(5, 30)!;
                 {
-                    var r = map.get(5)? orelse { return Lookup.Missing; };
+                    var r = map.getPtr(5)? orelse { return Lookup.Missing; };
                     io.println(*r)!;
                 }
-                var absent = map.get(6);
+                var absent = map.getPtr(6);
                 switch absent { null => {}, some(_) => panic("unexpected pointer") }
                 var pointer: ?*i32 = some(raw counter);
                 var unwrapped = (x: ?*i32) ?*i32 => x?;
@@ -5829,7 +5829,7 @@ func main() !void {
             ("func get(x: in i32) *const i32 { raw x } func f() void { var r = get(7); }", "temporary"),
             ("func f() !void { var b = new i32(7)!; ref r = *b; var next = move(b); }",
              "active borrow"),
-            ("func f() !i32 { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.get(0).unwrap(); drop v; *r }",
+            ("func f() !i32 { var v = coll.Vec<i32>(); v.push#(7)!; var r = v.getPtr(0).unwrap(); drop v; *r }",
              "target lifetime has ended after drop"),
             ("func f() !void { var b = new i32(7)!; var b2 = b; }", "cannot copy"),
             ("func f() void { var r: in i32; }", "only permitted in parameter"),
@@ -5843,7 +5843,7 @@ func main() !void {
              "legacy indirect pattern"),
             ("func f(r: in i32) void {} func g() void { var n = 0; var p = raw n; var pp = raw p; f(pp); }",
              "no accessible overload"),
-            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.get(0);"
+            ("func f() !void { var v = coll.Vec<i32>(); v.push#(7)!; var opt = v.getPtr(0);"
              " switch opt { some(value) => { *value = 8; }, null => {}, } }", "assignment requires a writable location"),
             ("func f() void { var n = 0; var b = 1; var p = raw n; var pp = raw p;"
              " *pp = raw b; var r: ref# i32 = unsafe { ref# *p }; }", "writable reference types have been removed"),
@@ -6153,7 +6153,7 @@ func main() !void {
                 var items = opt.Collection<i32>.toVec(o)!;
                 items.push#(9)!; items.push#(10)!;
                 for index in 0..items.len() {
-                    var item = items.get#(index).unwrap();
+                    var item = items.getPtr#(index).unwrap();
                     *item += i32(index)!;
                 }
                 var cursor = items.iterRef();
@@ -6168,7 +6168,7 @@ func main() !void {
                 for index, pointer in iter.enumerate<iter.SliceIterMut<i32>, *i32>(items.iterMut#()) {
                     (*pointer) += i32(index)!;
                 }
-                io.println(*items.last().unwrap())!;
+                io.println(*items.lastPtr().unwrap())!;
                 io.println(core.isNone(o))!;
             }
         """, "18\ntrue\n5\n5\n8\ntrue\ntrue\n8\n8\n12\n8\n2\n8\n23\n11\n12\n2\n8\n8\ntrue\n3\n14\ntrue\n")
@@ -6901,7 +6901,7 @@ func main() !void {
                 numbers.retain#(even);
                 io.println(numbers.len())!;
                 io.println(numbers.asConstSlice()[1])!;
-                var alias = numbers.getMut#(2).unwrap();
+                var alias = numbers.getPtr#(2).unwrap();
                 *alias = 8;
                 var cursor = coll.FixedVec<i32, 4>.intoIter(move(numbers));
                 io.println(cursor.nextBack#().unwrap())!;

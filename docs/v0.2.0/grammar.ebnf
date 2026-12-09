@@ -117,7 +117,7 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
    invalid; *const and []const qualify the target access path. Tuples have at least one element. (T,) / (x,) / (p,) denote singleton
    tuple type / value / pattern; without a comma the parentheses group.
    Empty tuples are not admitted. ADR-011: the qualified standard core.Tuple
-   and core.tuple constructors use the existing type-name and call syntax;
+   constructor use the existing type-name and call syntax;
    their canonical type identity and ownership rules are semantic.
    No reference data type, reference return mode or independent ref expression.
    ref/ref# are binding, pattern, iteration and capture markers only.

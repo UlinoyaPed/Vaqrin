@@ -172,3 +172,7 @@ libstdc++。
 - `debug.sourceLocation()` 返回直接调用处的文件、行、列和词法函数名，行与列从 1 开始，列按 Unicode 标量计数。`panicWithLocation` 在宿主目标将位置和消息写入标准错误后终止进程。
 - `ffi.cLayout<T>()` 报告目标上的大小、对齐及直接字段数。`ffi.cFieldOffset<T, Index>()` 按声明顺序查询字段的字节偏移，索引从 0 开始。C 标量及 C 兼容数组的字段数为 0。
 - `units.DimensionExponents` 定义自有量纲标签。量纲乘除和幂运算检查指数溢出，类型化比例在约分后检查最终分子和分母是否可表示。`formatQuantity(quantity, symbol)` 为数值附加显式单位符号，整数格式化保留完整精度。
+
+## v0.2.0 API convergence
+
+See [ADR-013 API contract and audit](../docs/v0.2.0/stdlib-api-v2.md). It distinguishes the current compatibility bridge from the final API. Do not rely on the target examples as implemented until the corresponding tests pass.

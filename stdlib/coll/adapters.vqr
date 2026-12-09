@@ -33,9 +33,12 @@ pub class Stack<T: Movable> {
         pub method# pushPreserving(value: move T) PushResult<T> { values.pushPreserving#(move(value)) }
     }
     pub method# pop() ?T { values.pop#() }
-    pub method peek() ?*const T { values.last() }
-    pub method# peekMut() ?*T { values.lastMut() }
-    pub method# clear() void { values.clear(); }
+    pub method peekPtr() ?*const T { values.lastPtr() }
+    pub method# peekPtr() ?*T { values.lastPtr#() }
+    comptime if meta.isCopyable<T>() {
+        pub method peek() ?T { values.last() }
+    }
+    pub method# clear() void { values.clear#(); }
 }
 
 pub class Queue<T: Movable> {
@@ -70,9 +73,15 @@ pub class Queue<T: Movable> {
         pub method# enqueuePreserving(value: move T) PushResult<T> { values.pushBackPreserving#(move(value)) }
     }
     pub method# dequeue() ?T { values.popFront#() }
-    pub method front() ?*const T { values.front() }
-    pub method back() ?*const T { values.back() }
-    pub method# clear() void { values.clear(); }
+    pub method frontPtr() ?*const T { values.frontPtr() }
+    pub method# frontPtr() ?*T { values.frontPtr#() }
+    pub method backPtr() ?*const T { values.backPtr() }
+    pub method# backPtr() ?*T { values.backPtr#() }
+    comptime if meta.isCopyable<T>() {
+        pub method front() ?T { values.front() }
+        pub method back() ?T { values.back() }
+    }
+    pub method# clear() void { values.clear#(); }
 }
 
 pub enum HeapOrder { Min, Max }
@@ -168,7 +177,11 @@ pub class BinaryHeap<T: Movable> {
     pub method len() usize { values.len() }
     pub method capacity() usize { values.capacity() }
     pub method isEmpty() bool { values.isEmpty() }
-    pub method peek() ?*const T { values.first() }
+    pub method peekPtr() ?*const T { values.firstPtr() }
+    // A mutable top pointer would bypass the heap ordering invariant.
+    comptime if meta.isCopyable<T>() {
+        pub method peek() ?T { values.first() }
+    }
 
     comptime if meta.isCopyable<T>() {
         pub method# push(value: T) !void {
@@ -199,7 +212,7 @@ pub class BinaryHeap<T: Movable> {
 
         pub method# pushPop(value: T) T {
             if values.isEmpty() { return move(value); }
-            var root = values.at(0);
+            var root = values.atPtr(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
             if replaceRoot {
                 var previous = values.replace#(0, move(value)).unwrap();
@@ -238,7 +251,7 @@ pub class BinaryHeap<T: Movable> {
 
         pub method# pushPop(value: move T) T {
             if values.isEmpty() { return move(value); }
-            var root = values.at(0);
+            var root = values.atPtr(0);
             var replaceRoot = if order == HeapOrder.Max { less(raw value, root) } else { less(root, raw value) };
             if replaceRoot {
                 var previous = values.replace#(0, move(value)).unwrap();
@@ -259,7 +272,7 @@ pub class BinaryHeap<T: Movable> {
         some(move(result))
     }
 
-    pub method# clear() void { values.clear(); }
+    pub method# clear() void { values.clear#(); }
 
     pub method# intoSortedVec() !Vec<T> {
         var result = Vec<T>.withCapacity(values.len())!;
@@ -271,8 +284,8 @@ pub class BinaryHeap<T: Movable> {
     }
 
     method# higherPriority(a: usize, b: usize) bool {
-        if order == HeapOrder.Max { less(values.get(b).unwrap(), values.get(a).unwrap()) }
-        else { less(values.get(a).unwrap(), values.get(b).unwrap()) }
+        if order == HeapOrder.Max { less(values.getPtr(b).unwrap(), values.getPtr(a).unwrap()) }
+        else { less(values.getPtr(a).unwrap(), values.getPtr(b).unwrap()) }
     }
 
     method# siftUp(index: usize) void {

@@ -69,7 +69,7 @@ pub class AsyncPool {
         var authority = hostHeader(raw target, host)!;
         var index = usize(0);
         for index < entries.len() {
-            var idle = entries.at(index);
+            var idle = entries.atPtr(index);
             if idle.expires.expired()! {
                 var expired = entries.remove#(index);
                 continue;

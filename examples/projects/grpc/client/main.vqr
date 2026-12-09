@@ -19,7 +19,7 @@ func main() !void {
     request.f_name = "Vaqrin";
     var options = grpc.CallOptions();
     var response = client.rpc_SayHello#(raw request, raw options)!;
-    if !response.status.isOk#() {
+    if !response.status.isOk() {
         io.eprintln(response.status.message)!;
         return GreeterError.RpcFailed;
     }

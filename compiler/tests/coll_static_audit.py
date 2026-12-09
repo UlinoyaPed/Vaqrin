@@ -189,7 +189,7 @@ def main() -> int:
 
     check("if cap == 0 { return 0; }" in deque,
           "deque physical-index mapping lacks zero-capacity guard", errors)
-    check("core.swap<T>(mut *getMut#(a).unwrap(), mut *getMut#(b).unwrap())" in deque,
+    check("core.swap<T>(mut *getPtr#(a).unwrap(), mut *getPtr#(b).unwrap())" in deque,
           "deque swap must address initialized logical elements", errors)
     check("if N == 0 { return 0; }" in deque,
           "FixedDeque physical-index mapping lacks N=0 guard", errors)

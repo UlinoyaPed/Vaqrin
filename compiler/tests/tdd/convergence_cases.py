@@ -120,7 +120,7 @@ run('convergence.tuple.identity-and-alias','generics','G01',main(
     'var a:c.Tuple<i64,bool> = c.Tuple<i64,bool>(7,true); '
     'var b:(i64,bool)=a; out(i32(b.0)!); out(if b.1 {1}else{0}); '
     'var single:c.Tuple<i32> = c.Tuple(9); out(single.0);',
-    ''),'7\n1\n9\n',imports=('core as c',))
+    '',result='!void'),'7\n1\n9\n',imports=('core as c',))
 run('convergence.tuple.copy-and-explicit-move','ownership','M01',main(
     'var c=Counted(3); {var pair=core.Tuple(c,move c); out(pair.0.id+200); out(pair.1.id+300);}',COUNTED),
     '103\n203\n303\n3\n3\n',imports=('core',))
@@ -167,6 +167,22 @@ reject('convergence.binding.const-tuple-readonly','positions','S01',
        'func f() void {const (a,b)=(1,2); a=3;} // BAD',
        'func f() void {const (a,b)=(1,2); var c=a+3;}',
        r'assignment requires a writable')
+for label, tuple_type, imports in (
+    ('structural', '((F,),i32)', ()),
+    ('core', 'c.Tuple<c.Tuple<F>,i32>', ('core as c',)),
+):
+    reject('convergence.binding.generic-callable-'+label,'generics','G06',
+           f'func probe<F>(pair:move {tuple_type}) void {{\n'
+           'var ((callback,),_) = move pair;\n'
+           'callback(); // BAD\n}',
+           'var result = 0;',
+           r'requires a declared callable constraint', imports=imports,
+           diagnostic_code='E230', diagnostic_columns=[0, 8])
+    run('convergence.binding.generic-callable-control-'+label,'generics','G06',main(
+        'var pair = ((answer,),0); out(probe(move pair));',
+        f'func probe<F:func() i32>(pair:move {tuple_type}) i32 {{\n'
+        'const ((callback,),_) = move pair;\n'
+        'callback()\n}\nfunc answer() i32 { 42 }'),'42\n',imports=imports)
 run('convergence.unwrap.result-owned','ownership','M01',main(
     'var x:!Resource=ok(Resource(5)); var r=(move x).unwrap(); out(r.id+100);',
     RESOURCE.replace('pub init(n: i32) : id(n) {}','pub init(n: i32) : id(n) {}\n    deinit() {out(id);}')),
@@ -249,13 +265,13 @@ run('convergence.owned.vec-copy-move','containers','M01',main(
     '103\n303\n203\n203\n3\n3\n',imports=('coll',))
 # ADR-019: initial concrete numeric trait domains, including nonstandard widths.
 run('convergence.numeric.traits','numeric','G01',main(
-    'out(add<i32>(2,3)); out(i32(plus<u17>(3u17,4u17))!); '
+    'out(add<i32>(2,3)); out(i32(plus<u17>(3u17,4u17))); '
     'out(i32(signed<i16>(-2))); out(i32(truncate(triple(2.0f64)))!);',
     'func add<T:Numeric>(a:T,b:T) T {a+b}\n'
     'func plus<T:UnsignedInteger>(a:T,b:T) T {a+b}\n'
     'func signed<T:SignedInteger>(a:T) T {-a}\n'
     'func triple<T:Float>(a:T) T {a+a+a}\n'
-    'func truncate(x:f64) i64 {truncToInt<i64>(x)! catch 0}'),'5\n7\n2\n6\n')
+    'func truncate(x:f64) i64 {truncToInt<i64>(x)! catch 0}',result='!void'),'5\n7\n2\n6\n')
 reject('convergence.numeric.integer-not-float','numeric','G01',
        'func take<T:Integer>(x:T) T {x}\nfunc f() f64 {take(1.0)} // BAD',
        'func f() f64 {f64(take(1))}',r'constraint|overload')

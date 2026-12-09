@@ -173,7 +173,7 @@ pub class TomlDomDeserializer {
         if frame.mapMode { return TomlSerdeError.InvalidState; }
         var array = asArray(frame.parent).unwrap();
         if frame.index >= array.len() { current = null; return false; }
-        current = array.get(frame.index);
+        current = array.getPtr(frame.index);
         frame.index++;
         true
     }

@@ -59,9 +59,9 @@ def run(cid, group, tags, code, output='', imports=(), trace=True, suite='normat
     add(cid,group,tags,'run',unit(code,imports,trace),suite,stdout=output,**kw)
 
 
-def reject(cid, group, tags, code, replacement, reason, imports=(), trace=False, phase='semantic', suite='normative'):
+def reject(cid, group, tags, code, replacement, reason, imports=(), trace=False, phase='semantic', suite='normative', **kw):
     src=unit(code,imports,trace)
     lines=src.splitlines(keepends=True)
     assert sum('// BAD' in line for line in lines)==1, cid
     control=''.join((replacement+'\n') if '// BAD' in line else line for line in lines)
-    add(cid,group,tags,'reject',src,suite,control=control,phase=phase,diagnostic=reason)
+    add(cid,group,tags,'reject',src,suite,control=control,phase=phase,diagnostic=reason,**kw)

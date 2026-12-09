@@ -160,7 +160,7 @@ pub class ClientConn {
         var extra = recvMessage#(raw call)!;
         if extra != null { cancel#(raw call)! catch {}; return RpcError.Protocol; }
         var response = call.complete#()!;
-        if response.status.isOk#() && body == null { return RpcError.Protocol; }
+        if response.status.isOk() && body == null { return RpcError.Protocol; }
         response.body = move(body);
         move(response)
     }

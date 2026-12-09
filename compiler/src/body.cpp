@@ -3379,7 +3379,9 @@ void Body::verifyOwnedTransfer(int id, ValueAt source, Span span) {
   checkAccess(source, true, span);
   if (p.hasReference(source.type) && source.origin.root != id && !locals[id].reference)
     checkRootAccess(id, {id}, true, span);
-  if (patternBorrows.contains(id) || !source.writable || locals[id].refCapture || !p.movable(source.type))
+  if (!source.writable)
+    fail(span, "source cannot be moved: move requires a writable owning binding", "E230");
+  if (patternBorrows.contains(id) || locals[id].refCapture || !p.movable(source.type))
     fail(span, "source cannot be moved", "E230");
 }
 

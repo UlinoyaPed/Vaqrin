@@ -78,6 +78,11 @@ Type *Body::explicitAggregateType(const Ast &n) {
   return p.named(path(target), lexicalFile(), target->span, generics, args, visibleConstants(), target->span);
 }
 
+static bool isStandardVec(const Type *type) {
+  return type->kind == Kind::Class && type->def.file->standard &&
+         type->def.file->package == "coll" && type->def.decl->name == "Vec";
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -156,7 +161,9 @@ Type *Body::hint(const Ast &n) {
   case NodeKind::Index:
   case NodeKind::Slice: {
     auto *base = hint(n->children[0]);
-    if (!base || (base->kind != Kind::Array && base->kind != Kind::Slice)) return nullptr;
+    if (!base) return nullptr;
+    if (n->kind == NodeKind::Index && isStandardVec(base)) return base->parts.front();
+    if (base->kind != Kind::Array && base->kind != Kind::Slice) return nullptr;
     if (n->kind == NodeKind::Index) return base->parts[0];
     if (base->kind == Kind::Slice) return base;
     auto source = n->children[0];
@@ -554,8 +561,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     fail(n->span, "indexing a Box payload requires explicit dereference", "E230");
   if (!v.borrowed && p.drops(t))
     fail(n->span, "bind a resource-owning array before indexing or borrowing it", "E290");
-  if (t->kind == Kind::Class && t->def.file->standard && t->def.file->package == "coll" &&
-      t->def.decl->name == "Vec") {
+  if (isStandardVec(t)) {
     auto call = std::make_shared<Node>();
     call->kind = NodeKind::Call;
     call->span = n->span;

@@ -12,7 +12,7 @@ func inputs() !void {
     require(input.f_count.unwrap() == 0)!;
     require(input.f_numbers.len() == 3 && input.f_numbers[0] == -1 && input.f_numbers[2] == 40)!;
     require(input.f_scores.len() == 1)!;
-    var merge = input.f_scores.get(0).unwrap();
+    ref merge = *input.f_scores.getPtr(0).unwrap();
     require(merge.f_key == "key")!;
     switch merge.f_value {
         some(ref part) => { require((*part).f_left == 200)!; },
@@ -104,7 +104,7 @@ func client() !void {
     var message = types.Msg_Input();
     message.f_count = some(16);
     var reply = stub.rpc_Double#(raw message, raw options)!;
-    require(reply.status.isOk#())!;
+    require(reply.status.isOk())!;
     switch reply.message {
         some(ref answer) => { require(answer.f_left == 32)!; },
         null => { return TestError.Unexpected; },
@@ -114,7 +114,7 @@ func client() !void {
     var part = broadcast.recv#()!? orelse { return TestError.Unexpected; };
     require(part.f_left == 16 && broadcast.recv#()! == null)!;
     var broadcastStatus = broadcast.complete#()!;
-    require(broadcastStatus.status.isOk#())!;
+    require(broadcastStatus.status.isOk())!;
 
     var sum = stub.rpc_Sum#(raw options)!;
     sum.send#(raw message)!;
@@ -123,7 +123,7 @@ func client() !void {
     var total = sum.recv#()!? orelse { return TestError.Unexpected; };
     require(total.f_left == 32 && sum.recv#()! == null)!;
     var sumStatus = sum.complete#()!;
-    require(sumStatus.status.isOk#())!;
+    require(sumStatus.status.isOk())!;
 
     var mirror = stub.rpc_Mirror#(raw options)!;
     mirror.send#(raw message)!;
@@ -136,7 +136,7 @@ func client() !void {
     mirror.finishSend#()!;
     require(mirror.recv#()! == null)!;
     var mirrorStatus = mirror.complete#()!;
-    require(mirrorStatus.status.isOk#())!;
+    require(mirrorStatus.status.isOk())!;
     connection.close#()
 }
 

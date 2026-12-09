@@ -20,7 +20,7 @@ func main() !void {
     var request = protobuf.Writer(128);
     request.writeInt32#(1, 14)!;
     var reply = connection.unary#("/interop.Echo/Double", request.written(), raw options)!;
-    require(reply.status.isOk#())!;
+    require(reply.status.isOk())!;
     require(bytes.equal(reply.initial.get("x-initial").unwrap(), "open".asBytes()))!;
     require(bytes.equal(reply.trailing.get("proof-bin").unwrap(), "tail\u{0}".asBytes()))!;
     switch reply.body {

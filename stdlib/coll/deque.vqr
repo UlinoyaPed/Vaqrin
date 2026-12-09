@@ -410,7 +410,7 @@ pub class VecDeque<T: Movable> {
     }
 
     pub method# reverse() void {
-        for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
+        for i in usize(0)..(length / 2) { swap#(i, length - i - 1); }
     }
 
     comptime if meta.isCopyable<T>() {
@@ -626,7 +626,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
     }
 
     pub method# reverse() void {
-        for i in usize(0)..(length / 2) { swap(i, length - i - 1); }
+        for i in usize(0)..(length / 2) { swap#(i, length - i - 1); }
     }
 
     comptime if meta.isCopyable<T>() {

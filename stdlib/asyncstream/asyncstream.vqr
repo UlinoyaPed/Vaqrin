@@ -126,11 +126,11 @@ pub class StreamMerge<T: Movable + Sendable> {
                 return some(move(value));
             }
             var selected = (select {
-                value := left.recv() => {
+                value := left.recv#() => {
                     if value == null { leftEnded = true; }
                     move(value)
                 },
-                value := right.recv() => {
+                value := right.recv#() => {
                     if value == null { rightEnded = true; }
                     move(value)
                 },
@@ -227,8 +227,8 @@ pub class StreamBuffer<T: Movable + Sendable> {
             if first.ended { return other.next#(); }
             if other.ended { return first.next#(); }
             var chosen = (select {
-                item := first.receiver.recv() => (false, move(item)),
-                item := other.receiver.recv() => (true, move(item)),
+                item := first.receiver.recv#() => (false, move(item)),
+                item := other.receiver.recv#() => (true, move(item)),
             })!;
             takeOther, message := move(chosen);
             var item = (move message)? orelse {

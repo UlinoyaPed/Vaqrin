@@ -364,7 +364,7 @@ class ContainerAcceptance(CompilerCase):
             }
         """)
         diagnostic = self.process(VAQC, "check", implicit, good=False).stderr
-        self.assertIn(b"move parameter requires 'move object'", diagnostic)
+        self.assertIn(b"error[E230]: owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_conditional_copy_and_deinit_are_resolved_when_requested(self):
         self.assertEqual(self.run_container(r"""

@@ -2546,7 +2546,7 @@ class Acceptance(CompilerCase):
                         {
                             var a = owner.explicitView();
                             var b = owner.implicitView();
-                            io.println(a[0] + b[1] + *owner.firstPtr())!;
+                            io.println(a[0] + b[1] + *owner.first())!;
                         }
                         owner.setFirst#(8);
                         io.println(owner.explicitView()[0])!;

@@ -338,7 +338,7 @@ class Generator:
             items = f"f_{field.name}"
             p.start(f"pub method# put_{field.name}(entry: move {element}) !void")
             p.start(f"for index in usize(0)..{items}.len()")
-            p.start(f"if {items}.get(index).unwrap().f_key == entry.f_key")
+            p.start(f"if {items}.getPtr(index).unwrap().f_key == entry.f_key")
             p.line(f"{items}[index] = move(entry);")
             p.line("return;")
             p.end()

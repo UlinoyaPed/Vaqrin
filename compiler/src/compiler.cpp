@@ -2494,6 +2494,11 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
       for (const auto &part : pattern->children) self(self, part, names);
   };
+  auto isTupleType = [&](AuditType type) {
+    return type.node->kind == NodeKind::TypeTuple ||
+           (type.node->kind == NodeKind::TypeName && !type.node->children.empty() &&
+            program.isCoreTuple(type.file, type.node->text));
+  };
   // Keep projected structural types only when every substituted component
   // can be expressed in this declaration's type environment.
   auto localType = [&](auto &&self, AuditType type) -> Ast {
@@ -2504,8 +2509,10 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         result = node;
         return;
       }
-      if (node->kind != NodeKind::TypeTuple && node->kind != NodeKind::TypePrefix) return;
+      const bool tuple = isTupleType(expanded);
+      if (!tuple && node->kind != NodeKind::TypePrefix) return;
       auto structural = std::make_shared<Node>(*node);
+      if (tuple) structural->kind = NodeKind::TypeTuple;
       structural->children.clear();
       for (const auto &part : node->children) {
         auto component = self(self, {part, expanded.file, expanded.facts, expanded.alias});
@@ -2541,7 +2548,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
             visit({type.node->children[1], type.file, type.facts, type.alias}, readOnly);
           return;
         }
-        if (type.node->kind == NodeKind::TypeTuple) {
+        if (isTupleType(type)) {
           unsigned index;
           if (!StringRef(place->text).getAsInteger(10, index) && index < type.node->children.size())
             visit({type.node->children[index], type.file, type.facts, type.alias}, readOnly);
@@ -2593,14 +2600,14 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   auto sameGenericType = [](const BindingType &a, const BindingType &b) {
     return a.genericAtom && b.genericAtom && a.dataType->text == b.dataType->text;
   };
-  auto patternBindings = [&](const Ast &arm, const Ast &subject, const Bindings &outer,
+  auto patternBindings = [&](ArrayRef<Ast> patterns, const Ast &subject, const Bindings &outer,
                              Names &hidden, bool diagnose) {
     Bindings common;
     if (!subject) return common;
     const bool transfers = subject->kind == NodeKind::Move;
     const auto &place = transfers ? subject->children.front() : subject;
     bool first = true;
-    for (const auto &pattern : arm->children) {
+    for (const auto &pattern : patterns) {
       collectPatternNames(collectPatternNames, pattern, hidden);
       Bindings selected;
       auto project = [&](auto &&self, const Ast &pat, AuditType input, bool readOnly) -> void {
@@ -2627,7 +2634,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
             for (unsigned i = 0; i < parts.size(); ++i)
               self(self, pat->children[i], {parts[i], scope, proofs, alias}, readOnly);
           };
-          if (pat->kind == NodeKind::PatternTuple && node->kind == NodeKind::TypeTuple)
+          if (pat->kind == NodeKind::PatternTuple && isTupleType(type))
             return projectParts(node->children, type.file, type.facts, type.alias);
           if (pat->kind != NodeKind::PatternCase) return;
           if (node->kind == NodeKind::TypePrefix && node->text == "?" && pat->text == "some")
@@ -2670,18 +2677,27 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     return common;
   };
   auto enterPattern = [&](const Ast &arm, const Ast &subject, Bindings &scope, Names &hidden, bool diagnose) {
-    auto projected = patternBindings(arm, subject, scope, hidden, diagnose);
+    auto projected = patternBindings(arm->children, subject, scope, hidden, diagnose);
     for (const auto &name : hidden) scope.erase(name);
     scope.merge(projected);
   };
   auto introduceBinding = [&](const Ast &statement, Bindings &scope, const auto &knownValue) {
     std::optional<BindingType> binding;
+    if (statement->tail && statement->tail->kind == NodeKind::PatternTuple && !statement->children.empty()) {
+      Names hidden;
+      auto projected = patternBindings(ArrayRef<Ast>(statement->tail), statement->children.front(),
+                                       scope, hidden, true);
+      for (const auto &name : hidden) scope.erase(name);
+      if (statement->text == "const")
+        for (auto &[_, item] : projected) item.passing = ParameterMode::In;
+      scope.merge(projected);
+      return;
+    }
     if (statement->text == "var" && statement->type && statement->children.empty() &&
         !statement->tail && statement->names.size() > 1) {
       for (const auto &name : statement->names) {
         scope.erase(name);
-        if (auto groupBinding = declaredBinding(statement->type, ParameterMode::Move))
-          scope.emplace(name, std::move(*groupBinding));
+        scope.emplace(name, declaredBinding(statement->type, ParameterMode::Move));
       }
       return;
     }

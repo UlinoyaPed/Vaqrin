@@ -1062,7 +1062,7 @@ class StandardLibraryAcceptance(CompilerCase):
                 var table = coll.HashMap<u16, i32>.withSecureHasher(feed, hash.eqU16)!;
                 var old = table.insert#(200, 13)!;
                 var key: u16 = 200;
-                io.println(*table.get(key).unwrap() == 13)!;
+                io.println(table.get(key).unwrap() == 13)!;
             }
         """, "true\n" * 5)
 
@@ -2753,8 +2753,8 @@ class StandardLibraryAcceptance(CompilerCase):
                 ref items = *document.get("items").unwrap();
                 switch items {
                     toml.Value.Array(ref array) => {
-                        if array.len() != 2 || tableId(*array.get(0).unwrap()) != 2 ||
-                            tableId(*array.get(1).unwrap()) != 3 {
+                        if array.len() != 2 || tableId(*array.getPtr(0).unwrap()) != 2 ||
+                            tableId(*array.getPtr(1).unwrap()) != 3 {
                             panic("array of tables order changed");
                         }
                     },

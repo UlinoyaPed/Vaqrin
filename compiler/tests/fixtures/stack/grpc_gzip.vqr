@@ -42,12 +42,12 @@ func main() !void {
     if !bytes.equal(shortReply.asConstSlice(), "short".asBytes()) { return TestError.Unexpected; }
     if connection.recvMessage#(raw short)! != null { return TestError.Unexpected; }
     var shortStatus = short.complete#()!;
-    if !shortStatus.status.isOk#() { return TestError.Unexpected; }
+    if !shortStatus.status.isOk() { return TestError.Unexpected; }
 
     var longReply = connection.recvMessage#(raw large)!? orelse { return TestError.Unexpected; };
     if !bytes.equal(longReply.asConstSlice(), message.asConstSlice()) { return TestError.Unexpected; }
     if connection.recvMessage#(raw large)! != null { return TestError.Unexpected; }
     var largeStatus = large.complete#()!;
-    if !largeStatus.status.isOk#() { return TestError.Unexpected; }
+    if !largeStatus.status.isOk() { return TestError.Unexpected; }
     connection.close#()
 }

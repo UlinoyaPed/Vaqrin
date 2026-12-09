@@ -500,7 +500,7 @@ func setDotted(document: *Document, path: []const string, value: move Value, rej
 }
 
 func arrayTable(array: *coll.Vec<Value>) !*Document {
-    var tail = array.lastMut#()? orelse { return TomlError.TypeConflict; };
+    var tail = array.lastPtr#()? orelse { return TomlError.TypeConflict; };
     switch *tail {
         Value.Table(ref# table) => {
             if table.tableKind() != TableKind.ArrayElement { return TomlError.TypeConflict; }
@@ -816,7 +816,7 @@ func countEntries(document: in Document, depth: usize, maxDepth: usize) !usize {
             },
             Value.Array(ref array) => {
                 for itemIndex in usize(0)..array.len() {
-                    ref item = *array.get(itemIndex).unwrap();
+                    ref item = *array.getPtr(itemIndex).unwrap();
                     switch item {
                         Value.Table(ref table) => {
                             var nested = countEntries(table, depth + 1, maxDepth)!;

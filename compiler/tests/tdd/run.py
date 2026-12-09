@@ -118,7 +118,7 @@ def ok(result, what):
     return out
 
 
-def assert_reject(result, path, line, pattern):
+def assert_reject(result, path, line, pattern, expected_code=None, column_span=None):
     code, out, err = result
     need(code > 0, f'expected diagnosed rejection, exit={code}\n{out}\n{err}')
     for text in err.splitlines():
@@ -134,6 +134,13 @@ def assert_reject(result, path, line, pattern):
     start = d.get('range', {}).get('start', {}).get('line', -1)
     end = d.get('range', {}).get('end', {}).get('line', start)
     need(start <= line-1 <= end, f'expected diagnostic on line {line}, got {d}')
+    if expected_code is not None:
+        need(d.get('code') == expected_code, f'expected diagnostic code {expected_code}, got {d}')
+    if column_span is not None:
+        where = d['range']
+        actual_columns = [where.get('start', {}).get('character'), where.get('end', {}).get('character')]
+        need(start == end == line-1 and actual_columns == column_span,
+             f'expected exact diagnostic range on line {line} at {column_span}, got {d}')
     need(re.search(pattern, str(d.get('message', ''))+' '+str(d.get('code', '')), re.I),
          f'wrong diagnostic reason: expected {pattern!r}, got {d}')
 
@@ -346,7 +353,8 @@ def exercise(c, compiler, root):
             except Failure as e:
                 raise Blocked(str(e)) from e
         line = next(i for i, s in enumerate(c['source'].splitlines(), 1) if '// BAD' in s)
-        assert_reject(check(c['phase'] == 'syntax'), path, line, c['diagnostic'])
+        assert_reject(check(c['phase'] == 'syntax'), path, line, c['diagnostic'],
+                      c.get('diagnostic_code'), c.get('diagnostic_columns'))
         return
     if mode != 'project':
         ok(check(), 'type check')

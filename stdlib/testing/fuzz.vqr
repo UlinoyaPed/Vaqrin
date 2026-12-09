@@ -62,7 +62,7 @@ pub class F {
             var index = chooseIndex(rng, count);
             if kind == 1 { input.remove#(index); }
             else {
-                var byte = input.atMut#(index);
+                var byte = input.atPtr#(index);
                 unsafe { *byte = *byte ^ (u8(1) << (rng.nextU32#() & 7)); }
             }
         }

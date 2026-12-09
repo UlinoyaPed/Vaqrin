@@ -106,6 +106,11 @@ run('review.vec.index-place','containers','S08',main(
     'var a=coll.Vec<i32>(); a.push#(3)!; a.push#(5)!; '
     'a[0]++; core.swap(mut a[0],mut a[1]); out(a[0]); out(a[1]);',result='!void'),
     '5\n4\n',imports=('coll','core'))
+run('review.vec.index-generic-type','containers','S08 G01',main(
+    'var values=coll.Vec<u8>(); values.push#(7u8)!; '
+    'ref alias = values; var element:u8=copyElement(in alias[0]); out(i32(element));',
+    'func copyElement<T:Copyable>(item:in T) T {item}',result='!void'),
+    '7\n',imports=('coll',))
 reject('review.vec.index-readonly','containers','S08',
        'func f(a:in coll.Vec<i32>) void {a[0]++;} // BAD',
        'func f(a:in coll.Vec<i32>) void {var n=a[0];}',

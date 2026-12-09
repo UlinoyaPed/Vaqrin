@@ -93,8 +93,9 @@ func other() i32 {
     @unittest.skipUnless(shutil.which("lldb-dap"), "lldb-dap is not installed")
     def test_native_dap_breakpoint_variables_and_step(self):
         source, executable = self.build_target()
+        # VS Code may supply a PATH executable name for the terminal launcher.
         with subprocess.Popen([sys.executable, "-I", "-c", editor_script("dap.py"), self.root,
-                               shutil.which("lldb-dap"), "--no-lldbinit"], cwd=self.root,
+                               "lldb-dap", "--no-lldbinit"], cwd=self.root,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as dap:
             self.addCleanup(lambda: dap.poll() is None and dap.kill())
             messages = queue.Queue()

@@ -1,0 +1,55 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build vaqc",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/.zed/build.sh"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      "label": "build vaqdbg",
+      "type": "process",
+      "command": "cmake",
+      "args": ["--build", "${workspaceFolder}/build/host", "--target", "vaqdbg", "--parallel", "3"],
+      "dependsOn": "build vaqc",
+      "hide": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "build current vaqrin",
+      "type": "process",
+      "command": "${workspaceFolder}/build/host/vaqdbg",
+      "args": ["--build-only", "-o", "${workspaceFolder}/build/vscode/${relativeFile}.debug", "${file}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "dependsOn": "build vaqdbg",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "owner": "vaqrin-build",
+        "source": "vaqc",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.+):(\\d+):(\\d+): (error|warning)(?:\\[([^\\]]+)\\])?: (.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    },
+    {
+      "label": "build and run",
+      "type": "process",
+      "command": "python3",
+      "args": ["${workspaceFolder}/.zed/run.py", "run", "${file}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "dependsOn": "build vaqc",
+      "presentation": { "reveal": "always", "focus": true, "panel": "dedicated" },
+      "problemMatcher": []
+    }
+  ]
+}

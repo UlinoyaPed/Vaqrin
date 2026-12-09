@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Current Vaqrin File",
+      "type": "vaqrin",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/vscode/${relativeFile}.debug",
+      "args": [],
+      "cwd": "${fileDirname}",
+      "runInTerminal": true,
+      "disableASLR": false,
+      "stopOnEntry": false,
+      "preLaunchTask": "build current vaqrin"
+    }
+  ]
+}

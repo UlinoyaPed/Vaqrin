@@ -1,6 +1,17 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09: P0 内建调用和数组位置迭代
+
+基线 `b9ebcf7`。本批源码改动依据规范的既定契约及 12-08 review：
+
+- 非泛型 some/ok、panic、Optional.unwrap、len/byteLen、asBytes 及内部 println lowering 拒绝额外类型实参。按实际解析的内建入口判断，保留用户自定义泛型同名方法。
+- 定长数组引用遍历不再要求 AST 是 Name 或整个具名局部拥有槽；实际地址、权限、已有来源和已知失效检查仍保留。保留已有借用元素类型与 checked slice 的实现限制，待后续专项核查。动态索引不伪造精确元素路径。
+- Hosted Optional unwrap 失败输出结构化 InvalidUnwrap 原因并 flush；Debug 附加旧源码位置说明；freestanding 和 CTFE 路径不引入宿主 I/O。旧 Release 空 stderr 断言依据规范更新；不放宽 trap 信号或 Debug 位置断言。
+- 新增元组数组投影、指针位置单次求值、只读指针、临时数组和已知父级替换失效的 TDD 对照。独立审计使用 ADR-013 最新的 Tuple 拼写，保留结构类型 oracle。
+
+证据状态：源码和测试静态核查；当前环境没有 LLVM/vaqc，无法直接 clone，未运行 harness、编译、O0/O2 或 CTest，全部动态验收仍 Pending。CI 自动触发策略仍为 main/dev，未修改工作流。显式 Tuple、println 的公共泛型域和参数模式一致性、保留字迁移以及其他 P0 项仍待实施。
+
 ## 2026-12-09: 标准库 API 收敛（ADR-013）
 
 [统一 API 合同和逐包审计](stdlib-api-v2.md) 是本轮目标。分阶段迁移，先加入不破坏现有调用方的实现与回归测试，再原子迁移调用者和编译器；未运行的测试不得标为 PASS。

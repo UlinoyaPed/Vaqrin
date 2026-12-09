@@ -1188,6 +1188,10 @@ ValueAt Body::castNumber(Type *to, const Ast &arg, Span span) {
                                   wrap(result, ir.getInt32(0xfffffffe), false).value)};
 }
 
+static void requireNoBuiltinTypeArguments(const Ast &n, const std::vector<Ast> &types) {
+  if (!types.empty()) fail(n->span, "non-generic intrinsic does not accept type arguments", "E202");
+}
+
 ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected) {
   auto arity = [&](unsigned count) {
     if (n->children.size() != count + 1) fail(n->span, "wrong number of arguments to " + std::string(key));
@@ -1201,6 +1205,7 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
     return parseType(types[0]);
   };
   if (key == "some" || key == "ok") {
+    requireNoBuiltinTypeArguments(n, types);
     arity(1);
     auto kind = key == "some" ? Kind::Optional : Kind::Result;
     auto *target = expected;
@@ -1306,6 +1311,7 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
                                wrap(t, ir.getInt32(0xfffffffe), false).value)};
   }
   if (key == "panic" || key == "io.println") {
+    requireNoBuiltinTypeArguments(n, types);
     arity(1);
     if (evaluating) fail(n->span, "host I/O is unavailable during compile-time evaluation", "E220");
     bool panic = key == "panic";
@@ -2974,6 +2980,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       return asPointer(dereference(v, n->span), n->span);
     }
     if (v.type->kind == Kind::Optional && member == "unwrap" && n->children.size() == 1) {
+      requireNoBuiltinTypeArguments(n, types);
       checkUnwrap(ir.CreateExtractValue(read(v, n->span, false), 0), callee->span);
       auto out = payload(v, 1, v.type->parts[0]);
       return {out.type, read(out, n->span), nullptr, false, -1, false, out.temporaryBorrow, out.origin};
@@ -2981,6 +2988,7 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if ((v.type == p.textTy || v.type == p.viewTy || v.type->kind == Kind::Slice ||
          v.type->kind == Kind::Array) &&
         (member == "len" || member == "byteLen") && n->children.size() == 1) {
+      requireNoBuiltinTypeArguments(n, types);
       if ((member == "byteLen") != (v.type == p.textTy || v.type == p.viewTy))
         fail(n->span, "method is unavailable for this receiver");
       Value *length = v.type->kind == Kind::Array ? ConstantInt::get(p.sizeTy->ir, v.type->count)
@@ -2988,9 +2996,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       disposeTemporary(v, n->span);
       return {p.sizeTy, length};
     }
-    if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1)
+    if ((v.type == p.viewTy || v.type == p.textTy) && member == "asBytes" && n->children.size() == 1) {
+      requireNoBuiltinTypeArguments(n, types);
       return trackView({p.slice(p.integer(8, false), true), textView(v, n->span), nullptr, false, -1, false,
                         v.temporaryBorrow, textViewOrigin(v)}, n->span);
+    }
     if (v.type->kind == Kind::Pointer && pointerOffset) {
       rejectWritableMarker(n);
       if (!unsafeDepth) fail(n->span, "pointer offset requires an unsafe block", "E240");

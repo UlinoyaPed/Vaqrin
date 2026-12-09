@@ -4527,8 +4527,8 @@ func main() !void {
         """, "294\n1\n7\n")
 
         cases = (
-            ("for ref item in [_]i32{1} {}", "named, owned fixed array"),
-            ("for ref item in (0..2) {}", "named, owned fixed array"),
+            ("for ref item in [_]i32{1} {}", "existing fixed array"),
+            ("for ref item in (0..2) {}", "existing fixed array"),
             ("var views = [_][]i32{values[:]}; for ref item in views {}", "fixed array without borrowed elements"),
             ("var iter = RawItems(); for ref item in iter {}", "fixed array without borrowed elements"),
             ("const fixed = [_]i32{1}; for ref# item in fixed {}", "read-only array"),
@@ -5094,10 +5094,11 @@ func main() !void {
             self.process(VAQC, *flags, source, "-o", "trap")
             result = self.process("./trap", good=False)
             self.assertLess(result.returncode, 0)
+            self.assertEqual(result.stderr.splitlines().count(b"VAQRIN_TRAP:InvalidUnwrap"), 1)
             if "-g" in flags:
                 self.assertIn(b"unwrap.vqr:1: unwrap() called on null in main", result.stderr)
             else:
-                self.assertEqual(result.stderr, b"")
+                self.assertEqual(result.stderr, b"VAQRIN_TRAP:InvalidUnwrap\n")
         target = self.source("freestanding.vqr", """
             func unwrap(value: ?i32) i32 { value.unwrap() }
             func forward(value: ?i32) ?i32 { value? + 1 }

@@ -2076,20 +2076,23 @@ void Body::emitReturn(ValueAt value, Span span) {
 }
 
 void Body::checkUnwrap(Value *present, Span span) {
-  if (!p.options.debug || p.options.profile != "hosted" || evaluating || !span.source) {
+  if (p.options.profile != "hosted" || evaluating) {
     guard(ir, present);
     return;
   }
   guard(ir, present, [&] {
-    auto line = sourcePosition(span).line;
     auto *ptr = PointerType::getUnqual(p.context);
     auto print =
         p.module->getOrInsertFunction("fprintf", FunctionType::get(ir.getInt32Ty(), {ptr, ptr}, true));
     auto flush = p.module->getOrInsertFunction("fflush", FunctionType::get(ir.getInt32Ty(), {ptr}, false));
     auto *stream = p.standardStream(ir, true);
-    auto message = span.source->path + ":" + std::to_string(line) + ": unwrap() called on null";
-    if (!functionName.empty()) message += " in " + functionName;
-    ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes(message)});
+    ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes("VAQRIN_TRAP:InvalidUnwrap")});
+    if (p.options.debug && span.source) {
+      auto line = sourcePosition(span).line;
+      auto message = span.source->path + ":" + std::to_string(line) + ": unwrap() called on null";
+      if (!functionName.empty()) message += " in " + functionName;
+      ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes(message)});
+    }
     ir.CreateCall(flush, {stream});
   });
 }
@@ -2953,7 +2956,7 @@ ValueAt Body::loop(const Ast &n) {
     if (borrowing) {
       // A numeric range supplies synthesized values, never element slots.
       if (range->kind == NodeKind::Binary && (range->text == ".." || range->text == "..="))
-        fail(range->span, "reference iteration requires a named, owned fixed array or checked readonly slice", "E230");
+        fail(range->span, "reference iteration requires an existing fixed array or slice position", "E230");
       array = expression(range);
       if (!live()) {
         leave();
@@ -2962,9 +2965,9 @@ ValueAt Body::loop(const Ast &n) {
       requireInit(array, range->span);
       // A computed ordinary slice is just a descriptor for existing
       // elements, not a temporary array whose slots become aliases.
-      if ((array.type->kind != Kind::Slice || array.origin.checkedView) &&
+      if (array.type->kind == Kind::Slice && array.origin.checkedView &&
           range->kind != NodeKind::Name)
-        fail(range->span, "reference iteration requires a named, owned fixed array or checked readonly slice", "E230");
+        fail(range->span, "reference iteration requires a named checked readonly slice", "E230");
       if (array.type->kind == Kind::Slice && array.temporaryBorrow)
         fail(range->span, "slice owner must outlive the loop", "E230");
       if (array.type->kind == Kind::Slice && array.origin.checkedView &&
@@ -2995,31 +2998,31 @@ ValueAt Body::loop(const Ast &n) {
         arrayPtr = ir.CreateExtractValue(pair, 0);
         length = ir.CreateExtractValue(pair, 1);
       } else {
-        if (array.type->kind != Kind::Array || array.local < 0 || !array.address || array.temporaryBorrow ||
+        if (array.type->kind != Kind::Array || !array.address || array.temporaryBorrow ||
             carriesBorrow(array.type))
-          fail(range->span, "reference iteration requires a named, owned fixed array without borrowed elements "
+          fail(range->span, "reference iteration requires an existing fixed array without borrowed elements "
                             "or a checked readonly slice", "E230");
-        const auto &binding = locals[array.local];
-        if (binding.reference) {
-          // Require a whole array slot, established by owned local storage
-          // or by the caller's checked reference argument.
-          const auto &origin = array.origin;
-          if (origin.root < 0 || origin.raw || origin.alternatives || origin.captures ||
-              !origin.canProjectFields || !origin.fields.empty())
-            fail(range->span, "reference iteration requires a proven whole fixed array", "E230");
-          const auto &storage = locals[origin.root];
-          if ((!storage.borrowedParameter && (storage.reference || storage.refCapture)) ||
-              storage.type != array.type || storage.slot != array.address)
-            fail(range->span, "reference iteration requires a proven whole fixed array", "E230");
-          iterationSource = origin;
-        } else {
-          if (binding.refCapture || binding.slot != array.address)
-            fail(range->span, "reference iteration requires an owned local fixed array", "E230");
-          iterationSource = {array.local};
-        }
         if (exclusive && !array.writable)
           fail(range->span, "cannot iterate a read-only array with ref#", "E230");
+        // Use the same storage identity as a fixed ref binding. A projected
+        // field, a caller's pointer target or global storage need not be a
+        // complete tracked local; the evaluated address is the actual place.
+        if (array.local >= 0 && !locals[array.local].reference &&
+            array.address == locals[array.local].slot)
+          array.origin = {array.local};
+        else if (array.origin.root < 0)
+          array.origin.root = array.local;
         checkAccess(array, exclusive, range->span);
+        iterationSource = array.origin;
+        // Track the enclosing array projection before the dynamic element
+        // loses precision, so replacing an enclosing owner still invalidates
+        // aliases even though the element index is not statically known.
+        if (iterationSource.subposition < 0 && !iterationSource.fields.empty())
+          trackSubposition(iterationSource);
+        // The index varies at runtime: preserve the enclosing projection
+        // and known invalidation identities, but do not claim a more
+        // precise field path for subsequent selectors on the element.
+        iterationSource.canProjectFields = false;
         arrayPtr = array.address;
         length = ConstantInt::get(p.sizeTy->ir, array.type->count);
       }
@@ -3227,11 +3230,12 @@ ValueAt Body::loop(const Ast &n) {
     auto *addr = slice ? ir.CreateGEP(p.storage(element), arrayPtr, counter)
                        : ir.CreateGEP(array.type->ir, arrayPtr, {ir.getInt32(0), counter});
     Borrow origin = iterationSource;
-    if (ordinarySlice) {
-      // The descriptor already supplies the element's address and permission.
-      // An unknown backing owner does not tie that address to the loop binding.
+    if (!slice || ordinarySlice) {
+      // Array storage and ordinary slice descriptors supply actual element
+      // addresses. Bind the location directly, like a fixed ref declaration.
+      // Unknown provenance does not make the loop binding its storage owner.
       origin.raw = false;
-      origin.untrackedSliceElement = origin.root < 0;
+      if (slice) origin.untrackedSliceElement = origin.root < 0;
       bindIteration(0, {p.reference(element, !exclusive), addr, nullptr, false, -1, false,
                         false, std::move(origin)});
     } else {

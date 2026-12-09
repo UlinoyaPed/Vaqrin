@@ -520,7 +520,7 @@ runtime('review.trap.optional-unwrap','signals',
     GET+'\nfunc extract(n:i32) i32 {var x:?i32=if n==0 {null} else {some(n)}; x.unwrap()}',
     trials=[Trial(b'\x07','7\n'),Trial(b'\x00','','InvalidUnwrap')])
 runtime('review.tuple.explicit-constructors','grammar',
-    'var x:(i32,)=c.Tuple<i32>(4); var y:c.Tuple<i32> = c.tuple(5); out(x.0); out(y.0);',
+    'var x:(i32,)=c.Tuple<i32>(4); var y:c.Tuple<i32> = c.Tuple(5); out(x.0); out(y.0);',
     '4\n5\n','ADR-011: qualified constructors use the same structural type, including import aliases.',
     imports=('core as c',))
 

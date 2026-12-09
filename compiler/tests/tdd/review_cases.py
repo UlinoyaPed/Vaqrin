@@ -78,6 +78,29 @@ for word in ('raw','ref','mut','let'):
            'func f(value:i32) i32 {7}',
            r'expected an identifier|reserved|keyword',phase='syntax')
 
+run('review.place.ref-tuple-array','positions','S08',main(
+    'var pair=([2]i32{2,3},4); for ref# item in pair.0 {item+=5;} '
+    'out(pair.0[0]); out(pair.0[1]); out(pair.1);'),'7\n8\n4\n')
+run('review.place.ref-array-pointer-once','positions','S08',main(
+    'var a=[2]i32{2,3}; var calls=0; '
+    'for ref# item in *target(raw a,mut calls) {item+=1;} '
+    'out(calls); out(a[0]); out(a[1]);',
+    'func target(p:*[2]i32,calls:mut i32) *[2]i32 {calls++; p}'),'1\n3\n4\n')
+reject('review.place.ref-readonly-pointer-array','positions','S08',
+       'func f(p:*const [2]i32) void {for ref# item in *p {item++;}} // BAD',
+       'func f(p:*const [2]i32) void {for ref item in *p {var n=item;}}',
+       r'read.only|permission|not writable|writable')
+reject('review.place.ref-temporary-array','positions','S08',
+       'func f() void {for ref item in [2]i32{1,2} {var n=item;}} // BAD',
+       'func f() void {var a=[2]i32{1,2}; for ref item in a {var n=item;}}',
+       r'existing.*array|storage position|temporary')
+
+reject('review.place.ref-array-parent-replaced','positions','S04 S08',
+       'class Holder {pub var data:[2]i32;}\nfunc f() void {'
+       'var h=Holder{data:[2]i32{1,2}}; for ref item in h.data {'
+       'h=Holder{data:[2]i32{3,4}};\nvar n=item; // BAD\n break;}}',
+       'var n=h.data[0];',r'projected storage position was invalidated')
+
 # Existing Vec indexing is a compiler-specialized asSlice path, not a new proposal.
 run('review.vec.index-place','containers','S08',main(
     'var a=coll.Vec<i32>(); a.push#(3)!; a.push#(5)!; '

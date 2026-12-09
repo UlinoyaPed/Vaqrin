@@ -1,0 +1,91 @@
+name: v0.2.0 target TDD
+
+# The normal CI already runs the LLVM 20 Release target suite on the same build.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Normative requirements or unratified design proposals
+        type: choice
+        options: [normative, proposal, all]
+        default: normative
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.suite || 'normative' }}
+  cancel-in-progress: true
+
+jobs:
+  target-tests:
+    if: ${{ github.ref == 'refs/heads/dev' }}
+    name: Target ${{ inputs.suite || 'normative' }} / LLVM ${{ matrix.llvm }} / ${{ matrix.build_type }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - llvm: 20
+            build_type: Debug
+            require_baseline: 'ON'
+          - llvm: 20
+            build_type: Release
+            require_baseline: 'ON'
+          - llvm: 22
+            build_type: Release
+            require_baseline: 'OFF'
+    env:
+      LLVM_MAJOR: ${{ matrix.llvm }}
+      BUILD_TYPE: ${{ matrix.build_type }}
+      REQUIRE_BASELINE: ${{ matrix.require_baseline }}
+      SUITE: ${{ inputs.suite || 'normative' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate test manifest and test the harness
+        run: |
+          python3 compiler/tests/tdd/run.py --self-test --validate --suite all
+          python3 compiler/tests/installed_acceptance.py --self-test --validate
+          python3 compiler/tests/tdd/source_coverage.py --self-test
+          python3 compiler/tests/tdd/semantic_audit.py --self-test
+      - name: Install toolchain
+        run: |
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.gpg.asc"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg.asc" /usr/share/keyrings/llvm-snapshot.asc
+          printf 'deb [signed-by=/usr/share/keyrings/llvm-snapshot.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-%s main\n' "$LLVM_MAJOR" | sudo tee /etc/apt/sources.list.d/vaqrin-llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "clang-$LLVM_MAJOR" "llvm-$LLVM_MAJOR-dev" "lld-$LLVM_MAJOR" "lldb-$LLVM_MAJOR" cmake ninja-build python3 openssl libssl-dev libnghttp2-dev zlib1g-dev gcc-arm-none-eabi
+          printf '/usr/lib/llvm-%s/bin\n' "$LLVM_MAJOR" >> "$GITHUB_PATH"
+      - name: Configure, build and install the exact commit
+        id: build
+        run: |
+          cmake -S compiler -B build/tdd -G Ninja \
+            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_DIR="$(llvm-config --cmakedir)" \
+            -DVAQRIN_REQUIRE_BASELINE="$REQUIRE_BASELINE" \
+            -DBUILD_TESTING=ON
+          cmake --build build/tdd --parallel 2
+          cmake --install build/tdd --prefix "$RUNNER_TEMP/vaqrin-tdd"
+      - name: Run target suite (red until implemented; no xfail)
+        run: |
+          python3 compiler/tests/tdd/run.py --compiler "$RUNNER_TEMP/vaqrin-tdd/bin/vaqc" \
+            --suite "$SUITE" --jobs 2 --output "$RUNNER_TEMP/tdd-results"
+      - name: Independent semantic audit (no xfail or signal-only pass)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SUITE != 'proposal' }}
+        run: |
+          python3 compiler/tests/tdd/semantic_audit.py --compiler "$RUNNER_TEMP/vaqrin-tdd/bin/vaqc" \
+            --jobs 2 --output "$RUNNER_TEMP/semantic-audit-results"
+      - name: Upload target results even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v020-${{ env.SUITE }}-llvm${{ matrix.llvm }}-${{ matrix.build_type }}
+          path: |
+            ${{ runner.temp }}/tdd-results/
+            ${{ runner.temp }}/semantic-audit-results/
+          if-no-files-found: warn
+          retention-days: 3

@@ -2,20 +2,28 @@ name: Compiler and standard library CI
 
 on:
   push:
-    branches: [main, 'release-check/**']
-  pull_request:
-    branches: [main]
+    branches: [main, dev]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run the full compiler matrix and extra quality jobs on dev
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-test:
+    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
     name: LLVM ${{ matrix.llvm }}
     runs-on: ubuntu-24.04
     strategy:
@@ -110,8 +118,10 @@ jobs:
           name: ctest-llvm-${{ matrix.llvm }}
           path: build/ci/Testing/Temporary/
           if-no-files-found: ignore
+          retention-days: 3
 
   io-native-quality:
+    if: ${{ github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.full) }}
     name: I/O sanitizers, fuzz and coverage
     runs-on: ubuntu-24.04
     steps:
@@ -123,11 +133,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-io-coverage
+          retention-days: 3
           path: |
             ${{ runner.temp }}/vaqrin-io/gcov.log
             ${{ runner.temp }}/vaqrin-io/*.gcov
 
   zed-extension:
+    if: ${{ github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.full) }}
     name: Build Zed extension
     runs-on: ubuntu-24.04
     steps:

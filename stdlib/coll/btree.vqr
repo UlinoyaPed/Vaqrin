@@ -19,19 +19,10 @@ class BTreeNode<K: Movable, V: Movable> {
     pub method entryAt(index: usize) *const (K, V) { entries.getPtr(index).unwrap() }
     pub method# entryAtMut(index: usize) *(K, V) { entries.getPtr#(index).unwrap() }
 
-    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
-        pub method# insertEntry(index: usize, entry: (K, V)) void {
-            switch entries.insert#(index, move(entry)) {
-                PushResult.Stored => {},
-                _ => panic("BTree node entry capacity invariant"),
-            }
-        }
-    } else {
-        pub method# insertEntry(index: usize, entry: move (K, V)) void {
-            switch entries.insert#(index, move(entry)) {
-                PushResult.Stored => {},
-                _ => panic("BTree node entry capacity invariant"),
-            }
+    pub method# insertEntry(index: usize, entry: owned (K, V)) void {
+        switch entries.insert#(index, move(entry)) {
+            PushResult.Stored => {},
+            _ => panic("BTree node entry capacity invariant"),
         }
     }
 
@@ -249,7 +240,7 @@ pub class BTreeSetIterRef<T: Movable> {
 pub class IntoBTreeIter<K: Movable, V: Movable> {
     var source: BTreeMap<K, V>;
     pub init(value: move BTreeMap<K, V>) : source(move(value)) {}
-    pub method# next() ?(K, V) { source.popFirst() }
+    pub method# next() ?(K, V) { source.popFirst#() }
     pub method# nextBack() ?(K, V) { source.popLast#() }
     pub method remaining() usize { source.len() }
 }
@@ -472,56 +463,22 @@ pub class BTreeMap<K: Movable, V: Movable> {
         }
     }
 
-    comptime if meta.isCopyable<K>() && meta.isCopyable<V>() {
-        method# insertPair(entry: (K, V)) core.ResultOptional<V> {
-            node, index, replacing := planInsertion#(entry.0)!;
-            if replacing {
-                var previous = node.removeEntry#(index);
-                oldKey, oldValue := move(previous);
-                node.insertEntry#(index, move(entry));
-                return some(move(oldValue));
-            }
+    method# insertPair(entry: owned (K, V)) core.ResultOptional<V> {
+        node, index, replacing := planInsertion#(entry.0)!;
+        if replacing {
+            var previous = node.removeEntry#(index);
+            oldKey, oldValue := move(previous);
             node.insertEntry#(index, move(entry));
-            if root == null { root = some(node); }
-            length++;
-            null
+            return some(move(oldValue));
         }
-    } else {
-        method# insertPair(entry: move (K, V)) core.ResultOptional<V> {
-            node, index, replacing := planInsertion#(entry.0)!;
-            if replacing {
-                var previous = node.removeEntry#(index);
-                oldKey, oldValue := move(previous);
-                node.insertEntry#(index, move(entry));
-                return some(move(oldValue));
-            }
-            node.insertEntry#(index, move(entry));
-            if root == null { root = some(node); }
-            length++;
-            null
-        }
+        node.insertEntry#(index, move(entry));
+        if root == null { root = some(node); }
+        length++;
+        null
     }
 
-    comptime if meta.isCopyable<K>() {
-        comptime if meta.isCopyable<V>() {
-            pub method# insert(key: K, value: V) core.ResultOptional<V> {
-                insertPair#((move(key), move(value)))
-            }
-        } else {
-            pub method# insert(key: K, value: move V) core.ResultOptional<V> {
-                insertPair#((move(key), move(value)))
-            }
-        }
-    } else {
-        comptime if meta.isCopyable<V>() {
-            pub method# insert(key: move K, value: V) core.ResultOptional<V> {
-                insertPair#((move(key), move(value)))
-            }
-        } else {
-            pub method# insert(key: move K, value: move V) core.ResultOptional<V> {
-                insertPair#((move(key), move(value)))
-            }
-        }
+    pub method# insert(key: owned K, value: owned V) core.ResultOptional<V> {
+        insertPair#((move(key), move(value)))
     }
 
     // A lookup does not retain the tree. Structural changes (including
@@ -719,19 +676,10 @@ pub class BTreeSet<T: Movable> {
     pub method isEmpty() bool { values.isEmpty() }
     pub method contains(value: in T) bool { values.containsKey(value) }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# insert(value: T) !bool {
-            switch values.insert#(move(value), 0u8)! {
-                null => true,
-                some(_) => false,
-            }
-        }
-    } else {
-        pub method# insert(value: move T) !bool {
-            switch values.insert#(move(value), 0u8)! {
-                null => true,
-                some(_) => false,
-            }
+    pub method# insert(value: owned T) !bool {
+        switch values.insert#(move(value), 0u8)! {
+            null => true,
+            some(_) => false,
         }
     }
 
@@ -743,7 +691,7 @@ pub class BTreeSet<T: Movable> {
     }
 
     pub method# take(value: in T) ?T {
-        switch values.removeEntry(value) {
+        switch values.removeEntry#(value) {
             null => null,
             some(entry) => {
                 key, ignored := move(entry);
@@ -767,7 +715,7 @@ pub class BTreeSet<T: Movable> {
     }
 
     pub method# popFirst() ?T {
-        switch values.popFirst() {
+        switch values.popFirst#() {
             null => null,
             some(entry) => {
                 key, ignored := move(entry);
@@ -777,7 +725,7 @@ pub class BTreeSet<T: Movable> {
     }
 
     pub method# popLast() ?T {
-        switch values.popLast() {
+        switch values.popLast#() {
             null => null,
             some(entry) => {
                 key, ignored := move(entry);
@@ -791,6 +739,6 @@ pub class BTreeSet<T: Movable> {
     pub method iterRef() !BTreeSetIterRef<T> {
         BTreeSetIterRef<T>(values.iterRef()!)
     }
-    pub method# clear() void { values.clear(); }
+    pub method# clear() void { values.clear#(); }
     pub deinit() { values.clear#(); }
 }

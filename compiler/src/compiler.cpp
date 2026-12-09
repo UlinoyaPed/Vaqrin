@@ -400,9 +400,28 @@ std::pair<Type *, Constant *> Program::genericValue(const Ast &arg, const File &
   return evaluate(expression, file, expected, types, values);
 }
 
+bool Program::isCoreTuple(const File &file, std::string_view name) const {
+  const auto dot = name.find('.');
+  if (dot == name.npos)
+    return name == "Tuple" && file.standard && file.package == "core";
+  if (name.substr(dot + 1) != "Tuple") return false;
+  const auto module = inputs.qualifier(file, name.substr(0, dot));
+  return !module.empty() && std::ranges::any_of(files, [&](const File &candidate) {
+    return candidate.standard && candidate.package == "core" && candidate.module == module;
+  });
+}
+
 Type *Program::named(std::string name, const File &file, Span span, const Types &generics,
                      const std::vector<Ast> &args, const Constants &values, Span occurrence) {
   if (auto i = generics.find(name); i != generics.end() && args.empty()) return i->second;
+  if (isCoreTuple(file, name)) {
+    if (args.empty()) fail(span, "core.Tuple requires at least one type argument", "E201");
+    auto tuple = std::make_shared<Node>();
+    tuple->kind = NodeKind::TypeTuple;
+    tuple->span = span;
+    tuple->children = args;
+    return type(tuple, file, generics, values);
+  }
   auto defs = resolve(file, name, span);
   if (!defs.empty()) {
     auto d = defs.front();
@@ -1021,7 +1040,9 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
       continue;
     }
     const auto &name = item->text;
-    if (name == "Copyable" || name == "Movable" || name == "Sendable" || name == "Shareable") {
+    if (name == "Display") {
+      if (!item->children.empty() || !displayable(t)) return false;
+    } else if (name == "Copyable" || name == "Movable" || name == "Sendable" || name == "Shareable") {
       auto result = name == "Copyable" ? copyable(t) : name == "Movable" ? movable(t)
                                                                   : transferable(t, name == "Shareable");
       if (!result) return false;
@@ -1033,6 +1054,13 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
     }
   }
   return true;
+}
+
+// Initial concrete Display domain. The general user-defined Writer
+// protocol is a subsequent ADR-019/020 migration, not a Copyable alias.
+bool Program::displayable(Type *t) const {
+  return t == textTy || t == viewTy || t == boolTy || t->kind == Kind::Float ||
+         (t->kind == Kind::Int && t->bits <= 64);
 }
 
 void Program::verifyValueParameter(Type *t, ParameterMode mode, Span span) {
@@ -1877,7 +1905,9 @@ GenericCopyProof proveGenericCopy(Program &program, const File &file, const Ast 
   }
   if (type->kind == NodeKind::TypeArray)
     return proveGenericCopy(program, file, type->children[1], facts, active);
-  if (type->kind == NodeKind::TypeTuple) {
+  if (type->kind == NodeKind::TypeTuple ||
+      (type->kind == NodeKind::TypeName && program.isCoreTuple(file, type->text))) {
+    if (type->children.empty()) return Proof::Deferred;
     auto result = Proof::Proven;
     for (const auto &part : type->children)
       result = combineCopyProof(result, proveGenericCopy(program, file, part, facts, active));
@@ -2069,7 +2099,8 @@ void collectGenericAuditBindings(const Ast &node, GenericAuditBindings &bindings
   if (!node) return;
   if (node->kind == NodeKind::Binding) {
     for (const auto &name : node->names)
-      bindings.add(name, node->names.size() == 1 ? node->type : Ast{});
+      bindings.add(name, node->names.size() == 1 ||
+                         (node->text == "var" && node->children.empty() && !node->tail) ? node->type : Ast{});
   } else if (node->kind == NodeKind::PatternName || node->kind == NodeKind::PatternRef ||
              node->kind == NodeKind::PatternMutRef || node->kind == NodeKind::PatternIndirect) {
     bindings.add(node->text);
@@ -2081,7 +2112,7 @@ void collectGenericAuditBindings(const Ast &node, GenericAuditBindings &bindings
     bindings.add(parameter.name, parameter.type);
   for (const auto &child : node->children)
     collectGenericAuditBindings(child, bindings);
-  collectGenericAuditBindings(node->tail, bindings);
+  if (node->kind != NodeKind::Binding) collectGenericAuditBindings(node->tail, bindings);
 }
 
 struct AuditTypeScope;
@@ -2342,11 +2373,12 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
     std::vector<const std::string *> introduced;
     for (const auto &statement : node->children) {
       auditGenericCopyCalls(program, file, statement, facts, bindings, implicitReceiver);
-      if (statement->kind != NodeKind::Binding || statement->names.size() != 1 || !statement->type)
+      if (statement->kind != NodeKind::Binding || !statement->type || statement->tail ||
+          (statement->names.size() != 1 && !statement->children.empty()))
         continue;
-      const auto &name = statement->names.front();
-      if (bindings.typeOf(name) == statement->type && bindings.visibleReceivers.insert(name).second)
-        introduced.push_back(&name);
+      for (const auto &name : statement->names)
+        if (bindings.typeOf(name) == statement->type && bindings.visibleReceivers.insert(name).second)
+          introduced.push_back(&name);
     }
     auditGenericCopyCalls(program, file, node->tail, facts, bindings, implicitReceiver);
     for (auto name : introduced)
@@ -2620,7 +2652,16 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   };
   auto introduceBinding = [&](const Ast &statement, Bindings &scope, const auto &knownValue) {
     std::optional<BindingType> binding;
-    if (statement->names.size() == 1 && statement->text != "comptime") {
+    if (statement->text == "var" && statement->type && statement->children.empty() &&
+        !statement->tail && statement->names.size() > 1) {
+      for (const auto &name : statement->names) {
+        scope.erase(name);
+        if (auto groupBinding = declaredBinding(statement->type, ParameterMode::Move))
+          scope.emplace(name, std::move(*groupBinding));
+      }
+      return;
+    }
+    if (!statement->tail && statement->names.size() == 1 && statement->text != "comptime") {
       const bool fixed = statement->text == "ref" || statement->text == "ref#";
       const auto owned = statement->text == "const" ? ParameterMode::In : ParameterMode::Move;
       if (!fixed && statement->type) {

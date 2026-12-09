@@ -685,9 +685,40 @@ Ast Parser::statement(bool header) {
     auto n = make(NodeKind::Binding, t.span, t.text);
     if (t.text == "var" && at("&"))
       fail(current().span, "legacy reference binding; use 'ref name = place' or 'ref# name = place'", "E110");
+    if (t.text != "comptime" && at("(")) {
+      n->tail = pattern();
+      if (n->tail->kind != NodeKind::PatternTuple)
+        fail(n->tail->span, "expected an irrefutable tuple binding pattern", "E110");
+      auto collect = [&](auto &&self, const Ast &item) -> void {
+        if (item->kind == NodeKind::PatternTuple) {
+          for (const auto &child : item->children) self(self, child);
+        } else if (item->kind == NodeKind::PatternName || item->kind == NodeKind::PatternAny) {
+          n->names.push_back(item->kind == NodeKind::PatternAny ? "_" : item->text);
+          n->bindingSpans.push_back(item->span);
+        } else {
+          fail(item->span, "local tuple declaration requires an irrefutable tuple binding pattern", "E110");
+        }
+      };
+      collect(collect, n->tail);
+      require("=");
+      n->children.push_back(expression());
+      return n;
+    }
     auto binding = name(t.text == "var");
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
+    if (t.text == "var" && at(",")) {
+      if (binding.text == "_") fail(binding.span, "multiple declarations require named bindings", "E110");
+      while (eat(",")) {
+        auto item = name();
+        n->names.push_back(item.text);
+        n->bindingSpans.push_back(item.span);
+      }
+      require(":");
+      n->type = type();
+      if (at("=")) fail(current().span, "multiple variable declarations cannot have an initializer", "E110");
+      return n;
+    }
     if (eat(":")) n->type = type();
     if (eat("=")) n->children.push_back(expression());
     if (!n->type && n->children.empty()) fail(t.span, "binding requires a type or initializer", "E110");

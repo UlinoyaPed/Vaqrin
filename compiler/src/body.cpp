@@ -2075,7 +2075,7 @@ void Body::emitReturn(ValueAt value, Span span) {
     ir.CreateRet(returned);
 }
 
-void Body::checkUnwrap(Value *present, Span span) {
+void Body::checkUnwrap(Value *present, Span span, Value *error, Value *message) {
   if (p.options.profile != "hosted" || evaluating) {
     guard(ir, present);
     return;
@@ -2087,11 +2087,22 @@ void Body::checkUnwrap(Value *present, Span span) {
     auto flush = p.module->getOrInsertFunction("fflush", FunctionType::get(ir.getInt32Ty(), {ptr}, false));
     auto *stream = p.standardStream(ir, true);
     ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes("VAQRIN_TRAP:InvalidUnwrap")});
+    if (error)
+      ir.CreateCall(print, {stream, p.bytes("ErrorId: %u\n"), error});
+    if (message) {
+      auto write = p.module->getOrInsertFunction(
+          "fwrite", FunctionType::get(p.sizeTy->ir, {ptr, p.sizeTy->ir, p.sizeTy->ir, ptr}, false));
+      ir.CreateCall(print, {stream, p.bytes("%s"), p.bytes("expect: ")});
+      ir.CreateCall(write, {ir.CreateExtractValue(message, 0), ConstantInt::get(p.sizeTy->ir, 1),
+                            ir.CreateExtractValue(message, 1), stream});
+      ir.CreateCall(print, {stream, p.bytes("%s"), p.bytes("\n")});
+    }
     if (p.options.debug && span.source) {
       auto line = sourcePosition(span).line;
-      auto message = span.source->path + ":" + std::to_string(line) + ": unwrap() called on null";
-      if (!functionName.empty()) message += " in " + functionName;
-      ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes(message)});
+      auto detail = span.source->path + ":" + std::to_string(line) + ": " +
+                    (message ? "expect()" : "unwrap()") + (error ? " called on error" : " called on null");
+      if (!functionName.empty()) detail += " in " + functionName;
+      ir.CreateCall(print, {stream, p.bytes("%s\n"), p.bytes(detail)});
     }
     ir.CreateCall(flush, {stream});
   });
@@ -2661,6 +2672,15 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
   if (n->kind == NodeKind::Binding) {
     auto *t = n->type ? parseType(n->type) : nullptr;
     bool writable = n->text != "const" && n->text != "comptime";
+    if (n->text == "var" && t && n->names.size() > 1 && n->children.empty() && !n->tail) {
+      p.ensureSized(t, n->span);
+      for (unsigned i = 0; i < n->names.size(); ++i) {
+        auto id = bind(n->names[i], t, true, nullptr, n->bindingSpans[i], bindingScope);
+        indexLocal(id, n->bindingSpans[i]);
+        debugLocal(id, n->bindingSpans[i]);
+      }
+      return;
+    }
     ValueAt v{t};
     Value *constructedAddress = nullptr;
     if (!n->children.empty()) {
@@ -2681,7 +2701,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         // constructor nested in one of its arguments must not adopt it.
         LocalConstruction placement{init.get(), t};
         const bool namedRuntimeBinding = !generatorItem && n->text != "comptime" && !evaluating &&
-                                         n->names.size() == 1 && n->names[0] != "_";
+                                         !n->tail && n->names.size() == 1 && n->names[0] != "_";
         llvm::SaveAndRestore place(localConstruction, namedRuntimeBinding ? &placement : nullptr);
         v = expression(init, t);
         constructedAddress = placement.address;
@@ -2691,7 +2711,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     if (deferredCleanup && v.type->kind == Kind::Result)
       fail(n->span, "deferred cleanup must handle the error before binding the success value", "E231");
     p.ensureSized(v.type, n->span);
-    if (n->names.size() == 1) {
+    if (!n->tail && n->names.size() == 1) {
       if (n->names[0] == "_") {
         if (v.type->kind == Kind::Result) fail(n->span, "unused error result", "E231");
         if (p.drops(v.type) && !v.borrowed) drop(v.type, asPointer(v, n->span).value);
@@ -2722,19 +2742,38 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
                     n->text == ":=" ? EditorHints::BindingKind::Short : EditorHints::BindingKind::Local);
       return;
     }
-    if (v.type->kind != Kind::Tuple || v.type->parts.size() != n->names.size())
-      fail(n->span, "destructuring requires a tuple of matching arity");
-    for (unsigned i = 0; i < n->names.size(); ++i) {
-      auto element = payload(v, i, v.type->parts[i]);
-      if (n->names[i] == "_") {
-        if (!v.borrowed && p.drops(element.type)) drop(element.type, asPointer(element, n->span).value);
-      } else {
-        rejectTemporaryBorrow(element, n->span);
-        auto id = bind(n->names[i], element.type, writable, read(element, n->span), n->span, bindingScope);
-        indexLocal(id, n->bindingSpans[i]);
-        recordBorrow(id, element, n->span);
-        hintBinding(n->bindingSpans[i], element.type, EditorHints::BindingKind::Short);
+    // The explicit tuple declaration retains its shape. Existing short
+    // destructuring uses the same leaf construction/cleanup path.
+    auto bindElement = [&](std::string_view key, Span span, ValueAt element) {
+      if (key == "_") {
+        if (!element.borrowed && p.drops(element.type)) drop(element.type, asPointer(element, span).value);
+        return;
       }
+      rejectTemporaryBorrow(element, span);
+      auto id = bind(std::string(key), element.type, writable, read(element, span), span, bindingScope);
+      indexLocal(id, span);
+      recordBorrow(id, element, span);
+      debugLocal(id, span);
+      hintBinding(span, element.type, n->text == ":=" ? EditorHints::BindingKind::Short
+                                                      : EditorHints::BindingKind::Local);
+    };
+    if (n->tail) {
+      auto destructure = [&](auto &&self, const Ast &pattern, ValueAt subject) -> void {
+        if (pattern->kind == NodeKind::PatternTuple) {
+          if (subject.type->kind != Kind::Tuple || subject.type->parts.size() != pattern->children.size())
+            fail(pattern->span, "tuple pattern has the wrong type or arity", "E201");
+          for (unsigned i = 0; i < pattern->children.size(); ++i)
+            self(self, pattern->children[i], payload(subject, i, subject.type->parts[i]));
+        } else {
+          bindElement(pattern->kind == NodeKind::PatternAny ? "_" : pattern->text, pattern->span, subject);
+        }
+      };
+      destructure(destructure, n->tail, v);
+    } else {
+      if (v.type->kind != Kind::Tuple || v.type->parts.size() != n->names.size())
+        fail(n->span, "destructuring requires a tuple of matching arity");
+      for (unsigned i = 0; i < n->names.size(); ++i)
+        bindElement(n->names[i], n->bindingSpans[i], payload(v, i, v.type->parts[i]));
     }
     return;
   }

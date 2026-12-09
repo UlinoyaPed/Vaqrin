@@ -177,6 +177,23 @@ Type *Body::hint(const Ast &n) {
     // the overload solver without executing or lowering argument expressions.
     auto factoryName = path(callee);
     if (!factoryName.empty() && findLocal(factoryName.substr(0, factoryName.find('.'))) < 0) {
+      if (p.isCoreTuple(lexicalFile(), factoryName)) {
+        if (n->children.size() < 2 || n->text == "#") return nullptr;
+        if (!typeArguments.empty()) {
+          if (typeArguments.size() + 1 != n->children.size()) return nullptr;
+          return p.named(factoryName, lexicalFile(), n->span, generics,
+                         std::vector<Ast>(typeArguments.begin(), typeArguments.end()), visibleConstants());
+        }
+        std::vector<Type *> items;
+        for (const auto &argument : ArrayRef<Ast>(n->children).drop_front()) {
+          if (!argumentModeMatches(argument, ParameterMode::Value)) return nullptr;
+          auto *item = hint(argument);
+          if (!item) return nullptr; // Preserve contextual literal inference.
+          items.push_back(item);
+        }
+        for (auto *item : items) p.ensureSized(item, n->span);
+        return p.aggregate(Kind::Tuple, std::move(items));
+      }
       auto defs = p.resolve(lexicalFile(), factoryName, n->span);
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
@@ -204,7 +221,11 @@ Type *Body::hint(const Ast &n) {
     if (callee->kind == NodeKind::Member) {
       auto source = callee->children[0];
       auto *receiver = hint(source);
-      if (receiver && receiver->kind == Kind::Optional && callee->text == "unwrap") return receiver->parts[0];
+      if (receiver && (receiver->kind == Kind::Optional || receiver->kind == Kind::Result) &&
+          n->text.empty() && typeArguments.empty() &&
+          ((callee->text == "unwrap" && n->children.size() == 1) ||
+           (callee->text == "expect" && n->children.size() == 2)))
+        return receiver->parts[0];
       if (receiver && (receiver->kind == Kind::Class || receiver->kind == Kind::Generator)) {
         int i = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
         bool writable = i < 0 || locals[i].writable;
@@ -1193,8 +1214,10 @@ static void requireNoBuiltinTypeArguments(const Ast &n, const std::vector<Ast> &
 }
 
 ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected) {
-  auto arity = [&](unsigned count) {
+  auto arity = [&](unsigned count, ParameterMode mode = ParameterMode::Value) {
     if (n->children.size() != count + 1) fail(n->span, "wrong number of arguments to " + std::string(key));
+    for (const auto &argument : ArrayRef<Ast>(n->children).drop_front())
+      if (!argumentModeMatches(argument, mode)) rejectArgumentMode(argument);
   };
   auto unsafe = [&] {
     if (!unsafeDepth) fail(n->span, "call to '" + std::string(key) + "' requires an unsafe block", "E240");
@@ -1311,16 +1334,22 @@ ValueAt Body::builtin(std::string_view key, const Ast &n, const std::vector<Ast>
                                wrap(t, ir.getInt32(0xfffffffe), false).value)};
   }
   if (key == "panic" || key == "io.println") {
-    requireNoBuiltinTypeArguments(n, types);
-    arity(1);
+    const bool panic = key == "panic";
+    if (panic) requireNoBuiltinTypeArguments(n, types);
+    else if (types.size() > 1) fail(n->span, "io.println accepts at most one type argument", "E202");
+    arity(1, panic ? ParameterMode::Value : ParameterMode::In);
     if (evaluating) fail(n->span, "host I/O is unavailable during compile-time evaluation", "E220");
-    bool panic = key == "panic";
     if (!panic && p.options.profile != "hosted")
       fail(n->span, "io.println requires the hosted profile", "E290");
-    auto v = expression(n->children[1]);
+    auto *target = types.empty() ? nullptr : parseType(types.front());
+    if (target && !p.displayable(target))
+      fail(n->span, "io.println type argument does not satisfy Display", "E230");
+    auto v = expression(argumentExpression(n->children[1]), target);
     if (!live()) return neverValue();
     if (panic && v.type != p.textTy && v.type != p.viewTy)
       fail(n->span, "panic requires a text message");
+    if (!panic && !p.displayable(v.type))
+      fail(n->span, "io.println requires Display (text, bool, floats and integers up to 64 bits)", "E230");
     auto *value = read(v, n->span, false);
     Value *success = ir.getTrue();
     if (p.options.profile == "hosted") {
@@ -1492,6 +1521,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         consistent &= inserted || it->second == actual;
       } else if (pattern->kind == NodeKind::TypeName && !pattern->children.empty()) {
         const auto &patternFile = *(alias ? alias->definition.file : def.file);
+        if (p.isCoreTuple(patternFile, pattern->text)) {
+          if (actual->kind == Kind::Tuple && pattern->children.size() == actual->parts.size())
+            for (std::size_t i = 0; i < pattern->children.size(); ++i)
+              recurse(recurse, pattern->children[i], actual->parts[i], alias);
+          return;
+        }
         auto matches = p.resolve(patternFile, pattern->text, pattern->span);
         if (matches.size() != 1) return;
         const auto &match = matches.front();
@@ -1579,6 +1614,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         }
         if (node->kind != NodeKind::Tuple) return;
         const auto &patternFile = *(alias ? alias->definition.file : def.file);
+        if (p.isCoreTuple(patternFile, pattern->text)) {
+          if (pattern->children.size() != node->children.size()) {
+            consistent = false;
+            return;
+          }
+          for (std::size_t i = 0; i < pattern->children.size(); ++i)
+            recurse(recurse, pattern->children[i], node->children[i], false, alias);
+          return;
+        }
         auto matches = p.resolve(patternFile, pattern->text, pattern->span);
         if (matches.size() != 1 || matches.front().decl->kind != DeclKind::Alias) return;
         const auto &match = matches.front();
@@ -2775,6 +2819,22 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
                       owner, false, defer);
       }
     }
+    if (p.isCoreTuple(lexicalFile(), key)) {
+      rejectWritableMarker(n);
+      if (defer) fail(n->span, "tuple construction cannot be deferred", "E230");
+      if (n->children.size() < 2) fail(n->span, "core.Tuple requires at least one element", "E201");
+      if (!types.empty() && types.size() + 1 != n->children.size())
+        fail(n->span, "tuple constructor argument arity mismatch", "E201");
+      auto tuple = std::make_shared<Node>(*n);
+      tuple->kind = NodeKind::Tuple;
+      tuple->text.clear();
+      tuple->children.erase(tuple->children.begin());
+      for (const auto &item : tuple->children)
+        if (!argumentModeMatches(item, ParameterMode::Value)) rejectArgumentMode(item);
+      auto *target = types.empty() ? expected
+          : p.named(key, lexicalFile(), n->span, generics, types, visibleConstants());
+      return expression(tuple, target);
+    }
     auto ds = p.resolve(lexicalFile(), key, n->span);
     if (!ds.empty()) {
       auto *d = ds.front().decl;
@@ -2787,8 +2847,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
           while (start->kind == NodeKind::Member) start = start->children.front();
           return sourceLocation(p.type(d->type, *ds.front().file), start->span);
         }
-        if (ds.front().file->standard && ds.front().file->package == "io" && d->name == "println" &&
-            types.empty()) {
+        if (ds.size() == 1 && ds.front().file->standard && ds.front().file->package == "io" &&
+            d->name == "println" && d->generics.size() == 1 && d->params.size() == 1) {
           if (defer) fail(n->span, "defer requires a void call; wrap the I/O and handle its result", "E231");
           return builtin("io.println", n, types, expected);
         }
@@ -2813,7 +2873,11 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     if (dot == key.npos && key.starts_with("__vqr_")) {
       rejectWritableMarker(n);
       if (!lexicalFile().standard) fail(n->span, "intrinsic is private to the Vaqrin standard library");
-      if (key == "__vqr_println") return builtin("io.println", n, types, expected);
+      if (key == "__vqr_println") {
+        requireNoBuiltinTypeArguments(n, types);
+        if (defer) fail(n->span, "defer requires a void call; wrap the I/O and handle its result", "E231");
+        return builtin("io.println", n, {}, expected);
+      }
       return standardIntrinsic(key, n, types);
     }
     if (dot == key.npos &&
@@ -2979,11 +3043,46 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       if (!v.borrowed) fail(n->span, "bind the Box before taking a pointer to its contents", "E290");
       return asPointer(dereference(v, n->span), n->span);
     }
-    if (v.type->kind == Kind::Optional && member == "unwrap" && n->children.size() == 1) {
+    if ((v.type->kind == Kind::Optional || v.type->kind == Kind::Result) &&
+        (member == "unwrap" || member == "expect")) {
       requireNoBuiltinTypeArguments(n, types);
-      checkUnwrap(ir.CreateExtractValue(read(v, n->span, false), 0), callee->span);
+      if (defer) fail(n->span, "wrapper extraction cannot be deferred", "E231");
+      const bool expect = member == "expect";
+      if (n->children.size() != (expect ? 2u : 1u))
+        fail(n->span, "wrong number of arguments to " + member, "E202");
+      Value *message = nullptr;
+      ValueAt messageValue{};
+      int receiverTemporary = -1;
+      if (expect) {
+        const auto &argument = n->children[1];
+        if (!argumentModeMatches(argument, ParameterMode::Value)) rejectArgumentMode(argument);
+        // If evaluation of the message propagates, an already acquired
+        // receiver must be cleaned up by the normal expression scope.
+        if (!v.borrowed && p.drops(v.type)) {
+          receiverTemporary = bind(" <expect receiver " + std::to_string(locals.size()) + ">",
+                                   v.type, true, read(v, n->span, false), n->span);
+          initialized[receiverTemporary].ownedAllocations = v.ownedAllocations;
+        }
+        messageValue = expression(argument);
+        if (!live()) return neverValue();
+        if (messageValue.type != p.viewTy && messageValue.type != p.textTy)
+          fail(argument->span, "expect requires a str or string text message", "E230");
+        message = read(messageValue, argument->span, false);
+      }
+      auto *status = ir.CreateExtractValue(read(v, n->span, false), 0);
+      const bool result = v.type->kind == Kind::Result;
+      checkUnwrap(result ? ir.CreateICmpEQ(status, ir.getInt32(0)) : status, callee->span,
+                  result ? status : nullptr, message);
+      if (expect) {
+        disposeTemporary(messageValue, n->children[1]->span);
+        if (receiverTemporary >= 0) setAlive(receiverTemporary, false);
+      }
+      if (v.type->parts[0] == p.voidTy) return voidValue();
       auto out = payload(v, 1, v.type->parts[0]);
-      return {out.type, read(out, n->span), nullptr, false, -1, false, out.temporaryBorrow, out.origin};
+      ValueAt extracted{out.type, read(out, n->span), nullptr, false, -1, false,
+                        out.temporaryBorrow, out.origin};
+      if (!v.borrowed) extracted.ownedAllocations = v.ownedAllocations;
+      return extracted;
     }
     if ((v.type == p.textTy || v.type == p.viewTy || v.type->kind == Kind::Slice ||
          v.type->kind == Kind::Array) &&

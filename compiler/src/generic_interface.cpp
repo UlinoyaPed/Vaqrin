@@ -31,6 +31,12 @@ struct GenericSignature {
   std::string key(const Ast &node) const {
     if (!node) return "-";
     if (isVariable(node)) return "$" + std::to_string(variables.at(node->text));
+    if (node->kind == NodeKind::TypeName && program.isCoreTuple(*definition.file, node->text)) {
+      auto tuple = std::make_shared<Node>(*node);
+      tuple->kind = NodeKind::TypeTuple;
+      tuple->text.clear();
+      return key(tuple);
+    }
     // Resolving a standalone move parameter yields its data type. Preserve
     // the mode when recursively matching a dependent function type instead.
     if (parameterMode(node) == ParameterMode::Move) {
@@ -48,7 +54,7 @@ struct GenericSignature {
     }
     if (node->kind == NodeKind::TypeName &&
         (node->text == "Copyable" || node->text == "Movable" ||
-         node->text == "Sendable" || node->text == "Shareable"))
+         node->text == "Sendable" || node->text == "Shareable" || node->text == "Display"))
       return node->text;
     if (!dependent(node) && (node->kind == NodeKind::TypeName || node->kind == NodeKind::TypeTuple ||
                              node->kind == NodeKind::TypeFunction || node->kind == NodeKind::TypePrefix ||

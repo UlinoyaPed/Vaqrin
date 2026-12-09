@@ -1,6 +1,18 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：Tuple、局部绑定、包装提取、输出能力（ADR-017/019/020）
+
+基线 ea77ea1。新增 25 个目标用例（先记录 oracle，再修改实现），保留已有独立验收。
+
+- core.Tuple 的标准模块身份解析（含 import alias）与结构 TypeTuple/普通 Tuple 表达式统一；显式参数、非空和元数、普通 Copy/Move、泛型类型匹配及 Copyable 证明复用已有机制；尚未实现用户定义参数包及完整推导。
+- 同类型 var 多声明使用各自未初始化槽；局部不可失败 var/const 元组模式保留单元素和嵌套形状，复用 payload、read、bind、drop，右侧只求值一次。泛型审计对同类型声明逐项登记；完整抽象解构证明与更多所有权/地址来源组合仍待专项验收。
+- Optional/Result unwrap/expect 统一一层强制提取，拒绝泛型参数、错误实参模式及 defer；保持显式 move/Copyable，Hosted InvalidUnwrap、ErrorId 和 expect 消息；expect 先保留已取得拥有型临时，随后求值消息以支持传播清理。
+- 公共 io.println 的签名收敛为 Display + in T；已有 hosted printer 的具体域（str/string/bool/float/<=64 位整数）由同一能力检查器决定，显式与推导共享入口，验证类型实参数量、in/mut 模式及错误。Body::builtin 共享参数模式/元数检查；完整用户 Display/Debug 协议、宽整数、声明期能力证明、通用 ResolvedCall/HIR 仍待后续，不宣称完整实现。
+- 语法缓存 v28；不改变 main/dev 或 CI 策略。保留 raw/ref/mut/owned 全量关键字迁移及后续高级语法任务。
+
+证据：远端源码静态核对，当前环境 git ls-remote 因 DNS 不可用而失败，未安装 LLVM/vaqc。未执行 C++ 编译、完整 manifest/self-test、独立审计、TDD、CTest 或运行时验证，均 Pending。
+
 ## 2026-12-09：P0 语法、选择调用及标准库权限修复
 
 基线 7e03681。新增 14 个目标正反例与 9 处旧 select 测试调用迁移，保留原行为 oracle。

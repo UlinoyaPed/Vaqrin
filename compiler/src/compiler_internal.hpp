@@ -549,7 +549,7 @@ private:
   void requireSubposition(const Borrow &origin, Span span);
   void invalidateSubpositions(ValueAt destination, Span span);
   ValueAt dereference(ValueAt v, Span span, bool implicit = false);
-  void checkUnwrap(Value *present, Span span);
+  void checkUnwrap(Value *present, Span span, Value *error = nullptr, Value *message = nullptr);
   Value *checkedNumber(std::string_view op, Value *a, Value *b, bool sign, bool rightSign);
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
   ValueAt borrowExpression(const Ast &n, Type *t);
@@ -713,6 +713,7 @@ public:
   std::pair<Type *, Constant *> boxLayout(Type *element, Type *allocator);
   Function *boxRelease(Type *element, Type *allocator);
   Type *rawStorage(Type *element, Span span);
+  bool isCoreTuple(const File &file, std::string_view name) const;
   Type *type(const Ast &n, const File &file, const Types &generics = {}, const Constants &values = {});
   Type *named(std::string name, const File &file, Span span, const Types &generics = {},
               const std::vector<Ast> &args = {}, const Constants &values = {}, Span occurrence = {});
@@ -737,6 +738,7 @@ public:
   GlobalVariable *interfaceTable(Type *type, Type *interface, Span span);
   void ensureSized(Type *t, Span span);
   bool copyable(Type *t);
+  bool displayable(Type *t) const;
   void verifyValueParameter(Type *t, ParameterMode mode, Span span);
   bool satisfies(Type *t, const Ast &constraint, const File &file, const Types &generics = {},
                  const Constants &values = {});

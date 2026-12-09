@@ -301,3 +301,53 @@ reject('convergence.owned.storage-requires-transfer','ownership','M01',
        RESOURCE+'\nfunc f() void {var slot=mem.MaybeUninit<Resource>.uninit(); var r=Resource(1); unsafe {slot.write#(r);}} // BAD',
        'func f() void {var slot=mem.MaybeUninit<Resource>.uninit(); var r=Resource(1); unsafe {slot.write#(move r); slot.assumeInitDrop#();}}',
        r'owned parameter requires.*non-Copyable',imports=('mem',))
+
+
+# ADR-017: one concrete class identity, ordinary call checking and ownership.
+run('convergence.constructor.scalar-context','generics','G01',main(
+    'var a=Cell(7); var b:Cell<i64> = Cell(8); out(a.value); out(i32(b.value)!); '
+    'var c=Cell<i32>(9); out(c.value);',
+    'class Cell<T:Movable> {pub var value:T; pub init(x:owned T):value(move x){}}',
+    result='!void'),'7\n8\n9\n')
+run('convergence.constructor.structural-tuple','generics','G01',main(
+    'var a=Pair((7,true)); out(a.first); out(if a.second {1}else{0});',
+    'class Pair<A:Copyable,B:Copyable> {pub var first:A; pub var second:B; '
+    'pub init(x:(A,B)):first(x.0),second(x.1){}}'),'7\n1\n')
+run('convergence.constructor.nested-call','generics','G01',main(
+    'out(project(Cell(5)));',
+    'class Cell<T:Movable> {pub var value:T; pub init(x:owned T):value(move x){}}\n'
+    'func project<T:Movable+Copyable>(x:in Cell<T>) T {x.value}'),'5\n')
+run('convergence.constructor.copy-move','ownership','M01',main(
+    'var x=Counted(2); var a=Cell(x); out(x.id+300); var b=Cell(move x); '
+    'out(a.value.id+200); out(b.value.id+200);',
+    COUNTED+'\nclass Cell<T:Movable> {#copy:disabled; pub var value:T; pub init(x:owned T):value(move x){}}'),
+    '102\n302\n202\n202\n2\n2\n')
+run('convergence.constructor.fallible','generics','G01',main(
+    'var a=Cell(5)!; out(a.value); var b:Cell<i64> = Cell(6)!; out(i32(b.value)!);',
+    'class Cell<T:Movable> {pub var value:T; pub init(x:owned T) !void:value(move x) {}}',
+    result='!void'),'5\n6\n')
+run('convergence.constructor.context-empty','generics','G01',main(
+    'var x:Empty<i32> = Empty(); out(x.value());',
+    'class Empty<T> {pub init(){} pub method value() i32 {7}}'),'7\n')
+reject('convergence.constructor.unresolved','generics','G01',
+       'class Empty<T> {pub init(){}}\nfunc f() void {var x=Empty();} // BAD',
+       'func f() void {var x:Empty<i32> = Empty();}',
+       r'cannot infer class type arguments')
+reject('convergence.constructor.conflict','generics','G01',
+       'class Pair<T> {pub init(x:in T,y:in T){}}\nfunc f() void {var x=Pair(1i32,2i64);} // BAD',
+       'func f() void {var x=Pair(1i32,2i32);}',
+       r'cannot infer class type arguments')
+reject('convergence.constructor.ambiguous','generics','G01',
+       'class Choice<T> {pub init(x:in T,y:in i32){} pub init(x:in i64,y:in T){}}\n'
+       'func f() void {var x=Choice(1i64,2i32);} // BAD',
+       'func f() void {var x=Choice<i64>(1i64,2i32);}',
+       r'ambiguous class type arguments')
+reject('convergence.constructor.no-implicit-move','ownership','M01',
+       RESOURCE+'\nclass Cell<T:Movable> {pub var value:T; pub init(x:owned T):value(move x){}}\n'
+       'func f() void {var r=Resource(1); var x=Cell(r);} // BAD',
+       'func f() void {var r=Resource(1); var x=Cell(move r);}',
+       r'owned parameter requires.*non-Copyable')
+run('convergence.constructor.vec-single','containers','G01 M01',main(
+    'var a=coll.Vec(7)!; out(if a.len()==1 {1}else{0}); out(a.pop#().unwrap()); '
+    'var b=coll.Vec<Resource>(Resource(8))!; var item=b.pop#().unwrap(); out(item.id);',
+    RESOURCE,result='!void'),'1\n7\n8\n',imports=('coll',))

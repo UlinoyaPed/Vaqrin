@@ -627,6 +627,10 @@ private:
   ValueAt sourceLocation(Type *type, Span span);
   ValueAt standardIntrinsic(std::string_view key, const Ast &n, const std::vector<Ast> &types);
   ValueAt builtin(std::string_view key, const Ast &n, const std::vector<Ast> &types, Type *expected);
+  bool inferCallArguments(const Ast &n, Definition def, const std::set<std::string> &typeNames,
+                          const std::set<std::string> &valueNames, Types &subst, Constants &inferredValues);
+  Type *constructorHint(const Ast &n, Type *object);
+  Type *inferClassConstruction(const Ast &n, Definition definition, Type *expected, bool required);
   ValueAt invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &typeArgs,
                  std::optional<ValueAt> receiver = std::nullopt, Type *classType = nullptr,
                  bool delegation = false, DeferRegistration *defer = nullptr, bool typeOnly = false);

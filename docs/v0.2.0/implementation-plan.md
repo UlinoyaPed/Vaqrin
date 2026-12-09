@@ -1,6 +1,15 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：公共类型推导与泛型类构造
+
+基线 c466d5b（保留最新合并）。新增 11 个目标回归，保留原多元素 Vec 与参数包用例。
+
+- 从 Body::invoke 抽取 inferCallArguments，保留原类型/常量、结构、别名与字面量推导顺序，按实际借用模式选择 referenceHint；普通调用和类构造共享推导。类实例探测调用普通 overload solver 的 typeOnly 路径；普通 typeOnly 不再建立 LLVM 函数实例。
+- 无显式实参的类构造从独立确定的目标类型，或可见且实际激活的 init 参数推导唯一具体实例；未解、冲突或多实例拒绝。普通 invoke 仍负责最终权限/所有权/重载及 lowering；运行时参数不因推导重复求值。构造 hint 区分 void/!void 的结果，支持嵌套调用。支持直接推导的标量常量参数及其已有整数转换；部分显式类实参、一般常量表达式反解、跨实例完整排序、无上下文 lambda 与 new 推导尚未扩展。复杂条件/候选布局探测及泛型声明期检查仍需专项验收。
+- Vec 增加单元素 owned 构造器，空构造及 withCapacity 保持，原多元素构造目标仍依赖真正参数包。
+- 仅远端源码和差异静态审查；当前容器 git ls-remote DNS 失败、无 llvm-config/vaqc。未运行 C++ 编译、manifest、自测、独立审计、TDD、CTest，不作动态 PASS 声明。
+
 ## 2026-12-09：第二批 owned 标准库迁移
 
 基线 5bc6b4a。依据 ADR-016，将 24 组经逐行等价验证的 Copyable/Move 条件分支合并成 owned（36 个声明），覆盖 core.Exchange、opt.Storage、MaybeUninit/ManuallyDrop/ScopeGuard、VecDeque/FixedDeque、FixedVec、LinkedList、Stack/Queue/BinaryHeap。保持只允许 Copyable 的 getter 和不等价的回调/映射分支；迁移已确认的可写调用标记。保留失败返回原拥有值的路径和旧运行时 oracle，按具体入口更新诊断断言，并新增三个目标回归。源码及文本静态核对，未运行 vaqc、独立审计、TDD、CTest。当前容器无 LLVM，GitHub DNS 不可用；最近可读 Actions 结果对应其他 SHA，不作为本提交证据。

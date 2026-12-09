@@ -23,6 +23,13 @@ pub class Vec<T: Movable> {
     var allocator: ?mem.AllocatorRef;
     pub init() : data(null), length(0), reserved(0), allocator(null) {}
 
+    // A single argument is an element, not a capacity. The named capacity
+    // constructor remains separate. push# has no fallible step after storing
+    // the element, so constructor failure leaves no allocated buffer.
+    pub init(value: owned T) !void : data(null), length(0), reserved(0), allocator(null) {
+        push#(move value)!;
+    }
+
     pub static func withAllocator(allocator: mem.AllocatorRef) Self {
         var out = Vec<T>();
         out.allocator = some(allocator);

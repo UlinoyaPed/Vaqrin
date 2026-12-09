@@ -203,6 +203,14 @@ Type *Body::hint(const Ast &n) {
         return p.aggregate(Kind::Tuple, std::move(items));
       }
       auto defs = p.resolve(lexicalFile(), factoryName, n->span);
+      if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Class && n->text.empty()) {
+        if (!typeArguments.empty() && typeArguments.size() != defs[0].decl->generics.size()) return nullptr;
+        auto *object = typeArguments.empty()
+            ? inferClassConstruction(n, defs[0], nullptr, false)
+            : p.named(factoryName, lexicalFile(), n->span, generics,
+                      std::vector<Ast>(typeArguments.begin(), typeArguments.end()), visibleConstants());
+        return object ? constructorHint(n, object) : nullptr;
+      }
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                       std::nullopt, nullptr, false, nullptr, true).type;
@@ -290,9 +298,6 @@ Type *Body::hint(const Ast &n) {
         result = type;
       }
       if (result) return result;
-      if (typeArguments.empty() && ds.size() == 1 && ds[0].decl->kind == DeclKind::Class &&
-          ds[0].decl->generics.empty())
-        return p.nominal(ds[0], {});
       if (typeArguments.empty() && (generics.contains(key) || key == "bool" || key == "char" || key == "usize" || key == "isize" || key == "f32" ||
           key == "f64" ||
           (key.size() > 1 && (key[0] == 'i' || key[0] == 'u') && key[1] >= '0' && key[1] <= '9'))) {
@@ -1424,6 +1429,269 @@ static void rejectWritableMarker(const Ast &n) {
   fail(insertion, "writable receiver call must be marked '#'", "E230");
 }
 
+// Deduce data and comptime arguments without evaluating runtime values.
+// The same pattern solver is used by functions and class constructors.
+bool Body::inferCallArguments(const Ast &n, Definition def,
+                              const std::set<std::string> &typeNames,
+                              const std::set<std::string> &valueNames,
+                              Types &subst, Constants &inferredValues) {
+  const auto &d = *def.decl;
+  bool consistent = true;
+  struct AliasPattern {
+    const Definition &definition;
+    const std::vector<Ast> &arguments;
+    const AliasPattern *parent;
+  };
+  auto expandParameter = [](Ast &pattern, const AliasPattern *&alias) {
+    while (alias && pattern && pattern->children.empty() &&
+           (pattern->kind == NodeKind::TypeName || pattern->kind == NodeKind::Name)) {
+      const auto &parameters = alias->definition.decl->generics;
+      auto parameter = std::ranges::find(parameters, pattern->text, &Parameter::name);
+      if (parameter == parameters.end()) break;
+      pattern = alias->arguments[parameter - parameters.begin()];
+      alias = alias->parent;
+    }
+  };
+  auto inferValue = [&](Ast pattern, std::pair<Type *, Constant *> value, const AliasPattern *alias) {
+    expandParameter(pattern, alias);
+    if (alias || !pattern || (pattern->kind != NodeKind::TypeName && pattern->kind != NodeKind::Name) ||
+        !pattern->children.empty() || !valueNames.contains(pattern->text))
+      return;
+    auto [it, inserted] = inferredValues.emplace(pattern->text, value);
+    consistent &= inserted || it->second == value;
+  };
+  auto infer = [&](auto &&recurse, Ast pattern, Type *actual, const AliasPattern *alias = nullptr) -> void {
+    if (!actual) return;
+    expandParameter(pattern, alias);
+    if (pattern->kind == NodeKind::TypeName && !alias && pattern->children.empty() &&
+        typeNames.contains(pattern->text)) {
+      auto [it, inserted] = subst.emplace(pattern->text, actual);
+      consistent &= inserted || it->second == actual;
+    } else if (pattern->kind == NodeKind::TypeName && !pattern->children.empty()) {
+      const auto &patternFile = *(alias ? alias->definition.file : def.file);
+      if (p.isCoreTuple(patternFile, pattern->text)) {
+        if (actual->kind == Kind::Tuple && pattern->children.size() == actual->parts.size())
+          for (std::size_t i = 0; i < pattern->children.size(); ++i)
+            recurse(recurse, pattern->children[i], actual->parts[i], alias);
+        return;
+      }
+      auto matches = p.resolve(patternFile, pattern->text, pattern->span);
+      if (matches.size() != 1) return;
+      const auto &match = matches.front();
+      if (match.decl->kind == DeclKind::Alias) {
+        if (pattern->children.size() != match.decl->generics.size()) return;
+        for (auto *outer = alias; outer; outer = outer->parent)
+          if (outer->definition.decl == match.decl) return; // Instantiation diagnoses cyclic aliases.
+        AliasPattern expansion{match, pattern->children, alias};
+        recurse(recurse, match.decl->type, actual, &expansion);
+        return;
+      }
+      if ((actual->kind != Kind::Class && actual->kind != Kind::Enum) || match.decl != actual->def.decl)
+        return;
+      const auto &parameters = actual->def.decl->generics;
+      if (pattern->children.size() != parameters.size()) return;
+      std::size_t typeIndex = 0;
+      for (std::size_t i = 0; i < parameters.size(); ++i) {
+        if (parameters[i].comptime)
+          inferValue(pattern->children[i], actual->comptimeArguments.at(parameters[i].name), alias);
+        else
+          recurse(recurse, pattern->children[i], actual->parts[typeIndex++], alias);
+      }
+    } else if (pattern->kind == NodeKind::TypeArray && actual->kind == Kind::Array) {
+      inferValue(pattern->children[0], {p.sizeTy, ConstantInt::get(p.sizeTy->ir, actual->count)}, alias);
+      recurse(recurse, pattern->children[1], actual->parts[0], alias);
+    } else if (pattern->kind == NodeKind::TypeTuple && actual->kind == Kind::Tuple &&
+               pattern->children.size() == actual->parts.size()) {
+      for (std::size_t i = 0; i < pattern->children.size(); ++i)
+        recurse(recurse, pattern->children[i], actual->parts[i], alias);
+    } else if (pattern->kind == NodeKind::TypeFunction && actual->kind == Kind::Function &&
+               pattern->children.size() + 1 == actual->parts.size()) {
+      for (std::size_t i = 0; i < pattern->children.size(); ++i)
+        recurse(recurse, pattern->children[i], actual->parts[i], alias);
+      recurse(recurse, pattern->type, actual->parts.back(), alias);
+    } else if (pattern->kind == NodeKind::TypePrefix) {
+      const auto &op = pattern->text;
+      if (owningParameterMode(parameterMode(pattern)))
+        recurse(recurse, pattern->children[0], actual, alias);
+      else if (parameterMode(pattern) == ParameterMode::In ||
+               parameterMode(pattern) == ParameterMode::Mut)
+        recurse(recurse, pattern->children[0], actual->kind == Kind::Reference ? actual->parts[0] : actual, alias);
+      else if (!actual->parts.empty() && (((op == "*" || op == "*const") && actual->kind == Kind::Pointer) ||
+               ((op == "[]" || op == "[]const") && actual->kind == Kind::Slice) ||
+               (op == "?" && actual->kind == Kind::Optional) ||
+               (op == "!" && actual->kind == Kind::Result) || (op == "^" && actual->kind == Kind::Box)))
+        recurse(recurse, pattern->children[0], actual->parts[0], alias);
+    }
+  };
+  {
+    std::vector<std::pair<std::string, Type *>> untyped;
+    auto inferArgument = [&](auto &&recurse, Ast pattern, const Ast &node, bool outer,
+                             const AliasPattern *alias = nullptr) -> void {
+      const auto mode = outer ? parameterMode(pattern) : ParameterMode::Value;
+      const bool borrowed = mode == ParameterMode::In || mode == ParameterMode::Mut;
+      if (auto *actual = borrowed ? referenceHint(node) : hint(node)) {
+        infer(infer, pattern, actual, alias);
+        return;
+      }
+      if (auto *actual = standaloneLambdaType(p, node, [&](const Ast &type) { return parseType(type); })) {
+        infer(infer, pattern, actual, alias);
+        return;
+      }
+      expandParameter(pattern, alias);
+      if (outer && parameterMode(pattern) != ParameterMode::Value)
+        pattern = pattern->children.front();
+      expandParameter(pattern, alias);
+      if (node->kind == NodeKind::Tuple && pattern->kind == NodeKind::TypeTuple) {
+        if (pattern->children.size() != node->children.size()) {
+          consistent = false;
+          return;
+        }
+        for (std::size_t k = 0; k < node->children.size(); ++k)
+          recurse(recurse, pattern->children[k], node->children[k], false, alias);
+        return;
+      }
+      if (pattern->kind != NodeKind::TypeName) return;
+      if (!alias && pattern->children.empty() && typeNames.contains(pattern->text)) {
+        if (mathInteger(node)) {
+          untyped.emplace_back(pattern->text, p.integer(32, true));
+        } else {
+          auto literal = node;
+          while (literal->kind == NodeKind::Unary && literal->text == "-") literal = literal->children[0];
+          if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating)
+            untyped.emplace_back(pattern->text, p.canonical.at("f64"));
+        }
+        return;
+      }
+      if (node->kind != NodeKind::Tuple) return;
+      const auto &patternFile = *(alias ? alias->definition.file : def.file);
+      if (p.isCoreTuple(patternFile, pattern->text)) {
+        if (pattern->children.size() != node->children.size()) {
+          consistent = false;
+          return;
+        }
+        for (std::size_t i = 0; i < pattern->children.size(); ++i)
+          recurse(recurse, pattern->children[i], node->children[i], false, alias);
+        return;
+      }
+      auto matches = p.resolve(patternFile, pattern->text, pattern->span);
+      if (matches.size() != 1 || matches.front().decl->kind != DeclKind::Alias) return;
+      const auto &match = matches.front();
+      if (pattern->children.size() != match.decl->generics.size()) return;
+      for (auto *parent = alias; parent; parent = parent->parent)
+        if (parent->definition.decl == match.decl) return;
+      AliasPattern expansion{match, pattern->children, alias};
+      recurse(recurse, match.decl->type, node, false, &expansion);
+    };
+    for (std::size_t j = 0; j < d.params.size(); ++j)
+      inferArgument(inferArgument, d.params[j].type, argumentExpression(n->children[j + 1]), true);
+    // Untyped literals adapt to bindings from typed elements or other parameters.
+    for (const auto &[name, type] : untyped) subst.try_emplace(name, type);
+  }
+  return consistent;
+}
+
+Type *Body::constructorHint(const Ast &n, Type *object) {
+  auto constructors = p.methods(object, "init", false);
+  if (constructors.empty())
+    return object->fields.empty() && n->children.size() == 1 ? object : nullptr;
+  auto *status = invoke(n, constructors, {}, ValueAt{object, nullptr, nullptr, true},
+                        object, false, nullptr, true).type;
+  if (!status) return nullptr;
+  if (status == p.voidTy) return object;
+  if (status->kind == Kind::Result && status->parts[0] == p.voidTy)
+    return p.aggregate(Kind::Result, {object});
+  return nullptr;
+}
+
+// Select one canonical class instance before normal constructor overload
+// resolution. A concrete contextual identity takes precedence over deduction;
+// an explicit class argument list remains handled by Program::named.
+Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *expected, bool required) {
+  const auto &decl = *definition.decl;
+  if (decl.generics.empty()) return p.nominal(definition, {});
+  if (!expected && localConstruction && localConstruction->initializer == n.get())
+    expected = localConstruction->expected;
+  while (expected && (expected->kind == Kind::Result || expected->kind == Kind::Optional))
+    expected = expected->parts[0];
+  if (expected && expected->kind == Kind::Class && expected->def.decl == definition.decl)
+    return expected;
+
+  std::vector<const Decl *> constructors;
+  auto collect = [&](auto &&self, const std::vector<Decl> &members) -> void {
+    for (const auto &member : members) {
+      if (member.kind == DeclKind::Conditional) {
+        self(self, member.members);
+        self(self, member.otherwise);
+      } else if (member.kind == DeclKind::Function && member.name == "init" &&
+                 !member.associated && member.params.size() + 1 == n->children.size() &&
+                 (member.visible || (owner && owner->def.decl == definition.decl))) {
+        constructors.push_back(&member);
+      }
+    }
+  };
+  collect(collect, decl.members);
+  std::vector<Type *> instances;
+  for (const auto *init : constructors) {
+    std::set<std::string> typeNames, valueNames;
+    for (const auto &g : decl.generics) {
+      // A constructor-local type parameter cannot deduce a shadowed class
+      // parameter. Such a class must be determined by independent context.
+      if (std::ranges::find(init->generics, g.name, &Parameter::name) != init->generics.end()) continue;
+      (g.comptime ? valueNames : typeNames).insert(g.name);
+    }
+    bool markers = true;
+    for (std::size_t i = 0; i < init->params.size(); ++i)
+      markers &= argumentModeMatches(n->children[i + 1], parameterMode(init->params[i].type));
+    if (!markers) continue;
+    Types subst;
+    Constants inferred, constants;
+    if (!inferCallArguments(n, {definition.file, init}, typeNames, valueNames, subst, inferred)) continue;
+    std::vector<Type *> arguments;
+    bool complete = true;
+    for (const auto &g : decl.generics) {
+      if (!g.comptime) {
+        if (!subst.contains(g.name) || p.hasReference(subst.at(g.name))) { complete = false; break; }
+        arguments.push_back(subst.at(g.name));
+        continue;
+      }
+      auto it = inferred.find(g.name);
+      if (it == inferred.end()) { complete = false; break; }
+      // Use the same checked scalar conversion as ordinary generic calls.
+      auto *t = p.type(g.type, *definition.file, subst, constants);
+      if (it->second.first == t) constants.emplace(g.name, it->second);
+      else if (t->kind == Kind::Int && it->second.first->kind == Kind::Int) {
+        auto value = cast<ConstantInt>(it->second.second)->getValue();
+        value = it->second.first->sign ? value.sext(value.getBitWidth() + 1)
+                                        : value.zext(value.getBitWidth() + 1);
+        if (!fits(value, t->bits, t->sign)) { complete = false; break; }
+        constants.emplace(g.name, std::pair<Type *, Constant *>{t, ConstantInt::get(t->ir, value.sextOrTrunc(t->bits))});
+      } else { complete = false; break; }
+    }
+    if (!complete) continue;
+    auto *object = p.nominal(definition, arguments, false, constants);
+    subst["Self"] = object;
+    for (const auto &g : decl.generics)
+      if (!g.comptime && g.type && !p.satisfies(subst.at(g.name), g.type, *definition.file, subst, constants))
+        complete = false;
+    if (!complete) continue;
+    // Only a constructor in the actually selected comptime branch counts.
+    // Probe that candidate using ordinary call compatibility, not a
+    // class-specific implicit conversion or argument evaluation.
+    auto active = p.methods(object, "init", false);
+    auto match = std::ranges::find(active, init, [](const Definition &d) { return d.decl; });
+    if (match == active.end()) continue;
+    auto probe = invoke(n, {*match}, {}, ValueAt{object, nullptr, nullptr, true},
+                        object, false, nullptr, true);
+    if (!probe.type) continue;
+    if (std::ranges::find(instances, object) == instances.end()) instances.push_back(object);
+  }
+  if (instances.size() == 1) return instances.front();
+  if (!required) return nullptr;
+  fail(n->span, instances.empty()
+      ? "cannot infer class type arguments; supply explicit type arguments or a concrete context"
+      : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
+}
+
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
                      bool typeOnly) {
@@ -1505,156 +1773,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       const auto &g = d.generics[i];
       (g.comptime ? valueNames : typeNames).insert(g.name);
     }
-    bool consistent = true;
     Constants inferredValues;
-    struct AliasPattern {
-      const Definition &definition;
-      const std::vector<Ast> &arguments;
-      const AliasPattern *parent;
-    };
-    auto expandParameter = [](Ast &pattern, const AliasPattern *&alias) {
-      while (alias && pattern && pattern->children.empty() &&
-             (pattern->kind == NodeKind::TypeName || pattern->kind == NodeKind::Name)) {
-        const auto &parameters = alias->definition.decl->generics;
-        auto parameter = std::ranges::find(parameters, pattern->text, &Parameter::name);
-        if (parameter == parameters.end()) break;
-        pattern = alias->arguments[parameter - parameters.begin()];
-        alias = alias->parent;
-      }
-    };
-    auto inferValue = [&](Ast pattern, std::pair<Type *, Constant *> value, const AliasPattern *alias) {
-      expandParameter(pattern, alias);
-      if (alias || !pattern || (pattern->kind != NodeKind::TypeName && pattern->kind != NodeKind::Name) ||
-          !pattern->children.empty() || !valueNames.contains(pattern->text))
-        return;
-      auto [it, inserted] = inferredValues.emplace(pattern->text, value);
-      consistent &= inserted || it->second == value;
-    };
-    auto infer = [&](auto &&recurse, Ast pattern, Type *actual, const AliasPattern *alias = nullptr) -> void {
-      if (!actual) return;
-      expandParameter(pattern, alias);
-      if (pattern->kind == NodeKind::TypeName && !alias && pattern->children.empty() &&
-          typeNames.contains(pattern->text)) {
-        auto [it, inserted] = subst.emplace(pattern->text, actual);
-        consistent &= inserted || it->second == actual;
-      } else if (pattern->kind == NodeKind::TypeName && !pattern->children.empty()) {
-        const auto &patternFile = *(alias ? alias->definition.file : def.file);
-        if (p.isCoreTuple(patternFile, pattern->text)) {
-          if (actual->kind == Kind::Tuple && pattern->children.size() == actual->parts.size())
-            for (std::size_t i = 0; i < pattern->children.size(); ++i)
-              recurse(recurse, pattern->children[i], actual->parts[i], alias);
-          return;
-        }
-        auto matches = p.resolve(patternFile, pattern->text, pattern->span);
-        if (matches.size() != 1) return;
-        const auto &match = matches.front();
-        if (match.decl->kind == DeclKind::Alias) {
-          if (pattern->children.size() != match.decl->generics.size()) return;
-          for (auto *outer = alias; outer; outer = outer->parent)
-            if (outer->definition.decl == match.decl) return; // Instantiation diagnoses cyclic aliases.
-          AliasPattern expansion{match, pattern->children, alias};
-          recurse(recurse, match.decl->type, actual, &expansion);
-          return;
-        }
-        if ((actual->kind != Kind::Class && actual->kind != Kind::Enum) || match.decl != actual->def.decl)
-          return;
-        const auto &parameters = actual->def.decl->generics;
-        if (pattern->children.size() != parameters.size()) return;
-        std::size_t typeIndex = 0;
-        for (std::size_t i = 0; i < parameters.size(); ++i) {
-          if (parameters[i].comptime)
-            inferValue(pattern->children[i], actual->comptimeArguments.at(parameters[i].name), alias);
-          else
-            recurse(recurse, pattern->children[i], actual->parts[typeIndex++], alias);
-        }
-      } else if (pattern->kind == NodeKind::TypeArray && actual->kind == Kind::Array) {
-        inferValue(pattern->children[0], {p.sizeTy, ConstantInt::get(p.sizeTy->ir, actual->count)}, alias);
-        recurse(recurse, pattern->children[1], actual->parts[0], alias);
-      } else if (pattern->kind == NodeKind::TypeTuple && actual->kind == Kind::Tuple &&
-                 pattern->children.size() == actual->parts.size()) {
-        for (std::size_t i = 0; i < pattern->children.size(); ++i)
-          recurse(recurse, pattern->children[i], actual->parts[i], alias);
-      } else if (pattern->kind == NodeKind::TypeFunction && actual->kind == Kind::Function &&
-                 pattern->children.size() + 1 == actual->parts.size()) {
-        for (std::size_t i = 0; i < pattern->children.size(); ++i)
-          recurse(recurse, pattern->children[i], actual->parts[i], alias);
-        recurse(recurse, pattern->type, actual->parts.back(), alias);
-      } else if (pattern->kind == NodeKind::TypePrefix) {
-        const auto &op = pattern->text;
-        if (owningParameterMode(parameterMode(pattern)))
-          recurse(recurse, pattern->children[0], actual, alias);
-        else if (parameterMode(pattern) == ParameterMode::In ||
-                 parameterMode(pattern) == ParameterMode::Mut)
-          recurse(recurse, pattern->children[0], actual->kind == Kind::Reference ? actual->parts[0] : actual, alias);
-        else if (!actual->parts.empty() && (((op == "*" || op == "*const") && actual->kind == Kind::Pointer) ||
-                 ((op == "[]" || op == "[]const") && actual->kind == Kind::Slice) ||
-                 (op == "?" && actual->kind == Kind::Optional) ||
-                 (op == "!" && actual->kind == Kind::Result) || (op == "^" && actual->kind == Kind::Box)))
-          recurse(recurse, pattern->children[0], actual->parts[0], alias);
-      }
-    };
-    if (args.size() < d.generics.size()) {
-      std::vector<std::pair<std::string, Type *>> untyped;
-      auto inferArgument = [&](auto &&recurse, Ast pattern, const Ast &node, bool outer,
-                               const AliasPattern *alias = nullptr) -> void {
-        if (auto *actual = outer ? referenceHint(node) : hint(node)) {
-          infer(infer, pattern, actual, alias);
-          return;
-        }
-        if (auto *actual = standaloneLambdaType(p, node, [&](const Ast &type) { return parseType(type); })) {
-          infer(infer, pattern, actual, alias);
-          return;
-        }
-        expandParameter(pattern, alias);
-        if (outer && parameterMode(pattern) != ParameterMode::Value)
-          pattern = pattern->children.front();
-        expandParameter(pattern, alias);
-        if (node->kind == NodeKind::Tuple && pattern->kind == NodeKind::TypeTuple) {
-          if (pattern->children.size() != node->children.size()) {
-            consistent = false;
-            return;
-          }
-          for (std::size_t k = 0; k < node->children.size(); ++k)
-            recurse(recurse, pattern->children[k], node->children[k], false, alias);
-          return;
-        }
-        if (pattern->kind != NodeKind::TypeName) return;
-        if (!alias && pattern->children.empty() && typeNames.contains(pattern->text)) {
-          if (mathInteger(node)) {
-            untyped.emplace_back(pattern->text, p.integer(32, true));
-          } else {
-            auto literal = node;
-            while (literal->kind == NodeKind::Unary && literal->text == "-") literal = literal->children[0];
-            if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating)
-              untyped.emplace_back(pattern->text, p.canonical.at("f64"));
-          }
-          return;
-        }
-        if (node->kind != NodeKind::Tuple) return;
-        const auto &patternFile = *(alias ? alias->definition.file : def.file);
-        if (p.isCoreTuple(patternFile, pattern->text)) {
-          if (pattern->children.size() != node->children.size()) {
-            consistent = false;
-            return;
-          }
-          for (std::size_t i = 0; i < pattern->children.size(); ++i)
-            recurse(recurse, pattern->children[i], node->children[i], false, alias);
-          return;
-        }
-        auto matches = p.resolve(patternFile, pattern->text, pattern->span);
-        if (matches.size() != 1 || matches.front().decl->kind != DeclKind::Alias) return;
-        const auto &match = matches.front();
-        if (pattern->children.size() != match.decl->generics.size()) return;
-        for (auto *parent = alias; parent; parent = parent->parent)
-          if (parent->definition.decl == match.decl) return;
-        AliasPattern expansion{match, pattern->children, alias};
-        recurse(recurse, match.decl->type, node, false, &expansion);
-      };
-      for (std::size_t j = 0; j < d.params.size(); ++j)
-        inferArgument(inferArgument, d.params[j].type, argumentExpression(n->children[j + 1]), true);
-      // Untyped literals adapt to bindings from typed elements or other parameters.
-      for (const auto &[name, type] : untyped) subst.try_emplace(name, type);
-    }
+    bool consistent = args.size() == d.generics.size() ||
+                      inferCallArguments(n, def, typeNames, valueNames, subst, inferredValues);
     if (!consistent) continue;
     auto typeReady = [&](auto &&self, const Ast &node) -> bool {
       if (!node) return true;
@@ -1936,6 +2057,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     best->constants[param.name] = p.evaluate(n->children[i + 1], lexicalFile(), t, generics, visibleConstants(), this);
   }
   auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
+  if (typeOnly && !d.generator && (!declaring || declaring->kind != Kind::Generator))
+    return {p.type(d.type, *best->definition.file, best->substitutions, best->constants)};
   bool dynamic = declaring && declaring->kind == Kind::Interface;
   auto *entry = dynamic ? nullptr : &p.function(best->definition, best->substitutions, declaring, best->constants);
   if (delegation && entry && entry->lowering) fail(n->span, "cyclic constructor delegation");
@@ -2883,8 +3006,16 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       }
       if (d->kind == DeclKind::Class || d->kind == DeclKind::Alias) {
         rejectWritableMarker(n);
-        auto *t = p.named(key, lexicalFile(), n->span, generics, types, visibleConstants(), callee->span);
-        if (t->kind == Kind::Class) return construct(n, t, p.methods(t, "init", false));
+        auto *t = d->kind == DeclKind::Class && types.empty() && !d->generics.empty()
+            ? inferClassConstruction(n, ds.front(), expected, true)
+            : p.named(key, lexicalFile(), n->span, generics, types, visibleConstants(), callee->span);
+        if (t->kind == Kind::Class) {
+          if (defer) fail(n->span, "class construction cannot be deferred", "E231");
+          if (types.empty() && d->kind == DeclKind::Class && !d->generics.empty() &&
+              p.options.editorHints && p.options.editorHints->workspace && !ds.front().file->standard)
+            indexSymbol(callee->span, d->nameSpan, false);
+          return construct(n, t, p.methods(t, "init", false));
+        }
         if (n->children.size() != 2) fail(n->span, "conversion requires one value");
         return castNumber(t, n->children[1], n->span);
       }

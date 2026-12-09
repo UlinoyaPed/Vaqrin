@@ -89,7 +89,7 @@
 | 范围 | 当前规则 |
 | --- | --- |
 | 位置 | 完整槽位赋值保持地址；move 后原拥有绑定可重建；drop 永久结束位置；Box 移动保持堆载荷 |
-| 泛型 | Value 隐含 Copyable，move 隐含 Movable 且非 Copyable；矛盾声明拒绝，in/mut 不保证额外能力 |
+| 泛型 | Value 隐含 Copyable，move 隐含 Movable（与 Copyable 独立）；矛盾声明拒绝，in/mut 不保证额外能力 |
 | 传参 | 精确 in 直接借用；转换 in 借转换临时；mut 精确类型 |
 | 消费 | 无自定义 deinit 的消费方法可移出直接拥有字段；一般部分移动仍禁止 |
 | 调用 | 确定前序实参失效拒绝，独立存储未失效允许，未知风险诊断 |
@@ -99,7 +99,7 @@
 | defer | 块固定位置捕获、调用登记时求值；拒绝借短命临时；drop 原别名不影响捕获 |
 | 方法 | `method get()` 与 `method# get()` 可同名，调用 get()/get#()；消费权限、普通参数模式不能单独区分重载 |
 
-无新增关键字。formatter 保持 `result! = 10` 与 `result!=10` 的词法区别。详见 [组合语义测试矩阵](semantic-edge-cases.md)。
+该历史组合决策本身无新增关键字；ADR-016 后续增加 owned。formatter 保持 `result! = 10` 与 `result!=10` 的词法区别。详见 [组合语义测试矩阵](semantic-edge-cases.md)。
 
 ### 通用交换接口（待迁移）
 
@@ -117,3 +117,10 @@
 - `in`/`mut` 和 `ref`/`ref mut` 表达只读/可写权限，不建立全局排他借用。已有依赖排他性的库 API 需单独注明前提，编译器不得凭参数模式推断 noalias。
 - 生命周期和引用有效性由程序员负责；确定的所有权与权限错误仍拒绝，证明不足改为风险诊断。保留 `from` 来源契约、RAII 和显式移动。
 - 泛型回调通过 `F: func(item: in T) R`、`F: mut func(item: in T) R` 或 `F: move func(item: in T) R` 声明只读、可写或消费调用能力；对应的闭包参数传递模式独立指定。Lambda 从签名推导参数类型和模式，并按实际捕获操作推导最低调用权限。消费具名闭包显式 `move(f)(args)`，沿用 Move 和 RAII 规则。此为已定稿的目标语法，当前实现状态见实施记录。
+
+## ADR-014—020 最新迁移补充
+
+- method/init/deinit/copy/clone 改为上下文关键字；包级 `io.copy` 等普通名称合法，类特殊成员仍使用独立声明，不恢复旧实例 func 拼写。raw/ref/mut/let/owned 等保留。
+- `x: owned T` 可统一有条件 copy/move 的重复 API，已有 Value/in/mut/move 不变；原来模式依赖 Copyable 的调用迁移须验证显式 move 与析构次数。
+- `coll.Vec(1,2,3)!`、`core.Tuple(1,true)`、尾参数包、通用位置下标与 var/const 元组模式均为新目标，不等于已运行功能。
+- f-string 是 !string，`fmt.println(f"{x}"!)!`；不允许把省略内部 ! 的旧提案当兼容语法。Optional/Result unwrap/expect 失败 trap，显式消费具名所有者。完整目标和暂缓项见 [统一合同](semantic-convergence.md)。

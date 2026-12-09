@@ -18,7 +18,7 @@ ref/ref# 仅允许固定局部绑定、匹配模式、遍历、捕获。删除�
 
 ### 2. 泛型声明期使用抽象类型环境
 
-采用符号身份而非名字/AST 根形状。抽象类型具有未实例化的身份及结构，可在没有 LLVM 布局时解析表达式、局部、返回、控制流、Lambda、重载和泛型调用。能力至少区分 Proven / Disproven / Unknown；依签名的公开能力和结构规则推导，而非扫描函数体反向推导公开约束。Value 保证完整参数类型 Copyable；Move 保证 Movable（不要求非 Copyable）；in/mut 不增添 Copyable。Copyable(*T) 不推出 Copyable(T)，Copyable((T,i32)) 可推出 Copyable(T)，名义类型按实际布局/显式契约及条件成员验证。所有分支的操作需满足能力；真正依赖布局/编译期分支的证明可延迟实例化并记录义务，不得静默略过缺失约束。无约束泛型回调即使未实例化、经别名、嵌套块、捕获或传给其他泛型函数均拒绝。遮蔽的具体局部调用合法。实例化、接口、函数值、回调重新验证契约；LSP 展示隐含能力。迁移顺序：公共能力求解器、符号/表达式检查、声明期抽象检查、具体实例化、删除旧 AST 专项扫描。测试：generic.* 与 G01–G06、CALL.CONTRACT、CALL.UNSAFE。
+采用符号身份而非名字/AST 根形状。抽象类型具有未实例化的身份及结构，可在没有 LLVM 布局时解析表达式、局部、返回、控制流、Lambda、重载和泛型调用。能力至少区分 Proven / Disproven / Unknown；依签名的公开能力和结构规则推导，而非扫描函数体反向推导公开约束。Value 保证完整参数类型 Copyable；Move 和 owned 保证 Movable（不要求非 Copyable），owned 的普通复制实参须在调用点单独证明 Copyable；in/mut 不增添 Copyable。Copyable(*T) 不推出 Copyable(T)，Copyable((T,i32)) 可推出 Copyable(T)，名义类型按实际布局/显式契约及条件成员验证。所有分支的操作需满足能力；真正依赖布局/编译期分支的证明可延迟实例化并记录义务，不得静默略过缺失约束。无约束泛型回调即使未实例化、经别名、嵌套块、捕获或传给其他泛型函数均拒绝。遮蔽的具体局部调用合法。实例化、接口、函数值、回调重新验证契约；LSP 展示隐含能力。迁移顺序：公共能力求解器、符号/表达式检查、声明期抽象检查、具体实例化、删除旧 AST 专项扫描。测试：generic.* 与 G01–G06、CALL.CONTRACT、CALL.UNSAFE。
 
 ### 3. 区分普通 move 与受控 relocation
 
@@ -46,7 +46,7 @@ ref/ref# 仅允许固定局部绑定、匹配模式、遍历、捕获。删除�
 
 ## P1/P2：渐进式前端与后端分离
 
-建议演进至 Source/Lexer -> Parser/AST -> Resolution -> Semantic Analysis -> Typed HIR -> Lowering -> LLVM。先分离稳定的类型能力、位置、所有权、数据流、诊断接口，保留现有 LLVM 生成路径；后续按模块引入带类型的 HIR 与清理/求值顺序描述，而非一次性重写或仅移动文件。目标模块可按 syntax、sema(types/capabilities/generics/callable/places/ownership/lifetime)、hir、codegen、diagnostics、driver 组织。HIR 记录已经验证的操作和必要的 effect（copy、move、relocate、drop、borrow、cleanup），后端只做 lowering，不另立权限或 move 资格规则。每阶段用同一批独立测试比较现有和重构实现，验证 C ABI、LSP、formatter、标准库、真实程序、性能及缓存。不是新增语言特性或完整 Rust 式借用检查。无明确收益时避免额外运行时元数据。
+ADR-015 已批准渐进演进至 Source/Lexer -> Parser/AST -> Resolution -> Semantic Analysis -> Typed HIR -> Lowering -> LLVM。先分离稳定的类型能力、位置、所有权、数据流、诊断接口，保留现有 LLVM 生成路径；后续按模块引入带类型的 HIR 与清理/求值顺序描述，而非一次性重写或仅移动文件。目标模块可按 syntax、sema(types/capabilities/generics/callable/places/ownership/lifetime)、hir、codegen、diagnostics、driver 组织。HIR 记录已经验证的操作和必要的 effect（copy、move、relocate、drop、borrow、cleanup），后端只做 lowering，不另立权限或 move 资格规则。每阶段用同一批独立测试比较现有和重构实现，验证 C ABI、LSP、formatter、标准库、真实程序、性能及缓存。不是新增语言特性或完整 Rust 式借用检查。无明确收益时避免额外运行时元数据。
 
 ## 分阶段落地清单（未验收的项不得打勾）
 
@@ -68,3 +68,7 @@ python3 compiler/tests/tdd/semantic_audit.py --compiler /path/to/installed/vaqc 
 ```
 
 81 项：53 个拒绝用例（合法对照，语法/语义分开）、28 个执行用例（其中 3 个 Trap 多输入），覆盖泛型19、语法14、所有权16、位置14、生命周期11、清理4、数值3。独立脚本不依赖原 TDD harness 的 oracle，防止共有缺陷。负例不执行；运行前 type-check；O0/O2 独立构建；保存源码、失败输出与报告。现有 Python 自测仅验证清单和框架，不是 Vaqrin 动态验收。工作流即使目标 TDD 失败也执行独立审计，并保留两套结果；不会把 signal-only 当作 PASS。审计用例若因合法对照失败而 BLOCKED，须调查真实原因，不得直接降级预期。尚未运行的用例保持未验收。
+
+## ADR-014—020 实施门槛
+
+按 [semantic-convergence.md](semantic-convergence.md) A—F 阶段实施：P0 回归优先；抽出统一 Place、ResolvedCall 与能力/所有权/诊断服务，再逐模块 Typed HIR 降低，后端不另立语义。构造推导、owned 与参数包必须经过同一声明期/实例化契约，通用下标必须使用真实位置；新增测试不得靠降级既有负例通过。最新 94aee16 的 intrinsic、投影迭代、unwrap 源码改动未运行验证。HIR、语法迁移、性能与发布均 Pending。

@@ -25,6 +25,7 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 | `x: T` | `f(value)` | Copyable，独立可写副本；临时值直接初始化 |
 | `x: in T` | `f(value)` 或 `f(in value)` | 只读借用可读位置、合法重借用或物化临时值；不可写、不可移出 |
 | `x: mut T` | `f(mut value)` | 可写借用现有可写位置；可读取、修改、替换，不可移出，不保证排他 |
+| `x: owned T` | `f(value)` / `f(move value)` / `f(T(...))` | Movable，普通位置需 Copyable，显式移动或新鲜拥有临时交付；独立拥有参数 |
 | `x: move T` | `f(move value)` | 完整 Movable 所有者；新拥有临时值允许直接交付 |
 
 调用点按签名检查参数传递模式，适用于函数、方法、构造器、接口、间接函数值、Lambda、泛型回调及延迟调用。`mut` 参数必须显式标记，具名 Move 必须显式移动；`in` 形参暂允许省略调用点 `in`，也允许 `f(in value)`，两者等义。显式 `in` 仅匹配 in 参数，普通 Value 不可加 `in`/`mut`。缺少必需的标记、错配标记、将引用冒充所有者或仅按模式重载必须诊断。先以 Dijkstra 回调和真实标准库代码检验是否应强制 `in`，本轮不设强制标注门槛。`in`/`mut` 是实参标记而非普通值表达式；`move` 是前缀所有权操作，统一写 `move value`、`dest = move source`、`[move resource]`、`(move callback)(args)`。`move` 是关键字前缀，不是函数调用；`move(x)` 仅按 `move (x)` 的普通分组解析，二者不因空格改变语义，formatter 对简单操作数输出 `move x`。后缀优先于 move，先移动再解包用 `(move value)!` 或 `(move value)?`。参数从左到右求值；接收者先于参数。LSP 展示签名、推导类型、参数模式与回调契约，包括省略的 `in`；不能替代源码中必需的可写借用/移动标记。formatter 不自动添加或删除显式 `in`。显式 `in` 的价值在于让借用关系及潜在引用来源可见：`maximum(in a, in b)` 可以返回指向调用者对象的地址，而按值参数的局部副本会在函数返回时销毁。只读借用本身不导致引用失效，也不证明返回引用一定来自这些参数；实际有效性及来源由 API 契约和程序员负责。
@@ -35,7 +36,7 @@ Vaqrin 是强调显式语义、静态强类型、原生编译、值语义与 RAI
 
 绑定可写 `var name: T`、`var name = value`、`const name = value`、`comptime const name = value` 或 `name := value`。普通 `const` 限制绑定及其拥有子对象的写入和移出（不禁止 drop），不构造新的类型、不要求编译期求值；独立指针和切片的目标访问权限由该访问路径决定。删除独立 `const T`，禁止 `var z: const i32`、`ref const T`；保留 `*const T`、`[]const T`，目标权限参与类型身份；ref/ref# 只参与位置绑定。`:=` 引入新局部，解构的非忽略项均为新绑定，不与同作用域仍存活的绑定混用；已确定 drop 的名字可按提前结束规则重新声明。元组类型、字面量和模式均至少一个元素。`(T)` / `(x)` 是分组；`(T,)` / `(x,)` 是单元素元组，模式 `(p,)` 匹配恰好一个元素。多元素元组可带尾逗号。单元素元组与元素类型不同，不隐式折叠或包装；`()` 不是值或类型，`void` 表示无结果。标准库结构类型构造器 `core.Tuple<Ts...>` 与相应元组类型完全同一；`core.Tuple<Ts...>(...)` 显式指定元素类型，`core.Tuple(...)` 推导元素类型，至少一项，使用普通元组构造的初始化、权限、所有权和清理规则。详见 ADR-011；显式构造器待实现。
 
-形参模式提供公开隐含能力：`x: T` 保证 Copyable(T)，`x: move T` 保证 Movable(T)，`in`/`mut` 不提供额外复制或移动能力。对完整形参类型（含别名、聚合、嵌套签名）建立约束，仅在结构规则允许时推出内部类型能力。`T: Copyable` 与 `x: move T` 可组合，表示同时保证 Copyable 与 Movable；只有真实能力矛盾（如确定不可移动的 Move 形参）才拒绝，实例化/接口/函数值/回调重新验证完整契约。`func identity<T>(x: T) T { x }`、`func forward<T>(x: move T) T { move x }` 合法；仅 `mut T` 的复制仍需 Copyable 保证。不得从任意函数体操作反向推导公开约束；LSP 展示隐含能力。不新增 MoveOnly 或负约束语法。
+形参模式提供公开隐含能力：`x: T` 保证 Copyable(T)，`x: move T` 与 `x: owned T` 保证 Movable(T)，owned 的复制资格在调用点单独检查，`in`/`mut` 不提供额外复制或移动能力。对完整形参类型（含别名、聚合、嵌套签名）建立约束，仅在结构规则允许时推出内部类型能力。`T: Copyable` 与 `x: move T` 可组合，表示同时保证 Copyable 与 Movable；只有真实能力矛盾（如确定不可移动的 Move 形参）才拒绝，实例化/接口/函数值/回调重新验证完整契约。`func identity<T>(x: T) T { x }`、`func forward<T>(x: move T) T { move x }` 合法；仅 `mut T` 的复制仍需 Copyable 保证。不得从任意函数体操作反向推导公开约束；LSP 展示隐含能力。不新增 MoveOnly 或负约束语法。
 
 精确匹配的 in 实参若为位置则直接借原槽，否则物化临时；任何允许的类型转换先产生转换后的值，Value 取得值，in 借转换临时至完整表达式结束，mut 只接受精确类型可写位置，不转换。move 不得借转换绕过资格。适用于指针/切片权限收窄、接口及其他既有转换；底层来源不因视图转换延长寿命。`observe(a: in *const i32, b: mut *i32, replacement: *i32)` 中先修改 b 再读 *a：调用 `observe(in p, mut p, raw y)` 时 a 借用转换后独立指针，仍读 p 原目标；若 a 为 `in *i32` 则精确借用同一槽，读新目标。
 
@@ -45,7 +46,7 @@ Move 的类型资格只要求 Movable(T)，与 Copyable(T) 独立。整数、裸
 
 ### 参数模式与指针、别名
 
-参数模式作用于实参的直接数据类型及访问权限。Value 复制 T（临时值直接初始化，类型仍须 Copyable）；in 只读借用或物化临时；mut 借用实际可写位置；move 交付完整 Movable 的所有者。in 标记暂可省略，mut 和具名 move 必须显式。不存在自动取址为指针值或隐式解引用的适配。
+参数模式作用于实参的直接数据类型及访问权限。Value 复制 T（临时值直接初始化，类型仍须 Copyable）；in 只读借用或物化临时；mut 借用实际可写位置；move 交付完整 Movable 的所有者；owned 接收显式移动、新鲜拥有临时或合法复制形成的独立所有者。in 标记暂可省略，mut 和具名 move 必须显式。不存在自动取址为指针值或隐式解引用的适配。
 
 设 a 为 i32、p 为 *i32、ref# r = a。f(x: in i32) 接受 f(a)、f(r)、f(*p)，拒绝 f(p)；g(x: mut i32) 接受 g(mut a)、g(mut r)、g(mut *p)，拒绝只读别名及临时值。h(p: *i32) 接受 h(p)、h(raw r)，不接受 h(a)。
 
@@ -229,7 +230,7 @@ class Holder {
 
 `func` 声明无隐式接收者的普通函数；类内无接收者的函数仍写 `static func`。实例与接口方法用 `method`（默认只读）、`method#`（可写）和 `move method`（消费）。泛型可调用约束及非捕获函数类型仍使用 `func` 系列；普通方法改名不改变调用点、闭包调用契约或 `operator` 的独立形式。
 
-`init`、`deinit`、`copy`、`clone` 是独立关键字及类特殊成员声明，不加 `func`、`method` 或 `#`：
+`init`、`deinit`、`copy`、`clone` 是上下文关键字及独立类特殊成员声明，不加 `func`、`method` 或 `#`：
 
 | 声明 | 契约 |
 | --- | --- |
@@ -238,7 +239,7 @@ class Holder {
 | `pub copy() Self { ... }` | 只读接收者的不可失败复制钩子，沿用 Copyable、`#copy` 及自动复制规则；复制新对象的拥有资源，不复制借用目标，显式调用在钩子存在且可访问时写 `obj.copy()` |
 | `pub clone() Self { ... }` 或 `pub clone() !Self { ... }` | 只读接收者的显式复制/独立对象构造，可分配及报告失败，不自动赋予 Copyable；复制深度与共享的非拥有目标由类型契约说明，调用写 `obj.clone()` |
 
-特殊成员仍受访问控制、类型、所有权和危险调用契约约束；自动调用的 copy/deinit 不允许要求调用者提供显式 unsafe 授权或传播失败。`#copy` 属性保留；关键字 `copy`、`clone` 不再用于普通声明，旧同名普通 API 须按语义迁移。`copy`、`clone` 仅在相应特殊成员的显式访问位置作为成员名识别。旧 `func init/deinit/copy/clone`、`method init/deinit/copy/clone` 均不是目标语法。
+特殊成员仍受访问控制、类型、所有权和危险调用契约约束；自动调用的 copy/deinit 不允许要求调用者提供显式 unsafe 授权或传播失败。`#copy` 属性保留。ADR-014：method/init/deinit/copy/clone 为上下文关键字，可在普通标识符位置使用（例如包级 `func copy`、局部 `method`）；特殊成员仍只用独立声明，普通类内 `func init/deinit/copy/clone` 和实例 `method init/deinit/copy/clone` 不替代特殊成员。包级及 static func 的普通名称不触发特殊成员语义；实际查找冲突须诊断。
 
 ```vaqrin
 class Counter {
@@ -340,7 +341,7 @@ calRoute(in map, start, dest, in edge => edge.distance);
 
 ## 编译期能力与反射
 
-泛型尖括号的语法判定不依赖名字是否已声明或具有泛型能力：在允许实例化的后缀位置，只要完整实参表符合语法且紧接调用或成员访问即提交泛型解析；之后的名字、类别及参数错误必须诊断，不回退比较解析。比较歧义用分组或拆分逻辑比较消除，复杂编译期值实参用括号。raw/ref/in/mut/move/let/for 等为保留关键字，`raw (*p)` 和 `raw(*p)` 等义；空白不改变语法结构。
+泛型尖括号的语法判定不依赖名字是否已声明或具有泛型能力：在允许实例化的后缀位置，只要完整实参表符合语法且紧接调用或成员访问即提交泛型解析；之后的名字、类别及参数错误必须诊断，不回退比较解析。比较歧义用分组或拆分逻辑比较消除，复杂编译期值实参用括号。raw/ref/in/mut/move/owned/let/for 等为保留关键字；method/init/deinit/copy/clone 为上下文关键字（ADR-014），`raw (*p)` 和 `raw(*p)` 等义；空白不改变语法结构。
 
 优先完善显式泛型约束、声明期检查、编译期求值、类型内省、条件分支及编译期遍历/代码特化。反射以编译期查询和生成代码为主，运行时类型元数据按需保留，不强制给普通值类型增加类型指针。注解驱动生成、AST 操作、运行时动态调用的具体机制分别评估；不作为 v0.2.0 新增硬性交付门槛。未确定的语法不进入正式文法。
 
@@ -476,8 +477,12 @@ for-loop         = "for" ( block | iteration-binding "in" expression block | "le
 
 ## 异构参数包与高级文本 I/O（设计追踪）
 
-单元素元组及显式构造形式已由 ADR-011 确定。静态可变参数格式化、多值输入与格式化输入是明确需求；具体参数包文法、插值错误类型、扫描边界与高级 API 契约见 [独立设计提案](typed-io-proposal.md)，未批准的细节不得作为当前已实现语义或发布保证。
+ADR-011/013/017/020 确定非空结构元组、显式构造、尾参数包、泛型构造推导、静态格式化及多值/格式化输入方向；f-string 自身为 !string，调用处显式提取。具体规则见 [统一语义与语法收敛合同](semantic-convergence.md) 和 [专项 I/O 设计](typed-io-proposal.md)。未定细节及尚未迁移实现不得视为已可用。
 
 ### 语义与日常使用复核（2026-12-08）
 
 保留显式错误/缺失传播、强制提取 trap、所有权和权限契约；内建快速路径不得绕过普通调用检查。位置遍历按实际元素位置而非局部拥有者拼写判断。保留关键字与解析器迁移须一致。详细证据、API 收敛与待决语言便利性见 [语义和易用性复核](semantic-usability-review.md)；尚未批准的设计不进入规范文法。
+
+## ADR-014—020：2026-12-09 统一语义与语法收敛
+
+[统一语义、Typed HIR 与语法能力收敛](semantic-convergence.md) 的第 2—8 节为已批准目标合同的组成部分，覆盖本文冲突的旧目标，配套 EBNF 记录确定的源码语法。owned 的第五种传参模式、同构/异构尾包和展开、构造推导、通用位置下标、不可失败的局部绑定、对称强制提取、显式错误的 f-string 均为迁移目标；默认/命名参数、out、普通元组多位置赋值与扩展方法仍待独立定案。Typed HIR 是编译器内部渐进重构，不构成新源码类型。实施及动态验收状态以 [implementation-plan.md](implementation-plan.md) 为准。

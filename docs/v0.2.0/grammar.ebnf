@@ -65,14 +65,23 @@ initializer       = ( identifier | "self" ), arguments ;
 callable-name     = identifier | "select" | "new" ;
 parameter-list    = "(", [ parameter-group, { ",", parameter-group }, [ "," ] ], ")" ;
 parameter-group   = [ "comptime" ], identifier-or-ignore, { ",", identifier-or-ignore },
-                    ":", parameter-type ;
+                    ":", parameter-type
+                  | identifier, ":", parameter-type, "..." ;
+(* ADR-016/017: owned is a parameter mode, never a data type or argument
+   marker. A value pack is the unique final parameter group, one name;
+   only native statically specialized pack declarations initially. No
+   comptime value pack, C variadics, or dynamic pack function-value ABI. *)
 identifier-or-ignore = identifier | "_" ;
-parameter-type    = [ "in" | "mut" | "move" ], data-type ;
+parameter-type    = [ "in" | "mut" | "move" | "owned" ], data-type ;
 result-type       = data-type ;
 instance-head     = "method", [ "#" ] | "move", "method" ;
 generic-parameters = "<", generic-parameter, { ",", generic-parameter }, [ "," ], ">" ;
 generic-parameter = identifier, [ ":", constraint ]
+                  | identifier, "...", [ ":", constraint ]
                   | "comptime", identifier, ":", data-type ;
+(* A type pack is the unique final generic parameter. Explicit empty
+   generic argument/parameter lists remain invalid; zero inferred packs
+   do not introduce an empty angle-bracket spelling. *)
 constraint        = constraint-item, { "+", constraint-item } ;
 constraint-item   = data-type | receiver-callable-constraint ;
 receiver-callable-constraint = [ "unsafe" ],
@@ -88,7 +97,10 @@ receiver-callable-constraint = [ "unsafe" ],
    filtering precedes overload selection. Consuming mode alone is not an overload key.
    See specification-draft.md section 5.1. *)
 generic-arguments = "<", generic-argument, { ",", generic-argument }, [ "," ], ">" ;
-generic-argument  = data-type | literal-comptime-argument | "(", expression, ")" ;
+generic-argument  = data-type | literal-comptime-argument | "(", expression, ")" | identifier, "..." ;
+(* A pack expansion is only the final explicit argument; its identifier
+   must resolve to a type pack. Zero expansion can occur in a nonempty
+   syntactic list. *)
 
 (* ---------- Type syntax ---------- *)
 
@@ -109,7 +121,8 @@ function-type-parameter = [ identifier, ":" ], parameter-type ;
 
 (* Adjacent ? and ! compose recursively in every type position, including
    parameters, results, fields, enum payloads, function and lambda signatures
-   and aliases. No named alias requirement or fixed nesting-depth limit;
+   and aliases. No named alias requirement or fixed language nesting-depth limit;
+   implementation resource exhaustion must be diagnosed as such;
    ordinary finite type/layout rules apply. > may consume parts of a longer
    punctuation token in a type context. ? is an individual token in both
    type and expression contexts; there is no ?? token.
@@ -131,12 +144,21 @@ block             = "{", { statement }, [ tail ], "}" ;
 statement         = simple-statement, ";"
                   | block-expression, [ ";" ]
                   | loop, [ ";" ]
-                  | defer-statement | yield-statement | drop-statement ;
+                  | defer-statement | yield-statement | drop-statement | comptime-for ;
+comptime-for      = "comptime", "for", identifier, "in", identifier, block ;
+(* Pack iteration: statically expand the body per element. Ordinary for
+   over a homogeneous pack uses existing element ownership rules. *)
 simple-statement  = binding | ref-binding | short-binding | assignment
                   | return-expression | jump | expression ;
 tail              = expression ;
 binding           = ( "var" | "const" | "comptime", "const" ),
-                    identifier-or-ignore, binding-spec ;
+                    identifier-or-ignore, binding-spec
+                  | ( "var" | "const" ), tuple-binding-pattern, "=", expression
+                  | "var", identifier, ",", identifier, { ",", identifier }, ":", data-type ;
+local-binding-pattern = identifier-or-ignore | "(", local-binding-pattern, ")" | tuple-binding-pattern ;
+tuple-binding-pattern = "(", local-binding-pattern, ",", [ local-binding-pattern, { ",", local-binding-pattern }, [ "," ] ], ")" ;
+(* Irrefutable tuple declarations only; no refutable/ref patterns, mixed
+   declaration/reassignment, multi-place assignment or multi-name initializer. *)
 ref-binding       = "ref", [ "#" ], identifier, "=", expression ;
 (* Source must denote an initialized place of appropriate access.
    Alias permanently binds that place; no whole-value implicit dereference. *)
@@ -242,7 +264,9 @@ address-source    = ( identifier | "self" ), { postfix-suffix }
 postfix-expression = atom, { postfix-suffix } ;
 postfix-suffix    = arguments | generic-call-suffix | writable-call-suffix
                   | ".", member-name
-                  | "[", ( ":" | expression ), "]" | "!" | "?" ;
+                  | "[", ( ":" | expression, { ",", expression } ), "]" | "!" | "?" ;
+(* Multi-index is one structural tuple index for the class place protocol;
+   built-in arrays/slices keep their existing index grammar and semantics. *)
 generic-call-suffix = generic-arguments ;
 writable-call-suffix = "#", [ generic-arguments ], arguments ;
 member-name       = callable-name | "copy" | "clone" | unsigned-integer-token ;
@@ -254,15 +278,18 @@ member-name       = callable-name | "copy" | "clone" | unsigned-integer-token ;
    single evaluation and ownership remain identical to explicit dereference.
    No automatic dereference for assignment, argument adaptation, indexing,
    direct calls, whole-value bindings or wrapper unwrapping. *)
-(* copy/clone selectors are reserved for the corresponding special member;
-   no method# call marker on these read-only hooks. *)
+(* copy/clone are contextual names; no method# marker on special
+   copy/clone hooks. Ordinary qualified function names remain available. *)
 arguments         = "(", [ argument-list ], ")" ;
 argument-list     = argument, { ",", argument }, [ "," ] ;
-argument          = [ "in" | "mut" ], expression ;
+argument          = [ "in" | "mut" ], expression
+                  | [ "in" | "mut" | "move" ], identifier, "..." ;
+(* Only a final actual argument may be a value-pack expansion. Modes and
+   ownership checked per element; ordinary tuples are not packs. *)
 expression-list   = expression, { ",", expression }, [ "," ] ;
 call-expression   = postfix-expression, ( arguments | writable-call-suffix ) ;
 place             = prefix-expression ;
-atom              = literal | identifier | "self"
+atom              = literal | interpolated-string | identifier | "self"
                   | "(", expression, [ ",", [ expression, { ",", expression }, [ "," ] ] ], ")"
                   | array-literal | aggregate-literal | block-expression | select-expression | lambda
                   | "new", data-type, arguments
@@ -352,6 +379,12 @@ hex-digit         = digit | "a" | "b" | "c" | "d" | "e" | "f"
                   | "A" | "B" | "C" | "D" | "E" | "F" ;
 character-token   = "'", ( ordinary-character-scalar | escape ), "'" ;
 string-token      = '"', { ordinary-string-scalar | escape }, '"' ;
+interpolated-string = 'f"', { interpolation-text | "{{" | "}}" | interpolation-field }, '"' ;
+interpolation-field = "{", expression, [ ":", format-spec ], "}" ;
+(* Lexer uses nested lexical modes; interpolation-text excludes unescaped
+   braces/closing quote, permits ordinary string escapes. format-spec is a
+   contextual terminal defined by the static formatting design. Result is
+   !string, never implicitly extracted at an output call. *)
 escape            = "\", ( "n" | "r" | "t" | "\" | '"' | "'"
                     | "u", "{", hex-digit, { hex-digit }, "}" ) ;
 c-abi             = string-token ;
@@ -362,8 +395,10 @@ identifier-continue = "_" | unicode-xid-continue ;
 (* EOF, the Unicode XID properties, an unescaped scalar permitted by the
    enclosing quote, and attribute token/boundary terminals are lexical
    categories. The c-abi string must decode to C. Reserved words and
-   standalone _ are excluded from identifier. raw, ref, mut, move, in, method, init, deinit, copy, clone, drop,
-   let, for, orelse, catch and other grammar keywords are reserved. While is
+   standalone _ are excluded from identifier. raw, ref, mut, move, owned, in, drop,
+   let, for, orelse, catch and other hard keywords are reserved. method, init,
+   deinit, copy, clone are contextual identifiers in ordinary name positions;
+   their special declaration heads retain their contracts. While is
    no longer a keyword; there is no while or loop statement. The explicit
    callable-name exceptions select/new apply only in declared positions.
    Reserved-word rejection applies consistently to declaration names, fields,
@@ -401,3 +436,9 @@ overload-operator = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">"
    normative under ADR-010, with contextual and ownership rules.
    The allocation-specific new(allocator) extension is a separate library/
    compiler mechanism, not another basic construction syntax. *)
+
+(* ADR-014—020: semantic-convergence.md is the associated checked target.
+   Explicit grouping separates nonassociative operators and comparison chains.
+   select receiver markers are retained and checked against actual signatures.
+   Owned/pack/call/place semantics require semantic validation. Named/default
+   arguments, out and multi-place assignment are not grammar additions here. *)

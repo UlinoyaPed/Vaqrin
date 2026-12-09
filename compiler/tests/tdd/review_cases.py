@@ -127,33 +127,33 @@ run('review.bufio.read-string-marker','programs','IO',main(
     'out(i32(a.byteLen())!); out(i32(b.byteLen())!);',result='!void'),
     '3\n3\n',imports=('io','bufio'))
 
-# User-facing conveniences are executable design probes, not normative tests.
+# ADR-019/020 ratified the following specific target oracles; remaining proposals stay separate.
 P='proposal'
-run('proposal.review.result-unwrap','signals','E03',main(
-    'var x:!i32=ok(9); out(x.unwrap());'),'9\n',suite=P)
-run('proposal.review.pattern-bindings','syntax','SYNTAX',main(
-    'var (a,b)=(1,2); const (c,)=(3,); a+=b; out(a+c);'),'6\n',suite=P)
-run('proposal.review.same-type-declaration','syntax','SYNTAX',main(
-    'var a,b:i32; a=1; b=2; out(a+b);'),'3\n',suite=P)
+run('target.review.result-unwrap','signals','E03',main(
+    'var x:!i32=ok(9); out(x.unwrap());'),'9\n')
+run('target.review.pattern-bindings','syntax','SYNTAX',main(
+    'var (a,b)=(1,2); const (c,)=(3,); a+=b; out(a+c);'),'6\n')
+run('target.review.same-type-declaration','syntax','SYNTAX',main(
+    'var a,b:i32; a=1; b=2; out(a+b);'),'3\n')
 run('proposal.review.core-replace','replace-take','SW01',main(
     'var x=3; out(core.replace(mut x,7)); out(x);'),'3\n7\n',imports=('core',),suite=P)
-run('proposal.review.typed-read','programs','IO',main(
+run('target.review.typed-read','programs','IO',main(
     'a,b:=io.read<i32,i32>()!; out(a+b);',result='!void'),
-    '7\n',imports=('io',),suite=P,stdin='3 4\n')
-run('proposal.review.static-format','programs','IO',main(
+    '7\n',imports=('io',),stdin='3 4\n')
+run('target.review.static-format','programs','IO',main(
     'fmt.println("{} + {} = {}",3,4,7)!;',result='!void'),
-    '3 + 4 = 7\n',imports=('fmt',),trace=False,suite=P)
-run('proposal.review.f-string','programs','IO',main(
-    'var a=3; var b=4; fmt.println(f"{a} + {b} = {a+b}")!;',result='!void'),
-    '3 + 4 = 7\n',imports=('fmt',),trace=False,suite=P)
-run('proposal.review.scan','programs','IO',main(
+    '3 + 4 = 7\n',imports=('fmt',),trace=False)
+run('target.review.f-string','programs','IO',main(
+    'var a=3; var b=4; fmt.println(f"{a} + {b} = {a+b}"!)!;',result='!void'),
+    '3 + 4 = 7\n',imports=('fmt',),trace=False)
+run('target.review.scan','programs','IO',main(
     'a,b:=fmt.scan<i32,i32>("{}:{}")!; out(a+b);',result='!void'),
-    '7\n',imports=('fmt',),suite=P,stdin='3:4')
-reject('proposal.review.static-format-type','programs','IO',
+    '7\n',imports=('fmt',),stdin='3:4')
+reject('target.review.static-format-type','programs','IO',
        'func f() !void {fmt.println("{:x}","text")!;} // BAD',
        'func f() !void {fmt.println("{:x}",15)!;}',
-       r'format.*(type|integer|specifier)|hexadecimal.*integer',imports=('fmt',),suite=P)
-reject('proposal.review.scan-ambiguous','programs','IO',
+       r'format.*(type|integer|specifier)|hexadecimal.*integer',imports=('fmt',))
+reject('target.review.scan-ambiguous','programs','IO',
        'func f() !void {a,b:=fmt.scan<i32,i32>("{}{}")!;} // BAD',
        'func f() !void {a,b:=fmt.scan<i32,i32>("{}:{}")!;}',
-       r'ambig|field.*boundary|delimiter',imports=('fmt',),suite=P)
+       r'ambig|field.*boundary|delimiter',imports=('fmt',))

@@ -1,6 +1,6 @@
 # v0.2.0：类型安全的高级文本 I/O 与参数包
 
-状态：2026-12-08 复核后的设计提案。需求：编译期类型检查的异构可变参数格式化、便捷多值输入、格式化输入、f-string。ADR-011 已批准非空元组（包括单元素）和两种显式构造；本文件其余具体语言/API 细节待定案，不宣称实现。现有 parser、fmt、bufio、parse 和 io 是迁移基线。
+状态：2026-12-09 更新，ADR-017/020 批准参数包、静态 I/O 和显式传播的 f-string 目标；未定格式细节仍为设计提案。需求：编译期类型检查的异构可变参数格式化、便捷多值输入、格式化输入、f-string。ADR-011 已批准非空元组（包括单元素）和两种显式构造；其余具体格式规格、ABI 与输入边界以明确批准的 [统一合同](semantic-convergence.md) 为准，未定细节继续原型验证；不宣称实现。现有 parser、fmt、bufio、parse 和 io 是迁移基线。
 
 ## 1. 用户侧接口
 
@@ -10,16 +10,16 @@ import (io, fmt)
 func main() !void {
     a, b := io.read<i32, i32>()!;
     fmt.println("{} + {} = {}", a, b, a + b)!;
-    fmt.println(f"{a} + {b} = {a + b}")!;
+    fmt.println(f"{a} + {b} = {a + b}"!)!;
     year, month, day := fmt.scan<i32, i32, i32>("{}-{}-{}")!;
 }
 ```
 
-采用当前可解析的 a,b := 解构，而非尚不存在的 var (a,b) 声明。单元素用 .0 或已有元组匹配；是否统一增加 var/const 模式声明独立讨论。io.read<T>() 返回 !T；多类型返回 !(T1,T2,...)；io.readTuple<Ts...>() 始终返回 !core.Tuple<Ts...>，且类型包非空。可变目标使用 io.read(mut a, mut b)!；目标须已初始化且精确匹配 mut。另提供 io.next<Ts...>()（!?结果）、readLine/nextLine、readArray<T,N>、readVec<T>(count)；零长度数组/向量不读输入。
+采用当前可解析的 a,b := 解构；ADR-019 另将不可失败 var/const 元组模式声明纳入目标，尚待实现。单元素用 .0 或元组模式。io.read<T>() 返回 !T；多类型返回 !(T1,T2,...)；io.readTuple<Ts...>() 始终返回 !core.Tuple<Ts...>，且类型包非空。可变目标使用 io.read(mut a, mut b)!；目标须已初始化且精确匹配 mut。另提供 io.next<Ts...>()（!?结果）、readLine/nextLine、readArray<T,N>、readVec<T>(count)；零长度数组/向量不读输入。
 
 ## 2. 参数包与元组（ADR-011）
 
-建议 `<Ts...: Constraint>` 声明末尾唯一的类型包；空包允许于泛型调用，core.Tuple/读取目标要求非空。展开 `args: in Ts...`、`in args...`（另有 Value、mut、move），保留每元素静态类型、权限及左到右参数求值规则。模式转发逐项验证，move 不得从借用移出；普通元组不是借用参数包。运行时不要求数组或类型擦除。comptime for 可逐项展开，泛型声明时基于逐元素显式能力检查，实例化验证数量/类型及可延迟义务；不依赖实参形状猜测约束。不增加任意运行时异构数组。首阶段只允许尾包，不开放多包拆分、任意表达式拼接、空元组、普通元组实参展开（后者另做位置/所有权设计）。
+ADR-017 确定 `<Ts...: Constraint>` 声明末尾唯一的类型包；空包可推导，但显式空尖括号拒绝，core.Tuple/读取目标要求非空。同构尾包如 `values: owned T...`；异构展开 `args: in Ts...`、`in args...`（另有 Value、mut、move、owned），保留每元素静态类型、权限及左到右参数求值规则。模式转发逐项验证，move 不得从借用移出；普通元组不是借用参数包。运行时不要求数组或类型擦除。comptime for 可逐项展开，泛型声明时基于逐元素显式能力检查，实例化验证数量/类型及可延迟义务；不依赖实参形状猜测约束。不增加任意运行时异构数组。首阶段只允许尾包，不开放多包拆分、任意表达式拼接、空元组、普通元组实参展开（后者另做位置/所有权设计）。
 
 core.Tuple<Ts...> 按真实 std/core 模块身份解析（含合法 import alias，不吞掉同名局部或第三方模块）；与 (T,) / (T,U) canonical identity 相同。core.Tuple<Ts...>(args...) 和 core.Tuple(args...) 复用元组值构造 AST/语义，而非 class wrapper 或 C varargs。显式类型构造要求相同元数，普通上下文转换及 Copy/Move 规则适用；不默许非 Copyable 具名值复制。类型显示、LSP、缓存、泛型推导和模式都保留单元素逗号。零包不映射到 void；void 不是元组成员的隐式占位。
 
@@ -31,7 +31,7 @@ fmt.format/print/println/eprint/eprintln/writeTo 使用 comptime pattern: str �
 
 ## 4. f-string
 
-提案：f"literal {expr:spec}" 语法，普通字符串的转义与 {{/}}；插值用完整表达式 parser，顶层冒号分隔规格，嵌套块、Lambda、字符串、注释、聚合和 Unicode span 均需处理，不能用 find('}')。不增加隐式捕获、隐式移动、隐式解包。类型 !string（拥有型），无插值也保持同类型，独立使用 var s = f"..."!;。插值表达式内部显式 !/? 仍遵循外层词法处理器；格式化/分配失败返回 f-string 自身的 Result，不隐式向外围发信号。每项从左至右求值一次、立即格式化；发生失败停止后续项并清理部分字符串与活跃临时。fmt.println(f"{a} + {b} = {a+b}")! 使用接受 in !string 的普通重载，传播原错误（显式 !），成功才输出；fmt.println(f"..."!)! 也合法。只读借用字符串不消耗它。不得无条件把 f-string 输出降成流式 stdout 写入：失败时中间字符串语义无输出，直接写可能有部分输出并提前/延后副作用。普通格式模板函数依旧先求值全部实参，in 借用可观察随后参数修改，不与插值顺序混淆。
+提案：f"literal {expr:spec}" 语法，普通字符串的转义与 {{/}}；插值用完整表达式 parser，顶层冒号分隔规格，嵌套块、Lambda、字符串、注释、聚合和 Unicode span 均需处理，不能用 find('}')。不增加隐式捕获、隐式移动、隐式解包。类型 !string（拥有型），无插值也保持同类型，独立使用 var s = f"..."!;。插值表达式内部显式 !/? 仍遵循外层词法处理器；格式化/分配失败返回 f-string 自身的 Result，不隐式向外围发信号。每项从左至右求值一次、立即格式化；发生失败停止后续项并清理部分字符串与活跃临时。ADR-020 明确不提供接受 in !string 并隐式提取的输出重载；必须写 fmt.println(f"..."!)! 或先显式提取到 string。成功才输出。只读借用字符串不消耗它。不得无条件把 f-string 输出降成流式 stdout 写入：失败时中间字符串语义无输出，直接写可能有部分输出并提前/延后副作用。普通格式模板函数依旧先求值全部实参，in 借用可观察随后参数修改，不与插值顺序混淆。
 
 ## 5. 输入及错误边界
 
@@ -45,7 +45,7 @@ fmt 依赖 io，bufio 也依赖 io，io 不得反向直接依赖它们。先设�
 
 编译器阶段：解析/名字解析 -> 参数包及能力检查 -> 静态模板（源码 span，literal/field/options） -> 类型化格式/扫描计划 -> 专门化 Writer/Reader 调用。避免在 LLVM 生成中用字符串拼写替代符号解析，不需要 C varargs、堆参数包或运行时重解析；尽量由编译期标准库算法完成，必要的编译器内建只提供语法/类型元操作和 span，明确 CTFE 字符串资源预算。动态路径复用执行层。首版不承诺 format/scan 完全由普通库函数表达；先做原型验证后定内建边界。
 
-顺序：P0 singleton literal/type/pattern 与 core.Tuple 同一性；P0 参数包、展开及 CTFE 字符串；P0 静态格式化和普通输入、持久游标；P1 f-string、扫描格式和 Display/Debug；P2 动态宽度、用户 Parse、普通元组展开、性能优化。每阶段先增加独立正反用例、O0/O2 和 RAII 跟踪；未实测不得标 PASS。
+顺序：P0 singleton literal/type/pattern 与 core.Tuple 同一性；P0 owned、参数包、展开及 CTFE 字符串；P0 静态格式化和普通输入、持久游标；P1 f-string、扫描格式和 Display/Debug；P2 动态宽度、用户 Parse、普通元组展开、性能优化。每阶段先增加独立正反用例、O0/O2 和 RAII 跟踪；未实测不得标 PASS。
 
 ## 7. 验收矩阵
 

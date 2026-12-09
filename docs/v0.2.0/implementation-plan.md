@@ -1,6 +1,10 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：统一语义、Typed HIR 与语法收敛（ADR-014—020）
+
+用户批准写入并推送 [正式目标及 A—F 实施顺序](semantic-convergence.md)。基线 `94aee166e2ace1bc2302556da7df7670def9eac8`；保留下一节已有源码修复及其待验证状态，不重复标为未改动或 PASS。本次同步决策、规范、EBNF、设计、标准库 API、迁移与回归源码；未改编译器实现或运行测试。P0 修词法、空泛型表、分组、select、库调用及 println 契约；P0/P1 抽取统一 Place/ResolvedCall/Typed HIR；之后 owned、参数包、构造推导、Tuple、下标、能力、绑定和静态 I/O/f-string；命名/默认参数、out、迭代扩展及多位置赋值待专项设计。验收状态全部 Pending，main/dev 和 CI 策略不变。
+
 ## 2026-12-09: P0 内建调用和数组位置迭代
 
 基线 `b9ebcf7`。本批源码改动依据规范的既定契约及 12-08 review：

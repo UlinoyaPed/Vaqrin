@@ -109,7 +109,8 @@ template <bool Reading> class Archive {
     fields(node.span, node.text, node.children, node.names, node.parameters, node.type, node.tail,
            node.bindingSpans, node.argumentStart);
     kind(node.iterationBinding, IterationBinding::Exclusive);
-    if (node.kind == NodeKind::TypeFunction) kind(node.callableReceiver, ParameterMode::Move);
+    if (node.kind == NodeKind::TypeFunction || node.kind == NodeKind::Arm)
+      kind(node.callableReceiver, ParameterMode::Move);
     --depth;
   }
 
@@ -256,7 +257,7 @@ SyntaxCache::SyntaxCache(const std::filesystem::path &executable) {
     directory.clear();
     return;
   }
-  compilerKey = "v26\n" + *identity;
+  compilerKey = "v27\n" + *identity;
 }
 
 std::filesystem::path SyntaxCache::entry(const Source &source) const {

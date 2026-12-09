@@ -215,8 +215,8 @@ value-pattern     = range-expression ;
 
 select-expression = "select", "{", select-arm, { ",", select-arm }, [ "," ], "}" ;
 select-arm        = ( "else"
-                    | [ identifier, ":=" ], postfix-expression, ".", "recv", [ "#" ], "(", ")"
-                    | postfix-expression, ".", "send", [ "#" ], "(", argument, ")"
+                    | [ identifier, ":=" ], postfix-expression, ".", "recv", "#", "(", ")"
+                    | postfix-expression, ".", "send", "(", expression, ")"
                     | "after", "(", expression, ")" ), "=>", expression ;
 
 (* Call targets, places and headers are contextual forms. A header must

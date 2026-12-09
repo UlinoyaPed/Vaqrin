@@ -2366,7 +2366,7 @@ void Body::build(FunctionEntry &entry) {
       auto [type, value] = entry.constants.at(g.name);
       bindConstant(g.name, type, value, g.span);
     }
-  if (owner && d.name == "init") {
+  if (owner && !d.associated && d.name == "init") {
     constructing = true;
     std::map<std::string, Ast> values;
     for (const auto &[key, n] : d.initializers)

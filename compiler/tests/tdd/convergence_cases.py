@@ -61,3 +61,56 @@ reject('convergence.fstring.no-implicit-extraction','signals','E03',
        'func f() !void {var x=1; fmt.println(f"{x}")!;} // BAD',
        'func f() !void {var x=1; fmt.println(f"{x}"!)!;}',
        r'type|result|overload|argument|format',imports=('fmt',))
+
+# P0 parser/call fixes: independent positive controls and stable behavior.
+run('convergence.syntax.trailing-generic-comma','generics','G01',main(
+    'out(id<i32,>(7)); var x:C<i32,> = C<i32,>{value:8}; out(x.value);',
+    'func id<T,>(x:T) T {x}\nclass C<T,> {pub var value:T;}'),'7\n8\n')
+run('convergence.syntax.grouped-equality-rhs','syntax','SYNTAX',main(
+    'out(if true==(false==false) {1}else{0}); out(if ((1<2)==true)==true {2}else{0});'),
+    '1\n2\n')
+run('convergence.syntax.ordered-chain-once','syntax','SYNTAX',main(
+    'var n=0; out(if 0<next(mut n)<2 {1}else{0}); out(n);',
+    'func next(n:mut i32) i32 {n++; n}'),'1\n1\n')
+reject('convergence.syntax.grouped-order-is-not-chain','syntax','SYNTAX',
+       'func f(a:i32,b:i32,c:i32) bool {(a<b)<c} // BAD',
+       'func f(a:i32,b:i32,c:i32) bool {a<b<c}',
+       r'compar|operand|numeric|ordered|type|bool')
+reject('convergence.syntax.reserved-let-global','syntax','SYNTAX',
+       'func let() i32 {7} // BAD','func value() i32 {7}',
+       r'expected an identifier',phase='syntax')
+reject('convergence.syntax.reserved-let-field','syntax','SYNTAX',
+       'class C {pub var let:i32;} // BAD','class C {pub var value:i32;}',
+       r'expected an identifier',phase='syntax')
+run('convergence.syntax.let-pattern-loops','control','SYNTAX',main(
+    'var x:?i32=some(7); if let some(n)=x {out(n);} '
+    'for let some(n)=x {out(n); x=null;}'),'7\n7\n')
+run('convergence.syntax.static-special-spellings','methods','CALL.CONTRACT',main(
+    'out(Names.init(1)); out(Names.deinit(2)); out(Names.copy(3)); out(Names.clone(4));',
+    'class Names {pub static func init(x:i32) i32 {x+1} '
+    'pub static func deinit(x:i32) i32 {x+2} '
+    'pub static func copy(x:i32) i32 {x+3} '
+    'pub static func clone(x:i32) i32 {x+4}}'),'2\n4\n6\n8\n')
+reject('convergence.syntax.initializers-only-init','syntax','SYNTAX',
+       'func f() i32 : value(1) {7} // BAD',
+       'func f() i32 {7}',r'constructor initializers',phase='syntax')
+run('convergence.select.recv-marker','control','CALL.CONTRACT',main(
+    'tx,rx:=channel.bounded<i32>(1)!; tx.send(7)!; '
+    'out((select {item:=rx.recv#()=>item.unwrap()})!);',
+    result='!void'),'7\n',imports=('channel',))
+reject('convergence.select.missing-recv-marker','control','CALL.CONTRACT',
+       'func f(rx:mut channel.Receiver<i32>) !i32 {select {item:=rx.recv()=>item.unwrap()}} // BAD',
+       'func f(rx:mut channel.Receiver<i32>) !i32 {select {item:=rx.recv#()=>item.unwrap()}}',
+       r'select recv requires writable receiver marker',imports=('channel',))
+reject('convergence.select.unexpected-send-marker','control','CALL.CONTRACT',
+       'func f(tx:in channel.Sender<i32>) !void {select {tx.send#(1)=>{}}} // BAD',
+       'func f(tx:in channel.Sender<i32>) !void {select {tx.send(1)=>{}}}',
+       r'select send does not accept a writable receiver marker',imports=('channel',))
+reject('convergence.select.unexpected-send-in','control','CALL.CONTRACT',
+       'func f(tx:in channel.Sender<i32>) !void {select {tx.send(in 1)=>{}}} // BAD',
+       'func f(tx:in channel.Sender<i32>) !void {select {tx.send(1)=>{}}}',
+       r'explicit .in. argument requires a matching parameter mode',imports=('channel',))
+reject('convergence.select.unexpected-after-marker','control','CALL.CONTRACT',
+       'func f() !void {select {after#(time.Duration.zero())=>{}}} // BAD',
+       'func f() !void {select {after(time.Duration.zero())=>{}}}',
+       r'select after does not accept a writable receiver marker',imports=('time','channel'))

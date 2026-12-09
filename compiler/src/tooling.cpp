@@ -172,7 +172,7 @@ std::string_view tokenGap(const Token &prior, const Token &next, const Layout &l
     // function signatures and generic/receiver suffixes remain tight.
     if (word(prior)) {
       for (auto keyword : {"if", "for", "switch", "select", "return", "yield",
-                           "catch", "orelse", "in", "mut", "move", "raw", "defer", "import"})
+                           "catch", "orelse", "in", "mut", "move", "raw", "defer", "import", "let"})
         if (prior.text == keyword) return " ";
     }
     return "";

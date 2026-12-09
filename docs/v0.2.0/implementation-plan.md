@@ -1,6 +1,19 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：P0 语法、选择调用及标准库权限修复
+
+基线 7e03681。新增 14 个目标正反例与 9 处旧 select 测试调用迁移，保留原行为 oracle。
+
+- 空泛型参数/实参表直接诊断，保留非空表尾逗号与嵌套结束 token；显式空调用列表不因比较试解析丢失诊断。
+- 比较/范围链判定依据同一 Pratt 解析层消费的操作符，分组子树作为独立操作数；不改有序链短路及一次求值 lowering。递归保护超限失败回滚 depth，明确为 parser 资源预算，仍保留 256 实现预算。
+- let 为保留字，for let 直接提交模式语法，if let 和 formatter 同步。raw/ref/mut/owned 尚需逐包迁移同名标识符、生成器及工具链，未在本批改成硬关键字。
+- select 保留 arm 接收者权限和调用 span，语法缓存 v27；recv#、send 和 after 验证 marker 及实参模式；旧 select fixture 的 recv() 迁移为 recv#()。保持现有延迟移动、选择时机、显式整体解引用及受限 send 实参类型；更一般的 ResolvedCall/延迟表达式还未实现。
+- 普通 static func init/deinit/copy/clone 不触发生命周期/复制钩子的验证或 lowering；构造器初始化列表只接受实际 init。仍需全量上下文关键字、同名重载与工具链审计。
+- 修正 fmt 的 8 个 HostFile.flush#、io.flushStdout 和 bufio.readString 内的 readUntil# 调用；全库其余权限调用点仍待逐包核查。
+
+证据：仅源码审查及测试 fixture 静态核对；环境无法直接 clone GitHub，没有 LLVM/vaqc，未运行 C++ 编译、manifest/self-test、TDD、独立审计或 CTest。未标记任何动态 PASS。println 公共能力域、其余保留字迁移、公共 Place/ResolvedCall/HIR 和 ADR-016—020 的新语言实现仍 Pending。
+
 ## 2026-12-09：统一语义、Typed HIR 与语法收敛（ADR-014—020）
 
 用户批准写入并推送 [正式目标及 A—F 实施顺序](semantic-convergence.md)。基线 `94aee166e2ace1bc2302556da7df7670def9eac8`；保留下一节已有源码修复及其待验证状态，不重复标为未改动或 PASS。本次同步决策、规范、EBNF、设计、标准库 API、迁移与回归源码；未改编译器实现或运行测试。P0 修词法、空泛型表、分组、select、库调用及 println 契约；P0/P1 抽取统一 Place/ResolvedCall/Typed HIR；之后 owned、参数包、构造推导、Tuple、下标、能力、绑定和静态 I/O/f-string；命名/默认参数、out、迭代扩展及多位置赋值待专项设计。验收状态全部 Pending，main/dev 和 CI 策略不变。

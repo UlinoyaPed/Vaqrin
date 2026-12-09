@@ -677,8 +677,8 @@ void Program::fill(Type *t, const Types &substitutions) {
     for (const auto *member : t->members) {
       const auto &m = *member;
       if (t->scopedBorrow && m.kind == DeclKind::Function) {
-        if ((!m.associated && !m.readOnly) || m.name == "init" || m.name == "deinit" ||
-            m.name == "copy" || m.name == "clone")
+        if (!m.associated && (!m.readOnly || m.name == "init" || m.name == "deinit" ||
+            m.name == "copy" || m.name == "clone"))
           fail(m.span, "a scoped borrow record can only declare const methods and static factories", "E230");
       } else if (t->scopedBorrow && (m.kind != DeclKind::Field || m.embed)) {
         fail(m.span, "a scoped borrow record can only declare fields, const methods and static factories", "E230");
@@ -1450,8 +1450,9 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
   // Special members have additional lowering paths, including copy glue
   // that calls the implementation outside the ordinary invocation pipeline.
   const bool ordinaryNativeCall = !owner ? decl.name != "main"
-      : owner->kind == Kind::Class && decl.name != "copy" && decl.name != "clone" &&
-        decl.name != "init" && decl.name != "deinit" && !decl.name.starts_with("operator");
+      : owner->kind == Kind::Class && (decl.associated ||
+        (decl.name != "copy" && decl.name != "clone" && decl.name != "init" &&
+         decl.name != "deinit" && !decl.name.starts_with("operator")));
   // Constructors use the ordinary argument pipeline for stack, heap and
   // delegating calls, even though their receiver is a construction destination.
   const bool nativeConstructor = owner && owner->kind == Kind::Class && !decl.associated && decl.name == "init";
@@ -1483,15 +1484,15 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
     }
     validateCAbi(ret, params, decl.span);
   }
-  if (owner && decl.name == "deinit" && (ret != voidTy || !decl.params.empty() || decl.readOnly))
+  if (owner && !decl.associated && decl.name == "deinit" && (ret != voidTy || !decl.params.empty() || decl.readOnly))
     fail(decl.span, "deinit must have no arguments and return void");
-  if (owner && decl.name == "copy" && (ret != owner || !decl.params.empty() || !decl.readOnly))
+  if (owner && !decl.associated && decl.name == "copy" && (ret != owner || !decl.params.empty() || !decl.readOnly))
     fail(decl.span, "copy must have no arguments and return Self");
   if (owner && !decl.associated && decl.name == "clone" &&
       (ret != owner && !(ret->kind == Kind::Result && ret->parts[0] == owner)))
     fail(decl.span, "clone must return Self or !Self");
-  if (owner && decl.name == "init" &&
-      (decl.readOnly || decl.associated ||
+  if (owner && !decl.associated && decl.name == "init" &&
+      (decl.readOnly ||
        (ret != voidTy && !(ret->kind == Kind::Result && ret->parts[0] == voidTy))))
     fail(decl.span, "init must return void or !void");
   std::vector<llvm::Type *> args;

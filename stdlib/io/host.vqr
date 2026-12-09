@@ -464,4 +464,4 @@ pub func setCurrentDir(path: []const u8) !void {
 pub func stdin() HostFile { HostFile.standardInput() }
 pub func stdout() HostFile { HostFile.standardOutput() }
 pub func stderr() HostFile { HostFile.standardError() }
-pub func flushStdout() !void { var output = stdout(); output.flush() }
+pub func flushStdout() !void { var output = stdout(); output.flush#() }

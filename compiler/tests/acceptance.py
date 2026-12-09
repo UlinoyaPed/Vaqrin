@@ -167,7 +167,7 @@ class Acceptance(CompilerCase):
                 writer.send(19)!;
                 var address = raw reader;
                 var received = unsafe { select {
-                    item := TARGET.recv() => item.unwrap(),
+                    item := TARGET.recv#() => item.unwrap(),
                 } }!;
                 io.println(received)!;
             }
@@ -9025,8 +9025,8 @@ func main() !void {
                     sendA.send(1)!;
                     sendB.send(2)!;
                     var selected = (select {
-                        item := recvA.recv() => item.unwrap(),
-                        item := recvB.recv() => item.unwrap(),
+                        item := recvA.recv#() => item.unwrap(),
+                        item := recvB.recv#() => item.unwrap(),
                     })!;
                     count += selected;
                     if selected == 1 { var unused = recvB.recv#()!; }
@@ -9034,17 +9034,17 @@ func main() !void {
                 }
                 io.println(count == 12)!;
                 var immediate = (select {
-                    item := recvB.recv() => 1,
+                    item := recvB.recv#() => 1,
                     else => 71,
                 })!;
                 io.println(immediate)!;
                 var expired = (select {
-                    item := recvA.recv() => 1,
+                    item := recvA.recv#() => 1,
                     after(time.Duration.fromMillis(2)) => 72,
                 })!;
                 io.println(expired)!;
                 sendA.close();
-                io.println((select { item := recvA.recv() => item == null })!)!;
+                io.println((select { item := recvA.recv#() => item == null })!)!;
 
                 tx, rx := channel.bounded<Owned>(1)!;
                 tx.send(Owned{value: 101})!;
@@ -9085,7 +9085,7 @@ func main() !void {
                 };
                 var listening = [move rx]() !i32 => {
                     var reader = move(rx);
-                    (select { item := reader.recv() => item.unwrap() })!
+                    (select { item := reader.recv#() => item.unwrap() })!
                 };
                 var a = group.spawn#<i32>(move(sending))!;
                 var b = group.spawnOwned#<i32>(move(listening))!;
@@ -9094,7 +9094,7 @@ func main() !void {
                 ordinaryTx, selectedRx := channel.bounded<i32>(0)!;
                 var received = [move selectedRx]() !i32 => {
                     var reader = move(selectedRx);
-                    (select { item := reader.recv() => item.unwrap() })!
+                    (select { item := reader.recv#() => item.unwrap() })!
                 };
                 var observe = group.spawnOwned#<i32>(move(received))!;
                 ordinaryTx.send(52)!;
@@ -9114,7 +9114,7 @@ func main() !void {
                     var value = 1;
                     (select {
                         waitingTx.send(move(value)) => 2,
-                        got := reader.recv() => 3,
+                        got := reader.recv#() => 3,
                     })!
                 };
                 var waiting = group.spawnOwned#<i32>(move(both))!;

@@ -62,7 +62,11 @@ private:
   struct Nest {
     Parser &p;
     explicit Nest(Parser &p) : p(p) {
-      if (++p.depth > 256) fail(p.current().span, "syntax nesting limit exceeded", "E110");
+      // Implementation stack budget, not a language type-depth limit.
+      if (++p.depth > 256) {
+        --p.depth;
+        fail(p.current().span, "parser resource budget exceeded (syntax nesting)", "E110");
+      }
     }
     ~Nest() { --p.depth; }
   };
@@ -128,7 +132,10 @@ private:
     }
     require(end);
   }
-  bool closesGeneric() const { return current().text.starts_with(">"); }
+  bool closesGeneric() const {
+    auto t = current();
+    return t.kind == TokenKind::Punctuation && t.text.starts_with(">");
+  }
   void endGeneric() {
     if (!typePunctuation('>')) fail(current().span, "expected '>'", "E110");
   }
@@ -258,6 +265,7 @@ void Parser::parameters(Decl &d) {
 
 void Parser::genericParameters(Decl &d) {
   if (!eat("<")) return;
+  if (closesGeneric()) fail(current().span, "generic parameter list requires at least one parameter", "E110");
   do {
     if (closesGeneric()) break;
     bool c = eat("comptime");
@@ -390,9 +398,10 @@ Decl Parser::declaration(bool member, bool iface) {
     if (atWord("from"))
       fail(current().span, "'from' return source clauses have been removed; return an ordinary pointer or view", "E110");
     if (at(":")) {
+      if (!specialMember || d.name != "init")
+        fail(current().span, "constructor initializers require an independent init declaration", "E110");
       mark(FormatRole::SpaceBefore);
       take();
-      if (d.generator) fail(d.span, "a generator cannot have constructor initializers", "E110");
       do {
         auto field = at("self") ? take() : name();
         require("(");
@@ -509,6 +518,7 @@ void Parser::members(std::vector<Decl> &out, bool iface) {
 
 std::vector<Ast> Parser::genericArguments() {
   require("<");
+  if (closesGeneric()) fail(current().span, "generic argument list requires at least one argument", "E110");
   std::vector<Ast> items;
   do {
     if (closesGeneric()) break;
@@ -816,35 +826,19 @@ Ast Parser::loop() {
     n->children.push_back(block());
     return n;
   }
-  // 'let' remains contextual: a condition or C-style clause may
-  // use an ordinary binding named let. Commit to pattern syntax only
-  // after recognizing the complete pattern and its assignment delimiter.
-  if (atWord("let") && !bindingAhead()) {
-    auto oldPos = pos;
-    auto oldSplit = split;
-    auto oldFormat = formatCheckpoint();
+  // 'let' is reserved: commit to a pattern loop without falling back.
+  if (at("let")) {
     auto let = take();
-    Ast matched;
-    try {
-      auto candidate = pattern();
-      if (eat("=")) matched = std::move(candidate);
-    } catch (const Diagnostic &) {
-      // Not a pattern-loop header; try the regular for clauses below.
-    }
-    if (matched) {
-      auto source = expression(1, true);
-      auto arm = make(NodeKind::Arm, matched->span, "", {matched});
-      arm->tail = block();
-      auto attempt = make(NodeKind::Switch, let.span, "", {source, arm});
-      // Only the implicit unmatched path exits. An irrefutable pattern
-      // has no exit here and must not create an unreachable wildcard arm.
-      attempt->tail = make(NodeKind::Break, let.span);
-      auto iteration = make(NodeKind::Block, arm->tail->span, "", {attempt});
-      return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, iteration});
-    }
-    pos = oldPos;
-    split = oldSplit;
-    restoreFormat(oldFormat);
+    auto matched = pattern();
+    require("=");
+    auto source = expression(1, true);
+    auto arm = make(NodeKind::Arm, matched->span, "", {matched});
+    arm->tail = block();
+    auto attempt = make(NodeKind::Switch, let.span, "", {source, arm});
+    // Only the implicit unmatched path exits.
+    attempt->tail = make(NodeKind::Break, let.span);
+    auto iteration = make(NodeKind::Block, arm->tail->span, "", {attempt});
+    return make(NodeKind::For, t.span, "", {nullptr, nullptr, nullptr, iteration});
   }
   Ast first, condition, step;
   if (!at(";")) first = statement(true);
@@ -946,6 +940,9 @@ Ast Parser::selection() {
       }
       auto call = expression(1, true);
       if (call->kind != NodeKind::Call) fail(call->span, "select arm must call recv, send, or after", "E110");
+      // Retain the deferred operation's receiver marker and call-site span.
+      arm->callableReceiver = call->text == "#" ? ParameterMode::Mut : ParameterMode::In;
+      arm->argumentStart = call->text == "#" ? call->bindingSpans.front() : call->span;
       auto target = call->children[0];
       if (target->kind == NodeKind::Member && target->text == "recv" && call->children.size() == 1) {
         arm->text = "recv";
@@ -1100,7 +1097,7 @@ Ast Parser::primary(bool excludeFields) {
     return n;
   }
   if (eat("if")) {
-    if (eatWord("let")) {
+    if (eat("let")) {
       auto binding = pattern();
       require("=");
       auto subject = expression(1, true);
@@ -1202,6 +1199,10 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
                 base->kind == NodeKind::Generic)) {
       base = fields(base);
     } else if (at("<") && (base->kind == NodeKind::Name || base->kind == NodeKind::Member)) {
+      // An empty explicit list cannot be an ordered comparison either.
+      auto next = current(1);
+      if (next.kind == TokenKind::Punctuation && next.text.starts_with(">"))
+        fail(next.span, "generic argument list requires at least one argument", "E110");
       auto oldPos = pos;
       auto oldSplit = split;
       auto oldFormat = formatCheckpoint();
@@ -1235,6 +1236,9 @@ Ast Parser::expression(int minimum, bool excludeFields) {
   if (left->kind != NodeKind::Return && left->kind != NodeKind::Break && left->kind != NodeKind::Continue &&
       left->kind != NodeKind::For && left->kind != NodeKind::ForIn && (left->kind != NodeKind::If || grouped))
     left = postfix(left, excludeFields);
+  // Only operators consumed in this invocation may form a chain.
+  // A parenthesized subtree arrives from primary() as a completed operand.
+  int previousPrecedence = 0;
   for (;;) {
     auto t = current();
     auto op = std::ranges::find(operators, t.text, &Operator::text);
@@ -1253,15 +1257,13 @@ Ast Parser::expression(int minimum, bool excludeFields) {
     }
     auto right = expression(p <= 2 ? p : p + 1, excludeFields);
     if (p == orderedPrecedence) {
-      if (left->kind != NodeKind::Compare) left = make(NodeKind::Compare, t.span, "", {left});
+      if (previousPrecedence != p || left->kind != NodeKind::Compare)
+        left = make(NodeKind::Compare, t.span, "", {left});
       left->children.push_back(right);
       left->names.push_back(t.text);
       left->bindingSpans.push_back(t.span);
     } else {
-      if ((p == equalityPrecedence || p == rangePrecedence) && left->kind == NodeKind::Binary &&
-          std::ranges::any_of(operators, [&](auto previous) {
-            return previous.text == left->text && previous.precedence == p;
-          }))
+      if ((p == equalityPrecedence || p == rangePrecedence) && previousPrecedence == p)
         fail(t.span, "operator cannot be chained", "E110");
       left = make(NodeKind::Binary, t.span, t.text, {left, right});
       if (!binder.empty()) {
@@ -1269,6 +1271,7 @@ Ast Parser::expression(int minimum, bool excludeFields) {
         left->bindingSpans.push_back(binderSpan);
       }
     }
+    previousPrecedence = p;
   }
   return left;
 }

@@ -360,45 +360,45 @@ pub func writeTo(writer: *io.Writer, value: str) !void { io.writeString(writer, 
 pub func print(value: FormatArg) !void {
     var output = io.stdout();
     writeArg(raw output, value, FormatOptions())!;
-    output.flush()
+    output.flush#()
 }
 pub func println(value: FormatArg) !void {
     var output = io.stdout();
     writeArg(raw output, value, FormatOptions())!;
     io.writeString(raw output, "\n")!;
-    output.flush()
+    output.flush#()
 }
 pub func eprint(value: FormatArg) !void {
     var output = io.stderr();
     writeArg(raw output, value, FormatOptions())!;
-    output.flush()
+    output.flush#()
 }
 pub func eprintln(value: FormatArg) !void {
     var output = io.stderr();
     writeArg(raw output, value, FormatOptions())!;
     io.writeString(raw output, "\n")!;
-    output.flush()
+    output.flush#()
 }
 
 pub func print(value: str) !void {
     var output = io.stdout();
     writeString(raw output, value)!;
-    output.flush()
+    output.flush#()
 }
 pub func println(value: str) !void {
     var output = io.stdout();
     writeString(raw output, value)!;
     writeString(raw output, "\n")!;
-    output.flush()
+    output.flush#()
 }
 pub func eprint(value: str) !void {
     var output = io.stderr();
     writeString(raw output, value)!;
-    output.flush()
+    output.flush#()
 }
 pub func eprintln(value: str) !void {
     var output = io.stderr();
     writeString(raw output, value)!;
     writeString(raw output, "\n")!;
-    output.flush()
+    output.flush#()
 }

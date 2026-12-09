@@ -154,7 +154,7 @@ pub class BufferedReader {
         }
     }
     pub method# readString(delimiter: u8, maxBytes: usize) core.ResultOptional<string> {
-        var bytes = readUntil(delimiter, maxBytes)!;
+        var bytes = readUntil#(delimiter, maxBytes)!;
         switch move(bytes) {
             null => null,
             some(value) => some(text.fromBytes(value.asConstSlice())!),

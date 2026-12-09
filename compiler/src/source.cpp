@@ -101,7 +101,7 @@ constexpr std::string_view keywords[] = {
     "package",  "import",    "as",   "pub",    "var",    "const",  "comptime", "func",
     "class",    "interface", "enum", "error",  "type",   "public", "private",  "static",
     "operator", "embed",     "self", "extern", "export", "unsafe", "return",   "break", "generator", "yield",
-    "continue", "if",        "else", "switch", "select", "for",    "in",       "move",
+    "continue", "if",        "else", "switch", "select", "for",    "in",       "move", "let",
     "new",      "orelse",    "catch", "defer", "drop", "true", "false",  "null",   "_"};
 constexpr std::string_view punctuation[] = {
     "<<%=", "<<|=", "<<=", ">>=", "+%=", "-%=", "*%=", "+|=", "-|=", "*|=", "<<%", "<<|", "..=", "=>",

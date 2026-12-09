@@ -17,6 +17,21 @@ struct SelectArmInfo {
 ValueAt Body::selection(const Ast &n, Type *expected) {
   if (!p.hostedLinux64()) fail(n->span, "select requires hosted GNU/Linux x86-64 or AArch64", "E290");
   if (evaluating) fail(n->span, "select is unavailable during compile-time evaluation", "E220");
+  // Validate the closed channel call contract before evaluating endpoints.
+  // Retain delayed move semantics; these are not ordinary eager invocations.
+  for (const auto &arm : n->children) {
+    if (arm->text == "else") continue;
+    auto span = arm->argumentStart.source ? arm->argumentStart : arm->span;
+    if (arm->text == "recv") {
+      if (arm->callableReceiver != ParameterMode::Mut)
+        fail(span, "select recv requires writable receiver marker '#'", "E230");
+    } else {
+      if (arm->callableReceiver != ParameterMode::In)
+        fail(span, "select " + arm->text + " does not accept a writable receiver marker '#'", "E230");
+      const auto &argument = arm->children[arm->text == "send" ? 1 : 0];
+      if (argumentMode(argument) != ParameterMode::Value) rejectArgumentMode(argument);
+    }
+  }
   p.inputs.loadStandard("channel", n->span);
   p.indexFiles();
 

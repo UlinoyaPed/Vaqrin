@@ -63,7 +63,11 @@ enum class NodeKind {
 
 struct Node;
 using Ast = std::shared_ptr<Node>;
-enum class ParameterMode { Value, In, Mut, Move };
+enum class ParameterMode { Value, In, Mut, Move, Owned };
+
+inline bool owningParameterMode(ParameterMode mode) {
+  return mode == ParameterMode::Move || mode == ParameterMode::Owned;
+}
 enum class IterationBinding { Value, Shared, Exclusive };
 inline ParameterMode parameterMode(const Ast &syntax);
 struct Parameter {
@@ -92,6 +96,7 @@ inline ParameterMode parameterMode(const Ast &syntax) {
   if (syntax->text == "in") return ParameterMode::In;
   if (syntax->text == "mut") return ParameterMode::Mut;
   if (syntax->text == "move") return ParameterMode::Move;
+  if (syntax->text == "owned") return ParameterMode::Owned;
   return ParameterMode::Value;
 }
 

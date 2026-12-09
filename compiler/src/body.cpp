@@ -813,8 +813,8 @@ ValueAt Body::borrowExpression(const Ast &n, Type *t) {
   return borrow(expression(n), t, n->span, false);
 }
 
-ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
-  const auto passing = transfersOwnership ? ParameterMode::Move : t->parameterMode;
+ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
+  if (passing == ParameterMode::Value) passing = t->parameterMode;
   if (!argumentModeMatches(syntax, passing)) rejectArgumentMode(syntax);
   const auto &n = argumentExpression(syntax);
   validateScopedCallArgument(n, t);
@@ -831,10 +831,16 @@ ValueAt Body::argument(const Ast &syntax, Type *t, bool transfersOwnership) {
       fail(n->span, "a scoped callable argument must match the borrowed environment type", "E201");
     return borrow(callable, t, n->span, false);
   }
-  if (transfersOwnership) {
+  if (owningParameterMode(passing)) {
     auto v = expression(n, t);
-    if (v.type != p.neverTy && v.borrowed)
-      fail(n->span, "move parameter requires 'move object' or an owning temporary", "E230");
+    if (v.type != p.neverTy && v.borrowed) {
+      if (passing == ParameterMode::Move)
+        fail(n->span, "move parameter requires 'move object' or an owning temporary", "E230");
+      if (!p.copyable(v.type))
+        fail(n->span, "owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", "E230");
+      // Copyable named positions stay borrowed until read() constructs the
+      // independent parameter value. Do not clear their initialization state.
+    }
     return v;
   }
   if (t->kind != Kind::Reference) {
@@ -957,7 +963,8 @@ std::string bindingType(Type *type, const Source *source) {
     std::string list;
     for (unsigned i = 0; i < parameters.size(); ++i) {
       if (i) list += ", ";
-      if (std::ranges::find(type->moveParameters, i) != type->moveParameters.end()) list += "move ";
+      if (callableParameterMode(type, i) == ParameterMode::Move) list += "move ";
+      if (callableParameterMode(type, i) == ParameterMode::Owned) list += "owned ";
       list += bindingType(parameters[i], source);
     }
     return std::string(type->unsafeCallable ? "unsafe " : "") +
@@ -2344,7 +2351,7 @@ void Body::build(FunctionEntry &entry) {
       }
       // A moved closure owns its environment. Its captured referents live
       // outside this parameter slot, even after moving the environment again.
-      if (p.hasReference(t) && !(t->kind == Kind::Closure && parameterMode(param.type) == ParameterMode::Move))
+      if (p.hasReference(t) && !(t->kind == Kind::Closure && owningParameterMode(parameterMode(param.type))))
         locals[id].origin.root = id;
       locals[id].borrowedParameter = t->kind == Kind::Reference;
       // A view may come from borrowed owning storage.

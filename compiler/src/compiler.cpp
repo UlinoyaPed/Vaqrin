@@ -308,7 +308,8 @@ Type *Program::rawStorage(Type *element, Span span) {
 }
 
 Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count, bool cAbi,
-                         std::vector<unsigned> moveParameters, bool unsafeCallable) {
+                         std::vector<unsigned> moveParameters, bool unsafeCallable,
+                         std::vector<unsigned> ownedParameters) {
   std::string key;
   switch (kind) {
   case Kind::Array:
@@ -325,6 +326,7 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
     if (unsafeCallable) key.insert(0, "unsafe ");
     if (count != 0) key += " borrow(" + std::to_string(count) + ')';
     for (auto index : moveParameters) key += " move(" + std::to_string(index) + ')';
+    for (auto index : ownedParameters) key += " owned(" + std::to_string(index) + ')';
     break;
   default:
     key = typeKey("tuple", parts);
@@ -351,6 +353,7 @@ Type *Program::aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t cou
   out->cAbi = cAbi;
   out->unsafeCallable = unsafeCallable;
   out->moveParameters = std::move(moveParameters);
+  out->ownedParameters = std::move(ownedParameters);
   return out;
 }
 
@@ -510,10 +513,11 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
   }
   if (n->kind == NodeKind::TypeTuple || n->kind == NodeKind::TypeFunction) {
     std::vector<Type *> parts;
-    std::vector<unsigned> moveParameters;
+    std::vector<unsigned> moveParameters, ownedParameters;
     for (const auto &a : n->children) {
       auto mode = parameterMode(a);
       if (mode == ParameterMode::Move) moveParameters.push_back(parts.size());
+      if (mode == ParameterMode::Owned) ownedParameters.push_back(parts.size());
       auto *part = type(a, file, generics, values);
       if (scopedCallableInput(part) && mode != part->parameterMode)
         fail(a->span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
@@ -524,7 +528,7 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
     if (n->type) {
       parts.push_back(type(n->type, file, generics, values));
       const bool c = n->text.ends_with("C");
-      if (c && (!moveParameters.empty() || !n->names.empty() || std::ranges::any_of(parts, [&](auto *part) {
+      if (c && (!moveParameters.empty() || !ownedParameters.empty() || !n->names.empty() || std::ranges::any_of(parts, [&](auto *part) {
             return hasReference(part) || (part->kind == Kind::Pointer && !part->ir->isPointerTy());
           })))
         fail(n->span, "references and interface views cannot use the C ABI");
@@ -537,7 +541,8 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
           fail(n->bindingSpans.front(), "borrow source must be a 1-based parameter index", "E230");
       }
       source = functionBorrow(ArrayRef<Type *>(parts).drop_back(), parts.back(), source, n->span);
-      return aggregate(Kind::Function, parts, source, c, std::move(moveParameters), n->text.starts_with("unsafe"));
+      return aggregate(Kind::Function, parts, source, c, std::move(moveParameters),
+                       n->text.starts_with("unsafe"), std::move(ownedParameters));
     }
     for (auto *t : parts)
       ensureSized(t, n->span);
@@ -546,10 +551,10 @@ Type *Program::type(const Ast &n, const File &file, const Types &generics, const
   if (n->kind == NodeKind::TypePrefix) {
     auto *inner = type(n->children[0], file, generics, values);
     auto mode = parameterMode(n);
-    if (mode == ParameterMode::Move) {
+    if (owningParameterMode(mode)) {
       ensureSized(inner, n->span);
       if (!validMoveParameter(inner))
-        fail(n->span, "move parameter requires an owning, movable type", "E230");
+        fail(n->span, n->text + " parameter requires an owning, movable type", "E230");
       return inner;
     }
     // Borrow the physical environment for immediate invocation or forwarding.
@@ -1029,7 +1034,8 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
       if ((!closure && t->kind != Kind::Function) || t->cAbi != signature->cAbi ||
           (t->unsafeCallable && !signature->unsafeCallable) ||
           (closure ? t->callable : t->parts) != signature->parts ||
-          t->moveParameters != signature->moveParameters || t->count != signature->count)
+          t->moveParameters != signature->moveParameters || t->ownedParameters != signature->ownedParameters ||
+          t->count != signature->count)
         return false;
       if (item->callableReceiver == ParameterMode::Move) {
         if (copyable(t) || !movable(t)) return false;
@@ -1040,9 +1046,18 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
       continue;
     }
     const auto &name = item->text;
-    if (name == "Display") {
+    if (numericCapability(name)) {
+      if (!item->children.empty()) fail(item->span, "numeric capability takes no type arguments", "E230");
+      const bool integer = t->kind == Kind::Int, floating = t->kind == Kind::Float;
+      const bool satisfied = name == "Numeric" ? integer || floating
+          : name == "Float" ? floating
+          : name == "Integer" ? integer
+          : name == "SignedInteger" ? integer && t->sign : integer && !t->sign;
+      if (!satisfied) return false;
+    } else if (name == "Display") {
       if (!item->children.empty() || !displayable(t)) return false;
     } else if (name == "Copyable" || name == "Movable" || name == "Sendable" || name == "Shareable") {
+      if (!item->children.empty()) fail(item->span, "built-in capability takes no type arguments", "E230");
       auto result = name == "Copyable" ? copyable(t) : name == "Movable" ? movable(t)
                                                                   : transferable(t, name == "Shareable");
       if (!result) return false;
@@ -1064,6 +1079,11 @@ bool Program::displayable(Type *t) const {
 }
 
 void Program::verifyValueParameter(Type *t, ParameterMode mode, Span span) {
+  if (mode == ParameterMode::Owned) {
+    ensureSized(t, span);
+    if (!validMoveParameter(t)) fail(span, "owned parameter requires an owning, movable type", "E230");
+    return;
+  }
   if (mode != ParameterMode::Value) return;
   if (t->kind != Kind::Interface) ensureSized(t, span);
   if (!copyable(t))
@@ -1387,7 +1407,7 @@ std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *
     auto mode = parameterMode(param.type);
     if ((param.comptime || d.decl->external || d.decl->exported) && mode != ParameterMode::Value)
       fail(param.span, "parameter modes require a native runtime parameter", "E230");
-    const bool checkMoveForCandidate = invalidMove && mode == ParameterMode::Move;
+    const bool checkMoveForCandidate = invalidMove && owningParameterMode(mode);
     auto *t = type(checkMoveForCandidate ? param.type->children.front() : param.type, *d.file, types, values);
     ensureSized(t, param.span);
     if (checkMoveForCandidate && !validMoveParameter(t)) {
@@ -1580,11 +1600,14 @@ Type *Program::signature(FunctionEntry &entry) {
   auto types = entry.parameters;
   types.push_back(entry.result);
   auto source = borrowParameter(entry.def, entry.parameters, entry.result, false);
-  std::vector<unsigned> moveParameters;
-  for (unsigned i = 0; i < entry.def.decl->params.size(); ++i)
-    if (parameterMode(entry.def.decl->params[i].type) == ParameterMode::Move) moveParameters.push_back(i);
+  std::vector<unsigned> moveParameters, ownedParameters;
+  for (unsigned i = 0; i < entry.def.decl->params.size(); ++i) {
+    const auto mode = parameterMode(entry.def.decl->params[i].type);
+    if (mode == ParameterMode::Move) moveParameters.push_back(i);
+    if (mode == ParameterMode::Owned) ownedParameters.push_back(i);
+  }
   return aggregate(Kind::Function, types, source + 1, entry.def.decl->external || entry.def.decl->exported,
-                   std::move(moveParameters), entry.def.decl->unsafe);
+                   std::move(moveParameters), entry.def.decl->unsafe, std::move(ownedParameters));
 }
 
 void Program::lower(FunctionEntry &entry, bool needBody) {
@@ -1679,7 +1702,8 @@ using ActiveCopyTypes = std::set<const Decl *>;
 bool requiresGenericCopy(const Parameter &generic) {
   if (generic.comptime) return false;
   for (auto constraint = generic.type; constraint; constraint = constraint->tail)
-    if (constraint->kind == NodeKind::TypeName && constraint->text == "Copyable" &&
+    if (constraint->kind == NodeKind::TypeName &&
+        (constraint->text == "Copyable" || numericCapability(constraint->text)) &&
         constraint->children.empty())
       return true;
   return false;
@@ -2252,7 +2276,7 @@ Ast genericAuditActual(const Ast &argument, const Ast &parameter,
          parameterMode(parameter) != ParameterMode::Mut))
       return {};
     actual = actual->children.front();
-  } else if (mode == ParameterMode::Move) {
+  } else if (owningParameterMode(mode)) {
     actual = actual->children.front();
   }
   return actual;
@@ -2793,19 +2817,29 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           });
         }
         const auto *parameter = genericType(formal, destination.generics);
-        if (!parameter || (mode != ParameterMode::Value && !callableBound(*parameter) && !requiresGenericCopy(*parameter))) continue;
+        const bool copiesOwnedPlace = mode == ParameterMode::Owned && arg->kind != NodeKind::Move &&
+                                     bool(knownPlace(arg, bindings));
+        const auto copyMode = copiesOwnedPlace ? ParameterMode::Value : mode;
+        if (copiesOwnedPlace) {
+          auto input = knownPlace(arg, bindings);
+          ActiveCopyTypes active;
+          if (input && lacksGenericCopy(proveGenericCopy(program, file, input->dataType, facts, active)))
+            candidateMissing = MissingContract{arg->span, true};
+        }
+        if (!parameter || (copyMode != ParameterMode::Value && !callableBound(*parameter) &&
+                           !requiresGenericCopy(*parameter))) continue;
         const auto index = static_cast<std::size_t>(parameter - destination.generics.data());
         if (index < explicitCount) {
           const auto &typeArgument = explicitTypes->children[index + 1];
           const auto *source = genericType(typeArgument, decl.generics);
-          checkCopy(*parameter, mode, typeArgument, typeArgument->span);
+          checkCopy(*parameter, copyMode, typeArgument, typeArgument->span);
           if (callableBound(*parameter) && source && !callableBound(*source))
             candidateMissing = MissingContract{arg->span, false};
           continue;
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
         if (auto known = knownValue(knownValue, source, bindings); known && known->genericAtom) {
-          checkCopy(*parameter, mode, known->dataType, source->span);
+          checkCopy(*parameter, copyMode, known->dataType, source->span);
           if (callableBound(*parameter) && !known->signature)
             candidateMissing = MissingContract{source->span, false};
         }
@@ -3041,8 +3075,9 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           const auto &argument = argumentExpression(syntax);
           if ((mode == ParameterMode::In || mode == ParameterMode::Mut) && argument->kind == NodeKind::Move)
             fail(argument->span, "a callable borrow parameter does not consume its argument", "E230");
-          if (mode == ParameterMode::Value)
-            self(self, argument, shadowed, bindings, true, signature->children[i]);
+          if (mode == ParameterMode::Value || (mode == ParameterMode::Owned && argument->kind != NodeKind::Move))
+            self(self, argument, shadowed, bindings, true,
+                 mode == ParameterMode::Owned ? signature->children[i]->children.front() : signature->children[i]);
           auto input = knownPlace(argument, bindings);
           if (!input) continue;
           if (mode == ParameterMode::Mut && input->passing == ParameterMode::In)

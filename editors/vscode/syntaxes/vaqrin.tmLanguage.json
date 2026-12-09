@@ -133,7 +133,7 @@
     },
     {
       "name": "storage.modifier.vaqrin",
-      "match": "\\b(?:as|pub|var|const|comptime|func|method|generator|class|interface|enum|error|type|static|operator|embed|extern|export|unsafe|move|mut|raw|ref|new|import|package)\\b"
+      "match": "\\b(?:as|pub|var|const|comptime|func|method|generator|class|interface|enum|error|type|static|operator|embed|extern|export|unsafe|move|owned|mut|raw|ref|new|import|package)\\b"
     },
     {
       "name": "support.type.primitive.vaqrin",

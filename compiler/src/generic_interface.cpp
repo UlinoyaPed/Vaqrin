@@ -39,10 +39,10 @@ struct GenericSignature {
     }
     // Resolving a standalone move parameter yields its data type. Preserve
     // the mode when recursively matching a dependent function type instead.
-    if (parameterMode(node) == ParameterMode::Move) {
+    if (owningParameterMode(parameterMode(node))) {
       auto data = dependent(node) ? key(node->children[0])
                                   : program.type(node, *definition.file, types, values)->name;
-      return "move(" + data + ')';
+      return node->text + "(" + data + ')';
     }
     if (node->kind == NodeKind::Name) {
       if (auto value = values.find(node->text); value != values.end()) {
@@ -54,7 +54,8 @@ struct GenericSignature {
     }
     if (node->kind == NodeKind::TypeName &&
         (node->text == "Copyable" || node->text == "Movable" ||
-         node->text == "Sendable" || node->text == "Shareable" || node->text == "Display"))
+         node->text == "Sendable" || node->text == "Shareable" || node->text == "Display" ||
+         numericCapability(node->text)))
       return node->text;
     if (!dependent(node) && (node->kind == NodeKind::TypeName || node->kind == NodeKind::TypeTuple ||
                              node->kind == NodeKind::TypeFunction || node->kind == NodeKind::TypePrefix ||

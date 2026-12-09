@@ -203,3 +203,68 @@ reject('convergence.println.mode','parameters','CALL.CONTRACT',
 reject('convergence.println.arity','parameters','CALL.CONTRACT',
        'func f() !void {io.println<i32,i32>(1)} // BAD',
        'func f() !void {io.println<i32>(1)}',r'println.*one type argument',imports=('io',))
+
+# ADR-016: same mode identity across native functions, lambdas and interface calls.
+run('convergence.owned.function-type','callable','M01 L01',main(
+    'var call:func(owned Counted) void=consume; var a=Counted(2); call(a); out(a.id+300); call(move a);',
+    COUNTED+'\nfunc consume(x:owned Counted) void {out(x.id+200);}'),
+    '102\n202\n2\n302\n202\n2\n')
+run('convergence.owned.lambda-context','callable','M01 L01',main(
+    'var f:func(owned i32) i32=(x)=>x+1; var a=3; out(f(a)); out(a); out(f(move a));'),
+    '4\n3\n4\n')
+reject('convergence.owned.distinct-function-type','callable','M01 L01',
+       'func consume(x:owned i32) void {}\nfunc f() void {var callback:func(move i32) void=consume;} // BAD',
+       'func f() void {var callback:func(owned i32) void=consume;}',
+       r'expected|signature|mode')
+reject('convergence.owned.indirect-no-copy','ownership','M01',
+       RESOURCE+'\nfunc consume(x:owned Resource) void {}\nfunc f() void {var callback:func(owned Resource) void=consume; var x=Resource(2); callback(x);} // BAD',
+       'func f() void {var callback:func(owned Resource) void=consume; var x=Resource(2); callback(move x);}',
+       r'owned.*Copyable|owned.*move')
+reject('convergence.owned.const-source-move','ownership','M01',
+       'func consume(x:owned i32) void {}\nfunc f() void {const x=1; consume(move x);} // BAD',
+       'func f() void {const x=1; consume(x);}',r'move.*writable|move.*owning|const')
+reject('convergence.owned.ffi','abi','M01',
+       'extern "C" func consume(x:owned i32) void; // BAD',
+       'extern "C" func consume(x:i32) void;',r'parameter modes require a native runtime parameter')
+reject('convergence.owned.ffi-function-type','abi','M01',
+       'type Callback = extern "C" func(owned i32) void; // BAD',
+       'type Callback = extern "C" func(i32) void;',r'C ABI')
+reject('convergence.owned.immovable','ownership','M01',
+       'class Pinned {#move: disabled; pub var id:i32;}\nfunc consume(x:owned Pinned) void {} // BAD',
+       'func consume(x:in Pinned) void {}',r'owned parameter requires an owning, movable type')
+reject('convergence.owned.unconstrained-body-copy','generics','G01 M01',
+       'func bad<T>(x:owned T) T {x} // BAD',
+       'func bad<T>(x:owned T) T {move x}',r'Copyable|copy')
+reject('convergence.owned.unconstrained-forward-copy','generics','G01 M01',
+       'func take<T>(x:owned T) void {}\nfunc bad<T>(x:owned T) void {take(x);} // BAD',
+       'func bad<T>(x:owned T) void {take(move x);}',r'Copyable|copy')
+run('convergence.owned.defer-copy-move','cleanup','M01 D01',main(
+    'var a=Counted(4); {defer consume(a); defer consume(move a); out(9);}',
+    COUNTED+'\nfunc consume(x:owned Counted) void {out(x.id+200);}'),
+    '104\n9\n204\n4\n204\n4\n')
+run('convergence.owned.vec-copy-move','containers','M01',main(
+    'var v=coll.Vec<Counted>(); var a=Counted(3); v.push#(a)!; out(a.id+300); '
+    'v.insert#(0,move a)!; var first=v.pop#().unwrap(); var second=v.pop#().unwrap(); '
+    'out(first.id+200); out(second.id+200);',COUNTED,result='!void'),
+    '103\n303\n203\n203\n3\n3\n',imports=('coll',))
+# ADR-019: initial concrete numeric trait domains, including nonstandard widths.
+run('convergence.numeric.traits','numeric','G01',main(
+    'out(add<i32>(2,3)); out(i32(plus<u17>(3u17,4u17))!); '
+    'out(i32(signed<i16>(-2))); out(i32(truncate(triple(2.0f64)))!);',
+    'func add<T:Numeric>(a:T,b:T) T {a+b}\n'
+    'func plus<T:UnsignedInteger>(a:T,b:T) T {a+b}\n'
+    'func signed<T:SignedInteger>(a:T) T {-a}\n'
+    'func triple<T:Float>(a:T) T {a+a+a}\n'
+    'func truncate(x:f64) i64 {truncToInt<i64>(x)! catch 0}'),'5\n7\n2\n6\n')
+reject('convergence.numeric.integer-not-float','numeric','G01',
+       'func take<T:Integer>(x:T) T {x}\nfunc f() f64 {take(1.0)} // BAD',
+       'func f() f64 {f64(take(1))}',r'constraint|overload')
+reject('convergence.numeric.signed-not-unsigned','numeric','G01',
+       'func take<T:SignedInteger>(x:T) T {x}\nfunc f() u32 {take(1u32)} // BAD',
+       'func f() u32 {u32(take(1))! catch 0}',r'constraint|overload')
+reject('convergence.numeric.not-bool','numeric','G01',
+       'func take<T:Numeric>(x:T) T {x}\nfunc f() bool {take(true)} // BAD',
+       'func f() bool {take(1)==1}',r'constraint|overload')
+reject('convergence.numeric.bigint-reject-float','numeric','G01',
+       'func f() !num.BigInt {num.BigInt.from(1.0)} // BAD',
+       'func f() !num.BigInt {num.BigInt.from(1)}',r'constraint|overload',imports=('num',))

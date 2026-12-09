@@ -12,7 +12,7 @@ namespace vqr::detail {
 // capture. Inference and final lowering must agree on this same signature.
 struct LambdaAnnotations {
   std::vector<Type *> parameters;
-  std::vector<unsigned> moves;
+  std::vector<unsigned> moves, owned;
   Type *result;
 };
 
@@ -20,7 +20,7 @@ template <typename Resolve>
 LambdaAnnotations lambdaAnnotations(const Ast &n, Type *expected, Resolve resolve) {
   if (expected && (expected->cAbi || expected->parts.size() != n->parameters.size() + 1))
     fail(n->span, "lambda signature does not match its context");
-  LambdaAnnotations signature{{}, {}, n->type ? resolve(n->type) : expected ? expected->parts.back() : nullptr};
+  LambdaAnnotations signature{{}, {}, {}, n->type ? resolve(n->type) : expected ? expected->parts.back() : nullptr};
   for (unsigned i = 0; i < n->parameters.size(); ++i) {
     const auto &param = n->parameters[i];
     auto *t = param.type ? resolve(param.type) : expected ? expected->parts[i] : nullptr;
@@ -30,12 +30,12 @@ LambdaAnnotations lambdaAnnotations(const Ast &n, Type *expected, Resolve resolv
     if (expected && t != expected->parts[i])
       fail(param.span, "lambda parameter does not match its context", "E201");
     signature.parameters.push_back(t);
-    if (parameterMode(param.type) == ParameterMode::Move ||
-        (!param.type && expected &&
-         std::ranges::find(expected->moveParameters, i) != expected->moveParameters.end()))
-      signature.moves.push_back(i);
+    const auto mode = param.type ? parameterMode(param.type)
+                                : expected ? callableParameterMode(expected, i) : ParameterMode::Value;
+    if (mode == ParameterMode::Move) signature.moves.push_back(i);
+    if (mode == ParameterMode::Owned) signature.owned.push_back(i);
   }
-  if (expected && expected->moveParameters != signature.moves)
+  if (expected && (expected->moveParameters != signature.moves || expected->ownedParameters != signature.owned))
     fail(n->span, "lambda ownership parameter mode does not match its context", "E201");
   return signature;
 }
@@ -53,7 +53,8 @@ Type *standaloneLambdaType(Program &p, const Ast &n, Resolve resolve) {
           [&](Type *param) { return p.viewContractSource(param); })))
     return nullptr;
   signature.parameters.push_back(signature.result);
-  return p.aggregate(Kind::Function, signature.parameters, 0, false, std::move(signature.moves));
+  return p.aggregate(Kind::Function, signature.parameters, 0, false, std::move(signature.moves),
+                     false, std::move(signature.owned));
 }
 
 Type *Body::referenceHint(const Ast &n) {
@@ -1435,6 +1436,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     rejectWritableMarker(n);
   }
   Ast mismatchedMarker, invalidMoveArgument, invalidValueArgument;
+  ParameterMode invalidOwnershipMode = ParameterMode::Move;
   Type *invalidValueType = nullptr;
   std::vector<Definition> contextualClosures;
   auto *hints = p.options.editorHints;
@@ -1454,8 +1456,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     for (std::size_t i = 0; i + 1 < signature->parts.size(); ++i) {
       auto name = bound->parameters[i].name;
       auto type = bindingType(signature->parts[i], n->span.source);
-      if (std::ranges::find(signature->moveParameters, i) != signature->moveParameters.end())
-        type = "move " + type;
+      if (callableParameterMode(signature, i) == ParameterMode::Move) type = "move " + type;
+      if (callableParameterMode(signature, i) == ParameterMode::Owned) type = "owned " + type;
       info.parameters.emplace_back(std::move(name), std::move(type));
     }
     hints->callables.push_back(std::move(info));
@@ -1563,7 +1565,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         recurse(recurse, pattern->type, actual->parts.back(), alias);
       } else if (pattern->kind == NodeKind::TypePrefix) {
         const auto &op = pattern->text;
-        if (parameterMode(pattern) == ParameterMode::Move)
+        if (owningParameterMode(parameterMode(pattern)))
           recurse(recurse, pattern->children[0], actual, alias);
         else if (parameterMode(pattern) == ParameterMode::In ||
                  parameterMode(pattern) == ParameterMode::Mut)
@@ -1700,9 +1702,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         for (std::size_t j = 0; matches && j < lambda->parameters.size(); ++j) {
           const auto &annotation = lambda->parameters[j].type;
           if (!annotation) continue;
-          const bool moves = std::ranges::find(signature->moveParameters, j) != signature->moveParameters.end();
           matches = parseType(annotation) == signature->parts[j] &&
-                    (parameterMode(annotation) == ParameterMode::Move) == moves;
+                    parameterMode(annotation) == callableParameterMode(signature, j);
         }
         if (!matches) continue;
         if (!capturing) {
@@ -1731,9 +1732,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     std::optional<unsigned> invalidMove;
     auto parameters = p.parameters(def, subst, declaring, constants, &invalidMove);
     if (invalidMove) {
-      if (auto argument = n->children[*invalidMove + 1];
-          argumentModeMatches(argument, ParameterMode::Move))
+      const auto mode = parameterMode(d.params[*invalidMove].type);
+      if (auto argument = n->children[*invalidMove + 1]; argumentModeMatches(argument, mode)) {
         invalidMoveArgument = argument;
+        invalidOwnershipMode = mode;
+      }
       continue;
     }
     Candidate c{def, subst, constants, std::move(parameters), {}};
@@ -1869,7 +1872,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (consumingMismatch)
       fail(n->span, "consuming calls require a move method on an explicitly moved owning receiver", "E230");
     if (invalidMoveArgument)
-      fail(invalidMoveArgument->span, "move parameter requires an owning, movable type", "E230");
+      fail(invalidMoveArgument->span, invalidOwnershipMode == ParameterMode::Owned
+               ? "owned parameter requires an owning, movable type"
+               : "move parameter requires an owning, movable type", "E230");
     if (invalidValueArgument)
       p.verifyValueParameter(invalidValueType, ParameterMode::Value, invalidValueArgument->span);
     if (mismatchedMarker) rejectArgumentMode(mismatchedMarker);
@@ -2055,7 +2060,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (dynamic && !placed && !p.movable(t))
       fail(n->children[i]->span, "this call cannot take an immovable Value argument", "E290");
     auto value = placed ? placedValueArgument(n->children[i], t, defer)
-                        : argument(n->children[i], t, parameterMode(d.params[i - 1].type) == ParameterMode::Move);
+                        : argument(n->children[i], t, parameterMode(d.params[i - 1].type));
     temporaryBorrow |= value.temporaryBorrow;
     if (!addressArguments.empty()) {
       if (t->kind == Kind::Reference)
@@ -2456,6 +2461,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   auto annotations = lambdaAnnotations(n, expected, [&](const Ast &type) { return parseType(type); });
   auto &signature = annotations.parameters;
   auto &moveParameters = annotations.moves;
+  auto &ownedParameters = annotations.owned;
   auto *result = annotations.result;
   std::vector<llvm::Type *> irArgs;
   if (hasCaptures) irArgs.push_back(PointerType::getUnqual(p.context));
@@ -2464,6 +2470,7 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
     const auto &param = n->parameters[i];
     auto mode = param.type ? parameterMode(param.type) : signature[i]->parameterMode;
     if (std::ranges::find(moveParameters, i) != moveParameters.end()) mode = ParameterMode::Move;
+    if (std::ranges::find(ownedParameters, i) != ownedParameters.end()) mode = ParameterMode::Owned;
     p.verifyValueParameter(signature[i], mode, param.span);
     irArgs.push_back(mode == ParameterMode::Value && p.inPlaceValueParameter(signature[i])
         ? PointerType::getUnqual(p.context) : p.storage(signature[i]));
@@ -2574,13 +2581,15 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
     auto *value = function->getArg(arg++);
     value->setName(param.name);
     const bool placed = std::ranges::find(moveParameters, i) == moveParameters.end() &&
+                        std::ranges::find(ownedParameters, i) == ownedParameters.end() &&
                         p.inPlaceValueParameter(signature[i]);
     auto id = body.bind(param.name, signature[i], true, placed ? nullptr : value, param.span,
                         {}, placed ? value : nullptr);
     body.indexLocal(id, param.span);
     parameterLocals.push_back(id);
     const bool movedClosure = signature[i]->kind == Kind::Closure &&
-                              std::ranges::find(moveParameters, i) != moveParameters.end();
+                              (std::ranges::find(moveParameters, i) != moveParameters.end() ||
+                               std::ranges::find(ownedParameters, i) != ownedParameters.end());
     if (p.hasReference(signature[i]) && !movedClosure) body.locals[id].origin.root = id;
     body.locals[id].borrowedParameter = signature[i]->kind == Kind::Reference;
     body.locals[id].origin.checkedView = p.scopedViewInput(signature[i]);
@@ -2612,10 +2621,12 @@ ValueAt Body::lambda(const Ast &n, Type *expected, bool planOnly) {
   }
   if (body.live()) body.emitReturn(returned, n->span);
   signature.push_back(result);
-  if (!hasCaptures) return {p.aggregate(Kind::Function, signature, source, false, std::move(moveParameters)), function};
+  if (!hasCaptures) return {p.aggregate(Kind::Function, signature, source, false, std::move(moveParameters),
+                                        false, std::move(ownedParameters)), function};
   t->count = source;
   t->callable = signature;
   t->moveParameters = std::move(moveParameters);
+  t->ownedParameters = std::move(ownedParameters);
   t->callEntry = function;
   if (planOnly) {
     plannedClosures.emplace(n.get(), t);
@@ -3234,15 +3245,15 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   bool returnTemporary = false;
   bool temporaryBorrow = target.temporaryBorrow;
   for (std::size_t i = 0; i + 1 < parts.size(); ++i) {
-    bool moves = std::ranges::find(target.type->moveParameters, i) != target.type->moveParameters.end();
+    const auto passing = callableParameterMode(target.type, i);
     if (defer && scopedCallableInput(parts[i]))
       fail(n->children[i + 1]->span, "a scoped callable parameter cannot be saved for a deferred call", "E230");
     auto *parameter = parts[i];
-    const bool placed = !target.type->cAbi && !moves && p.inPlaceValueParameter(parameter);
+    const bool placed = !target.type->cAbi && !owningParameterMode(passing) && p.inPlaceValueParameter(parameter);
     if (!placed && !p.movable(parameter))
       fail(n->children[i + 1]->span, "this indirect call cannot take an immovable Value argument", "E290");
     auto v = placed ? placedValueArgument(n->children[i + 1], parameter, defer)
-                    : argument(n->children[i + 1], parameter, moves);
+                    : argument(n->children[i + 1], parameter, passing);
     if (!live()) {
       leave();
       return neverValue();

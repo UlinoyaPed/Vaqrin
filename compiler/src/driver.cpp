@@ -920,6 +920,7 @@ void printEditorCallables(const EditorHints &hints) {
     case ParameterMode::In: return "in";
     case ParameterMode::Mut: return "mut";
     case ParameterMode::Move: return "move";
+    case ParameterMode::Owned: return "owned";
     }
     llvm_unreachable("invalid parameter mode");
   };

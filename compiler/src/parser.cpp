@@ -548,7 +548,7 @@ std::vector<Ast> Parser::genericArguments() {
 
 Ast Parser::parameterType() {
   auto start = current();
-  if (!eat("in") && !eatWord("mut") && !eat("move")) return type();
+  if (!eat("in") && !eatWord("mut") && !eat("move") && !eatWord("owned")) return type();
   if (current().kind == TokenKind::Punctuation && current().text.starts_with('&'))
     fail(current().span, "write the data type directly after the parameter mode", "E110");
   auto data = type();
@@ -558,7 +558,7 @@ Ast Parser::parameterType() {
 Ast Parser::type(bool inferArray, bool callableConstraint) {
   Nest nesting(*this);
   auto start = current();
-  if (at("in") || atWord("mut") || at("move"))
+  if (at("in") || atWord("mut") || at("move") || (atWord("owned") && current(1).kind == TokenKind::Name))
     fail(start.span, "parameter mode is only permitted in parameter lists", "E110");
   if (eatWord("ref")) {
     if (at("#") || atWord("mut"))

@@ -137,15 +137,31 @@ struct Type {
   ParameterMode parameterMode = ParameterMode::Value;
   bool scopedCallableLoan = false;
   std::vector<unsigned> moveParameters;
+  std::vector<unsigned> ownedParameters;
   FunctionEntry *generatorFactory = nullptr;
   Function *generatorResume = nullptr;
   std::array<Decl, 2> generatorMethods{};
 };
 
+inline bool numericCapability(std::string_view name) {
+  return name == "Numeric" || name == "Integer" || name == "SignedInteger" ||
+         name == "UnsignedInteger" || name == "Float";
+}
+
+inline ParameterMode callableParameterMode(const Type *type, unsigned index) {
+  if (std::ranges::find(type->ownedParameters, index) != type->ownedParameters.end())
+    return ParameterMode::Owned;
+  if (std::ranges::find(type->moveParameters, index) != type->moveParameters.end())
+    return ParameterMode::Move;
+  const auto &parameters = type->kind == Kind::Closure ? type->callable : type->parts;
+  return parameters[index]->parameterMode;
+}
+
 inline bool canWidenFunctionSafety(const Type *from, const Type *to) {
   return from && to && from->kind == Kind::Function && to->kind == Kind::Function &&
          !from->unsafeCallable && to->unsafeCallable && from->cAbi == to->cAbi && from->count == to->count &&
-         from->parts == to->parts && from->moveParameters == to->moveParameters;
+         from->parts == to->parts && from->moveParameters == to->moveParameters &&
+         from->ownedParameters == to->ownedParameters;
 }
 
 // A scoped callable loan permits immediate invocation of the entire environment.
@@ -554,7 +570,7 @@ private:
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
-  ValueAt argument(const Ast &n, Type *t, bool transfersOwnership = false);
+  ValueAt argument(const Ast &n, Type *t, ParameterMode passing = ParameterMode::Value);
   ValueAt copyIntoPlacement(ValueAt value, LocalConstruction &placement, Span span);
   ValueAt placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer);
   ValueAt referenceName(int local, Span span);
@@ -695,7 +711,8 @@ public:
   std::size_t functionBorrow(llvm::ArrayRef<Type *> parameters, Type *result, std::size_t explicitSource,
                              Span span);
   Type *aggregate(Kind kind, std::vector<Type *> parts, std::uint64_t count = 0, bool cAbi = false,
-                  std::vector<unsigned> moveParameters = {}, bool unsafeCallable = false);
+                  std::vector<unsigned> moveParameters = {}, bool unsafeCallable = false,
+                  std::vector<unsigned> ownedParameters = {});
   Type *pointer(Type *t, bool readOnly);
   Type *reference(Type *t, bool readOnly, ParameterMode mode = ParameterMode::Value);
   bool hasReference(Type *t);

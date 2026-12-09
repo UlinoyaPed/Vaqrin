@@ -678,7 +678,7 @@ class ContainerAcceptance(CompilerCase):
                 }}
             """)
             diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-            self.assertIn(b"move parameter requires 'move object'", diagnostic)
+            self.assertIn(b"owned parameter requires 'move object'", diagnostic)
 
     def test_vec_insert_replace_modes_preserve_ownership_and_error_payloads(self):
         self.assertEqual(self.run_container(r"""
@@ -744,7 +744,7 @@ class ContainerAcceptance(CompilerCase):
                         var replacement = coll.Vec<Item>();
                 """ + operation + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object'", diagnostic)
+                self.assertTrue(b"owned parameter requires 'move object'" in diagnostic or b"move parameter requires 'move object'" in diagnostic, diagnostic)
 
     def test_stable_sort_ranges_and_map_projections(self):
         output = self.run_container(r"""

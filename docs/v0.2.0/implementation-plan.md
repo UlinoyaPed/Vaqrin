@@ -1,6 +1,17 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：owned 参数与初期数值能力、Vec API 迁移
+
+基线 7117860（已包含 VS Code 扩展合并）。本批新增 17 个正反例，保留原生命周期及失败 oracle。
+
+- ADR-016：Parser/ParameterMode::Owned、native 参数合法性、直接/间接调用的共享 Body::argument 检查；具名 Copyable 位置由 read 构建独立复制，显式 move 或新鲜临时沿现有所有权/清理通路交付。不增加运行时模式位。函数类型 canonical identity 独立保存 owned 参数索引，安全转换、Callable constraint、Lambda 显式及上下文参数、接口模式比较、LSP 提示均区分 owned 与 move/Value。C extern/export 及 C 函数类型拒绝；保留原禁止模式独立重载的实例键。
+- 泛型声明期检查已知位置传给 owned 时的 Copyable 义务；不将 owned 本身当作 Copyable 证明。完整 Movable 声明期约束求解、复杂投影/多候选及调用语义 HIR 仍待继续。
+- Numeric/Integer/SignedInteger/UnsignedInteger/Float 为编译器内建具体标量能力，首版仅 Int/Float（不含 bool/char/enum），整数宽度沿当前 1..128，数值能力蕴含 Copyable；generic signature 的约束匹配同步。BigInt/BigUint from/to 采用 Integer，保留原 u128 carrier。完整声明期操作约束、用户类型能力和 Numeric 族的抽象运算协议仍 Pending。
+- Vec push/pushPreserving、insert/insertPreserving、replace/replacePreserving 六个入口由按 Copyable 分支的重复声明迁移为 owned T；保留失败返回/析构语义及旧正反例。其他容器、Exchange、task 和 iterator API 尚待逐包迁移。
+- AST cache v29；VS Code 高亮加入 owned。迁移期间 owned 仍按参数位置的上下文词处理，旧局部同名变量继续可用；raw/ref/mut/owned 全量硬保留字迁移及 Zed 生成语法仍 Pending。
+- 保留既有分支、CI 与规范目标。无 GitHub 直连 DNS、无 LLVM/vaqc；只进行了静态源码核对与 fixture ID 检查，未执行编译、TDD 或 CTest，不标为动态 PASS。参数包、泛型构造推导、Typed HIR 和完整输入输出仍待实现。
+
 ## 2026-12-09：Tuple、局部绑定、包装提取、输出能力（ADR-017/019/020）
 
 基线 ea77ea1。新增 25 个目标用例（先记录 oracle，再修改实现），保留已有独立验收。

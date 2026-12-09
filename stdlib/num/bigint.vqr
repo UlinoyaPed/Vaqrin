@@ -31,17 +31,17 @@ pub class BigUint {
         BigUint(move(out))
     }
 
-    // Migration bridge: the integer intrinsics currently use a u128 carrier.
-    // The Integer constraint and wider carriers are tracked in the API contract.
-    pub static func from<T: Copyable>(value: T) !Self {
+    // Integer conversions share the compiler's concrete Integer capability.
+    // The current carrier covers all supported integer widths (up to 128).
+    pub static func from<T: Integer>(value: T) !Self {
         if __vqr_parse_signed<T>() && value < T(0) { return NumError.NegativeValue; }
         var rawValue = convert.checkedCast<u128, T>(value)!? orelse { return NumError.Overflow; };
         BigUint.fromU128(rawValue)
     }
 
-    pub static func fromUnsigned<T: Copyable>(value: T) !Self { BigUint.from<T>(value) }
+    pub static func fromUnsigned<T: Integer>(value: T) !Self { BigUint.from<T>(value) }
 
-    pub method to<T: Copyable>() !T {
+    pub method to<T: Integer>() !T {
         var limit = __vqr_parse_limit<T>(false);
         var rawValue = toU128()!;
         if rawValue > limit { return NumError.Overflow; }
@@ -395,7 +395,7 @@ pub class BigInt {
 
     pub static func fromI64(value: i64) !Self { BigInt.fromInteger<i64>(value) }
 
-    pub static func from<T: Copyable>(value: T) !Self {
+    pub static func from<T: Integer>(value: T) !Self {
         var negative = __vqr_parse_signed<T>() && value < T(0);
         // Complement the negative input before widening, including minValue.
         var magnitudeValue = if negative {
@@ -408,8 +408,8 @@ pub class BigInt {
         BigInt(if magnitudeValue == 0 { i8(0) } else if negative { i8(-1) } else { i8(1) }, move(mag))
     }
 
-    pub static func fromInteger<T: Copyable>(value: T) !Self { BigInt.from<T>(value) }
-    pub method to<T: Copyable>() !T { toInteger<T>() }
+    pub static func fromInteger<T: Integer>(value: T) !Self { BigInt.from<T>(value) }
+    pub method to<T: Integer>() !T { toInteger<T>() }
 
     pub method toU64() !u64 {
         if sign < 0 { return NumError.NegativeValue; }

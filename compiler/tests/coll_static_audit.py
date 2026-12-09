@@ -223,6 +223,11 @@ def main() -> int:
           "HashMap rehash does not swap to the fully allocated table", errors)
     check("for i in usize(0)..next.len()" in hash_map,
           "HashMap rehash does not walk the old table after swap", errors)
+    check(hash_map.count("method# insertPreserving(key: owned K, value: owned V)") == 1 and
+          hash_map.count("method# insert(key: owned K, value: owned V)") == 1 and
+          hash_map.count("method# getOrInsertPtr(key: owned K, initial: owned V)") == 1 and
+          "InsertResult<K, V>.Failed(reason, move(key), move(value))" in hash_map,
+          "HashMap must acquire both arguments independently and return both on preserving failure", errors)
     check("HashKey" not in hash_map,
           "HashMap must not require implicit primitive HashKey conformance", errors)
 
@@ -238,6 +243,9 @@ def main() -> int:
     check("contractRoot#();" in btree and "method lowerBound(" in btree and
           "method upperBound(" in btree,
           "B-tree root contraction or bound lookup is missing", errors)
+    check(btree.count("method# insert(key: owned K, value: owned V)") == 1 and
+          "method# insertEntry(index: usize, entry: owned (K, V))" in btree,
+          "BTreeMap must share one owning insertion contract through the node storage path", errors)
     check("compareTotal" not in btree and "cmp." not in btree,
           "B-tree must use its explicit comparator callback", errors)
 

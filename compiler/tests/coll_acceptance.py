@@ -484,7 +484,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(4, 41);
                 """ + expression + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object'", diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_map_copyable_arguments_are_copied_only_at_the_public_boundary(self):
         result = self.run_container(r"""
@@ -595,7 +595,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(2, 12);
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object'", diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_consuming_vec_drops_each_slot_once(self):
         output = self.run_container(r"""
@@ -1868,7 +1868,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(1, 12);
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn((b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments" if statement.startswith("fixed.") else b"move parameter requires 'move object'"), diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_allocator_failure_preserves_value_and_layout(self):
         self.assertEqual(self.run_container('''

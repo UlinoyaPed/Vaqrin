@@ -8,7 +8,7 @@ run('convergence.syntax.contextual-names','syntax','SYNTAX',main(
 for label,bad,good in [
     ('declaration','func f<>() i32 { 1 }','func f() i32 { 1 }'),
     ('class','class C<> {}','class C {}'),
-    ('type','class C {}\\nfunc f(x:C<>) void {}','func f(x:C) void {}'),
+    ('type','class C {}\nfunc f(x:C<>) void {}','func f(x:C) void {}'),
 ]:
     if label == 'type':
         reject('convergence.syntax.empty-generics-'+label,'syntax','SYNTAX',
@@ -351,3 +351,36 @@ run('convergence.constructor.vec-single','containers','G01 M01',main(
     'var a=coll.Vec(7)!; out(if a.len()==1 {1}else{0}); out(a.pop#().unwrap()); '
     'var b=coll.Vec<Resource>(Resource(8))!; var item=b.pop#().unwrap(); out(item.id);',
     RESOURCE,result='!void'),'1\n7\n8\n',imports=('coll',))
+
+
+# ADR-016: preserve the copy boundary and also accept explicit transfer for
+# Copyable keys and values. These cases supplement the four legacy mixed-mode
+# insertion combinations and allocator failure recovery.
+run('convergence.owned.hashmap-copy-then-move','containers','M01 D01',main(
+    'var table=coll.i32Map<Counted>(); var item=Counted(5); '
+    'table.insert#(1,item)!; out(item.id+200); '
+    'var previous=table.insert#(1,move item)!.unwrap(); out(previous.id+300); '
+    'out(table.getPtr(1).unwrap().id+400);',
+    COUNTED,result='!void'),'105\n205\n305\n405\n5\n5\n',imports=('coll',))
+run('convergence.owned.btree-copy-then-move','containers','M01 D01',main(
+    'var table=coll.BTreeMap<i32,Counted>.withComparator(less); var item=Counted(5); '
+    'table.insert#(1,item)!; out(item.id+200); '
+    'var previous=table.insert#(1,move item)!.unwrap(); out(previous.id+300); '
+    'out(table.getPtr(1).unwrap().id+400);',
+    COUNTED+'\nfunc less(a,b:*const i32) bool {unsafe {*a<*b}}',
+    result='!void'),'105\n205\n305\n405\n5\n5\n',imports=('coll',))
+run('convergence.owned.hashmap-hit-consumes-input','containers','M01 D01',main(
+    'var table=coll.i32Map<Counted>(); var item=Counted(4); '
+    '{var p=table.getOrInsertPtr#(1,move item)!; out(p.id+200);} '
+    'var unused=Counted(6); '
+    '{var p=table.getOrInsertPtr#(1,move unused)!; out(p.id+300);}',
+    COUNTED,result='!void'),'204\n6\n304\n4\n',imports=('coll',))
+reject('convergence.owned.hashmap-key-invalidated','ownership','M01',
+       'func f() !void {var table=coll.i32Map<i32>(); var key=3; table.insert#(move key,4)!; var again=key;} // BAD',
+       'func f() !void {var table=coll.i32Map<i32>(); var key=3; table.insert#(move key,4)!; key=5; var again=key;}',
+       r'not initialized|uninitialized|moved',imports=('coll',))
+reject('convergence.owned.btree-value-no-implicit-move','ownership','M01',
+       RESOURCE+'\nfunc less(a,b:*const i32) bool {unsafe {*a<*b}}\n'
+       'func f() !void {var table=coll.BTreeMap<i32,Resource>.withComparator(less); var item=Resource(3); table.insert#(1,item)!;} // BAD',
+       'func f() !void {var table=coll.BTreeMap<i32,Resource>.withComparator(less); var item=Resource(3); table.insert#(1,move item)!;}',
+       r'owned parameter requires.*non-Copyable',imports=('coll',))

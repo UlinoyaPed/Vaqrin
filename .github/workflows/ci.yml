@@ -2,35 +2,34 @@ name: Compiler and standard library CI
 
 on:
   push:
-    branches: [main, 'feature/v0.2.0', 'release-check/**']
-  pull_request:
-    branches: [main]
+    branches: [main, dev]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run the full compiler matrix and extra quality jobs on dev
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-test:
+    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
     name: LLVM ${{ matrix.llvm }} / ${{ matrix.build_type }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - llvm: 20
-            build_type: Release
-            require_baseline: "ON"
-          - llvm: 20
-            build_type: Debug
-            require_baseline: "ON"
-          - llvm: 22
-            build_type: Release
-            require_baseline: "OFF"
+        include: ${{ fromJSON((github.ref == 'refs/heads/main' || inputs.full) && '[{"llvm":20,"build_type":"Release","require_baseline":"ON"},{"llvm":20,"build_type":"Debug","require_baseline":"ON"},{"llvm":22,"build_type":"Release","require_baseline":"OFF"}]' || '[{"llvm":20,"build_type":"Release","require_baseline":"ON"}]') }}
     env:
       LLVM_MAJOR: ${{ matrix.llvm }}
       BUILD_TYPE: ${{ matrix.build_type }}
@@ -62,6 +61,7 @@ jobs:
           printf 'PYTHONPATH=%s\n' "$RUNNER_TEMP/vaqrin-python" >> "$GITHUB_ENV"
 
       - name: Configure and build
+        id: build
         run: |
           llvm-config --version
           command -v ld.lld lldb-dap
@@ -105,11 +105,39 @@ jobs:
         if: matrix.build_type == 'Release'
         run: python3 compiler/tests/toml_conformance.py build/ci/vaqc build/toml-test/tests
 
+      - name: Install compiler once for acceptance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && matrix.build_type == 'Release' }}
+        id: install
+        run: cmake --install build/ci --prefix "$RUNNER_TEMP/vaqrin"
+
       - name: Verify installed compiler and standard library
-        if: matrix.build_type == 'Release'
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python3 compiler/tests/installed_acceptance.py --prefix "$RUNNER_TEMP/vaqrin"
+
+      - name: Run v0.2.0 target suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.llvm == 20 }}
+        id: target
         run: |
-          cmake --install build/ci --prefix "$RUNNER_TEMP/vaqrin"
-          python3 compiler/tests/installed_acceptance.py --prefix "$RUNNER_TEMP/vaqrin"
+          python3 compiler/tests/tdd/run.py --compiler "$RUNNER_TEMP/vaqrin/bin/vaqc" \
+            --suite normative --jobs 2 --output "$RUNNER_TEMP/tdd-results"
+
+      - name: Independent v0.2.0 semantic audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.llvm == 20 }}
+        id: audit
+        run: |
+          python3 compiler/tests/tdd/semantic_audit.py --compiler "$RUNNER_TEMP/vaqrin/bin/vaqc" \
+            --jobs 2 --output "$RUNNER_TEMP/semantic-audit-results"
+
+      - name: Upload failed v0.2.0 acceptance results
+        if: ${{ !cancelled() && (steps.target.outcome == 'failure' || steps.audit.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v020-acceptance-llvm-${{ matrix.llvm }}-${{ matrix.build_type }}
+          path: |
+            ${{ runner.temp }}/tdd-results/
+            ${{ runner.temp }}/semantic-audit-results/
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Upload CTest diagnostics
         if: failure()
@@ -118,8 +146,10 @@ jobs:
           name: ctest-llvm-${{ matrix.llvm }}-${{ matrix.build_type }}
           path: build/ci/Testing/Temporary/
           if-no-files-found: ignore
+          retention-days: 3
 
   io-native-quality:
+    if: ${{ github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.full) }}
     name: I/O sanitizers, fuzz and coverage
     runs-on: ubuntu-24.04
     steps:
@@ -131,11 +161,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-io-coverage
+          retention-days: 3
           path: |
             ${{ runner.temp }}/vaqrin-io/gcov.log
             ${{ runner.temp }}/vaqrin-io/*.gcov
 
   zed-extension:
+    if: ${{ github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/dev' && inputs.full) }}
     name: Build Zed extension
     runs-on: ubuntu-24.04
     steps:

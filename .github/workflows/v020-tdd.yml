@@ -1,10 +1,7 @@
 name: v0.2.0 target TDD
 
+# The normal CI already runs the LLVM 20 Release target suite on the same build.
 on:
-  push:
-    branches: ['feature/v0.2.0']
-  pull_request:
-    branches: ['feature/v0.2.0']
   workflow_dispatch:
     inputs:
       suite:
@@ -22,6 +19,7 @@ concurrency:
 
 jobs:
   target-tests:
+    if: ${{ github.ref == 'refs/heads/dev' }}
     name: Target ${{ inputs.suite || 'normative' }} / LLVM ${{ matrix.llvm }} / ${{ matrix.build_type }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -90,3 +88,4 @@ jobs:
             ${{ runner.temp }}/tdd-results/
             ${{ runner.temp }}/semantic-audit-results/
           if-no-files-found: warn
+          retention-days: 3

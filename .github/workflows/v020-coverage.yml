@@ -1,21 +1,7 @@
 name: v0.2.0 compiler source coverage
 
-# Measure changes to compiler/runtime, tests and standard library, as well as on demand.
-# Do not hide acceptance failures or set
-# numerical release thresholds before establishing a measured baseline.
+# On-demand coverage; regular CI checks acceptance without rebuilding for coverage.
 on:
-  push:
-    branches: ['feature/v0.2.0']
-    paths:
-      - '.github/workflows/v020-coverage.yml'
-      - 'compiler/**'
-      - 'stdlib/**'
-  pull_request:
-    branches: ['feature/v0.2.0']
-    paths:
-      - '.github/workflows/v020-coverage.yml'
-      - 'compiler/**'
-      - 'stdlib/**'
   workflow_dispatch:
     inputs:
       suite:
@@ -37,6 +23,7 @@ concurrency:
 
 jobs:
   measure:
+    if: ${{ github.ref == 'refs/heads/dev' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -133,3 +120,4 @@ jobs:
           name: compiler-source-coverage-${{ github.sha }}-${{ env.SUITE }}
           path: ${{ runner.temp }}/vqr-coverage/report/
           if-no-files-found: warn
+          retention-days: 3

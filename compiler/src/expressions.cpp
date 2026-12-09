@@ -1932,7 +1932,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       unsigned rank = 0;
       for (;;) {
         if (from == t) break;
-        if (math && t->kind == Kind::Int && fits(*math, t->bits, t->sign)) break;
+        if (math && t->kind == Kind::Int && fits(*math, t->bits, t->sign)) {
+          // An unconstrained integer literal defaults to i32. Prefer that
+          // candidate when several overloads accept the same literal.
+          if (!from && fits(*math, 32, true) && t != p.integer(32, true)) ++rank;
+          break;
+        }
         if (a->kind == NodeKind::Null && t->kind == Kind::Optional) break;
         if (t->kind == Kind::Reference) {
           if (!from && a->kind != NodeKind::Null && !math) break;

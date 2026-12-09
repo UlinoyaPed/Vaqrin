@@ -114,3 +114,92 @@ reject('convergence.select.unexpected-after-marker','control','CALL.CONTRACT',
        'func f() !void {select {after#(time.Duration.zero())=>{}}} // BAD',
        'func f() !void {select {after(time.Duration.zero())=>{}}}',
        r'select after does not accept a writable receiver marker',imports=('time','channel'))
+
+# Core structural Tuple, independently of variadic user-defined generics.
+run('convergence.tuple.identity-and-alias','generics','G01',main(
+    'var a:c.Tuple<i64,bool> = c.Tuple<i64,bool>(7,true); '
+    'var b:(i64,bool)=a; out(i32(b.0)!); out(if b.1 {1}else{0}); '
+    'var single:c.Tuple<i32> = c.Tuple(9); out(single.0);',
+    ''),'7\n1\n9\n',imports=('core as c',))
+run('convergence.tuple.copy-and-explicit-move','ownership','M01',main(
+    'var c=Counted(3); {var pair=core.Tuple(c,move c); out(pair.0.id+200); out(pair.1.id+300);}',COUNTED),
+    '103\n203\n303\n3\n3\n',imports=('core',))
+reject('convergence.tuple.empty-call','syntax','SYNTAX',
+       'func f() (i32,) {core.Tuple()} // BAD',
+       'func f() (i32,) {core.Tuple(1)}',
+       r'Tuple.*at least one|tuple.*nonempty',imports=('core',))
+reject('convergence.tuple.borrow-markers','parameters','CALL.CONTRACT',
+       'func f() (i32,) {var x=1; core.Tuple(mut x)} // BAD',
+       'func f() (i32,) {var x=1; core.Tuple(x)}',
+       r'explicit .mut. argument requires a matching parameter mode',imports=('core',))
+reject('convergence.tuple.no-implicit-copy','ownership','M01',
+       RESOURCE+'\nfunc f() (Resource,) {var x=Resource(1); core.Tuple(x)} // BAD',
+       'func f() (Resource,) {var x=Resource(1); core.Tuple(move x)}',
+       r'cannot copy value',imports=('core',))
+run('convergence.binding.independent-uninitialized','syntax','SYNTAX',main(
+    'var a,b,c:i32; a=3; b=4; c=5; out(a+b+c);'),'12\n')
+reject('convergence.binding.uninitialized-group-member','positions','S01',
+       'func f() i32 {var a,b:i32; a=1; b} // BAD',
+       'func f() i32 {var a,b:i32; a=1; b=2; b}',
+       r'uninitialized|not initialized')
+reject('convergence.binding.group-duplicate','syntax','SYNTAX',
+       'func f() void {var a,a:i32;} // BAD',
+       'func f() void {var a,b:i32;}',r'duplicate local|duplicate binding')
+reject('convergence.binding.group-initializer','syntax','SYNTAX',
+       'func f() void {var a,b:i32=1;} // BAD',
+       'func f() void {var a,b:i32; a=1; b=1;}',
+       r'group.*initializer|multiple.*initializer',phase='syntax')
+run('convergence.binding.tuple-evaluated-once','syntax','SYNTAX',main(
+    'var calls=0; var ((a,b),c)=make(mut calls); a+=b; out(a+c); out(calls);',
+    'func make(calls:mut i32) ((i32,i32),i32) {calls++; ((1,2),3)}'),'6\n1\n')
+run('convergence.binding.owned-nested-discard','ownership','M01',main(
+    'var ((a,_),b) = ((Resource(1),Resource(2)),Resource(3)); out(a.id+100); out(b.id+100);',
+    RESOURCE.replace('pub init(n: i32) : id(n) {}','pub init(n: i32) : id(n) {}\n    deinit() {out(id);}')),
+    '2\n101\n103\n3\n1\n')
+reject('convergence.binding.refutable-declaration','syntax','SYNTAX',
+       'func f(x:?i32) void {var (some(y),)= (x,);} // BAD',
+       'func f(x:?i32) void {var (y,)=(x,);}',
+       r'irrefutable|tuple binding pattern',phase='syntax')
+reject('convergence.binding.tuple-arity','syntax','SYNTAX',
+       'func f() void {var (a,b)=(1,);} // BAD',
+       'func f() void {var (a,b)=(1,2);}',r'tuple pattern.*(arity|type)')
+reject('convergence.binding.const-tuple-readonly','positions','S01',
+       'func f() void {const (a,b)=(1,2); a=3;} // BAD',
+       'func f() void {const (a,b)=(1,2); var c=a+3;}',
+       r'assignment requires a writable')
+run('convergence.unwrap.result-owned','ownership','M01',main(
+    'var x:!Resource=ok(Resource(5)); var r=(move x).unwrap(); out(r.id+100);',
+    RESOURCE.replace('pub init(n: i32) : id(n) {}','pub init(n: i32) : id(n) {}\n    deinit() {out(id);}')),
+    '105\n5\n')
+run('convergence.unwrap.result-void-and-nested','signals','E03',main(
+    'var x:!!i32=ok(ok(7)); var y:!i32=x.unwrap(); out(y.unwrap()); '
+    'var done:!void=finish(); done.unwrap();','func finish() !void {}'),'7\n')
+run('convergence.expect.message-eager','signals','E03',main(
+    'var calls=0; var x:?i32=some(4); out(x.expect(message(mut calls))); out(calls);',
+    'func message(calls:mut i32) str {calls++; "missing"}'),'4\n1\n')
+reject('convergence.expect.wrong-message','parameters','CALL.CONTRACT',
+       'func f(x:?i32) i32 {x.expect(7)} // BAD',
+       'func f(x:?i32) i32 {x.expect("missing")}',r'expect.*text|expect.*str')
+reject('convergence.unwrap.result-typeargs','parameters','CALL.CONTRACT',
+       'func f(x:!i32) i32 {x.unwrap<i32>()} // BAD',
+       'func f(x:!i32) i32 {x.unwrap()}',r'non-generic intrinsic')
+reject('convergence.unwrap.result-not-error-signal','signals','E03',
+       'func f(x:!i32) i32 {x.unwrap() catch 0} // BAD',
+       'func f(x:!i32) i32 {x! catch 0}',r'catch|error.*signal|propagation')
+run('convergence.println.explicit-inferred','programs','IO',main(
+    'var x:i64=7; io.println(x)!; io.println<i64>(in x)!; '
+    'io.println<i64>(8)!; io.println(true)!; io.println("ok")!;',
+    result='!void'),'7\n7\n8\ntrue\nok\n',imports=('io',),trace=False)
+reject('convergence.println.unsupported-inferred','programs','IO',
+       'class Item {pub var value:i32;}\nfunc f() !void {io.println(Item{value:1})} // BAD',
+       'func f() !void {io.println(1)}',r'Display|io.println supports',imports=('io',))
+reject('convergence.println.unsupported-explicit','programs','IO',
+       'func f() !void {io.println<u128>(1u128)} // BAD',
+       'func f() !void {io.println<u64>(1u64)}',r'Display|io.println supports',imports=('io',))
+reject('convergence.println.mode','parameters','CALL.CONTRACT',
+       'func f() !void {var x=1; io.println(mut x)} // BAD',
+       'func f() !void {var x=1; io.println(in x)}',
+       r'explicit .mut. argument requires a matching parameter mode',imports=('io',))
+reject('convergence.println.arity','parameters','CALL.CONTRACT',
+       'func f() !void {io.println<i32,i32>(1)} // BAD',
+       'func f() !void {io.println<i32>(1)}',r'println.*one type argument',imports=('io',))

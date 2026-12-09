@@ -1,6 +1,4 @@
 package mem
-import (meta)
-
 pub class MaybeUninit<T: Movable> {
     #copy: disabled
     var storage: __vqr_RawStorage<T>;
@@ -10,53 +8,34 @@ pub class MaybeUninit<T: Movable> {
     pub method# asPtr() *T { __vqr_raw_address(raw storage) }
     pub method asConstPtr() *const T { __vqr_raw_address(raw storage) }
 
-    comptime if meta.isCopyable<T>() {
-        pub unsafe method# write(value: T) *T {
-            var address = asPtr#();
-            unsafe { __vqr_slot_write<T>(address, move(value)); }
-            address
-        }
-    } else {
-        pub unsafe method# write(value: move T) *T {
-            var address = asPtr#();
-            unsafe { __vqr_slot_write<T>(address, move(value)); }
-            address
-        }
+    pub unsafe method# write(value: owned T) *T {
+        var address = asPtr#();
+        unsafe { __vqr_slot_write<T>(address, move(value)); }
+        address
     }
 
     pub unsafe method# assumeInit() T { unsafe { __vqr_slot_take<T>(asPtr#()) } }
-    pub unsafe method# assumeInitRef() *T { asPtr() }
+    pub unsafe method# assumeInitRef() *T { asPtr#() }
     pub unsafe method# assumeInitDrop() void { unsafe { __vqr_slot_drop<T>(asPtr#()); } }
 }
 
 pub class ManuallyDrop<T: Movable> {
     #copy: disabled
     var slot: MaybeUninit<T>;
-    comptime if meta.isCopyable<T>() {
-        init(value: T) : slot(MaybeUninit<T>.uninit()) {
-            unsafe { slot.write#(move(value)); }
-        }
-        pub static func new(value: T) Self { ManuallyDrop<T>(move(value)) }
-    } else {
-        init(value: move T) : slot(MaybeUninit<T>.uninit()) {
-            unsafe { slot.write#(move(value)); }
-        }
-        pub static func new(value: move T) Self { ManuallyDrop<T>(move(value)) }
+    init(value: owned T) : slot(MaybeUninit<T>.uninit()) {
+        unsafe { slot.write#(move(value)); }
     }
-    pub method# asPtr() *T { slot.asPtr() }
+    pub static func new(value: owned T) Self { ManuallyDrop<T>(move(value)) }
+    pub method# asPtr() *T { slot.asPtr#() }
     pub static func intoInner(value: move Self) T { unsafe { value.slot.assumeInit#() } }
-    pub unsafe method# dropInPlace() void { unsafe { slot.assumeInitDrop(); } }
+    pub unsafe method# dropInPlace() void { unsafe { slot.assumeInitDrop#(); } }
 }
 
 pub class ScopeGuard<F: func#() void + Movable> {
     #copy: disabled
     var callback: F;
     var armed: bool;
-    comptime if meta.isCopyable<F>() {
-        pub init(callback: F) : callback(move(callback)), armed(true) {}
-    } else {
-        pub init(callback: move F) : callback(move(callback)), armed(true) {}
-    }
+    pub init(callback: owned F) : callback(move(callback)), armed(true) {}
     pub method# dismiss() void { armed = false; }
     pub method isArmed() bool { armed }
 

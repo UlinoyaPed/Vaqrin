@@ -1,6 +1,10 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-09：第二批 owned 标准库迁移
+
+基线 5bc6b4a。依据 ADR-016，将 24 组经逐行等价验证的 Copyable/Move 条件分支合并成 owned（36 个声明），覆盖 core.Exchange、opt.Storage、MaybeUninit/ManuallyDrop/ScopeGuard、VecDeque/FixedDeque、FixedVec、LinkedList、Stack/Queue/BinaryHeap。保持只允许 Copyable 的 getter 和不等价的回调/映射分支；迁移已确认的可写调用标记。保留失败返回原拥有值的路径和旧运行时 oracle，按具体入口更新诊断断言，并新增三个目标回归。源码及文本静态核对，未运行 vaqc、独立审计、TDD、CTest。当前容器无 LLVM，GitHub DNS 不可用；最近可读 Actions 结果对应其他 SHA，不作为本提交证据。
+
 ## 2026-12-09：owned 参数与初期数值能力、Vec API 迁移
 
 基线 7117860（已包含 VS Code 扩展合并）。本批新增 17 个正反例，保留原生命周期及失败 oracle。

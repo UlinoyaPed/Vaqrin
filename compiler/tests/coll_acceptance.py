@@ -61,7 +61,7 @@ class ContainerAcceptance(CompilerCase):
                         var tree = coll.BTreeMap<i32, Item>.withComparator(less);
                 """ + operation + "\n}")
                 rejected = self.process(VAQC, "check", entry, good=False)
-                self.assertIn(b"move parameter requires", rejected.stderr)
+                self.assertIn((b"owned parameter requires 'move object'" if name in ("insert", "replace") else b"move parameter requires 'move object'"), rejected.stderr)
 
     def test_vec_readonly_slice_keeps_owner_live(self):
         prelude = """
@@ -195,7 +195,7 @@ class ContainerAcceptance(CompilerCase):
         for operation, diagnostic in (
             ("opt.take(mut raw slot);", "no accessible overload"),
             ("opt.takeRaw(raw slot);", "requires an unsafe block"),
-            ("opt.Storage<Owned>.replace(mut slot, value);", "move parameter requires 'move object'"),
+            ("opt.Storage<Owned>.replace(mut slot, value);", "owned parameter requires 'move object' or an owning temporary for non-Copyable arguments"),
             ("ref other = slot; opt.take(mut slot);", "active borrow"),
         ):
             with self.subTest(operation=operation):
@@ -257,7 +257,7 @@ class ContainerAcceptance(CompilerCase):
         """)
         self.assertEqual(sorted(map(int, result)), [1, 2, 2, 3, 4, 5, 102])
         for body, diagnostic in (
-            ("core.Exchange<Owned>.replace(mut owner, incoming);", "move parameter requires 'move object'"),
+            ("core.Exchange<Owned>.replace(mut owner, incoming);", "owned parameter requires 'move object' or an owning temporary for non-Copyable arguments"),
             ("core.Exchange<Owned>.replace(mut raw owner, move(incoming));", "no accessible overload"),
             ("ref loan = owner; core.Exchange<Owned>.replace(mut owner, move(incoming));", "active borrow"),
             ("core.Exchange<Owned>.replace(mut owner, { owner = Owned(6); Owned(7) });", "active borrow"),
@@ -328,7 +328,7 @@ class ContainerAcceptance(CompilerCase):
                         var manual = mem.ManuallyDrop<Counted>.new(Counted(5));
                 """ + operation + "\n}")
                 diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object'", diagnostic)
+                self.assertIn((b"move parameter requires 'move object'" if "intoInner" in operation else b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments"), diagnostic)
 
     def test_conditional_vec_methods_do_not_force_recursive_layout(self):
         self.assertEqual(self.run_container(r"""
@@ -1092,7 +1092,7 @@ class ContainerAcceptance(CompilerCase):
                         var ring = coll.VecDeque<Owned>();
                 """ + f"ring.{operation}#(item){post};" + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_fixed_insertions_keep_copies_and_failed_owners_distinct(self):
         setup = """
@@ -1244,7 +1244,7 @@ class ContainerAcceptance(CompilerCase):
                     }}
                 """)
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_deques_wrap_and_preserve_noncopy_values(self):
         dropped = self.run_container('''
@@ -1419,7 +1419,7 @@ class ContainerAcceptance(CompilerCase):
                     }}
                 """)
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object' or an owning temporary", diagnostic)
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments", diagnostic)
 
     def test_list_stack_queue_heap_and_priority_queue(self):
         self.assertEqual(self.run_container('''
@@ -1670,7 +1670,7 @@ class ContainerAcceptance(CompilerCase):
                         heap.{operation}#(value);
                     }}
                 """)
-                self.assertIn(b"move parameter requires 'move object' or an owning temporary",
+                self.assertIn(b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments",
                               self.process(VAQC, "check", source, good=False).stderr)
 
     def test_hash_collisions_tombstones_and_move_only_rehash(self):
@@ -1868,7 +1868,7 @@ class ContainerAcceptance(CompilerCase):
                         var value = Owned(1, 12);
                 """ + statement + "\n}")
                 diagnostic = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object'", diagnostic)
+                self.assertIn((b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments" if statement.startswith("fixed.") else b"move parameter requires 'move object'"), diagnostic)
 
     def test_allocator_failure_preserves_value_and_layout(self):
         self.assertEqual(self.run_container('''

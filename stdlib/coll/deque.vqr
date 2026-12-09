@@ -45,13 +45,13 @@ pub class DequeIterMut<T: Movable> {
         if frontIndex == backIndex { return null; }
         var slot = physical(frontIndex);
         frontIndex++;
-        some(slots[slot].asPtr())
+        some(slots[slot].asPtr#())
     }
 
     pub method# nextBack() ?*T {
         if frontIndex == backIndex { return null; }
         backIndex--;
-        some(slots[physical(backIndex)].asPtr())
+        some(slots[physical(backIndex)].asPtr#())
     }
 
     pub method remaining() usize { backIndex - frontIndex }
@@ -136,7 +136,7 @@ pub class VecDeque<T: Movable> {
     }
 
     pub method# shrinkToFit() !void {
-        if length < capacity() { reallocate(length)!; }
+        if length < capacity() { reallocate#(length)!; }
     }
 
     method physical(index: usize) usize {
@@ -181,70 +181,36 @@ pub class VecDeque<T: Movable> {
 
     // Copyable callers make their sole copy at the public boundary; the
     // acquired value is then moved into the vacant slot or the failure payload.
-    comptime if meta.isCopyable<T>() {
-        pub method# pushBack(value: T) !void {
-            var index = preparePush#(false)!;
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            length++;
-        }
+    pub method# pushBack(value: owned T) !void {
+        var index = preparePush#(false)!;
+        unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
+        length++;
+    }
 
-        pub method# pushFront(value: T) !void {
-            var index = preparePush#(true)!;
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            head = index;
-            length++;
-        }
+    pub method# pushFront(value: owned T) !void {
+        var index = preparePush#(true)!;
+        unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
+        head = index;
+        length++;
+    }
 
-        pub method# pushBackPreserving(value: T) PushResult<T> {
-            var index = preparePush#(false)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
-            };
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
+    pub method# pushBackPreserving(value: owned T) PushResult<T> {
+        var index = preparePush#(false)! catch (reason) {
+            return PushResult<T>.Failed(reason, move(value));
+        };
+        unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
+        length++;
+        PushResult<T>.Stored()
+    }
 
-        pub method# pushFrontPreserving(value: T) PushResult<T> {
-            var index = preparePush#(true)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
-            };
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            head = index;
-            length++;
-            PushResult<T>.Stored()
-        }
-    } else {
-        pub method# pushBack(value: move T) !void {
-            var index = preparePush#(false)!;
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            length++;
-        }
-
-        pub method# pushFront(value: move T) !void {
-            var index = preparePush#(true)!;
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            head = index;
-            length++;
-        }
-
-        pub method# pushBackPreserving(value: move T) PushResult<T> {
-            var index = preparePush#(false)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
-            };
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
-
-        pub method# pushFrontPreserving(value: move T) PushResult<T> {
-            var index = preparePush#(true)! catch (reason) {
-                return PushResult<T>.Failed(reason, move(value));
-            };
-            unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
-            head = index;
-            length++;
-            PushResult<T>.Stored()
-        }
+    pub method# pushFrontPreserving(value: owned T) PushResult<T> {
+        var index = preparePush#(true)! catch (reason) {
+            return PushResult<T>.Failed(reason, move(value));
+        };
+        unsafe { slots.getPtr#(index).unwrap().write#(move(value)); }
+        head = index;
+        length++;
+        PushResult<T>.Stored()
     }
 
     pub method# popFront() ?T {
@@ -285,31 +251,19 @@ pub class VecDeque<T: Movable> {
         pub method get(index: usize) ?T { var p = getPtr(index)?; some(*p) }
         pub method front() ?T { get(0) }
         pub method back() ?T { if length == 0 { null } else { get(length - 1) } }
-        pub method# insert(index: usize, value: T) !void {
-            if index > length { return CapacityError.IndexOutOfBounds; }
-            ensureRoomForOne#()!;
-            for i := length; i > index; i-- {
-                var source = physical(i - 1);
-                var target = physical(i);
-                var item = unsafe { slots.getPtr#(source).unwrap().assumeInit#() };
-                unsafe { slots.getPtr#(target).unwrap().write#(move(item)); }
-            }
-            unsafe { slots.getPtr#(physical(index)).unwrap().write#(move(value)); }
-            length++;
+    }
+
+    pub method# insert(index: usize, value: owned T) !void {
+        if index > length { return CapacityError.IndexOutOfBounds; }
+        ensureRoomForOne#()!;
+        for i := length; i > index; i-- {
+            var source = physical(i - 1);
+            var target = physical(i);
+            var item = unsafe { slots.getPtr#(source).unwrap().assumeInit#() };
+            unsafe { slots.getPtr#(target).unwrap().write#(move(item)); }
         }
-    } else {
-        pub method# insert(index: usize, value: move T) !void {
-            if index > length { return CapacityError.IndexOutOfBounds; }
-            ensureRoomForOne#()!;
-            for i := length; i > index; i-- {
-                var source = physical(i - 1);
-                var target = physical(i);
-                var item = unsafe { slots.getPtr#(source).unwrap().assumeInit#() };
-                unsafe { slots.getPtr#(target).unwrap().write#(move(item)); }
-            }
-            unsafe { slots.getPtr#(physical(index)).unwrap().write#(move(value)); }
-            length++;
-        }
+        unsafe { slots.getPtr#(physical(index)).unwrap().write#(move(value)); }
+        length++;
     }
 
     pub method# remove(index: usize) ?T {
@@ -328,26 +282,16 @@ pub class VecDeque<T: Movable> {
 
     pub method# swapRemove(index: usize) ?T {
         if index >= length { return null; }
-        swap(index, length - 1);
-        popBack()
+        swap#(index, length - 1);
+        popBack#()
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# replace(index: usize, value: T) ?T {
-            if index >= length { return null; }
-            var slot = slots.getPtr#(physical(index)).unwrap();
-            var previous = unsafe { slot.assumeInit#() };
-            unsafe { slot.write#(move(value)); }
-            some(move(previous))
-        }
-    } else {
-        pub method# replace(index: usize, value: move T) ?T {
-            if index >= length { return null; }
-            var slot = slots.getPtr#(physical(index)).unwrap();
-            var previous = unsafe { slot.assumeInit#() };
-            unsafe { slot.write#(move(value)); }
-            some(move(previous))
-        }
+    pub method# replace(index: usize, value: owned T) ?T {
+        if index >= length { return null; }
+        var slot = slots.getPtr#(physical(index)).unwrap();
+        var previous = unsafe { slot.assumeInit#() };
+        unsafe { slot.write#(move(value)); }
+        some(move(previous))
     }
 
     pub method# retain<F: func(*const T) bool + Movable + Copyable>(predicate: F) void {
@@ -356,12 +300,12 @@ pub class VecDeque<T: Movable> {
             var slot = slots.getPtr#(physical(i)).unwrap();
             if predicate(slot.asConstPtr()) {
                 if kept != i {
-                    var item = unsafe { slot.assumeInit() };
+                    var item = unsafe { slot.assumeInit#() };
                     unsafe { slots.getPtr#(physical(kept)).unwrap().write#(move(item)); }
                 }
                 kept++;
             } else {
-                unsafe { slot.assumeInitDrop(); }
+                unsafe { slot.assumeInitDrop#(); }
             }
         }
         length = kept;
@@ -369,7 +313,7 @@ pub class VecDeque<T: Movable> {
     }
 
     pub method# extend<I: Movable + Copyable>(values: I) !void {
-        for item in move(values) { pushBack(move(item))!; }
+        for item in move(values) { pushBack#(move(item))!; }
     }
 
     pub method# append(other: mut Self) !void {
@@ -401,7 +345,7 @@ pub class VecDeque<T: Movable> {
             null => VecDeque<T>.withCapacity(length)!,
             some(owner) => VecDeque<T>.withCapacityAndAllocator(length, owner)!,
         };
-        for item in iterRef() { result.pushBack(*item)!; }
+        for item in iterRef() { result.pushBack#(*item)!; }
         move(result)
     }
 
@@ -419,7 +363,7 @@ pub class VecDeque<T: Movable> {
     pub method iterRef() DequeIterRef<T> {
         DequeIterRef<T>(slots.asConstSlice(), head, length, capacity())
     }
-    pub method# iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice(), head, length, capacity()) }
+    pub method# iterMut() DequeIterMut<T> { DequeIterMut<T>(slots.asSlice#(), head, length, capacity()) }
     pub method reverseIter() iterator.RevIter<DequeIterRef<T>, *const T> {
         iterator.rev<DequeIterRef<T>, *const T>(iterRef())
     }
@@ -475,41 +419,24 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         if index >= tail { index - tail } else { head + index }
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# pushBack(value: T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { address#(physical(length)).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
+    pub method# pushBack(value: owned T) PushResult<T> {
+        if length == N { return PushResult<T>.Full(move(value)); }
+        unsafe { address#(physical(length)).write#(move(value)); }
+        length++;
+        PushResult<T>.Stored()
+    }
 
-        pub method# pushFront(value: T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            if head == 0 { head = N - 1; } else { head--; }
-            unsafe { address#(head).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
-    } else {
-        pub method# pushBack(value: move T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            unsafe { address#(physical(length)).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
-
-        pub method# pushFront(value: move T) PushResult<T> {
-            if length == N { return PushResult<T>.Full(move(value)); }
-            if head == 0 { head = N - 1; } else { head--; }
-            unsafe { address#(head).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
-        }
+    pub method# pushFront(value: owned T) PushResult<T> {
+        if length == N { return PushResult<T>.Full(move(value)); }
+        if head == 0 { head = N - 1; } else { head--; }
+        unsafe { address#(head).write#(move(value)); }
+        length++;
+        PushResult<T>.Stored()
     }
 
     pub method# popFront() ?T {
         if length == 0 { return null; }
-        var value = unsafe { address(head).assumeInit() };
+        var value = unsafe { address#(head).assumeInit#() };
         length--;
         if length == 0 { head = 0; }
         else if head + 1 == N { head = 0; }
@@ -544,40 +471,27 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         pub method get(index: usize) ?T { var p = getPtr(index)?; some(*p) }
         pub method front() ?T { get(0) }
         pub method back() ?T { if length == 0 { null } else { get(length - 1) } }
-        pub method# insert(index: usize, value: T) PushResult<T> {
-            if index > length {
-                return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value));
-            }
-            if length == N { return PushResult<T>.Full(move(value)); }
-            for i := length; i > index; i-- {
-                var item = unsafe { address#(physical(i - 1)).assumeInit#() };
-                unsafe { address#(physical(i)).write#(move(item)); }
-            }
-            unsafe { address#(physical(index)).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
+    }
+
+    pub method# insert(index: usize, value: owned T) PushResult<T> {
+        if index > length {
+            return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value));
         }
-    } else {
-        pub method# insert(index: usize, value: move T) PushResult<T> {
-            if index > length {
-                return PushResult<T>.Failed(CapacityError.IndexOutOfBounds, move(value));
-            }
-            if length == N { return PushResult<T>.Full(move(value)); }
-            for i := length; i > index; i-- {
-                var item = unsafe { address#(physical(i - 1)).assumeInit#() };
-                unsafe { address#(physical(i)).write#(move(item)); }
-            }
-            unsafe { address#(physical(index)).write#(move(value)); }
-            length++;
-            PushResult<T>.Stored()
+        if length == N { return PushResult<T>.Full(move(value)); }
+        for i := length; i > index; i-- {
+            var item = unsafe { address#(physical(i - 1)).assumeInit#() };
+            unsafe { address#(physical(i)).write#(move(item)); }
         }
+        unsafe { address#(physical(index)).write#(move(value)); }
+        length++;
+        PushResult<T>.Stored()
     }
 
     pub method# remove(index: usize) ?T {
         if index >= length { return null; }
-        var value = unsafe { address(physical(index)).assumeInit() };
+        var value = unsafe { address#(physical(index)).assumeInit#() };
         for i := index; i + 1 < length; i++ {
-            var item = unsafe { address(physical(i + 1)).assumeInit() };
+            var item = unsafe { address#(physical(i + 1)).assumeInit#() };
             unsafe { address#(physical(i)).write#(move(item)); }
         }
         length--;
@@ -585,36 +499,26 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         some(move(value))
     }
 
-    comptime if meta.isCopyable<T>() {
-        pub method# replace(index: usize, value: T) ?T {
-            if index >= length { return null; }
-            var slot = address#(physical(index));
-            var previous = unsafe { slot.assumeInit#() };
-            unsafe { slot.write#(move(value)); }
-            some(move(previous))
-        }
-    } else {
-        pub method# replace(index: usize, value: move T) ?T {
-            if index >= length { return null; }
-            var slot = address#(physical(index));
-            var previous = unsafe { slot.assumeInit#() };
-            unsafe { slot.write#(move(value)); }
-            some(move(previous))
-        }
+    pub method# replace(index: usize, value: owned T) ?T {
+        if index >= length { return null; }
+        var slot = address#(physical(index));
+        var previous = unsafe { slot.assumeInit#() };
+        unsafe { slot.write#(move(value)); }
+        some(move(previous))
     }
 
     pub method# retain<F: func(*const T) bool + Movable + Copyable>(predicate: F) void {
         var kept: usize = 0;
         for i in usize(0)..length {
-            var slot = address(physical(i));
+            var slot = address#(physical(i));
             if predicate(slot.asConstPtr()) {
                 if kept != i {
-                    var item = unsafe { slot.assumeInit() };
-                    unsafe { address(physical(kept)).write(move(item)); }
+                    var item = unsafe { slot.assumeInit#() };
+                    unsafe { address#(physical(kept)).write#(move(item)); }
                 }
                 kept++;
             } else {
-                unsafe { slot.assumeInitDrop(); }
+                unsafe { slot.assumeInitDrop#(); }
             }
         }
         length = kept;
@@ -654,7 +558,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
 
     pub method# extend<I: Movable + Copyable>(values: I) !void {
         for item in move(values) {
-            switch pushBack(move(item)) {
+            switch pushBack#(move(item)) {
                 PushResult.Stored => {},
                 PushResult.Full(_) => return CapacityError.Overflow,
                 PushResult.Failed(reason, _) => return reason,
@@ -667,7 +571,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         if other.length > N - length { return CapacityError.Overflow; }
         for other.length > 0 {
             var item = other.popFront#().unwrap();
-            switch pushBack(move(item)) {
+            switch pushBack#(move(item)) {
                 PushResult.Stored => {},
                 _ => panic("FixedDeque append capacity invariant"),
             }
@@ -680,7 +584,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         var count = length - index;
         for i in usize(0)..count {
             var item = popBack#().unwrap();
-            switch result.pushFront(move(item)) {
+            switch result.pushFront#(move(item)) {
                 PushResult.Stored => {},
                 _ => panic("FixedDeque split capacity invariant"),
             }
@@ -692,7 +596,7 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
     pub clone() Self {
         var result = FixedDeque<T, N>();
         for item in iterRef() {
-            switch result.pushBack(*item) {
+            switch result.pushBack#(*item) {
                 PushResult.Stored => {},
                 _ => panic("FixedDeque clone capacity invariant"),
             }

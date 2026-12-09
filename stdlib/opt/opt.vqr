@@ -208,14 +208,8 @@ pub unsafe func takeRaw<T: Movable>(slot: *?T) ?T {
 }
 
 pub class Storage<T: Movable> {
-    comptime if meta.isCopyable<T>() {
-        pub static func replace(slot: mut ?T, value: T) ?T {
-            core.Exchange<?T>.replace(mut slot, some(move(value)))
-        }
-    } else {
-        pub static func replace(slot: mut ?T, value: move T) ?T {
-            core.Exchange<?T>.replace(mut slot, some(move(value)))
-        }
+    pub static func replace(slot: mut ?T, value: owned T) ?T {
+        core.Exchange<?T>.replace(mut slot, some(move(value)))
     }
 }
 

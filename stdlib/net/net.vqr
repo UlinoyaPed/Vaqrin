@@ -224,8 +224,8 @@ class Socket {
         fromWire(wire[:])
     }
     pub method option(option: i32, value: bool) !void {
-        var raw = if value { 1 } else { 0 };
-        checkStatus(unsafe { __vqr_net_set_option(fd()!, option, raw) })
+        var optionValue = if value { 1 } else { 0 };
+        checkStatus(unsafe { __vqr_net_set_option(fd()!, option, optionValue) })
     }
 }
 

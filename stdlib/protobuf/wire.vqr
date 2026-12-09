@@ -89,20 +89,20 @@ class Cursor {
     }
 }
 
-func decodeUint64(raw: u64) !u64 { raw }
-func decodeUint32(raw: u64) !u32 { u32(raw & 0xffffffffu64)! }
-func decodeInt64(raw: u64) !i64 { bitCast<i64>(raw) }
-func decodeInt32(raw: u64) !i32 { bitCast<i32>(u32(raw & 0xffffffffu64)!) }
-func decodeSint64(raw: u64) !i64 { binary.zigZagDecode(raw) }
-func decodeSint32(raw: u64) !i32 { i32(binary.zigZagDecode(raw & 0xffffffffu64))! }
-func decodeBool(raw: u64) !bool { raw != 0 }
-func decodeEnum(raw: u64) !i32 { bitCast<i32>(u32(raw & 0xffffffffu64)!) }
-func decodeFixed32(raw: u64) !u32 { u32(raw)! }
-func decodeFixed64(raw: u64) !u64 { raw }
-func decodeSfixed32(raw: u64) !i32 { bitCast<i32>(u32(raw)!) }
-func decodeSfixed64(raw: u64) !i64 { bitCast<i64>(raw) }
-func decodeFloat(raw: u64) !f32 { bitCast<f32>(u32(raw)!) }
-func decodeDouble(raw: u64) !f64 { bitCast<f64>(raw) }
+func decodeUint64(encoded: u64) !u64 { encoded }
+func decodeUint32(encoded: u64) !u32 { u32(encoded & 0xffffffffu64)! }
+func decodeInt64(encoded: u64) !i64 { bitCast<i64>(encoded) }
+func decodeInt32(encoded: u64) !i32 { bitCast<i32>(u32(encoded & 0xffffffffu64)!) }
+func decodeSint64(encoded: u64) !i64 { binary.zigZagDecode(encoded) }
+func decodeSint32(encoded: u64) !i32 { i32(binary.zigZagDecode(encoded & 0xffffffffu64))! }
+func decodeBool(encoded: u64) !bool { encoded != 0 }
+func decodeEnum(encoded: u64) !i32 { bitCast<i32>(u32(encoded & 0xffffffffu64)!) }
+func decodeFixed32(encoded: u64) !u32 { u32(encoded)! }
+func decodeFixed64(encoded: u64) !u64 { encoded }
+func decodeSfixed32(encoded: u64) !i32 { bitCast<i32>(u32(encoded)!) }
+func decodeSfixed64(encoded: u64) !i64 { bitCast<i64>(encoded) }
+func decodeFloat(encoded: u64) !f32 { bitCast<f32>(u32(encoded)!) }
+func decodeDouble(encoded: u64) !f64 { bitCast<f64>(encoded) }
 
 pub class Field {
     var fieldNumber: u32;
@@ -113,12 +113,12 @@ pub class Field {
     var limits: DecodeLimits;
     var levels: usize;
     pub init(number: u32, kind: WireType, value: u64, data: []const u8,
-              raw: []const u8, bounds: DecodeLimits, levels: usize)
+              encoded: []const u8, bounds: DecodeLimits, levels: usize)
         : fieldNumber(number), wire(kind), scalar(value), payload(data),
-          rawBytes(raw), limits(bounds), levels(levels) {}
+          rawBytes(encoded), limits(bounds), levels(levels) {}
     pub method number() u32 { fieldNumber }
     pub method wireType() WireType { wire }
-    pub method raw() []const u8 { rawBytes }
+    pub method encodedBytes() []const u8 { rawBytes }
     pub method asBytes() ![]const u8 {
         if wire != WireType.LengthDelimited { return DecodeError.WrongWireType; }
         payload
@@ -284,17 +284,17 @@ pub class Writer {
     }
     pub method written() []const u8 { output.written() }
     pub method# takeBytes() coll.Vec<u8> { output.take#() }
-    pub method# appendUnknown(raw: []const u8) !void {
+    pub method# appendUnknown(encoded: []const u8) !void {
         var limits = DecodeLimits();
         limits.maxBytes = maximum();
         limits.maxDepth = depth;
-        var reader = Reader.open(raw, limits)!;
+        var reader = Reader.open(encoded, limits)!;
         for reader.next#()! != null {}
-        output.append#(raw, raw[0..0], raw[0..0])
+        output.append#(encoded, encoded[0..0], encoded[0..0])
     }
     pub method# writeUnknown(field: Field) !void {
-        var raw = field.raw();
-        output.append#(raw, raw[0..0], raw[0..0])
+        var encoded = field.encodedBytes();
+        output.append#(encoded, encoded[0..0], encoded[0..0])
     }
     pub method# writeBytes(field: u32, value: []const u8) !void {
         var header = mem.zeroedBytes<10>();

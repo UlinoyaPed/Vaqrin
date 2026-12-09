@@ -85,7 +85,7 @@ private:
   }
   bool atWord(std::string_view text) const {
     auto t = current();
-    return t.kind == TokenKind::Name && t.text == text;
+    return (t.kind == TokenKind::Name || t.kind == TokenKind::Keyword) && t.text == text;
   }
   bool eatWord(std::string_view text) {
     if (!atWord(text)) return false;

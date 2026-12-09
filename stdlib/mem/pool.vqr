@@ -46,9 +46,9 @@ pub class Pool<T> {
     // Destroy an initialized value before releasing its slot.
     pub unsafe method# release(address: *T) void {
         var offset = slotOffset();
-        var raw = __vqr_pointer_address(address);
-        if raw < offset { panic("invalid pool slot"); }
-        var node = unsafe { ptrFromInt<*PoolNode<T>>(raw - offset) };
+        var addressValue = __vqr_pointer_address(address);
+        if addressValue < offset { panic("invalid pool slot"); }
+        var node = unsafe { ptrFromInt<*PoolNode<T>>(addressValue - offset) };
         if !node.acquired { panic("pool slot has already been released"); }
         node.acquired = false;
         node.free = available;

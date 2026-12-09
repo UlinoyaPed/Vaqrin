@@ -21,9 +21,9 @@ pub func hexDecodedLen(n: usize) !usize {
 }
 
 func hexByte(byte: u8, digits: []const u8, dst: *coll.Vec<u8>) !void {
-    var raw = usize(byte);
-    dst.push#(digits[raw / 16])!;
-    dst.push#(digits[raw % 16])!;
+    var value = usize(byte);
+    dst.push#(digits[value / 16])!;
+    dst.push#(digits[value % 16])!;
 }
 
 pub func hexEncode(data: []const u8) !string {

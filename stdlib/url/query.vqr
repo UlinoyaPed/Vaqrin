@@ -131,8 +131,8 @@ func decodeQueryComponent(value: []const u8) !string {
     for byte in value {
         if byte > 127 { return UrlError.InvalidCharacter; }
     }
-    var raw = text.fromBytes(value)!;
-    var decoded = encoding.percentDecode(raw)! catch { return UrlError.InvalidPercentEncoding; };
+    var encoded = text.fromBytes(value)!;
+    var decoded = encoding.percentDecode(encoded)! catch { return UrlError.InvalidPercentEncoding; };
     text.fromBytes(decoded.asConstSlice())! catch { return UrlError.InvalidUtf8; }
 }
 

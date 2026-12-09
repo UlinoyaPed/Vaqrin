@@ -121,9 +121,9 @@ pub func resolveAddrAsync(host: str, port: u16, deadline: ?time.Deadline) !coll.
     checkWait(deadline)!;
     var name = cString(host)!;
     var reason: i32 = 0;
-    var raw = unsafe { __vqr_net_resolve_start(raw name[0], raw reason) };
+    var handle = unsafe { __vqr_net_resolve_start(raw name[0], raw reason) };
     checkStatus(reason)!;
-    var request = PendingResolution(raw);
+    var request = PendingResolution(handle);
     request.wait(port, deadline)
 }
 

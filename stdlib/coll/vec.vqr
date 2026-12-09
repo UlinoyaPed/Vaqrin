@@ -152,8 +152,8 @@ pub class Vec<T: Movable> {
             null => { next = allocateBuffer#(newCapacity)!; },
             some(owner) => {
                 var layout = allocationLayout#(newCapacity)!;
-                var raw = owner.alloc(layout)!;
-                switch raw {
+                var allocation = owner.alloc(layout)!;
+                switch allocation {
                     null => return mem.AllocationError.OutOfMemory,
                     some(bytes) => { next = unsafe { ptrCast<*T>(bytes) }; },
                 }

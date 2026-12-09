@@ -103,8 +103,8 @@ pub class Parser {
             }
             if position == exponentStart { return JsonError.InvalidNumber; }
         }
-        var raw = text.fromBytes(data[start..position])!;
-        JsonNumber.parse(raw)
+        var numberText = text.fromBytes(data[start..position])!;
+        JsonNumber.parse(numberText)
     }
 
     method# parseString() !string {

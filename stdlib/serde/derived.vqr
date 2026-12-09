@@ -19,8 +19,8 @@ class ValueCodec<T> {
             comptime if valueKind<T>() == 3 {
                 pub static func encode(value: *const T, serializer: *Serializer) !void {
                     var wide = convert.widen<i128>(*value);
-                    var raw = fmt.formatInt(wide, 10)!;
-                    serializer.writeNumber#(raw)
+                    var numberText = fmt.formatInt(wide, 10)!;
+                    serializer.writeNumber#(numberText)
                 }
                 pub static func decode(deserializer: *Deserializer) !T {
                     var number = deserializer.readNumber#()!;
@@ -30,8 +30,8 @@ class ValueCodec<T> {
                 comptime if valueKind<T>() == 4 {
                     pub static func encode(value: *const T, serializer: *Serializer) !void {
                         var wide = convert.widen<u128>(*value);
-                        var raw = fmt.formatUint(wide, 10)!;
-                        serializer.writeNumber#(raw)
+                        var numberText = fmt.formatUint(wide, 10)!;
+                        serializer.writeNumber#(numberText)
                     }
                     pub static func decode(deserializer: *Deserializer) !T {
                         var number = deserializer.readNumber#()!;

@@ -788,13 +788,13 @@ class IoV2Acceptance(CompilerCase):
             import (bufio, bytes, result)
 
             func main() !void {
-                var raw = io.MemoryReader("first\r\nsecond\nlast".asBytes());
-                var one = bufio.readLine(raw raw, 6)!.unwrap();
+                var sourceReader = io.MemoryReader("first\r\nsecond\nlast".asBytes());
+                var one = bufio.readLine(raw sourceReader, 6)!.unwrap();
                 io.println(one == "first")!;
-                var two = bufio.readLine(raw raw, 6)!.unwrap();
+                var two = bufio.readLine(raw sourceReader, 6)!.unwrap();
                 io.println(two == "second")!;
                 var tail = [4]u8{0, 0, 0, 0};
-                io.readExact(raw raw, tail[:])!;
+                io.readExact(raw sourceReader, tail[:])!;
                 io.println(bytes.equal(tail[:], "last".asBytes()))!;
 
                 var source = io.MemoryReader("abc世界\r\n\nlast".asBytes());

@@ -37,14 +37,14 @@ func durationHeader(duration: time.Duration) !string {
 }
 
 func parseTimeout(value: str) !time.Duration {
-    var raw = value.asBytes();
-    if raw.len() < 2 || raw.len() > 9 { return RpcError.Protocol; }
-    for index in usize(0)..raw.len() - 1 {
-        if raw[index] < 48 || raw[index] > 57 { return RpcError.Protocol; }
+    var bytes = value.asBytes();
+    if bytes.len() < 2 || bytes.len() > 9 { return RpcError.Protocol; }
+    for index in usize(0)..bytes.len() - 1 {
+        if bytes[index] < 48 || bytes[index] > 57 { return RpcError.Protocol; }
     }
-    var digits = text.fromBytes(raw[0..raw.len() - 1])!;
+    var digits = text.fromBytes(bytes[0..bytes.len() - 1])!;
     var number = parse.parseInt<i64>(digits, 10)!;
-    switch raw[raw.len() - 1] {
+    switch bytes[bytes.len() - 1] {
         110 => time.Duration.fromNanos(number),
         117 => time.Duration.fromMicros(number),
         109 => time.Duration.fromMillis(number),

@@ -599,6 +599,18 @@
         },
         {
           "type": "STRING",
+          "value": "raw"
+        },
+        {
+          "type": "STRING",
+          "value": "ref"
+        },
+        {
+          "type": "STRING",
+          "value": "mut"
+        },
+        {
+          "type": "STRING",
           "value": "new"
         },
         {

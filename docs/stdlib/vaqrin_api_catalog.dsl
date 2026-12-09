@@ -987,7 +987,7 @@
 #class Reader|借用输入的 Protobuf 字段游标
 + open(data: []const u8,limits: DecodeLimits)->!Self; remaining()->usize; next()->!?Field
 #class Field|读取类型化标量、嵌套消息、Packed 序列或未知字段字节
-+ number()->u32; wireType()->WireType; raw()->[]const u8; asBytes()->![]const u8; asString()->!string; asMessage()->!Reader; asPacked()->!PackedReader
++ number()->u32; wireType()->WireType; encodedBytes()->[]const u8; asBytes()->![]const u8; asString()->!string; asMessage()->!Reader; asPacked()->!PackedReader
 #class Writer|带上限的 Protobuf 编码器
 + init(maxBytes: usize)->Self; written()->[]const u8; takeBytes()->coll.Vec<u8>; writeUnknown(field: Field)->!void; appendUnknown(raw: []const u8)->!void; subMessage()->!Writer; writeBytes(field: u32,value: []const u8)->!void; writeString(field: u32,value: str)->!void; writeMessage(field: u32,value: *const Writer)->!void; writePacked(field: u32,value: *const PackedWriter)->!void
 #interface Codec<T>|构造、编码及按 schema 合并消息

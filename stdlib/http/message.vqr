@@ -110,12 +110,12 @@ pub class HeaderMap {
         validateName(name)!;
         validateValue(value)!;
         var ownedName = text.fromBytes(name.asBytes())!;
-        var raw = value.asBytes();
+        var valueBytes = value.asBytes();
         var first: usize = 0;
-        var end = raw.len();
-        for first < end && (raw[first] == 32 || raw[first] == 9) { first++; }
-        for end > first && (raw[end - 1] == 32 || raw[end - 1] == 9) { end--; }
-        var ownedValue = text.fromBytes(raw[first..end])!;
+        var end = valueBytes.len();
+        for first < end && (valueBytes[first] == 32 || valueBytes[first] == 9) { first++; }
+        for end > first && (valueBytes[end - 1] == 32 || valueBytes[end - 1] == 9) { end--; }
+        var ownedValue = text.fromBytes(valueBytes[first..end])!;
         entries.push#((move(ownedName), move(ownedValue)))!
     }
     pub method# set(name: str, value: str) !void {

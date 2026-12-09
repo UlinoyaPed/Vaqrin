@@ -126,8 +126,8 @@ func consume() !void {
 }
 
 func boundaries() !void {
-    var raw = [2]u8{0x08, 0x80};
-    var reader = protobuf.Reader.open(raw[:], protobuf.DecodeLimits())!;
+    var encoded = [2]u8{0x08, 0x80};
+    var reader = protobuf.Reader.open(encoded[:], protobuf.DecodeLimits())!;
     var invalid = reader.next#();
     require(result.errorOf(invalid).unwrap() == protobuf.DecodeError.Truncated)!;
     var long = [11]u8{0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2};

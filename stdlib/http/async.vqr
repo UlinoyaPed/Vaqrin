@@ -2,8 +2,8 @@ package http
 import (bufio, io, net, opt, text, time, tls)
 
 func dialAsync(host: str, port: u16, deadline: ?time.Deadline) !net.AsyncTcpStream {
-    var raw = host.asBytes();
-    if byteAt(raw, 58) < raw.len() {
+    var hostBytes = host.asBytes();
+    if byteAt(hostBytes, 58) < hostBytes.len() {
         var address = net.SocketAddr.new(net.IpAddr.V6(net.parseIpv6(host)!), port);
         return net.AsyncTcpStream.connect(address, deadline);
     }

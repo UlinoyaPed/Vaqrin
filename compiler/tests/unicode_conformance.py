@@ -37,8 +37,8 @@ import (bufio, coll, encoding, io, text, unicode)
 
 func nextValue(input: *bufio.Scanner) !string {
     var hex = input.nextString#()!.unwrap();
-    var raw = encoding.hexDecode(hex)!;
-    text.fromBytes(raw.asConstSlice())
+    var decoded = encoding.hexDecode(hex)!;
+    text.fromBytes(decoded.asConstSlice())
 }
 
 func drain(normalizer: *unicode.StreamingNormalizer, output: *coll.Vec<u8>) !void {
@@ -62,12 +62,12 @@ func streaming(source: str, form: unicode.NormalForm) !string {
 }
 
 func normalization(input: *bufio.Scanner) !bool {
-    var raw = nextValue(input)!;
+    var original = nextValue(input)!;
     var canonical = nextValue(input)!;
     var decomposed = nextValue(input)!;
     var compatibility = nextValue(input)!;
     var compatibilityDecomposed = nextValue(input)!;
-    var values = [5]str{raw, canonical, decomposed, compatibility, compatibilityDecomposed};
+    var values = [5]str{original, canonical, decomposed, compatibility, compatibilityDecomposed};
     for i in usize(0)..5 {
         var canonicalExpected = if i < 3 { values[1] } else { values[3] };
         var decomposedExpected = if i < 3 { values[2] } else { values[4] };

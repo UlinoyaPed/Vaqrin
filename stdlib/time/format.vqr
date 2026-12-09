@@ -4,9 +4,9 @@ import (fmt, text)
 func appendNumber(output: *text.StringBuilder, value: i64, width: usize) !void {
     if value < 0 { output.append#("-")!; }
     var magnitude = if value < 0 { -value } else { value };
-    var raw = fmt.formatInt(magnitude, 10)!;
-    for i in raw.byteLen()..width { output.append#("0")!; }
-    output.append#(raw)
+    var digits = fmt.formatInt(magnitude, 10)!;
+    for i in digits.byteLen()..width { output.append#("0")!; }
+    output.append#(digits)
 }
 
 func formatCalendar(date: ?Date, clock: ?TimeOfDay, offset: ?i64, pattern: str) !string {

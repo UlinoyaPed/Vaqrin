@@ -48,13 +48,13 @@ pub func ln2<T>() T { T(0.69314718055994530941723212145817657) }
 pub func ln10<T>() T { T(2.30258509299404568401799145468436421) }
 
 func nan32(x: f32) bool {
-    var raw = convert.bitCast<u32, f32>(x);
-    (raw & 0x7f800000u32) == 0x7f800000u32 && (raw & 0x007fffffu32) != 0
+    var bits = convert.bitCast<u32, f32>(x);
+    (bits & 0x7f800000u32) == 0x7f800000u32 && (bits & 0x007fffffu32) != 0
 }
 func nan64(x: f64) bool {
-    var raw = convert.bitCast<u64, f64>(x);
-    (raw & 0x7ff0000000000000u64) == 0x7ff0000000000000u64 &&
-        (raw & 0x000fffffffffffffu64) != 0
+    var bits = convert.bitCast<u64, f64>(x);
+    (bits & 0x7ff0000000000000u64) == 0x7ff0000000000000u64 &&
+        (bits & 0x000fffffffffffffu64) != 0
 }
 func infinite32(x: f32) bool {
     (convert.bitCast<u32, f32>(x) & 0x7fffffffu32) == 0x7f800000u32

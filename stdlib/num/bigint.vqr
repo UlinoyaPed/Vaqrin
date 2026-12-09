@@ -23,10 +23,10 @@ pub class BigUint {
     pub static func fromU128(value: u128) !Self {
         if value == 0 { return BigUint(); }
         var out = coll.Vec<u32>.withCapacity(4)!;
-        var raw = value;
+        var remaining = value;
         for i in usize(0)..4 {
-            out.push#(u32(raw & 0xffffffffu128)!)!;
-            raw >>= 32;
+            out.push#(u32(remaining & 0xffffffffu128)!)!;
+            remaining >>= 32;
         }
         BigUint(move(out))
     }
@@ -417,16 +417,16 @@ pub class BigInt {
     }
 
     pub method toI64() !i64 {
-        var raw = magnitude.toU64()!;
+        var magnitudeBits = magnitude.toU64()!;
         if sign >= 0 {
-            if raw > 0x7fffffffffffffffu64 { return NumError.Overflow; }
-            i64(raw)!
+            if magnitudeBits > 0x7fffffffffffffffu64 { return NumError.Overflow; }
+            i64(magnitudeBits)!
         } else {
-            if raw > 0x8000000000000000u64 { return NumError.Overflow; }
-            if raw == 0x8000000000000000u64 {
-                convert.bitCast<i64, u64>(raw)
+            if magnitudeBits > 0x8000000000000000u64 { return NumError.Overflow; }
+            if magnitudeBits == 0x8000000000000000u64 {
+                convert.bitCast<i64, u64>(magnitudeBits)
             } else {
-                -i64(raw)!
+                -i64(magnitudeBits)!
             }
         }
     }
@@ -569,13 +569,13 @@ pub class BigInt {
 
     pub method toInteger<T>() !T {
         if sign < 0 && !__vqr_parse_signed<T>() { return NumError.NegativeValue; }
-        var raw = magnitude.toU128()!;
+        var magnitudeBits = magnitude.toU128()!;
         var limit = __vqr_parse_limit<T>(sign < 0);
-        if raw > limit { return NumError.Overflow; }
+        if magnitudeBits > limit { return NumError.Overflow; }
         if sign < 0 {
-            __vqr_parse_bits<T>(u128(0) -% raw)
+            __vqr_parse_bits<T>(u128(0) -% magnitudeBits)
         } else {
-            __vqr_parse_bits<T>(raw)
+            __vqr_parse_bits<T>(magnitudeBits)
         }
     }
 

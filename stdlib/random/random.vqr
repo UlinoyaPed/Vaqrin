@@ -55,13 +55,13 @@ pub class OsRng {
 pub func fillSystem(dst: []u8) !void { NativeEntropy.fill(dst) }
 
 pub func systemSeed() !Seed {
-    var raw = mem.zeroedBytes<16>();
-    fillSystem(raw[:])!;
+    var seedBytes = mem.zeroedBytes<16>();
+    fillSystem(seedBytes[:])!;
     var low: u64 = 0;
     var high: u64 = 0;
     for i in usize(0)..8 {
-        low |= u64(raw[i]) << (i * 8);
-        high |= u64(raw[i + 8]) << (i * 8);
+        low |= u64(seedBytes[i]) << (i * 8);
+        high |= u64(seedBytes[i + 8]) << (i * 8);
     }
     Seed(low, high)
 }

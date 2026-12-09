@@ -27,8 +27,8 @@ pub func asF64(value: *const Value) !f64 {
                 for digit in source {
                     if digit != 95 { cleaned.push#(digit)!; }
                 }
-                var raw = text.fromBytes(cleaned.asConstSlice())!;
-                return numberParser.parseFloat<f64>(raw);
+                var numberText = text.fromBytes(cleaned.asConstSlice())!;
+                return numberParser.parseFloat<f64>(numberText);
             }
             numberParser.parseFloat<f64>(item)
         },
@@ -902,8 +902,8 @@ func appendQuoted(builder: mut text.StringBuilder, value: str) !void {
                       byte == 10 || byte == 12 || byte == 13 || byte < 0x20 || byte == 0x7f;
         if !special { continue; }
         if index > start {
-            var raw = unsafe { __vqr_text_borrow_utf8(data[start..index]) };
-            appendRaw(mut builder, raw)!;
+            var fragment = unsafe { __vqr_text_borrow_utf8(data[start..index]) };
+            appendRaw(mut builder, fragment)!;
         }
         switch byte {
             34 => appendRaw(mut builder, "\\\"")!,
@@ -923,8 +923,8 @@ func appendQuoted(builder: mut text.StringBuilder, value: str) !void {
         start = index + 1;
     }
     if start < data.len() {
-        var raw = unsafe { __vqr_text_borrow_utf8(data[start..data.len()]) };
-        appendRaw(mut builder, raw)!;
+        var fragment = unsafe { __vqr_text_borrow_utf8(data[start..data.len()]) };
+        appendRaw(mut builder, fragment)!;
     }
     appendRaw(mut builder, "\"")
 }
@@ -966,8 +966,8 @@ func writeValue(value: in Value, builder: mut text.StringBuilder, depth: usize, 
     switch value {
         Value.String(ref item) => appendQuoted(mut builder, item),
         Value.Integer(item) => {
-            var raw = integerText(item)!;
-            appendRaw(mut builder, raw)
+            var numberText = integerText(item)!;
+            appendRaw(mut builder, numberText)
         },
         Value.Float(ref item) => {
             validateFloat(item)!;

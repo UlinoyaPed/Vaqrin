@@ -42,8 +42,8 @@ pub class Arena {
         var start = alignUp(header.size(), request.align())!;
         var allocation = header.extend(space)!;
         if serial == ~usize(0) || bytes > ~usize(0) - reserved { return LayoutError.Overflow; }
-        var raw = backing.alloc(allocation)!? orelse { return AllocationError.OutOfMemory; };
-        var link = unsafe { ptrCast<*ArenaBlock>(raw) };
+        var allocationPointer = backing.alloc(allocation)!? orelse { return AllocationError.OutOfMemory; };
+        var link = unsafe { ptrCast<*ArenaBlock>(allocationPointer) };
         serial++;
         *link = ArenaBlock{next: first, allocation: allocation, start: start, cursor: start, serial: serial};
         first = some(link);

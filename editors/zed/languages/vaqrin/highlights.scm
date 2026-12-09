@@ -41,29 +41,10 @@
    (keyword "_") (operator "=") (bracket "(")])
  (#eq? @keyword "let"))
 
-; A writable parameter mode occurs between its colon and the data type.
-((source_file (delimiter ":") . (identifier) @keyword .
-  [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
- (#eq? @keyword "mut"))
-
+; owned is still tokenized contextually until its remaining identifier uses migrate.
 ((source_file (delimiter ":") . (identifier) @keyword .
   [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
  (#eq? @keyword "owned"))
-
-; Fixed aliases, reference patterns, iteration and captures. A following
-; delimiter distinguishes the binder from ordinary identifiers and expressions.
-((source_file
-  [(bracket ["{" "(" "["]) (delimiter ["," ";"]) (keyword "for")] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword . (operator "#")? .
-  (identifier) . [(operator "=") (keyword "in") (bracket [")" "]"]) (delimiter ",")])
- (#eq? @keyword "ref"))
-
-; Raw address expressions accept a place name, self, or an explicit dereference.
-((source_file
-  [(bracket ["(" "[" "{"]) (delimiter ["," ";"])
-   (operator ["=" ":=" "=>"]) (keyword ["return" "yield" "orelse" "catch"])] .
-  [(line_comment) (block_comment)]* . (identifier) @keyword . [(identifier) (keyword "self") (operator "*")])
- (#eq? @keyword "raw"))
 
 ; A member name after a dot remains an identifier even when its spelling
 ; also matches a contextual keyword in the surrounding flat token stream.

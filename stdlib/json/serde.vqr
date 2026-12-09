@@ -23,17 +23,17 @@ pub class JsonDomSerializer {
         var negative = value < 0;
         var bits = convert.bitCast<u64>(value);
         var magnitude = if negative { 0u64 -% bits } else { bits };
-        var raw = integerText(magnitude, negative)!;
-        appendValue#(Value.Number(JsonNumber.parse(raw)!))
+        var numberText = integerText(magnitude, negative)!;
+        appendValue#(Value.Number(JsonNumber.parse(numberText)!))
     }
     pub method# writeU64(value: u64) !void {
-        var raw = integerText(value, false)!;
-        appendValue#(Value.Number(JsonNumber.parse(raw)!))
+        var numberText = integerText(value, false)!;
+        appendValue#(Value.Number(JsonNumber.parse(numberText)!))
     }
     pub method# writeF64(value: f64) !void {
         if !math.isFinite(value) { return JsonSerdeError.UnsupportedNumber; }
-        var raw = fmt.formatShortestScientific(value)!;
-        writeNumber#(raw)
+        var numberText = fmt.formatShortestScientific(value)!;
+        writeNumber#(numberText)
     }
     pub method# writeNumber(value: str) !void {
         var number = JsonNumber.parse(value)!;

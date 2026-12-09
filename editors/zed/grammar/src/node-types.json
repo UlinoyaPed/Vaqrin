@@ -762,6 +762,10 @@
     "named": false
   },
   {
+    "type": "mut",
+    "named": false
+  },
+  {
     "type": "new",
     "named": false
   },
@@ -787,6 +791,14 @@
   },
   {
     "type": "pub",
+    "named": false
+  },
+  {
+    "type": "raw",
+    "named": false
+  },
+  {
+    "type": "ref",
     "named": false
   },
   {

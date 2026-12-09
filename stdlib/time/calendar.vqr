@@ -178,7 +178,7 @@ pub class LocalDateTime {
 }
 
 pub func now() !UtcDateTime {
-    var raw = readClock(realtimeClock)!;
-    var nanos = u32(raw.nanoseconds)! catch { return TimeError.ClockUnavailable; };
-    UtcDateTime.fromUnixSeconds(raw.seconds, nanos)
+    var reading = readClock(realtimeClock)!;
+    var nanos = u32(reading.nanoseconds)! catch { return TimeError.ClockUnavailable; };
+    UtcDateTime.fromUnixSeconds(reading.seconds, nanos)
 }

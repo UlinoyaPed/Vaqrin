@@ -7279,8 +7279,8 @@ func main() !void {
                 pub method get() i32 { number }
                 pub deinit() { io.println(number)! catch {}; }
             }
-            func check(ref: mem.AllocatorRef) !i32 {
-                var value = unsafe { new(*ref.rawAddress()) i32(33) }!;
+            func check(allocator: mem.AllocatorRef) !i32 {
+                var value = unsafe { new(*allocator.rawAddress()) i32(33) }!;
                 *value
             }
             func main() !void {
@@ -7887,8 +7887,8 @@ func main() !void {
                 io.println(*locked.get().unwrap())!;
                 io.println(meta.isShareable<cell.OnceLock<i32>>())!;
                 io.println(meta.isShareable<cell.RefCell<i32>>())!;
-                var raw = cell.UnsafeCell<i32>.new(5);
-                unsafe { *raw.get#() = 11; io.println(*raw.get#())!; }
+                var unsafeCell = cell.UnsafeCell<i32>.new(5);
+                unsafe { *unsafeCell.get#() = 11; io.println(*unsafeCell.get#())!; }
             }
         """,
                     "6\n4\n7\ntrue\ntrue\n20\n12\n17\n12\ntrue\n21\n21\n21\n3\ntrue\n12\n4\n12\ntrue\nfalse\n11\n")

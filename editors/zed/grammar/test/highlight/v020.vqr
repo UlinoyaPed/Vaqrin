@@ -24,11 +24,11 @@ pub func inspect(x: mut i32) void {
         // ^ keyword
     unsafe { var p = raw *alias; }
                   // ^ keyword
-    log.raw();
+    log.readRaw();
      // ^ function.method
-    log.ref();
+    log.readRef();
      // ^ function.method
-    log.mut();
+    log.writeMut();
      // ^ function.method
     log.from();
      // ^ function.method
@@ -40,11 +40,11 @@ pub func inspect(x: mut i32) void {
     log?.write();
      // ^ punctuation.delimiter
       // ^ function.method
-    var raw = 0;
+    var rawValue = 0;
      // ^ variable
-    var ref = 0;
+    var refValue = 0;
      // ^ variable
-    var mut = 0;
+    var mutValue = 0;
      // ^ variable
     var from = 0;
      // ^ variable

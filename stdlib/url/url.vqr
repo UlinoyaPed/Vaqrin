@@ -377,19 +377,19 @@ pub class Url {
     pub method isAbsolute() bool { hasScheme }
 
     pub method# resolve(reference: str) !Self {
-        var ref = Url.parse(reference)!;
-        if ref.hasScheme { return ref.normalize(); }
+        var referenceUrl = Url.parse(reference)!;
+        if referenceUrl.hasScheme { return referenceUrl.normalize(); }
         if !hasScheme { return UrlError.InvalidBase; }
         var target = Url();
         target.hasScheme = true;
         target.schemeValue = schemeValue;
-        target.hasFragment = ref.hasFragment;
-        target.fragmentValue = ref.fragmentValue;
-        if ref.hasAuthority {
-            target.copyAuthority#(ref);
-            target.pathValue = removeDotSegments(ref.pathValue)!;
-            target.hasQuery = ref.hasQuery;
-            target.queryValue = ref.queryValue;
+        target.hasFragment = referenceUrl.hasFragment;
+        target.fragmentValue = referenceUrl.fragmentValue;
+        if referenceUrl.hasAuthority {
+            target.copyAuthority#(referenceUrl);
+            target.pathValue = removeDotSegments(referenceUrl.pathValue)!;
+            target.hasQuery = referenceUrl.hasQuery;
+            target.queryValue = referenceUrl.queryValue;
         } else {
             target.hasAuthority = hasAuthority;
             target.hasUserInfo = hasUserInfo;
@@ -400,22 +400,22 @@ pub class Url {
             target.hasPort = hasPort;
             target.portEmpty = portEmpty;
             target.portValue = portValue;
-            if ref.pathValue.byteLen() == 0 {
+            if referenceUrl.pathValue.byteLen() == 0 {
                 target.pathValue = pathValue;
-                if ref.hasQuery {
+                if referenceUrl.hasQuery {
                     target.hasQuery = true;
-                    target.queryValue = ref.queryValue;
+                    target.queryValue = referenceUrl.queryValue;
                 } else {
                     target.hasQuery = hasQuery;
                     target.queryValue = queryValue;
                 }
             } else {
-                var merged = if ref.pathValue.asBytes()[0] == 47
-                    { ref.pathValue }
-                    else { mergePaths(pathValue, ref.pathValue, hasAuthority)! };
+                var merged = if referenceUrl.pathValue.asBytes()[0] == 47
+                    { referenceUrl.pathValue }
+                    else { mergePaths(pathValue, referenceUrl.pathValue, hasAuthority)! };
                 target.pathValue = removeDotSegments(merged)!;
-                target.hasQuery = ref.hasQuery;
-                target.queryValue = ref.queryValue;
+                target.hasQuery = referenceUrl.hasQuery;
+                target.queryValue = referenceUrl.queryValue;
             }
         }
         move(target)

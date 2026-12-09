@@ -10,8 +10,8 @@ func encodeAttributes(values: []const Attr, depth: usize) !json.JsonObject {
         var encoded = switch values[i].kind() {
             AttrKind.String => keyword(values[i].asString().unwrap())!,
             AttrKind.Int => {
-                var raw = formatInt(values[i].asInt().unwrap())!;
-                json.Value.Number(json.JsonNumber.parse(raw)!)
+                var numberText = formatInt(values[i].asInt().unwrap())!;
+                json.Value.Number(json.JsonNumber.parse(numberText)!)
             },
             AttrKind.Bool => json.Value.Bool(values[i].asBool().unwrap()),
             AttrKind.Error => keyword("ErrorId")!,

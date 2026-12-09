@@ -33,31 +33,31 @@ pub class EncodeOptions {
 }
 
 pub class JsonNumber {
-    var raw: string;
-    init(value: string) : raw(move(value)) {}
+    var numberText: string;
+    init(value: string) : numberText(move(value)) {}
     pub static func parse(value: str) !Self {
         validateNumber(value)!;
         var owned = text.fromBytes(value.asBytes())!;
         JsonNumber(move(owned))
     }
-    pub method text() str { raw }
-    pub method isInteger() bool { !hasFractionOrExponent(raw.asBytes()) }
+    pub method text() str { numberText }
+    pub method isInteger() bool { !hasFractionOrExponent(numberText.asBytes()) }
     pub method asI64() !i64 {
         if !isInteger() { return JsonError.InexactNumber; }
-        parse.parseInt<i64>(raw, 10)
+        parse.parseInt<i64>(numberText, 10)
     }
     pub method asU64() !u64 {
         if !isInteger() { return JsonError.InexactNumber; }
-        parse.parseUint<u64>(raw, 10)
+        parse.parseUint<u64>(numberText, 10)
     }
     pub method asF64() !f64 {
         if isInteger() {
-            var integer = parse.parseInt<i64>(raw, 10)!;
+            var integer = parse.parseInt<i64>(numberText, 10)!;
             if integer < -9007199254740992 || integer > 9007199254740992 {
                 return JsonError.InexactNumber;
             }
         }
-        parse.parseFloat<f64>(raw)
+        parse.parseFloat<f64>(numberText)
     }
 }
 

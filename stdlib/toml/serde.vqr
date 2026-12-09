@@ -28,8 +28,8 @@ pub class TomlDomSerializer {
     pub method# writeF64(value: f64) !void {
         if math.isNan(value) { return writeNumber#(if math.signbit(value) { "-nan" } else { "nan" }); }
         if math.isInfinite(value) { return writeNumber#(if math.signbit(value) { "-inf" } else { "inf" }); }
-        var raw = fmt.formatShortestScientific(value)!;
-        writeNumber#(raw)
+        var numberText = fmt.formatShortestScientific(value)!;
+        writeNumber#(numberText)
     }
     pub method# writeNumber(value: str) !void {
         var options = TomlOptions();

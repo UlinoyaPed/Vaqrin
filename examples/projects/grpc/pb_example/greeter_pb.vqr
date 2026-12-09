@@ -28,12 +28,12 @@ pub class Codec_HelloRequest {
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
-                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!;
+                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.encodedBytes())!)!;
                         continue;
                     }
                     value.f_name = field.asString()!;
                 },
-                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!; },
+                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.encodedBytes())!)!; },
             };
         }
     }
@@ -65,12 +65,12 @@ pub class Codec_HelloReply {
             switch field.number() {
                 1 => {
                     if field.wireType() != protobuf.WireType.LengthDelimited {
-                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!;
+                        value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.encodedBytes())!)!;
                         continue;
                     }
                     value.f_greeting = field.asString()!;
                 },
-                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.raw())!)!; },
+                _ => { value.unknownFields.push#(coll.Vec<u8>.fromSlice(field.encodedBytes())!)!; },
             };
         }
     }

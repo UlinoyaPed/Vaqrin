@@ -10,50 +10,50 @@ class Transport {
     pub init(socket: move StreamSocket) : stream(move(socket)) {}
     pub method# read(dst: []u8) !usize {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.read#(dst),
+            StreamSocket.Clear(ref# plainSocket) => plainSocket.read#(dst),
             StreamSocket.Secure(ref# secure) => secure.read#(dst),
-            StreamSocket.AsyncClear(ref# raw) => raw.read#(dst),
+            StreamSocket.AsyncClear(ref# plainSocket) => plainSocket.read#(dst),
             StreamSocket.AsyncSecure(ref# secure) => secure.read#(dst),
         }
     }
     pub method# write(src: []const u8) !usize {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.write#(src),
+            StreamSocket.Clear(ref# plainSocket) => plainSocket.write#(src),
             StreamSocket.Secure(ref# secure) => secure.write#(src),
-            StreamSocket.AsyncClear(ref# raw) => raw.write#(src),
+            StreamSocket.AsyncClear(ref# plainSocket) => plainSocket.write#(src),
             StreamSocket.AsyncSecure(ref# secure) => secure.write#(src),
         }
     }
     pub method# flush() !void {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.flush#(),
+            StreamSocket.Clear(ref# plainSocket) => plainSocket.flush#(),
             StreamSocket.Secure(ref# secure) => secure.flush#(),
-            StreamSocket.AsyncClear(ref# raw) => raw.flush#(),
+            StreamSocket.AsyncClear(ref# plainSocket) => plainSocket.flush#(),
             StreamSocket.AsyncSecure(ref# secure) => secure.flush#(),
         }
     }
     pub method# close() !void {
         switch stream {
-            StreamSocket.Clear(ref# raw) => raw.close#(),
+            StreamSocket.Clear(ref# plainSocket) => plainSocket.close#(),
             StreamSocket.Secure(ref# secure) => secure.close#(),
-            StreamSocket.AsyncClear(ref# raw) => raw.close#(),
+            StreamSocket.AsyncClear(ref# plainSocket) => plainSocket.close#(),
             StreamSocket.AsyncSecure(ref# secure) => secure.close#(),
         }
     }
     pub method# setTimeout(timeout: time.Duration) !void {
         switch stream {
-            StreamSocket.Clear(ref# raw) => {
-                raw.setReadTimeout#(some(timeout))!;
-                raw.setWriteTimeout#(some(timeout))!;
+            StreamSocket.Clear(ref# plainSocket) => {
+                plainSocket.setReadTimeout#(some(timeout))!;
+                plainSocket.setWriteTimeout#(some(timeout))!;
             },
             StreamSocket.Secure(ref# secure) => {
                 secure.setReadTimeout#(some(timeout))!;
                 secure.setWriteTimeout#(some(timeout))!;
             },
-            StreamSocket.AsyncClear(ref# raw) => {
+            StreamSocket.AsyncClear(ref# plainSocket) => {
                 var deadline = some(time.Deadline.after(timeout)!);
-                raw.setReadDeadline#(deadline);
-                raw.setWriteDeadline#(deadline);
+                plainSocket.setReadDeadline#(deadline);
+                plainSocket.setWriteDeadline#(deadline);
             },
             StreamSocket.AsyncSecure(ref# secure) => {
                 var deadline = some(time.Deadline.after(timeout)!);
@@ -64,15 +64,15 @@ class Transport {
     }
     pub method descriptor() !i32 {
         switch stream {
-            StreamSocket.AsyncClear(ref raw) => raw.systemDescriptor(),
+            StreamSocket.AsyncClear(ref plainSocket) => plainSocket.systemDescriptor(),
             StreamSocket.AsyncSecure(ref secure) => secure.systemDescriptor(),
             _ => { return io.IoError.Unsupported; },
         }
     }
     pub method# tryRead(dst: []u8) !(usize, ?reactor.Interest) {
         switch stream {
-            StreamSocket.AsyncClear(ref# raw) => {
-                var count = raw.tryRead#(dst)! catch (reason) {
+            StreamSocket.AsyncClear(ref# plainSocket) => {
+                var count = plainSocket.tryRead#(dst)! catch (reason) {
                     if io.isWouldBlock(reason) { return (usize(0), some(reactor.Interest.read())); }
                     return reason;
                 };
@@ -152,13 +152,13 @@ pub func dial(endpoint: str, options: DialOptions) !ClientConn {
 }
 
 func validMethod(path: str) bool {
-    var raw = path.asBytes();
-    if raw.len() < 4 || raw[0] != 47 { return false; }
+    var pathBytes = path.asBytes();
+    if pathBytes.len() < 4 || pathBytes[0] != 47 { return false; }
     var found = false;
-    for index in usize(1)..raw.len() {
-        var char = raw[index];
+    for index in usize(1)..pathBytes.len() {
+        var char = pathBytes[index];
         if char == 47 {
-            if found || index == 1 || index == raw.len() - 1 { return false; }
+            if found || index == 1 || index == pathBytes.len() - 1 { return false; }
             found = true;
         } else if !(65 <= char && char <= 90) && !(97 <= char && char <= 122) &&
                   !(48 <= char && char <= 57) && char != 46 && char != 95 {

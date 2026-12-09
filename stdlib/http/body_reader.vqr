@@ -122,19 +122,19 @@ pub class BodyReader {
     }
 }
 
-func chunkLength(raw: []const u8) !usize {
-    var end = byteAt(raw, 59);
-    for byte in raw[end..raw.len()] {
+func chunkLength(line: []const u8) !usize {
+    var end = byteAt(line, 59);
+    for byte in line[end..line.len()] {
         if (byte < 32 && byte != 9) || byte >= 127 { return HttpError.InvalidFraming; }
     }
-    digits(unsafe { __vqr_text_borrow_utf8(raw[0..end]) }, 16)
+    digits(unsafe { __vqr_text_borrow_utf8(line[0..end]) }, 16)
 }
 
-func checkTrailer(raw: []const u8) !void {
-    var colon = byteAt(raw, 58);
-    if colon == raw.len() || colon == 0 { return HttpError.InvalidHeader; }
-    var name = text.fromBytes(raw[0..colon])!;
-    var value = text.fromBytes(raw[colon + 1..raw.len()])!;
+func checkTrailer(line: []const u8) !void {
+    var colon = byteAt(line, 58);
+    if colon == line.len() || colon == 0 { return HttpError.InvalidHeader; }
+    var name = text.fromBytes(line[0..colon])!;
+    var value = text.fromBytes(line[colon + 1..line.len()])!;
     validateName(name)!;
     validateValue(value)!;
     if sameName(name, "Content-Length") || sameName(name, "Transfer-Encoding") ||

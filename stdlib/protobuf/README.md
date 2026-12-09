@@ -5,7 +5,7 @@
 its number and wire type plus checked accessors for the numeric, enum, text
 and byte types. Readers, packed readers and field views borrow the original
 input. Keep it live and immutable while using them. `asString()` validates
-UTF-8 and returns an owned string. `Field.raw()` includes the complete
+UTF-8 and returns an owned string. `Field.encodedBytes()` includes the complete
 original encoding, including the end tag of an unknown legacy group.
 
 `Writer(maxBytes)` accumulates fields in a bounded buffer.

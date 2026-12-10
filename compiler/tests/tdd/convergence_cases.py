@@ -424,3 +424,55 @@ reject('convergence.pack.no-implicit-move','ownership','M01',
        RESOURCE+'\nfunc sink(values:owned Resource...) void {}\n'
        'func f() void {var a=Resource(1); sink(a);} // BAD',
        'func f() void {var a=Resource(1); sink(move a);}',r'owned parameter requires.*non-Copyable')
+
+# ADR-017: concrete signatures are valid even when no element is supplied.
+reject('convergence.pack.unused-value-noncopyable','ownership','M01 G01',
+       RESOURCE+'\nfunc consume(values:Resource...) void {} // BAD',
+       'func consume(values:in Resource...) void {}',
+       r'Value parameter requires a Copyable type')
+reject('convergence.pack.unused-member-value-noncopyable','ownership','M01 G01',
+       RESOURCE+'\nclass Consumer {pub method take(values:Resource...) void {}} // BAD',
+       'class Consumer {pub method take(values:in Resource...) void {}}',
+       r'Value parameter requires a Copyable type')
+reject('convergence.pack.zero-owned-immovable','ownership','M01 G01',
+       'class Pinned {#move: disabled; pub var id:i32;}\n'
+       'func consume<T>(values:owned T...) void {} // BAD\n'
+       'func f() void {consume<Pinned>();}',
+       'func consume<T>(values:in T...) void {}',
+       r'owned parameter requires an owning, movable type')
+reject('convergence.pack.main-parameter','parameters','CALL.CONTRACT',
+       'func main(values:in i32...) void {} // BAD',
+       'func main() void {}',r'main.*value pack')
+reject('convergence.pack.borrowed-expansion-move','ownership','M01',
+       'func sink(values:owned i32...) void {}\n'
+       'func relay(values:in i32...) void {sink(move values...);} // BAD\n'
+       'func f() void {relay();}',
+       'func relay(values:in i32...) void {sink(values...);}',
+       r'cannot move from a borrowed value pack')
+reject('convergence.pack.readonly-expansion-mut','ownership','M01',
+       'func sink(values:mut i32...) void {}\n'
+       'func relay(values:in i32...) void {sink(mut values...);} // BAD\n'
+       'func f() void {relay();}',
+       'func relay(values:mut i32...) void {sink(mut values...);}',
+       r'writable expansion requires a writable value pack')
+
+# A writable receiver is executed once, not by the type-only probe.
+run('convergence.pack.method-nested-hint','generics','G01',main(
+    'var c=Counter(); out(identity(c.add#(2,3))); out(c.calls); '
+    'out(identity(c.add#())); out(c.calls);',
+    'func identity<T:Copyable>(x:T) T {x}\n'
+    'class Counter {pub var calls:i32; pub init():calls(0){} '
+    'pub method# add(values:in i32...) i32 {calls++; var n=calls; '
+    'for value in values {n+=value;} n}}'),'6\n1\n2\n2\n')
+run('convergence.pack.implicit-method-nested-hint','generics','G01',main(
+    'var c=Counter(); out(c.total());',
+    'func identity<T:Copyable>(x:T) T {x}\n'
+    'class Counter {pub init(){} pub method sum<T:Numeric>(values:in T...) T {'
+    'var n:T=0; for value in values {n+=value;} n} '
+    'pub method total() i32 {identity(sum(2i32,3i32,4i32))}}'),'9\n')
+run('convergence.pack.static-method-nested-hint','generics','G01',main(
+    'out(identity(Counter<i32>.sum(2,3,4))); out(identity(Counter<i32>.sum()));',
+    'func identity<T:Copyable>(x:T) T {x}\n'
+    'class Counter<T:Numeric> {pub static func sum(values:in T...) T {'
+    'var n:T=0; for value in values {n+=value;} n}}'),'9\n0\n')
+

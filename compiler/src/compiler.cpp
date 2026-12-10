@@ -1424,6 +1424,16 @@ bool hasComptimeParameters(const Decl &d) {
 std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *owner,
                                         const Constants &values, std::optional<unsigned> *invalidMove) {
   if (hasValuePack(*d.decl)) fail(d.decl->span, "value pack requires a direct statically specialized call", "E290");
+  // An empty specialization still has a declared element type and mode.
+  if (const auto &syntax = d.decl->expandedPackType;
+      syntax && d.decl->expandedPackElements.empty()) {
+    const auto mode = parameterMode(syntax);
+    auto *element = type(syntax, *d.file, types, values);
+    ensureSized(element, syntax->span);
+    if (scopedCallableInput(element) && mode != element->parameterMode)
+      fail(syntax->span, "a scoped callable loan requires a matching explicit parameter mode", "E230");
+    verifyValueParameter(element, mode, syntax->span);
+  }
   std::vector<Type *> params;
   if (owner && !d.decl->associated) params.push_back(pointer(owner, d.decl->readOnly));
   for (unsigned i = 0; i < d.decl->params.size(); ++i) {
@@ -3201,6 +3211,17 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
 } // namespace
 
 std::unique_ptr<Module> Program::build() {
+  // Validate concrete unused signatures without emitting a function body.
+  auto checkConcretePack = [&](Definition definition, Type *owner = nullptr) {
+    auto expanded = specializeValuePack(definition, definition.decl->params.size() - 1);
+    auto types = owner ? classTypes(owner) : Types{};
+    auto values = owner ? owner->comptimeArguments : Constants{};
+    auto signature = parameters(expanded, types, owner, values);
+    const unsigned offset = owner && !expanded.decl->associated;
+    for (unsigned i = 0; i < expanded.decl->params.size(); ++i)
+      verifyValueParameter(signature[offset + i], parameterMode(expanded.decl->params[i].type),
+                           expanded.decl->params[i].span);
+  };
   std::size_t checked = 0;
   do {
     while (checked < files.size()) {
@@ -3230,6 +3251,7 @@ std::unique_ptr<Module> Program::build() {
             if (!options.check && options.emit == "exe" && options.profile == "hosted")
               fail(d.span, "C symbol main conflicts with the generated host entry");
           } else {
+            if (hasValuePack(d)) fail(d.params.back().span, "main cannot declare a value pack", "E230");
             auto *result = type(d.type, file);
             if (result->kind == Kind::Result) result = result->parts[0];
             if (result != voidTy && result != integer(32, true))
@@ -3242,10 +3264,15 @@ std::unique_ptr<Module> Program::build() {
           auto *t = nominal(def, {});
           for (const auto *member : resolvedMembers(t))
             if (member->kind == DeclKind::Function && member->generics.empty() &&
-                !hasComptimeParameters(*member) && !hasValuePack(*member))
-              function({&file, member}, classTypes(t), t);
+                !hasComptimeParameters(*member)) {
+              if (hasValuePack(*member)) checkConcretePack({&file, member}, t);
+              else function({&file, member}, classTypes(t), t);
+            }
         }
-        if (d.kind == DeclKind::Function && d.generics.empty() && !hasComptimeParameters(d) && !hasValuePack(d)) function(def);
+        if (d.kind == DeclKind::Function && d.generics.empty() && !hasComptimeParameters(d)) {
+          if (hasValuePack(d)) checkConcretePack(def);
+          else function(def);
+        }
         if (d.kind == DeclKind::Alias && d.generics.empty()) named(d.name, file, d.span);
       }
       for (auto &[_, entry] : functions) lower(entry);

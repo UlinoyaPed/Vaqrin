@@ -236,7 +236,7 @@ bool sameParameters(const std::vector<Parameter> &left, const std::vector<Parame
   if (left.size() != right.size()) return false;
   for (std::size_t i = 0; i < left.size(); ++i)
     if (left[i].name != right[i].name || left[i].comptime != right[i].comptime ||
-        !sameAst(left[i].type, right[i].type)) return false;
+        left[i].pack != right[i].pack || !sameAst(left[i].type, right[i].type)) return false;
   return true;
 }
 bool sameNodes(const std::vector<Ast> &left, const std::vector<Ast> &right) {
@@ -249,6 +249,7 @@ bool sameAst(const Ast &left, const Ast &right) {
   if (!left || !right) return !left && !right;
   return left->kind == right->kind && left->text == right->text && left->names == right->names &&
       left->iterationBinding == right->iterationBinding && left->callableReceiver == right->callableReceiver &&
+      left->comptimeIteration == right->comptimeIteration &&
       sameParameters(left->parameters, right->parameters) &&
       sameNodes(left->children, right->children) && sameAst(left->type, right->type) &&
       sameAst(left->tail, right->tail);

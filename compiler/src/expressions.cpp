@@ -97,6 +97,12 @@ Ast Body::expandPackArguments(const Ast &call) {
   if (moving) element = element->children.front();
   const auto *elements = element->kind == NodeKind::Name ? packElements(element->text) : nullptr;
   if (!elements) fail(marker->span, "pack expansion requires a value pack", "E230");
+  const auto sourceMode = parameterMode(activePack->expandedPackType);
+  // Check the source's permission even when expansion has no elements.
+  if (moving && (sourceMode == ParameterMode::In || sourceMode == ParameterMode::Mut))
+    fail(marker->span, "cannot move from a borrowed value pack", "E230");
+  if (argumentMode(argument) == ParameterMode::Mut && sourceMode == ParameterMode::In)
+    fail(marker->span, "writable expansion requires a writable value pack", "E230");
   auto expanded = std::make_shared<Node>(*call);
   expanded->children.pop_back();
   for (const auto &key : *elements) {
@@ -217,6 +223,14 @@ Type *Body::hint(const Ast &n) {
       typeArguments = ArrayRef<Ast>(callee->children).drop_front();
       callee = callee->children.front();
     }
+    const auto hasPackCandidate = [](const std::vector<Definition> &defs) {
+      return std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl); });
+    };
+    auto probePack = [&](const std::vector<Definition> &defs, Type *declaring,
+                         std::optional<ValueAt> receiver = std::nullopt) -> Type * {
+      return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
+                    receiver, declaring, false, nullptr, true).type;
+    };
     // Factory calls have a different result than their declared Item. Reuse
     // the overload solver without executing or lowering argument expressions.
     auto factoryName = path(callee);
@@ -247,9 +261,9 @@ Type *Body::hint(const Ast &n) {
                       std::vector<Ast>(typeArguments.begin(), typeArguments.end()), visibleConstants());
         return object ? constructorHint(n, object) : nullptr;
       }
-      if (!defs.empty() && std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl); }) &&
+      if (hasPackCandidate(defs) &&
           std::ranges::all_of(defs, [](const Definition &def) { return def.decl->kind == DeclKind::Function; }))
-        return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()), std::nullopt, nullptr, false, nullptr, true).type;
+        return probePack(defs, nullptr);
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                       std::nullopt, nullptr, false, nullptr, true).type;
@@ -284,8 +298,11 @@ Type *Body::hint(const Ast &n) {
       if (receiver && (receiver->kind == Kind::Class || receiver->kind == Kind::Generator)) {
         int i = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
         bool writable = i < 0 || locals[i].writable;
+        auto methods = p.methods(receiver, callee->text, false);
+        if (hasPackCandidate(methods))
+          return probePack(methods, receiver, ValueAt{receiver, nullptr, nullptr, writable});
         Definition method{};
-        for (auto def : p.methods(receiver, callee->text, false)) {
+        for (auto def : methods) {
           auto *candidate = def.decl;
           const bool consumes = source->kind == NodeKind::Move;
           if (candidate->params.size() + 1 != n->children.size() || !canHint(*candidate) ||
@@ -304,6 +321,38 @@ Type *Body::hint(const Ast &n) {
           return returnType(method, actual);
         }
       }
+      // Associated pack functions may live on an explicitly specialized
+      // class. Resolve only a known pack family here.
+      auto base = source->kind == NodeKind::Generic ? source->children.front() : source;
+      auto basePath = path(base);
+      if (!basePath.empty() && findLocal(basePath.substr(0, basePath.find('.'))) < 0) {
+        Type *associatedType = nullptr;
+        if (source == base && generics.contains(basePath)) {
+          associatedType = generics.at(basePath);
+        } else {
+          auto defs = p.resolve(lexicalFile(), basePath, n->span);
+          auto declaresPack = [&](auto &&self, const std::vector<Decl> &members) -> bool {
+            for (const auto &member : members) {
+              if (member.kind == DeclKind::Conditional &&
+                  (self(self, member.members) || self(self, member.otherwise))) return true;
+              if (member.kind == DeclKind::Function && member.associated &&
+                  member.name == callee->text && hasValuePack(member)) return true;
+            }
+            return false;
+          };
+          if (defs.size() == 1 && defs.front().decl->kind == DeclKind::Class &&
+              declaresPack(declaresPack, defs.front().decl->members)) {
+            std::vector<Ast> arguments;
+            if (source != base) arguments.assign(source->children.begin() + 1, source->children.end());
+            if (arguments.size() == defs.front().decl->generics.size())
+              associatedType = p.named(basePath, lexicalFile(), n->span, generics, arguments, visibleConstants(), base->span);
+          }
+        }
+        if (associatedType && associatedType->kind == Kind::Class) {
+          auto methods = p.methods(associatedType, callee->text, true);
+          if (hasPackCandidate(methods)) return probePack(methods, associatedType);
+        }
+      }
     }
     auto key = path(callee);
     auto dot = key.find('.');
@@ -311,6 +360,11 @@ Type *Body::hint(const Ast &n) {
       if (owner && dot == key.npos && findLocal("self") >= 0) {
         auto methods = p.methods(owner, key, false);
         if (!methods.empty()) {
+          if (hasPackCandidate(methods)) {
+            const auto &self = locals[findLocal("self")];
+            const bool writable = self.type == owner ? self.writable : !self.type->readOnly;
+            return probePack(methods, owner, ValueAt{owner, nullptr, nullptr, writable});
+          }
           Type *result = nullptr;
           for (auto def : methods) {
             auto &method = *def.decl;

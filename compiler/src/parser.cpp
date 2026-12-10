@@ -142,15 +142,25 @@ private:
   std::vector<Ast> args(std::string_view end) {
     std::vector<Ast> items;
     list(end, [&] {
+      auto start = current().span;
+      Ast item;
       if (end == ")" && (at("in") || atWord("mut"))) {
         auto mode = take();
-        items.push_back(make(NodeKind::Argument, mode.span, mode.text, {expression()}));
+        item = make(NodeKind::Argument, mode.span, mode.text, {expression()});
       } else {
-        auto start = current().span;
-        auto item = expression();
+        item = expression();
         if (end == ")") item->argumentStart = start;
-        items.push_back(std::move(item));
       }
+      if (end == ")" && eat("...")) {
+        auto target = argumentExpression(item);
+        if (target->kind == NodeKind::Move) target = target->children.front();
+        if (target->kind != NodeKind::Name)
+          fail(start, "pack expansion requires a value pack identifier", "E110");
+        if (!at(end) && !(at(",") && current(1).text == end))
+          fail(start, "value pack expansion must be the final argument", "E110");
+        item = make(NodeKind::PackExpansion, start, "", {item});
+      }
+      items.push_back(std::move(item));
     });
     return items;
   }
@@ -258,8 +268,20 @@ void Parser::parameters(Decl &d) {
     } while (!at(":") && eat(","));
     require(":");
     auto t = parameterType();
-    for (; start < d.params.size(); ++start)
+    const bool pack = eat("...");
+    if (pack) {
+      if (d.params.size() != start + 1 || d.params.back().name == "_" || comptime)
+        fail(d.params.back().span, "value pack requires one named runtime parameter", "E110");
+      if (!at(")") && !(at(",") && current(1).text == ")"))
+        fail(d.params.back().span, "value pack must be the final parameter", "E110");
+      for (std::size_t i = 0; i < start; ++i)
+        if (d.params[i].name == d.params.back().name)
+          fail(d.params.back().span, "duplicate value pack name", "E110");
+    }
+    for (; start < d.params.size(); ++start) {
       d.params[start].type = t;
+      d.params[start].pack = pack;
+    }
   });
 }
 
@@ -384,6 +406,8 @@ Decl Parser::declaration(bool member, bool iface) {
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     if (!specialMember || d.name == "init") genericParameters(d);
     parameters(d);
+    if (hasValuePack(d) && (iface || d.external || d.exported || d.comptime || d.generator || isOperator))
+      fail(d.params.back().span, "value packs require a native statically specialized runtime declaration", "E110");
     if (specialMember && d.name != "init" && !d.params.empty())
       fail(d.params.front().span, "special member takes no parameters", "E110");
     if (d.generator)
@@ -678,6 +702,15 @@ Ast Parser::statement(bool header) {
     n->names.push_back(binding.text);
     n->bindingSpans.push_back(binding.span);
     return n;
+  }
+  if (at("comptime") && current(1).text == "for") {
+    auto start = take();
+    auto node = loop();
+    if (node->kind != NodeKind::ForIn || node->names.size() != 1 || node->names.front() == "_" ||
+        node->iterationBinding != IterationBinding::Value || node->children[0]->kind != NodeKind::Name)
+      fail(start.span, "comptime for requires a named element and value pack identifier", "E110");
+    node->comptimeIteration = true;
+    return node;
   }
   if (at("var") || at("const") || at("comptime")) {
     auto t = take();

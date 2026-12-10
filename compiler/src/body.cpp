@@ -41,9 +41,10 @@ AllocaInst *Body::cleanupOrder() {
 }
 
 int Body::findLocal(std::string_view name) const {
-  for (auto s = scopes.rbegin(), end = scopes.rend() - firstVisibleScope; s != end; ++s)
-    for (auto i : llvm::reverse(*s))
-      if (locals[i].name == name) return i;
+  for (std::size_t depth = scopes.size(); depth > firstVisibleScope; --depth) {
+    for (auto i : llvm::reverse(scopes[depth - 1])) if (locals[i].name == name) return i;
+    for (const auto &alias : llvm::reverse(packAliases)) if (alias.scope == depth - 1 && alias.name == name) return alias.local;
+  }
   return -1;
 }
 
@@ -2275,6 +2276,7 @@ void Body::debugLocal(int id, Span span, unsigned argument) {
 
 void Body::build(FunctionEntry &entry) {
   const auto &d = *entry.def.decl;
+  if (!d.expandedPackName.empty()) activePack = &d;
   if (entry.returnsInPlace) {
     returnDestination = fn->getArg(fn->arg_size() - 1);
     returnDestination->setName("result.destination");
@@ -2983,7 +2985,74 @@ ValueAt Body::sequence(const Ast &n, Type *expected, bool scoped, bool functionB
   return v;
 }
 
+ValueAt Body::packLoop(const Ast &n, const std::vector<std::string> &elements) {
+  if (elements.empty()) return voidValue();
+  const auto size = initialized.size();
+  auto *end = block("pack.end");
+  std::vector<BindingStates> exits;
+  for (const auto &element : elements) {
+    if (!live()) break;
+    auto *next = block("pack.next");
+    loops.push_back({end, next, scopes.size(), {}, {}, n->text, {}});
+    enter();
+    auto item = std::make_shared<Node>();
+    item->kind = NodeKind::Name;
+    item->text = element;
+    item->span = n->children[0]->span;
+    if (n->comptimeIteration) {
+      const auto id = findLocal(element);
+      if (id < 0) fail(n->span, "pack element is outside its specialization", "E230");
+      packAliases.push_back({scopes.size() - 1, n->names.front(), id});
+    } else {
+      auto binding = std::make_shared<Node>();
+      binding->kind = NodeKind::Binding;
+      binding->span = n->span;
+      binding->names = n->names;
+      binding->bindingSpans = n->bindingSpans;
+      binding->text = n->iterationBinding == IterationBinding::Shared ? "ref"
+          : n->iterationBinding == IterationBinding::Exclusive ? "ref#"
+          : n->names.size() == 1 ? "var" : ":=";
+      binding->children = {item};
+      statement(binding);
+    }
+    auto v = sequence(n->children[1], nullptr, false);
+    if (live()) {
+      if (v.type->kind == Kind::Result) fail(n->span, "unused error result", "E231");
+      if (p.drops(v.type) && !v.borrowed) drop(v.type, asPointer(v, n->span).value);
+    }
+    if (n->comptimeIteration) packAliases.pop_back();
+    leave();
+    auto current = std::move(loops.back());
+    loops.pop_back();
+    exits.insert(exits.end(), current.breaks.begin(), current.breaks.end());
+    if (live()) {
+      current.continues.push_back(initialized);
+      ir.CreateBr(next);
+    }
+    ir.SetInsertPoint(next);
+    if (current.continues.empty()) {
+      ir.CreateUnreachable();
+      break;
+    }
+    merge(current.continues, size);
+  }
+  if (live()) {
+    exits.push_back(initialized);
+    ir.CreateBr(end);
+  }
+  ir.SetInsertPoint(end);
+  if (exits.empty()) {
+    ir.CreateUnreachable();
+    return neverValue();
+  }
+  merge(exits, size);
+  return voidValue();
+}
+
 ValueAt Body::loop(const Ast &n) {
+  if (n->kind == NodeKind::ForIn && n->children[0]->kind == NodeKind::Name)
+    if (const auto *elements = packElements(n->children[0]->text)) return packLoop(n, *elements);
+  if (n->comptimeIteration) fail(n->span, "comptime for requires a value pack", "E230");
   enter();
   const bool each = n->kind == NodeKind::ForIn;
   const bool borrowing = n->iterationBinding != IterationBinding::Value;
@@ -3411,6 +3480,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   }
   ValueAt v;
   switch (n->kind) {
+  case NodeKind::PackExpansion:
+    fail(n->span, "pack expansion is only permitted as the final argument", "E230");
   case NodeKind::Argument:
     fail(n->span, "explicit '" + n->text + "' argument requires a matching parameter mode", "E230");
   case NodeKind::Name:

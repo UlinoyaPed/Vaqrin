@@ -105,16 +105,16 @@ template <bool Reading> class Archive {
     if (++depth > maxDepth) throw InvalidCache{};
     if constexpr (Reading) value = std::make_shared<Node>();
     auto &node = *value;
-    kind(node.kind, NodeKind::Argument);
+    kind(node.kind, NodeKind::PackExpansion);
     fields(node.span, node.text, node.children, node.names, node.parameters, node.type, node.tail,
-           node.bindingSpans, node.argumentStart);
+           node.bindingSpans, node.argumentStart, node.comptimeIteration);
     kind(node.iterationBinding, IterationBinding::Exclusive);
     if (node.kind == NodeKind::TypeFunction || node.kind == NodeKind::Arm)
       kind(node.callableReceiver, ParameterMode::Move);
     --depth;
   }
 
-  void item(Parameter &value) { fields(value.name, value.span, value.type, value.comptime); }
+  void item(Parameter &value) { fields(value.name, value.span, value.type, value.comptime, value.pack); }
   void item(Attribute &value) { fields(value.name, value.span, value.value, value.types); }
   void item(Import &value) { fields(value.filePath, value.path, value.alias, value.span); }
 
@@ -257,7 +257,7 @@ SyntaxCache::SyntaxCache(const std::filesystem::path &executable) {
     directory.clear();
     return;
   }
-  compilerKey = "v30\n" + *identity;
+  compilerKey = "v31\n" + *identity;
 }
 
 std::filesystem::path SyntaxCache::entry(const Source &source) const {

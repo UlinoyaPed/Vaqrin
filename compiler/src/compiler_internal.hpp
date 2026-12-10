@@ -509,6 +509,12 @@ private:
   std::map<const Node *, Type *> plannedClosures;
   std::multiset<int> patternBorrows;
   std::vector<std::vector<int>> scopes;
+  const Decl *activePack = nullptr;
+  struct PackAlias { std::size_t scope; std::string name; int local; };
+  std::vector<PackAlias> packAliases;
+  const std::vector<std::string> *packElements(std::string_view name) const;
+  Ast expandPackArguments(const Ast &call);
+  ValueAt packLoop(const Ast &loop, const std::vector<std::string> &elements);
   std::size_t temporaryScope = 0;
   BindingStates initialized;
   std::vector<Loop> loops;
@@ -683,6 +689,8 @@ public:
   std::map<std::string, std::vector<Definition>> definitions;
   std::map<std::string, GlobalEntry> globals;
   std::map<std::string, FunctionEntry> functions;
+  std::map<std::pair<const Decl *, std::size_t>, Decl> valuePackInstances;
+  Definition specializeValuePack(Definition definition, std::size_t argumentCount);
   std::vector<AllocaInst *> deferredStackAlignment;
   std::set<std::string> cSymbols;
   unsigned lambdaCount = 0, matchCount = 0;

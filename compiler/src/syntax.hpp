@@ -58,7 +58,8 @@ enum class NodeKind {
   TypeFunction,
   Defer,
   Yield,
-  Argument
+  Argument,
+  PackExpansion
 };
 
 struct Node;
@@ -75,6 +76,7 @@ struct Parameter {
   Span span;
   Ast type;
   bool comptime = false;
+  bool pack = false;
 };
 struct Node {
   NodeKind kind;
@@ -89,6 +91,7 @@ struct Node {
   IterationBinding iterationBinding = IterationBinding::Value;
   ParameterMode callableReceiver = ParameterMode::In;
   Span argumentStart{};
+  bool comptimeIteration = false;
 };
 
 inline ParameterMode parameterMode(const Ast &syntax) {
@@ -151,7 +154,19 @@ struct Decl {
   bool generator = false;
   bool consumingReceiver = false;
   std::string borrowSource;
+  // Compiler-generated metadata on arity-specialized declarations only.
+  std::string expandedPackName;
+  std::vector<std::string> expandedPackElements;
+  Ast expandedPackType;
 };
+
+inline bool hasValuePack(const Decl &d) {
+  return !d.params.empty() && d.params.back().pack;
+}
+
+inline bool acceptsArity(const Decl &d, std::size_t count) {
+  return hasValuePack(d) ? count >= d.params.size() - 1 : count == d.params.size();
+}
 
 struct Import {
   bool filePath = false;

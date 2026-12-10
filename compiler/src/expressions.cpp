@@ -83,6 +83,40 @@ static bool isStandardVec(const Type *type) {
          type->def.file->package == "coll" && type->def.decl->name == "Vec";
 }
 
+const std::vector<std::string> *Body::packElements(std::string_view name) const {
+  if (!activePack || name != activePack->expandedPackName || findLocal(name) >= 0) return nullptr;
+  return &activePack->expandedPackElements;
+}
+
+Ast Body::expandPackArguments(const Ast &call) {
+  if (call->children.size() < 2 || call->children.back()->kind != NodeKind::PackExpansion) return {};
+  const auto &marker = call->children.back();
+  auto argument = marker->children.front();
+  auto element = argumentExpression(argument);
+  const bool moving = element->kind == NodeKind::Move;
+  if (moving) element = element->children.front();
+  const auto *elements = element->kind == NodeKind::Name ? packElements(element->text) : nullptr;
+  if (!elements) fail(marker->span, "pack expansion requires a value pack", "E230");
+  auto expanded = std::make_shared<Node>(*call);
+  expanded->children.pop_back();
+  for (const auto &key : *elements) {
+    auto name = std::make_shared<Node>(*element);
+    name->text = key;
+    Ast value = name;
+    if (moving) {
+      value = std::make_shared<Node>(*argumentExpression(argument));
+      value->children = {name};
+    }
+    if (argument->kind == NodeKind::Argument) {
+      auto mode = std::make_shared<Node>(*argument);
+      mode->children = {value};
+      value = mode;
+    }
+    expanded->children.push_back(value);
+  }
+  return expanded;
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -97,6 +131,7 @@ Type *Body::hint(const Ast &n) {
   case NodeKind::Character:
     return p.charTy;
   case NodeKind::Name: {
+    if (packElements(n->text)) return nullptr;
     int local = findLocal(n->text);
     if (local >= 0) return locals[local].type;
     if (defaultInitializerConstants)
@@ -108,7 +143,7 @@ Type *Body::hint(const Ast &n) {
     auto defs = p.resolve(lexicalFile(), n->text, n->span);
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Global) return p.global(defs[0]).type;
     if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty() &&
-        !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl))
+        !defs[0].decl->comptime && !hasComptimeParameters(*defs[0].decl) && !hasValuePack(*defs[0].decl))
       return p.signature(p.function(defs[0]));
     return nullptr;
   }
@@ -175,6 +210,7 @@ Type *Body::hint(const Ast &n) {
     return p.slice(base->parts[0], i < 0 || !locals[i].writable);
   }
   case NodeKind::Call: {
+    if (auto expanded = expandPackArguments(n)) return hint(expanded);
     auto callee = n->children[0];
     ArrayRef<Ast> typeArguments;
     if (callee->kind == NodeKind::Generic) {
@@ -211,6 +247,9 @@ Type *Body::hint(const Ast &n) {
                       std::vector<Ast>(typeArguments.begin(), typeArguments.end()), visibleConstants());
         return object ? constructorHint(n, object) : nullptr;
       }
+      if (!defs.empty() && std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl); }) &&
+          std::ranges::all_of(defs, [](const Definition &def) { return def.decl->kind == DeclKind::Function; }))
+        return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()), std::nullopt, nullptr, false, nullptr, true).type;
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                       std::nullopt, nullptr, false, nullptr, true).type;
@@ -329,6 +368,7 @@ ValueAt Body::consumedField(const Field &field, Span span) {
 }
 
 ValueAt Body::name(const Ast &n, bool useScopedCallable) {
+  if (packElements(n->text)) fail(n->span, "value pack is not a value; use iteration or expansion", "E230");
   int i = findLocal(n->text);
   if (i >= 0) {
     if (locals[i].runtimeOnly)
@@ -393,6 +433,7 @@ ValueAt Body::name(const Ast &n, bool useScopedCallable) {
       }))
     fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
   if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Function && defs[0].decl->generics.empty()) {
+    if (hasValuePack(*defs[0].decl)) fail(n->span, "value pack function requires a direct call", "E290");
     if (defs[0].decl->comptime || hasComptimeParameters(*defs[0].decl))
       fail(n->span, "comptime functions require a direct call");
     if (auto *hints = p.options.editorHints; hints && hints->workspace && !defs[0].file->standard &&
@@ -501,6 +542,7 @@ ValueAt Body::member(const Ast &n) {
           }))
         fail(n->span, "generator factories must be called directly; function values are not supported", "E290");
       if (full.size() == 1 && full[0].decl->kind == DeclKind::Function && full[0].decl->generics.empty()) {
+        if (hasValuePack(*full[0].decl)) fail(n->span, "value pack function requires a direct call", "E290");
         if (full[0].decl->unsafe || full[0].decl->comptime || hasComptimeParameters(*full[0].decl))
           fail(n->span, "function requires a direct call");
         if (auto *hints = p.options.editorHints; hints && hints->workspace && !full[0].file->standard &&
@@ -1623,7 +1665,7 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
         self(self, member.members);
         self(self, member.otherwise);
       } else if (member.kind == DeclKind::Function && member.name == "init" &&
-                 !member.associated && member.params.size() + 1 == n->children.size() &&
+                 !member.associated && acceptsArity(member, n->children.size() - 1) &&
                  (member.visible || (owner && owner->def.decl == definition.decl))) {
         constructors.push_back(&member);
       }
@@ -1631,7 +1673,9 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
   };
   collect(collect, decl.members);
   std::vector<Type *> instances;
-  for (const auto *init : constructors) {
+  for (const auto *original : constructors) {
+    auto expanded = p.specializeValuePack({definition.file, original}, n->children.size() - 1);
+    const auto *init = expanded.decl;
     std::set<std::string> typeNames, valueNames;
     for (const auto &g : decl.generics) {
       // A constructor-local type parameter cannot deduce a shadowed class
@@ -1678,7 +1722,7 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
     // Probe that candidate using ordinary call compatibility, not a
     // class-specific implicit conversion or argument evaluation.
     auto active = p.methods(object, "init", false);
-    auto match = std::ranges::find(active, init, [](const Definition &d) { return d.decl; });
+    auto match = std::ranges::find(active, original, [](const Definition &d) { return d.decl; });
     if (match == active.end()) continue;
     auto probe = invoke(n, {*match}, {}, ValueAt{object, nullptr, nullptr, true},
                         object, false, nullptr, true);
@@ -1695,6 +1739,7 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
                      bool typeOnly) {
+  if (auto expanded = expandPackArguments(n)) return invoke(expanded, defs, args, receiver, classType, delegation, defer, typeOnly);
   struct Candidate {
     Definition definition;
     Types substitutions;
@@ -1747,8 +1792,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     hints->callables.push_back(std::move(info));
   };
   for (auto def : defs) {
+    if (def.decl->kind != DeclKind::Function || !acceptsArity(*def.decl, n->children.size() - 1)) continue;
+    def = p.specializeValuePack(def, n->children.size() - 1);
     const auto &d = *def.decl;
-    if (d.kind != DeclKind::Function || d.params.size() + 1 != n->children.size()) continue;
     if (classType && (!d.visible || !def.publicPath) && owner != classType) continue;
     if (sourceReceiver && (d.consumingReceiver != explicitConsumption ||
                            (d.consumingReceiver && !def.receiverPath.empty()))) {
@@ -2940,6 +2986,7 @@ ValueAt Body::allocate(const Ast &n) {
 }
 
 ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
+  if (auto expanded = expandPackArguments(n)) return call(expanded, expected, defer);
   auto callee = n->children[0];
   std::vector<Ast> types;
   if (callee->kind == NodeKind::Generic) {

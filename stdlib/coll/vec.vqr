@@ -23,11 +23,17 @@ pub class Vec<T: Movable> {
     var allocator: ?mem.AllocatorRef;
     pub init() : data(null), length(0), reserved(0), allocator(null) {}
 
-    // A single argument is an element, not a capacity. The named capacity
-    // constructor remains separate. push# has no fallible step after storing
-    // the element, so constructor failure leaves no allocated buffer.
-    pub init(value: owned T) !void : data(null), length(0), reserved(0), allocator(null) {
-        push#(move value)!;
+    // Build in a temporary owner, then commit the buffer after all pushes.
+    // The named capacity API and infallible empty constructor stay separate.
+    pub init(first: owned T, rest: owned T...) !void : data(null), length(0), reserved(0), allocator(null) {
+        var pending = Vec<T>();
+        pending.push#(move first)!;
+        comptime for value in rest {
+            pending.push#(move value)!;
+        }
+        core.swap<?*T>(mut data, mut pending.data);
+        core.swap<usize>(mut length, mut pending.length);
+        core.swap<usize>(mut reserved, mut pending.reserved);
     }
 
     pub static func withAllocator(allocator: mem.AllocatorRef) Self {

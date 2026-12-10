@@ -165,7 +165,7 @@ std::string_view tokenGap(const Token &prior, const Token &next, const Layout &l
   if (was("#")) return "";
   if (is("<") || was("<") ||
       (next.kind == TokenKind::Punctuation && next.text.starts_with(">")) ||
-      is("..") || is("..=") || was("..") || was("..=") ||
+      is("...") || is("..") || is("..=") || was("..") || was("..=") ||
       is("/") || was("/")) return "";
   if (is("(")) {
     // Control and value-prefix words are not calls. Actual invocation,

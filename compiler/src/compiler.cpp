@@ -829,11 +829,11 @@ std::vector<Definition> Program::methods(Type *t, std::string_view name, bool is
     for (auto method : methods(field.type, name, false)) {
       if (!method.decl->visible || !method.publicPath) continue;
       if (!method.declaringType) method.declaringType = field.type;
-      if (!keepHidden && method.decl->generics.empty() && !hasComptimeParameters(*method.decl)) {
+      if (!keepHidden && method.decl->generics.empty() && !hasComptimeParameters(*method.decl) && !hasValuePack(*method.decl)) {
         auto hidden = std::ranges::any_of(out, [&](const auto &local) {
           if (!local.receiverPath.empty() || local.decl->readOnly != method.decl->readOnly ||
               local.decl->consumingReceiver != method.decl->consumingReceiver ||
-              !local.decl->generics.empty() || hasComptimeParameters(*local.decl) ||
+              !local.decl->generics.empty() || hasComptimeParameters(*local.decl) || hasValuePack(*local.decl) ||
               local.decl->params.size() != method.decl->params.size())
             return false;
           auto *actual = method.declaringType;
@@ -868,11 +868,11 @@ void Program::validateConsumingOverloads(Type *type) {
     return types;
   };
   for (const auto *member : members) {
-    if (!member->consumingReceiver || !member->generics.empty() || hasComptimeParameters(*member)) continue;
+    if (!member->consumingReceiver || !member->generics.empty() || hasComptimeParameters(*member) || hasValuePack(*member)) continue;
     for (const auto *other : members) {
       if (other->kind != DeclKind::Function || other->consumingReceiver || other->associated ||
           other->name != member->name || other->params.size() != member->params.size() ||
-          !other->generics.empty() || hasComptimeParameters(*other))
+          !other->generics.empty() || hasComptimeParameters(*other) || hasValuePack(*other))
         continue;
       if (signature(*member) == signature(*other))
         fail(member->span, "an overload cannot differ only by consuming receiver permission", "E230");
@@ -885,14 +885,14 @@ void Program::validatePromotions(Type *type) {
   auto substitutions = classTypes(type);
   for (const auto *own : resolvedMembers(type)) {
     if (own->kind != DeclKind::Function || own->associated || !own->generics.empty() ||
-        hasComptimeParameters(*own))
+        hasComptimeParameters(*own) || hasValuePack(*own))
       continue;
     auto params = parameters({type->def.file, own}, substitutions, nullptr, type->comptimeArguments);
     for (const auto &method : methods(type, own->name, false, true)) {
       const auto &member = *method.decl;
       if (!method.declaringType || member.readOnly != own->readOnly ||
           member.consumingReceiver != own->consumingReceiver || !member.generics.empty() ||
-          hasComptimeParameters(member) || member.params.size() != own->params.size())
+          hasComptimeParameters(member) || hasValuePack(member) || member.params.size() != own->params.size())
         continue;
       auto *nested = method.declaringType;
       auto nestedTypes = classTypes(nested);
@@ -928,7 +928,7 @@ void Program::validateInterfaces(Type *type) {
         std::vector<Definition> matches;
         for (auto found : methods(type, requirement.name, false)) {
           const auto &method = *found.decl;
-          if (!method.visible || !found.publicPath || method.unsafe != requirement.unsafe ||
+          if (hasValuePack(method) || !method.visible || !found.publicPath || method.unsafe != requirement.unsafe ||
               method.readOnly != requirement.readOnly || method.consumingReceiver != requirement.consumingReceiver ||
               method.params.size() != requirement.params.size() ||
               method.comptime != requirement.comptime)
@@ -1394,12 +1394,36 @@ GlobalEntry &Program::global(Definition d) {
   return g;
 }
 
+Definition Program::specializeValuePack(Definition definition, std::size_t argumentCount) {
+  if (!hasValuePack(*definition.decl)) return definition;
+  if (!acceptsArity(*definition.decl, argumentCount))
+    fail(definition.decl->span, "too few arguments for value pack", "E202");
+  auto [it, inserted] = valuePackInstances.try_emplace(std::pair{definition.decl, argumentCount}, *definition.decl);
+  auto &specialized = it->second;
+  if (inserted) {
+    auto pack = specialized.params.back();
+    specialized.params.pop_back();
+    specialized.expandedPackName = pack.name;
+    specialized.expandedPackType = pack.type;
+    pack.pack = false;
+    while (specialized.params.size() < argumentCount) {
+      pack.name = " <pack " + specialized.expandedPackName + " " +
+                  std::to_string(specialized.expandedPackElements.size()) + ">";
+      specialized.expandedPackElements.push_back(pack.name);
+      specialized.params.push_back(pack);
+    }
+  }
+  definition.decl = &specialized;
+  return definition;
+}
+
 bool hasComptimeParameters(const Decl &d) {
   return std::ranges::any_of(d.params, [](const auto &p) { return p.comptime; });
 }
 
 std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *owner,
                                         const Constants &values, std::optional<unsigned> *invalidMove) {
+  if (hasValuePack(*d.decl)) fail(d.decl->span, "value pack requires a direct statically specialized call", "E290");
   std::vector<Type *> params;
   if (owner && !d.decl->associated) params.push_back(pointer(owner, d.decl->readOnly));
   for (unsigned i = 0; i < d.decl->params.size(); ++i) {
@@ -1457,6 +1481,7 @@ FunctionEntry &Program::function(Definition d, Types substitutions, Type *owner,
       param = param->parts[0];
   }
   auto instance = typeKey(typeKey(id, genericTypes), overloadParams);
+  if (!decl.expandedPackName.empty()) instance += ".pack." + std::to_string(decl.params.size() - decl.expandedPackElements.size());
   for (const auto &[name, value] : values) {
     std::string operand;
     raw_string_ostream output(operand);
@@ -3217,10 +3242,10 @@ std::unique_ptr<Module> Program::build() {
           auto *t = nominal(def, {});
           for (const auto *member : resolvedMembers(t))
             if (member->kind == DeclKind::Function && member->generics.empty() &&
-                !hasComptimeParameters(*member))
+                !hasComptimeParameters(*member) && !hasValuePack(*member))
               function({&file, member}, classTypes(t), t);
         }
-        if (d.kind == DeclKind::Function && d.generics.empty() && !hasComptimeParameters(d)) function(def);
+        if (d.kind == DeclKind::Function && d.generics.empty() && !hasComptimeParameters(d) && !hasValuePack(d)) function(def);
         if (d.kind == DeclKind::Alias && d.generics.empty()) named(d.name, file, d.span);
       }
       for (auto &[_, entry] : functions) lower(entry);

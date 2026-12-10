@@ -384,3 +384,43 @@ reject('convergence.owned.btree-value-no-implicit-move','ownership','M01',
        'func f() !void {var table=coll.BTreeMap<i32,Resource>.withComparator(less); var item=Resource(3); table.insert#(1,item)!;} // BAD',
        'func f() !void {var table=coll.BTreeMap<i32,Resource>.withComparator(less); var item=Resource(3); table.insert#(1,move item)!;}',
        r'owned parameter requires.*non-Copyable',imports=('coll',))
+
+
+run('convergence.pack.fixed-zero-one-many','generics','G01',main(
+    'out(total()); out(total(4)); out(total(1,2,3));',
+    'func total(values:in i32...) i32 {var n=0; for value in values {n+=value;} n}'),
+    '0\n4\n6\n')
+run('convergence.pack.forward-prefix','generics','G01',main(
+    'out(relay(9)); out(relay(9,1,2,3));',
+    'func total(first:i32,values:in i32...) i32 {var n=first; for value in values {n+=value;} n}\n'
+    'func relay(first:i32,values:in i32...) i32 {total(first,in values...)}'),'9\n15\n')
+run('convergence.pack.owned-forward','ownership','M01 D01',main(
+    'var a=Counted(3); var b=Counted(4); relay(a,move b); out(a.id+300);',
+    COUNTED+'\nfunc take(x:owned Counted) void {out(x.id+200);}\n'
+    'func consume(values:owned Counted...) void {comptime for value in values {take(move value);}}\n'
+    'func relay(values:owned Counted...) void {consume(move values...);}'),
+    '103\n203\n3\n204\n4\n303\n3\n')
+run('convergence.pack.mut-forward','ownership','M01',main(
+    'var a=1; var b=2; relay(mut a,mut b); out(a); out(b);',
+    'func inc(values:mut i32...) void {comptime for value in values {value++;}}\n'
+    'func relay(values:mut i32...) void {inc(mut values...);}'),'2\n3\n')
+run('convergence.pack.loop-control','control','G01 D01',main(
+    'out(total(1,2,3,4,5));',
+    'func total(values:in i32...) i32 {var n=0; for value in values {'
+    'if value==2 {continue;} if value==4 {break;} n+=value;} n}'),'4\n')
+reject('convergence.pack.nonfinal','syntax','SYNTAX',
+       'func f(values:i32...,tail:i32) void {} // BAD',
+       'func f(tail:i32,values:i32...) void {}',r'pack.*final',phase='syntax')
+reject('convergence.pack.grouped','syntax','SYNTAX',
+       'func f(a,b:i32...) void {} // BAD',
+       'func f(a:i32,b:i32...) void {}',r'pack.*one.*name',phase='syntax')
+reject('convergence.pack.ffi','syntax','SYNTAX',
+       'extern "C" func f(values:i32...) void; // BAD',
+       'extern "C" func f(value:i32) void;',r'pack.*native',phase='syntax')
+reject('convergence.pack.not-tuple-spread','generics','G01',
+       'func sink(values:i32...) void {}\nfunc f() void {var pair=(1,2); sink(pair...);} // BAD',
+       'func f() void {var pair=(1,2); sink(pair.0,pair.1);}',r'pack expansion requires a value pack')
+reject('convergence.pack.no-implicit-move','ownership','M01',
+       RESOURCE+'\nfunc sink(values:owned Resource...) void {}\n'
+       'func f() void {var a=Resource(1); sink(a);} // BAD',
+       'func f() void {var a=Resource(1); sink(move a);}',r'owned parameter requires.*non-Copyable')

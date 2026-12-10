@@ -1394,18 +1394,24 @@ void Body::holdDeferCapture(int id, bool write, Span span, std::size_t scope) {
 void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &registration) {
   std::set<std::string_view> seen;
   std::vector<int> captures, constants;
+  std::vector<std::string> captureNames;
   std::vector<llvm::Type *> parameters;
-  for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
-    for (auto id : llvm::reverse(*scope)) {
-      const auto &local = locals[id];
-      if (local.name.starts_with(' ') || !seen.insert(local.name).second) continue;
-      if (local.constant)
-        constants.push_back(id);
-      else if (local.slot) {
-        captures.push_back(id);
-        parameters.push_back(local.slot->getType());
-      }
+  auto addVisible = [&](std::string_view name, int id) {
+    const auto &local = locals[id];
+    if (name.starts_with(' ') || !seen.insert(name).second) return;
+    if (local.constant)
+      constants.push_back(id);
+    else if (local.slot) {
+      captures.push_back(id);
+      captureNames.emplace_back(name);
+      parameters.push_back(local.slot->getType());
     }
+  };
+  for (std::size_t depth = scopes.size(); depth > firstVisibleScope; --depth) {
+    for (auto id : llvm::reverse(scopes[depth - 1])) addVisible(locals[id].name, id);
+    for (const auto &alias : llvm::reverse(packAliases))
+      if (alias.scope == depth - 1) addVisible(alias.name, alias.local);
+  }
   auto name = "vqr.defer." + std::to_string(p.lambdaCount++);
   auto *function = Function::Create(FunctionType::get(p.voidTy->ir, parameters, false),
                                     GlobalValue::InternalLinkage, name, *p.module);
@@ -1422,7 +1428,7 @@ void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &r
     auto outer = captures[i];
     const auto &original = locals[outer];
     auto local = static_cast<int>(cleanup.locals.size());
-    cleanup.locals.push_back({original.name, original.type, function->getArg(i), nullptr, nullptr, true,
+    cleanup.locals.push_back({captureNames[i], original.type, function->getArg(i), nullptr, nullptr, true,
                               0, original.writable});
     auto &captured = cleanup.locals.back();
     captured.reference = original.reference;
@@ -1440,14 +1446,18 @@ void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &r
   // and implicit methods. Only actual uses reserve a loan or pass an address.
   std::vector<Value *> arguments;
   std::vector<unsigned> used;
+  std::set<int> held;
   parameters.clear();
   for (unsigned i = 0; i < captures.size(); ++i) {
     auto id = captures[i];
     auto access = cleanup.deferredCaptureWrites.find(id);
     if (access == cleanup.deferredCaptureWrites.end() && function->getArg(i)->use_empty()) continue;
     auto *address = locals[id].slot;
-    holdDeferCapture(id, access != cleanup.deferredCaptureWrites.end() && access->second,
-                     span, registration.scope);
+    // Nested expanded loops may expose two lexical names for one slot.
+    // Reserve the actual storage once, using the combined access mode.
+    if (held.insert(id).second)
+      holdDeferCapture(id, access != cleanup.deferredCaptureWrites.end() && access->second,
+                       span, registration.scope);
     arguments.push_back(address);
     parameters.push_back(address->getType());
     used.push_back(i);

@@ -476,3 +476,56 @@ run('convergence.pack.static-method-nested-hint','generics','G01',main(
     'class Counter<T:Numeric> {pub static func sum(values:in T...) T {'
     'var n:T=0; for value in values {n+=value;} n}}'),'9\n0\n')
 
+# The pack name denotes a compile-time sequence, even in an unused declaration.
+reject('convergence.pack.unused-whole-value','generics','G01',
+       'func bad<T>(values:in T...) void {var x=values;} // BAD',
+       'func bad<T>(values:in T...) void {comptime for item in values {}}',
+       r'value pack is not a value')
+reject('convergence.pack.unused-shadowed-callee','generics','G01',
+       'func values() void {}\nfunc bad(values:in i32...) void {values();} // BAD',
+       'func bad(values:in i32...) void {for item in values {}}',
+       r'value pack is not a value')
+reject('convergence.pack.unused-capture-whole','generics','G01',
+       'func bad<T>(values:in T...) void {var f=[values]()=>0;} // BAD',
+       'func bad<T>(values:in T...) void {var f=()=>0;}',
+       r'value pack cannot be captured')
+reject('convergence.pack.unused-comptime-array','generics','G01',
+       'func bad<T>(items:in [2]T) void {comptime for item in items {}} // BAD',
+       'func bad<T>(items:in [2]T) void {}',
+       r'comptime for requires a value pack')
+reject('convergence.pack.unused-generic-copy-iteration','generics','G01 M01',
+       'func bad<T>(values:owned T...) void {for item in values {}} // BAD',
+       'func bad<T:Copyable>(values:owned T...) void {for item in values {}}',
+       r'iterating a value pack by value requires a Copyable element')
+reject('convergence.pack.unused-concrete-copy-iteration','ownership','M01',
+       RESOURCE+'\nfunc bad(values:in Resource...) void {for item in values {}} // BAD',
+       'func bad(values:in Resource...) void {for ref item in values {}}',
+       r'iterating a value pack by value requires a Copyable element')
+reject('convergence.pack.unused-readonly-iteration','ownership','M01',
+       'func bad(values:in i32...) void {for ref# item in values {}} // BAD',
+       'func bad(values:mut i32...) void {for ref# item in values {}}',
+       r'writable iteration requires a writable value pack')
+reject('convergence.pack.unused-borrowed-element-move','ownership','M01',
+       'func take(x:owned i32) void {}\n'
+       'func bad(values:in i32...) void {comptime for item in values {take(move item);}} // BAD',
+       'func bad(values:owned i32...) void {comptime for item in values {take(move item);}}',
+       r'cannot move from a borrowed pack element')
+reject('convergence.pack.deferred-whole-pack','cleanup','D01',
+       'func bad(values:in i32...) void {defer {for item in values {}}} // BAD',
+       'func bad(values:in i32...) void {for item in values {defer {var x=item;}}}',
+       r'value pack cannot be captured',diagnostic_code='E290')
+run('convergence.pack.lexical-shadow','generics','G01',main(
+    'inspect(4,5);',
+    'func inspect(values:in i32...) void {{var values=9; out(values);} '
+    'for item in values {out(item);} '
+    'for values in values {out(values+10);}}'),'9\n4\n5\n14\n15\n')
+run('convergence.pack.defer-element-alias','cleanup','D01',main(
+    'inspect(1,2,3);',
+    'func inspect(values:owned i32...) void {comptime for value in values {'
+    'defer {out(value);} out(value+10);}}'),'11\n1\n12\n2\n13\n3\n')
+run('convergence.pack.heap-constructor-forward','ownership','M01 G01',main(
+    'var box=make(2,3)!; out(box.total);',
+    'class Pair {pub var total:i32; pub init(a,b:i32):total(a+b){}} '
+    'func make(values:in i32...) !^Pair {new Pair(values...)}',
+    result='!void'),'5\n')
+

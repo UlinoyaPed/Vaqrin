@@ -1,6 +1,10 @@
 
 # v0.2.0 审计与实施记录
 
+## 2026-12-10：参数包词法身份、逐项借用与清理
+
+基线 578ef0c。新增 12 个目标用例；在具体 arity 特化之前检查词法可见的整个包、末项展开、未调用的泛型/具体声明、零项也适用的借用转发、只读迭代和 Copyable 证明。普通局部、循环、模式、catch/orelse 和 lambda 的独立词法作用域保留遮蔽；已声明的 comptime 逐项别名禁止从 borrowed 元素 move/drop。整包 lambda/defer-block 捕获明确拒绝（未定逃逸机制），普通逐项别名可由 defer 块按实际 slot 捕获，重复别名只登记一次存储借用；显式 new 的尾包在普通分配/构造路径展开，默认字段初始化上下文不泄漏调用者的包身份。完整抽象逐项操作、异构包、间接调用和捕获逃逸仍待专项实现；目前仅检查源码、用例文本和提交，GitHub 直连 DNS 不可用，环境无 LLVM/vaqc，未运行编译、TDD、独立审计、CTest，动态验收 Pending。保留原有 oracle 与 CI 策略。
+
 ## 2026-12-10：同构参数包调用与空包签名收敛
 
 基线 7d6e6d8。先补充 9 个独立目标用例，再修复普通方法、隐式 self 方法及显式类关联函数的 pack 结果 hint，使相关重载复用既有 type-only invoke；不求值接收者或实参。空 pack 特化仍检查其元素类型、模式及 Copyable/Movable 资格；非泛型未调用的自由函数和非泛型类成员只验签名，不制造 LLVM 函数体。拒绝 main 的 pack 形参及借用包的 move 展开、只读包的 mut 展开（含零项）。formatter AST 等价保护增加 pack 与 comptimeIteration。尚未完成完整的未实例化泛型体/零项循环体检查、任意关联类型别名或隐式解引用的 pack hint、捕获与异构类型包；未运行 C++ 编译、manifest、TDD、独立审计或 CTest，动态验收 Pending。本批不改规范或 CI 策略。

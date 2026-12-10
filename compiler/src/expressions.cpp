@@ -84,12 +84,14 @@ static bool isStandardVec(const Type *type) {
 }
 
 const std::vector<std::string> *Body::packElements(std::string_view name) const {
-  if (!activePack || name != activePack->expandedPackName || findLocal(name) >= 0) return nullptr;
+  if (!activePack || firstVisibleScope != 0 || name != activePack->expandedPackName ||
+      findLocal(name) >= 0) return nullptr;
   return &activePack->expandedPackElements;
 }
 
 Ast Body::expandPackArguments(const Ast &call) {
-  if (call->children.size() < 2 || call->children.back()->kind != NodeKind::PackExpansion) return {};
+  if (call->children.empty() || !call->children.back() ||
+      call->children.back()->kind != NodeKind::PackExpansion) return {};
   const auto &marker = call->children.back();
   auto argument = marker->children.front();
   auto element = argumentExpression(argument);
@@ -2909,6 +2911,7 @@ ValueAt Body::materializeClosure(const Ast &n, Type *t) {
 }
 
 ValueAt Body::allocate(const Ast &n) {
+  if (auto expanded = expandPackArguments(n)) return allocate(expanded);
   if (evaluating) fail(n->span, "heap allocation is unavailable during compile-time evaluation", "E220");
   if (!n->tail && !p.heapAvailable()) fail(n->span, "target has no default Box allocator", "E290");
   auto *t = parseType(n->type);

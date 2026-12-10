@@ -3145,6 +3145,179 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   walk(walk, decl.body, parameterNames, parameters, genericReturn, decl.type);
 }
 
+// Check the lexical identity of packs before arity specialization. This
+// is deliberately independent of LLVM lowering and runs for unused bodies.
+void auditValuePackUses(Program &program, const File &file, const Decl &decl,
+                        const GenericCopyFacts &facts) {
+  struct PackBinding {
+    Ast element;
+    ParameterMode mode;
+    bool whole;
+  };
+  using Scope = std::map<std::string, PackBinding>;
+  Scope initial;
+  if (hasValuePack(decl)) {
+    const auto &pack = decl.params.back();
+    const auto mode = parameterMode(pack.type);
+    initial.emplace(pack.name, PackBinding{
+        mode == ParameterMode::Value ? pack.type : pack.type->children.front(), mode, true});
+  }
+  auto lookup = [](const Ast &node, const Scope &scope) -> const PackBinding * {
+    if (!node || node->kind != NodeKind::Name) return nullptr;
+    auto it = scope.find(node->text);
+    return it == scope.end() ? nullptr : &it->second;
+  };
+  auto shadow = [](Scope &scope, const std::vector<std::string> &names) {
+    for (const auto &name : names) scope.erase(name);
+  };
+  auto hidePattern = [](auto &&self, const Ast &pattern, Scope &scope) -> void {
+    if (!pattern) return;
+    if (pattern->kind == NodeKind::PatternName || pattern->kind == NodeKind::PatternRef ||
+        pattern->kind == NodeKind::PatternMutRef || pattern->kind == NodeKind::PatternIndirect)
+      scope.erase(pattern->text);
+    if (pattern->kind == NodeKind::PatternTuple || pattern->kind == NodeKind::PatternCase)
+      for (const auto &part : pattern->children) self(self, part, scope);
+  };
+  auto borrowed = [](ParameterMode mode) {
+    return mode == ParameterMode::In || mode == ParameterMode::Mut;
+  };
+  auto requireAvailable = [](Span span, bool deferred) {
+    if (deferred) fail(span, "a value pack cannot be captured by a deferred block", "E290");
+  };
+  auto expansion = [&](const Ast &node, const Scope &scope, bool deferred) {
+    const auto &argument = node->children.front();
+    auto target = argumentExpression(argument);
+    const bool moving = target->kind == NodeKind::Move;
+    if (moving) target = target->children.front();
+    const auto *pack = lookup(target, scope);
+    if (!pack || !pack->whole) fail(node->span, "pack expansion requires a value pack", "E230");
+    requireAvailable(node->span, deferred);
+    if (moving && borrowed(pack->mode))
+      fail(node->span, "cannot move from a borrowed value pack", "E230");
+    if (argumentMode(argument) == ParameterMode::Mut && pack->mode == ParameterMode::In)
+      fail(node->span, "writable expansion requires a writable value pack", "E230");
+  };
+  auto walk = [&](auto &&self, const Ast &node, const Scope &scope, bool deferred = false) -> void {
+    if (!node) return;
+    if (node->kind == NodeKind::Name) {
+      if (const auto *binding = lookup(node, scope); binding && binding->whole) {
+        requireAvailable(node->span, deferred);
+        fail(node->span, "value pack is not a value; use iteration or expansion", "E230");
+      }
+      return;
+    }
+    if (node->kind == NodeKind::PackExpansion)
+      fail(node->span, "pack expansion is only permitted as the final argument", "E230");
+    if (node->kind == NodeKind::Move) {
+      if (const auto *binding = lookup(node->children.front(), scope);
+          binding && !binding->whole && borrowed(binding->mode))
+        fail(node->span, "cannot move from a borrowed pack element", "E230");
+    }
+    if (node->kind == NodeKind::Drop) {
+      if (auto binding = scope.find(node->text); binding != scope.end()) {
+        if (binding->second.whole) fail(node->span, "value pack is not a value; use iteration or expansion", "E230");
+        if (borrowed(binding->second.mode)) fail(node->span, "cannot drop a borrowed pack element", "E230");
+      }
+      return;
+    }
+    if (node->kind == NodeKind::Lambda) {
+      for (const auto &capture : node->children) {
+        auto name = capture->kind == NodeKind::Name ? capture : capture->children.front();
+        if (const auto *binding = lookup(name, scope); binding && binding->whole)
+          fail(capture->span, "a value pack cannot be captured", "E290");
+        self(self, capture, scope, deferred);
+      }
+      // A lambda has its own parameters and explicit captures, not the
+      // enclosing function's hidden sequence or iteration aliases.
+      self(self, node->tail, Scope{}, false);
+      return;
+    }
+    if (node->kind == NodeKind::Block) {
+      auto local = scope;
+      for (const auto &statement : node->children) {
+        self(self, statement, local, deferred);
+        if (statement->kind == NodeKind::Binding) shadow(local, statement->names);
+      }
+      self(self, node->tail, local, deferred);
+      return;
+    }
+    if (node->kind == NodeKind::ForIn) {
+      auto local = scope;
+      shadow(local, node->names);
+      const auto *pack = lookup(node->children.front(), scope);
+      if (pack && pack->whole) {
+        requireAvailable(node->children.front()->span, deferred);
+        if (node->iterationBinding == IterationBinding::Exclusive && pack->mode == ParameterMode::In)
+          fail(node->span, "writable iteration requires a writable value pack", "E230");
+        if (node->comptimeIteration) {
+          auto element = *pack;
+          element.whole = false;
+          local.emplace(node->names.front(), std::move(element));
+        } else if (node->iterationBinding == IterationBinding::Value && pack->mode != ParameterMode::Value) {
+          ActiveCopyTypes active;
+          if (lacksGenericCopy(proveGenericCopy(program, file, pack->element, facts, active)))
+            fail(node->span, "iterating a value pack by value requires a Copyable element", "E230");
+        }
+      } else {
+        if (node->comptimeIteration) fail(node->span, "comptime for requires a value pack", "E230");
+        self(self, node->children.front(), scope, deferred);
+      }
+      self(self, node->children[1], local, deferred);
+      return;
+    }
+    if (node->kind == NodeKind::For) {
+      auto local = scope;
+      const auto &init = node->children.front();
+      self(self, init, local, deferred);
+      if (init && init->kind == NodeKind::Binding) shadow(local, init->names);
+      for (const auto &part : llvm::drop_begin(node->children)) self(self, part, local, deferred);
+      return;
+    }
+    if (node->kind == NodeKind::Arm) {
+      auto local = scope;
+      for (const auto &part : node->children) {
+        self(self, part, scope, deferred);
+        hidePattern(hidePattern, part, local);
+      }
+      shadow(local, node->names);
+      self(self, node->tail, local, deferred);
+      return;
+    }
+    if (node->kind == NodeKind::Binary && (node->text == "catch" || node->text == "orelse")) {
+      self(self, node->children.front(), scope, deferred);
+      auto local = scope;
+      shadow(local, node->names);
+      self(self, node->children.back(), local, deferred);
+      return;
+    }
+    if (node->kind == NodeKind::Defer) {
+      const auto &action = node->children.front();
+      self(self, action, scope, deferred || action->kind == NodeKind::Block);
+      return;
+    }
+    if (node->kind == NodeKind::Call || node->kind == NodeKind::New) {
+      for (std::size_t i = 0; i < node->children.size(); ++i) {
+        const auto &part = node->children[i];
+        if (part && part->kind == NodeKind::PackExpansion && i + 1 == node->children.size())
+          expansion(part, scope, deferred);
+        else self(self, part, scope, deferred);
+      }
+      self(self, node->tail, scope, deferred);
+      return;
+    }
+    for (const auto &part : node->children) self(self, part, scope, deferred);
+    if (node->kind != NodeKind::Binding) self(self, node->tail, scope, deferred);
+  };
+  for (const auto &[name, value] : decl.initializers) {
+    if (name == "self" && value && !value->children.empty() &&
+        value->children.back()->kind == NodeKind::PackExpansion) {
+      for (const auto &part : ArrayRef<Ast>(value->children).drop_back()) walk(walk, part, initial);
+      expansion(value->children.back(), initial, false);
+    } else walk(walk, value, initial);
+  }
+  walk(walk, decl.body, initial);
+}
+
 void auditGenericCopyDeclaration(Program &program, const File &file, const Decl &decl,
                                  GenericCopyFacts facts = {}, const Decl *owner = nullptr) {
   addGenericCopyFacts(facts, decl);
@@ -3178,6 +3351,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
     return;
   }
   if (decl.kind == DeclKind::Function) addValueParameterCopyFacts(program, file, decl, facts);
+  auditValuePackUses(program, file, decl, facts);
   for (const auto &generic : decl.generics)
     for (auto bound = generic.type; bound; bound = bound->tail)
       if (bound->kind == NodeKind::TypeFunction)

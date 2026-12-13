@@ -806,6 +806,23 @@ class IoV2Acceptance(CompilerCase):
         data = b"2026-12-13 tail\r\n{-17}  3:4?12\t45 7"
         self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
 
+    def test_static_parse_full_input(self):
+        self.hosted(r"""
+            import (fmt as f, result, parse)
+            func main() !void {
+                y,m,d := f.parse<i32,u8,u8>("2026-12-13","{}-{}-{}")!;
+                io.println(y==2026 && m==12 && d==13)!;
+                io.println(f.parse<i32>("{{-A}}","{{{{{:x}}}}}")! == -10)!;
+                io.println(f.parse<u16>("1010  \t","{:b} ")! == 10)!;
+                var tail=f.parse<i32>("12 ","{}");
+                io.println(result.errorOf(tail).unwrap()==f.ScanError.TrailingInput)!;
+                var overflow=f.parse<u8>("100","{:x}");
+                io.println(result.errorOf(overflow).unwrap()==parse.ParseError.OutOfRange)!;
+                var shortField=f.parse<i32>("12","{:3d}");
+                io.println(result.errorOf(shortField).unwrap()==f.ScanError.FieldWidthMismatch)!;
+            }
+        """, "true\n" * 6)
+
     def test_radix_and_width_scan(self):
         source = self.source("main.vqr", r"""
             package main

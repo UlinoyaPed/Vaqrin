@@ -2400,8 +2400,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   auto &d = *best->definition.decl;
   if (!typeOnly && !classType) {
-    if (best->definition.file->standard && best->definition.file->package == "fmt" && d.name == "scan")
-      checkScanPattern(n->children[1], d.generics.size());
+    if (best->definition.file->standard && best->definition.file->package == "fmt" &&
+        (d.name == "scan" || d.name == "parse"))
+      checkScanPattern(n->children[d.name == "parse" ? 2 : 1], d.generics.size());
     if (auto index = outputPatternIndex(best->definition))
       checkOutputPattern(n->children[1 + *index], ArrayRef<Type *>(best->parameters).drop_front(*index));
   }

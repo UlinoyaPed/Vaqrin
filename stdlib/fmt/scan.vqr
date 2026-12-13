@@ -1,25 +1,41 @@
 package fmt
-import (io, core, coll, parse, text)
+import (io, core, coll, parse as numbers, text)
 
-// These operations use the same lookahead as io.read and io.readLine.
-// The lock spans the entire pattern, including the last literal.
+pub error ScanError { LiteralMismatch, InvalidInput, FieldWidthMismatch, TrailingInput }
 
-pub error ScanError { LiteralMismatch, InvalidInput, FieldWidthMismatch }
-
-func peekInput() !i32 {
-    var reason: i32 = 0;
-    var byte = unsafe { __vqr_io_input_peek(raw reason) };
-    if reason != 0 { return io.systemError(reason); }
-    byte
+// Only the hosted source touches the shared stdin cursor. The caller
+// holds its lock across the entire pattern, including the last literal.
+class StandardInput {
+    pub method peek() !i32 {
+        var reason: i32 = 0;
+        var byte = unsafe { __vqr_io_input_peek(raw reason) };
+        if reason != 0 { return io.systemError(reason); }
+        byte
+    }
+    pub method# advance() void { unsafe { __vqr_io_input_advance(); } }
 }
+
+class StringInput {
+    var data: str;
+    var offset: usize;
+    pub init(input: str) : data(input), offset(0) {}
+    pub method peek() !i32 {
+        var bytes = data.asBytes();
+        if offset == bytes.len() { return -1; }
+        i32(bytes[offset])
+    }
+    pub method# advance() void { offset++; }
+}
+
 func space(byte: i32) bool { byte == 32 || (9 <= byte && byte <= 13) }
 
-class ScanCursor {
+class ScanCursor<S: Copyable> {
+    pub var source: S;
     var pattern: str;
     var position: usize;
     pub var radix: u8;
     pub var width: usize;
-    pub init(value: str) : pattern(value), position(0), radix(10), width(0) {}
+    pub init(input: S, value: str) : source(input), pattern(value), position(0), radix(10), width(0) {}
 
     // Consume literals up to the next field, leaving the first unmatched
     // byte in the shared cursor. The compiler checks the pattern grammar.
@@ -59,18 +75,18 @@ class ScanCursor {
                 }
                 position++;
             }
-            var byte = peekInput()!;
+            var byte = source.peek()!;
             if byte < 0 { return io.IoError.UnexpectedEof; }
             if space(expected) {
                 if !space(byte) { return ScanError.LiteralMismatch; }
                 for position < bytes.len() && space(i32(bytes[position])) { position++; }
                 for space(byte) {
-                    unsafe { __vqr_io_input_advance(); }
-                    byte = peekInput()!;
+                    source.advance#();
+                    byte = source.peek()!;
                 }
             } else {
                 if byte != expected { return ScanError.LiteralMismatch; }
-                unsafe { __vqr_io_input_advance(); }
+                source.advance#();
             }
         }
     }
@@ -81,13 +97,13 @@ func scanDigit(byte: i32, radix: u8) bool {
     radix == 16 && ((65 <= byte && byte <= 70) || (97 <= byte && byte <= 102))
 }
 
-func integerField<T: Integer>(cursor: mut ScanCursor) !T {
+func integerField<T: Integer, S: Copyable>(cursor: mut ScanCursor<S>) !T {
     cursor.literals#()!;
     var digits = coll.Vec<u8>();
     // Integer spelling is ASCII, so the sign and every digit each
     // occupy one scalar. Never peek beyond an exact-width field.
     for cursor.width == 0 || digits.len() < cursor.width {
-        var byte = peekInput()!;
+        var byte = cursor.source.peek()!;
         var sign = digits.isEmpty() && (byte == 43 || byte == 45);
         if !sign && !scanDigit(byte, cursor.radix) {
             if byte < 0 && digits.isEmpty() { return io.IoError.UnexpectedEof; }
@@ -97,16 +113,16 @@ func integerField<T: Integer>(cursor: mut ScanCursor) !T {
         }
         if digits.len() >= 1048576 { return io.IoError.LimitExceeded; }
         digits.push#(u8(byte)!)!;
-        unsafe { __vqr_io_input_advance(); }
+        cursor.source.advance#();
     }
     var token = text.fromBytes(digits.asSlice())!;
-    parse.parseInt<T>(token, cursor.radix)
+    numbers.parseInt<T>(token, cursor.radix)
 }
 
 pub func scan<T: Integer>(pattern: str) !T {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor(pattern);
+    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
     var value = integerField<T>(mut cursor)!;
     cursor.literals#()!;
     value
@@ -114,7 +130,7 @@ pub func scan<T: Integer>(pattern: str) !T {
 pub func scan<T: Integer, U: Integer, Ts...: Integer>(pattern: str) !core.Tuple<T, U, Ts...> {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor(pattern);
+    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
     var fields = __vqr_collect_results<T, U, Ts...>(integerField, mut cursor);
     cursor.literals#()!;
     fields
@@ -122,8 +138,26 @@ pub func scan<T: Integer, U: Integer, Ts...: Integer>(pattern: str) !core.Tuple<
 pub func scan<T: Integer, Ts...: Integer>(pattern: str, first: mut T, rest: mut Ts...) !void {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor(pattern);
+    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
     var fields = __vqr_collect_results<T, Ts...>(integerField, mut cursor);
     cursor.literals#()!;
     __vqr_commit_fields(fields, mut first, mut rest...);
+}
+
+func finishParse(cursor: mut ScanCursor<StringInput>) !void {
+    cursor.literals#()!;
+    if cursor.source.peek()! >= 0 { return ScanError.TrailingInput; }
+}
+
+pub func parse<T: Integer>(input: str, pattern: str) !T {
+    var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
+    var value = integerField<T>(mut cursor)!;
+    finishParse(mut cursor)!;
+    value
+}
+pub func parse<T: Integer, U: Integer, Ts...: Integer>(input: str, pattern: str) !core.Tuple<T, U, Ts...> {
+    var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
+    var fields = __vqr_collect_results<T, U, Ts...>(integerField, mut cursor);
+    finishParse(mut cursor)!;
+    fields
 }

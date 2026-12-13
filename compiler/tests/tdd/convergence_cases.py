@@ -683,3 +683,22 @@ reject('convergence.pack.types-inconsistent-arity','generics','G01',
        'func join<Ts...>(x:in core.Tuple<Ts...>,y:in core.Tuple<Ts...>) void {}\n'
        'func f() void {join((1,true),(2,));} // BAD',
        'func f() void {join((1,true),(2,false));}', 'no accessible overload',imports=('core',))
+run('convergence.output.typed-pack','generics','G01',main(
+    '''fmt.print("{} + {} = ", 2, 3)!;
+    fmt.println("{0:04X} {{ok}} {0}", 5)!;
+    fmt.println("{} {}", true, "text")!;
+    fmt.println("raw {}")!;''',result='!void'),
+    '2 + 3 = 0005 {ok} 5\ntrue text\nraw {}\n',imports=('fmt',))
+run('convergence.output.order','generics','G01',main(
+    'var x=0; fmt.println("{1} {0} {1}",next(mut x),next(mut x))!; out(x);',
+    'func next(x:mut i32) i32 {x+=1; x}', result='!void'),
+    '2 1 2\n2\n',imports=('fmt',))
+for name,pattern,why in [
+    ('count','{} {}','format field has no corresponding argument'),
+    ('spec','{:x}','integer format requires an integer argument'),
+    ('unused','{{}}','unused static format argument'),
+    ('mixed','{0} {}','cannot mix indexed and sequential format fields'),
+]:
+    reject('convergence.output.'+name,'generics','G01',
+           'func f() !void {fmt.println("'+pattern+'",true)!;} // BAD',
+           'func f() !void {fmt.println("{}",true)!;}',why,imports=('fmt',))

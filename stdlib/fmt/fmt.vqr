@@ -402,3 +402,33 @@ pub func eprintln(value: str) !void {
     writeString(raw output, "\n")!;
     output.flush#()
 }
+
+// A required first value keeps plain strings on the literal-output overload.
+// All operands have been evaluated before any argument is formatted.
+func writePacked<T, Ts...>(writer: *io.Writer, newline: bool, pattern: str, first: in T, rest: in Ts...) !void {
+    var args = coll.Vec<FormatArg>();
+    args.push#(arg(first))!;
+    comptime for item in rest {
+        args.push#(arg(item))!;
+    }
+    writeTo(writer, pattern, args.asSlice())!;
+    if newline { io.writeString(writer, "\n")!; }
+    writer.flush#()
+}
+
+pub func print<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
+    var output = io.stdout();
+    writePacked(raw output, false, pattern, in first, in rest...)
+}
+pub func println<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
+    var output = io.stdout();
+    writePacked(raw output, true, pattern, in first, in rest...)
+}
+pub func eprint<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
+    var output = io.stderr();
+    writePacked(raw output, false, pattern, in first, in rest...)
+}
+pub func eprintln<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
+    var output = io.stderr();
+    writePacked(raw output, true, pattern, in first, in rest...)
+}

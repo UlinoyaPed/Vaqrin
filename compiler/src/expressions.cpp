@@ -1886,6 +1886,71 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
       : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
 }
 
+// Only the resolved variadic std/fmt output overloads use static patterns.
+// The slice-based formatter deliberately retains runtime parsing.
+static void checkOutputPattern(const Ast &pattern, const std::vector<Type *> &params) {
+  if (pattern->kind != NodeKind::Text)
+    fail(pattern->span, "static output requires a literal format pattern", "E202");
+  const std::string_view text = pattern->text;
+  std::vector<bool> used(params.size() - 1);
+  std::size_t next = 0;
+  bool indexed = false;
+  auto invalid = [&](const char *message) { fail(pattern->span, message, "E202"); };
+  std::size_t pos = 0;
+  auto eat = [&](char ch) {
+    if (pos == text.size() || text[pos] != ch) return false;
+    ++pos;
+    return true;
+  };
+  auto number = [&]() -> std::optional<std::size_t> {
+    std::size_t value = 0;
+    const auto *start = text.data() + pos;
+    auto [end, error] = std::from_chars(start, text.data() + text.size(), value);
+    if (error == std::errc::result_out_of_range) invalid("format number out of range");
+    if (end == start) return {};
+    pos += end - start;
+    return value;
+  };
+  while (pos < text.size()) {
+    const char ch = text[pos++];
+    if (ch != '{' && ch != '}') continue;
+    if (eat(ch)) continue;
+    if (ch == '}') invalid("unmatched closing format brace");
+    auto index = number();
+    if (index ? next != 0 : indexed) invalid("cannot mix indexed and sequential format fields");
+    indexed = index.has_value();
+    const auto selected = index ? *index : next++;
+    if (selected >= used.size()) invalid("format field has no corresponding argument");
+    used[selected] = true;
+    auto *type = params[selected + 1];
+    if (type->kind == Kind::Reference) type = type->parts.front();
+    const bool integer = type->kind == Kind::Int;
+    const bool floating = type->kind == Kind::Float;
+    if (!integer && !floating && type->kind != Kind::Bool && type->kind != Kind::Char &&
+        type->kind != Kind::Text && type->kind != Kind::View)
+      invalid("unsupported static output argument type");
+    if (eat(':')) {
+      if (eat('+') && !integer && !floating) invalid("format sign requires a number");
+      if (!eat('<') && !eat('>')) eat('^');
+      number();
+      if (eat('.')) {
+        auto digits = number();
+        if (!digits || *digits > 64 || !floating) invalid("invalid floating format precision");
+      }
+      if (pos < text.size() && text[pos] != '}') {
+        const char spec = text[pos++];
+        if (std::string_view("bodxX").find(spec) != text.npos) {
+          if (!integer) invalid("integer format requires an integer argument");
+        } else if (std::string_view("feg").find(spec) != text.npos) {
+          if (!floating) invalid("floating format requires a floating argument");
+        } else invalid("unknown output format specifier");
+      }
+    }
+    if (!eat('}')) invalid("expected closing format brace");
+  }
+  if (std::ranges::find(used, false) != used.end()) invalid("unused static format argument");
+}
+
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
                      bool typeOnly) {
@@ -2244,6 +2309,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
+  if (!typeOnly && !classType && !d.expandedPackName.empty() &&
+      best->definition.file->standard && best->definition.file->package == "fmt" &&
+      (d.name == "print" || d.name == "println" || d.name == "eprint" || d.name == "eprintln"))
+    checkOutputPattern(n->children[1], best->parameters);
   if (queryCallables)
     for (unsigned i = 0; i < d.params.size(); ++i)
       if (const auto *generic = genericForParameter(d, i))

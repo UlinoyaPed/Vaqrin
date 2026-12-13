@@ -619,3 +619,37 @@ run('convergence.index.dynamic-sibling-stays-live','positions','S04 PROVENANCE',
         *selected
     }
     '''),'2\n')
+
+run('convergence.pack.heterogeneous-relay','generics','G01',main(
+    'relay(); relay(4,true,9); relay<bool,i32>(false,7);',
+    '''func show(n:i32) void {out(n);}
+    func show(flag:bool) void {out(if flag {1}else{0});}
+    func each<Ts...:Copyable>(items:in Ts...) void {
+        comptime for item in items {show(item);}
+    }
+    func relay<Us...:Copyable>(values:in Us...) void {each<Us...>(in values...);}
+    '''),'4\n1\n9\n0\n7\n')
+run('convergence.pack.heterogeneous-owners','ownership','M01 D01',main(
+    'var x=Counted(4); {var p=make(x,true,move x); out(p.0.id); out(p.2.id);}',
+    COUNTED+'func make<Ts...>(items:owned Ts...) core.Tuple<Ts...> {core.Tuple<Ts...>(move items...)}'),
+    '104\n4\n4\n4\n4\n',imports=('core',))
+reject('convergence.pack.heterogeneous-constraint','generics','G01',
+       RESOURCE+'func sink<Ts...:Copyable>(items:in Ts...) void {}\n'
+       'func f() void {var r=Resource(1); sink(1,r);} // BAD',
+       'func f() void {var r=Resource(1); sink(1,r.id);}', 'no accessible overload')
+reject('convergence.pack.heterogeneous-runtime-loop','generics','G01',
+       'func f<Ts...>(items:in Ts...) void {for item in items {}} // BAD',
+       'func f<Ts...>(items:in Ts...) void {comptime for item in items {}}',
+       'heterogeneous pack iteration requires comptime for')
+reject('convergence.pack.heterogeneous-bare-type','generics','G01',
+       'func f<Ts...>(items:in Ts...) void {var x:Ts;} // BAD',
+       'func f<Ts...>(items:in Ts...) void {}','a type pack requires explicit expansion')
+run('convergence.pack.heterogeneous-prefix','generics','G01',main(
+    'var pair=(true,7); var p=build(2,pair.0,pair.1); out(p.0); out(if p.1 {1}else{0}); out(p.2);',
+    '''func build<A,Ts...>(head:owned A,tail:owned Ts...) core.Tuple<A,Ts...> {
+        core.Tuple<A,Ts...>(move head,move tail...)
+    }'''),'2\n1\n7\n',imports=('core',))
+reject('convergence.pack.heterogeneous-wrong-name','generics','G01',
+       'func f<T,Ts...>(items:in Ts...) void {var x:core.Tuple<T...>;} // BAD',
+       'func f<T,Ts...>(items:in Ts...) void {var x:core.Tuple<T,Ts...>;}',
+       'type expansion requires a declared type pack',imports=('core',))

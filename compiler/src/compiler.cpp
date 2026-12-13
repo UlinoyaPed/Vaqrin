@@ -1421,6 +1421,57 @@ Definition Program::specializeValuePack(Definition definition, std::size_t argum
     specialized.expandedPackName = pack.name;
     specialized.expandedPackType = pack.type;
     pack.pack = false;
+    const bool heterogeneous = !specialized.generics.empty() && specialized.generics.back().pack;
+    const auto first = specialized.params.size();
+    const auto count = argumentCount - first;
+    if (heterogeneous) {
+      // Each element gets a distinct type variable, so the ordinary call
+      // solver checks its constraint, conversions and ownership independently.
+      auto parameter = specialized.generics.back();
+      specialized.generics.pop_back();
+      parameter.pack = false;
+      std::vector<Ast> types;
+      for (std::size_t i = 0; i < count; ++i) {
+        parameter.name = " <pack type " + std::to_string(i) + ">";
+        specialized.generics.push_back(parameter);
+        auto type = std::make_shared<Node>();
+        type->kind = NodeKind::TypeName;
+        type->span = pack.type->span;
+        type->text = parameter.name;
+        types.push_back(type);
+        auto item = pack;
+        if (parameterMode(pack.type) == ParameterMode::Value) item.type = type;
+        else {
+          item.type = std::make_shared<Node>(*pack.type);
+          item.type->children = {type};
+        }
+        item.name = " <pack " + pack.name + " " + std::to_string(i) + ">";
+        specialized.expandedPackElements.push_back(item.name);
+        specialized.params.push_back(std::move(item));
+      }
+      // Empty heterogeneous packs have no element constraint to check.
+      // The lexical audit already validated the forwarding mode.
+      if (!count) specialized.expandedPackType.reset();
+      auto expand = [&](auto &&self, const Ast &node) -> Ast {
+        if (!node) return {};
+        auto copy = std::make_shared<Node>(*node);
+        copy->children.clear();
+        for (const auto &child : node->children) {
+          if (child && child->kind == NodeKind::PackExpansion && child->text == "type") {
+            copy->children.insert(copy->children.end(), types.begin(), types.end());
+          } else copy->children.push_back(self(self, child));
+        }
+        copy->type = self(self, node->type);
+        copy->tail = self(self, node->tail);
+        for (auto &param : copy->parameters) param.type = self(self, param.type);
+        if (copy->kind == NodeKind::Generic && copy->children.size() == 1) return copy->children.front();
+        return copy;
+      };
+      specialized.type = expand(expand, specialized.type);
+      specialized.body = expand(expand, specialized.body);
+      for (std::size_t i = 0; i < first; ++i)
+        specialized.params[i].type = expand(expand, specialized.params[i].type);
+    }
     while (specialized.params.size() < argumentCount) {
       pack.name = " <pack " + specialized.expandedPackName + " " +
                   std::to_string(specialized.expandedPackElements.size()) + ">";
@@ -3242,6 +3293,28 @@ void auditValuePackUses(Program &program, const File &file, const Decl &decl,
   };
   using Scope = std::map<std::string, PackBinding>;
   Scope initial;
+  const auto *types = !decl.generics.empty() && decl.generics.back().pack ? &decl.generics.back() : nullptr;
+  // Validate even unused declarations before specialization erases the
+  // expansions. Only the paired value parameter can use the bare pack.
+  auto checkTypes = [&](auto &&self, const Ast &node) -> void {
+    if (!node) return;
+    if (node->kind == NodeKind::PackExpansion && node->text == "type") {
+      if (!types || node->children.front()->text != types->name)
+        fail(node->span, "type expansion requires a declared type pack", "E230");
+      return;
+    }
+    if (types && node->kind == NodeKind::TypeName && node->text == types->name)
+      fail(node->span, "a type pack requires explicit expansion", "E230");
+    for (const auto &child : node->children) self(self, child);
+    for (const auto &param : node->parameters) self(self, param.type);
+    self(self, node->type);
+    self(self, node->tail);
+  };
+  checkTypes(checkTypes, decl.type);
+  checkTypes(checkTypes, decl.body);
+  for (const auto &param : decl.params)
+    if (!types || !param.pack) checkTypes(checkTypes, param.type);
+  for (const auto &generic : decl.generics) checkTypes(checkTypes, generic.type);
   if (hasValuePack(decl)) {
     const auto &pack = decl.params.back();
     const auto mode = parameterMode(pack.type);
@@ -3292,6 +3365,7 @@ void auditValuePackUses(Program &program, const File &file, const Decl &decl,
       }
       return;
     }
+    if (node->kind == NodeKind::PackExpansion && node->text == "type") return;
     if (node->kind == NodeKind::PackExpansion)
       fail(node->span, "pack expansion is only permitted as the final argument", "E230");
     if (node->kind == NodeKind::Move) {
@@ -3332,6 +3406,8 @@ void auditValuePackUses(Program &program, const File &file, const Decl &decl,
       shadow(local, node->names);
       const auto *pack = lookup(node->children.front(), scope);
       if (pack && pack->whole) {
+        if (types && !node->comptimeIteration)
+          fail(node->span, "heterogeneous pack iteration requires comptime for", "E230");
         requireAvailable(node->children.front()->span, deferred);
         if (node->iterationBinding == IterationBinding::Exclusive && pack->mode == ParameterMode::In)
           fail(node->span, "writable iteration requires a writable value pack", "E230");

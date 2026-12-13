@@ -225,6 +225,25 @@ Type *Body::hint(const Ast &n) {
     if (left == right && left->kind == Kind::Int) return left;
     return nullptr;
   }
+  case NodeKind::Member: {
+    // A projection supplies type evidence without evaluating its base.
+    // Access and initialization are still checked when lowering the place.
+    auto *base = hint(n->children.front());
+    if (!base) return nullptr;
+    if (base->kind == Kind::Pointer || base->kind == Kind::Box) base = base->parts.front();
+    if (base->kind == Kind::Tuple) {
+      unsigned index;
+      auto end = n->text.data() + n->text.size();
+      auto [last, error] = std::from_chars(n->text.data(), end, index);
+      return error == std::errc{} && last == end && index < base->parts.size()
+                 ? base->parts[index] : nullptr;
+    }
+    if (base->kind != Kind::Class) return nullptr;
+    p.ensureSized(base, n->span);
+    for (const auto &field : base->fields)
+      if (field.decl->name == n->text && (field.decl->visible || owner == base)) return field.type;
+    return nullptr;
+  }
   case NodeKind::Index:
   case NodeKind::Slice: {
     auto *base = hint(n->children[0]);
@@ -3104,7 +3123,13 @@ ValueAt Body::allocate(const Ast &n) {
 }
 
 ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
-  if (auto expanded = expandPackArguments(n)) return call(expanded, expected, defer);
+  if (auto expanded = expandPackArguments(n)) {
+    if (localConstruction && localConstruction->initializer == n.get()) {
+      llvm::SaveAndRestore initializer(localConstruction->initializer, static_cast<const Node *>(expanded.get()));
+      return call(expanded, expected, defer);
+    }
+    return call(expanded, expected, defer);
+  }
   auto callee = n->children[0];
   std::vector<Ast> types;
   if (callee->kind == NodeKind::Generic) {

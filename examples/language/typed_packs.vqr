@@ -1,0 +1,16 @@
+import (core, io)
+
+func collect<Ts...>(items: owned Ts...) core.Tuple<Ts...> {
+    core.Tuple<Ts...>(move items...)
+}
+
+func printEach<Ts...: Display>(items: in Ts...) !void {
+    comptime for item in items {
+        io.println(item)!;
+    }
+}
+
+func main() !void {
+    var row = collect(42, true);
+    printEach(row.0, row.1)!;
+}

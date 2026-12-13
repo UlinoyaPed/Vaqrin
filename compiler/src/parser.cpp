@@ -292,6 +292,9 @@ void Parser::genericParameters(Decl &d) {
     if (closesGeneric()) break;
     bool c = eat("comptime");
     auto t = name();
+    const bool pack = eat("...");
+    if (pack && (c || d.kind != DeclKind::Function))
+      fail(t.span, "a type pack requires a native generic function or method", "E110");
     Ast constraint;
     if (eat(":")) {
       auto constraintItem = [&]() {
@@ -325,7 +328,9 @@ void Parser::genericParameters(Decl &d) {
       }
     }
     if (c && !constraint) fail(t.span, "comptime parameter requires a type", "E110");
-    d.generics.push_back({t.text, t.span, constraint, c});
+    if (pack && !closesGeneric() && !(at(",") && current(1).text.starts_with(">")))
+      fail(t.span, "type pack must be the final generic parameter", "E110");
+    d.generics.push_back({t.text, t.span, constraint, c, pack});
   } while (eat(","));
   endGeneric();
 }
@@ -406,6 +411,15 @@ Decl Parser::declaration(bool member, bool iface) {
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     if (!specialMember || d.name == "init") genericParameters(d);
     parameters(d);
+    if (!d.generics.empty() && d.generics.back().pack) {
+      const auto &types = d.generics.back();
+      if (!hasValuePack(d) || specialMember)
+        fail(types.span, "a type pack requires a corresponding trailing value pack", "E290");
+      auto element = d.params.back().type;
+      if (parameterMode(element) != ParameterMode::Value) element = element->children.front();
+      if (element->kind != NodeKind::TypeName || element->text != types.name || !element->children.empty())
+        fail(element->span, "heterogeneous value pack must use the declared type pack", "E230");
+    }
     if (hasValuePack(d) && (iface || d.external || d.exported || d.comptime || d.generator || isOperator))
       fail(d.params.back().span, "value packs require a native statically specialized runtime declaration", "E110");
     if (specialMember && d.name != "init" && !d.params.empty())
@@ -565,6 +579,14 @@ std::vector<Ast> Parser::genericArguments() {
       }
     } else
       items.push_back(type());
+    if (eat("...")) {
+      const auto &arg = items.back();
+      if (arg->kind != NodeKind::TypeName || !arg->children.empty())
+        fail(arg->span, "type expansion requires a type pack identifier", "E110");
+      if (!closesGeneric() && !(at(",") && current(1).text.starts_with(">")))
+        fail(arg->span, "type pack expansion must be the final type argument", "E110");
+      items.back() = make(NodeKind::PackExpansion, arg->span, "type", {arg});
+    }
   } while (eat(","));
   endGeneric();
   return items;

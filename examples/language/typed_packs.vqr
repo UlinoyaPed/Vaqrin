@@ -10,7 +10,12 @@ func printEach<Ts...: Display>(items: in Ts...) !void {
     }
 }
 
+func copyRow<Ts...: Copyable>(row: core.Tuple<Ts...>) core.Tuple<Ts...> {
+    row
+}
+
 func main() !void {
-    var row = collect(42, true);
+    var original = collect(42, true);
+    var row = copyRow(original);
     printEach(row.0, row.1)!;
 }

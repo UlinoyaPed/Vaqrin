@@ -1611,9 +1611,22 @@ static void rejectWritableMarker(const Ast &n) {
 bool Body::inferCallArguments(const Ast &n, Definition def,
                               const std::set<std::string> &typeNames,
                               const std::set<std::string> &valueNames,
-                              Types &subst, Constants &inferredValues) {
+                              Types &subst, Constants &inferredValues,
+                              std::optional<std::size_t> *packArity) {
   const auto &d = *def.decl;
   bool consistent = true;
+  // Probe arity through the same alias, wrapper and tuple traversal as
+  // element deduction. Every occurrence denotes the same trailing pack.
+  auto recordPack = [&](const Ast &pattern, std::size_t size) {
+    if (!packArity || pattern->children.empty() ||
+        pattern->children.back()->kind != NodeKind::PackExpansion) return false;
+    const auto prefix = pattern->children.size() - 1;
+    if (size < prefix || (*packArity && **packArity != size - prefix))
+      consistent = false;
+    else
+      *packArity = size - prefix;
+    return true;
+  };
   struct AliasPattern {
     const Definition &definition;
     const std::vector<Ast> &arguments;
@@ -1647,6 +1660,7 @@ bool Body::inferCallArguments(const Ast &n, Definition def,
     } else if (pattern->kind == NodeKind::TypeName && !pattern->children.empty()) {
       const auto &patternFile = *(alias ? alias->definition.file : def.file);
       if (p.isCoreTuple(patternFile, pattern->text)) {
+        if (actual->kind == Kind::Tuple && recordPack(pattern, actual->parts.size())) return;
         if (actual->kind == Kind::Tuple && pattern->children.size() == actual->parts.size())
           for (std::size_t i = 0; i < pattern->children.size(); ++i)
             recurse(recurse, pattern->children[i], actual->parts[i], alias);
@@ -1742,6 +1756,7 @@ bool Body::inferCallArguments(const Ast &n, Definition def,
       if (node->kind != NodeKind::Tuple) return;
       const auto &patternFile = *(alias ? alias->definition.file : def.file);
       if (p.isCoreTuple(patternFile, pattern->text)) {
+        if (recordPack(pattern, node->children.size())) return;
         if (pattern->children.size() != node->children.size()) {
           consistent = false;
           return;
@@ -1935,20 +1950,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       const auto fixed = def.decl->generics.size() - 1;
       if (args.size() > fixed) typeCount = args.size() - fixed;
       else {
-        for (std::size_t i = 0; i < def.decl->params.size(); ++i) {
-          auto formal = def.decl->params[i].type;
-          if (parameterMode(formal) != ParameterMode::Value) formal = formal->children.front();
-          if (formal->kind != NodeKind::TypeName || !p.isCoreTuple(*def.file, formal->text) ||
-              formal->children.empty() || formal->children.back()->kind != NodeKind::PackExpansion) continue;
-          const auto &arg = argumentExpression(n->children[i + 1]);
-          auto *type = arg->kind == NodeKind::Tuple ? nullptr : hint(arg);
-          const auto arity = arg->kind == NodeKind::Tuple ? arg->children.size()
-                           : type && type->kind == Kind::Tuple ? type->parts.size() : 0;
-          if (arity >= formal->children.size() - 1) {
-            typeCount = arity - (formal->children.size() - 1);
-            break;
-          }
-        }
+        Types scratchTypes;
+        Constants scratchValues;
+        std::optional<std::size_t> arity;
+        if (!inferCallArguments(n, def, {}, {}, scratchTypes, scratchValues, &arity)) continue;
+        typeCount = arity.value_or(0);
       }
     }
     def = p.specializePacks(def, n->children.size() - 1, typeCount);

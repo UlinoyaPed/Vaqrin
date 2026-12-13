@@ -670,3 +670,16 @@ reject('convergence.pack.types-constraint','generics','G01',
        RESOURCE+'func sink<Ts...:Copyable>() void {}\n'
        'func f() void {sink<i32,Resource>();} // BAD',
        'func f() void {sink<i32,bool>();}', 'no accessible overload')
+run('convergence.pack.types-nested-alias','generics','G01',main(
+    'var x:?((i32,bool),i32)=some(((7,true),8)); out(tag(x));',
+    '''type Tagged<T> = ?(T,i32);
+    func tag<Ts...>(x:in Tagged<core.Tuple<Ts...>>) i32 {42}'''),
+    '42\n',imports=('core',))
+run('convergence.pack.types-repeated','generics','G01',main(
+    'var a=(1,2,true); var b=(3,true); out(head(a,b));',
+    '''func head<Ts...>(x:in core.Tuple<i32,Ts...>,y:in core.Tuple<Ts...>) i32 {x.0}'''),
+    '1\n',imports=('core',))
+reject('convergence.pack.types-inconsistent-arity','generics','G01',
+       'func join<Ts...>(x:in core.Tuple<Ts...>,y:in core.Tuple<Ts...>) void {}\n'
+       'func f() void {join((1,true),(2,));} // BAD',
+       'func f() void {join((1,true),(2,false));}', 'no accessible overload',imports=('core',))

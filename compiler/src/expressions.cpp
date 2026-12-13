@@ -1937,10 +1937,9 @@ static void checkScanPattern(const Ast &pattern, const Decl &decl, const Types &
       text.remove_prefix(1);
       ++fields;
       if (kind == Kind::Char && width > 1) invalid("character scan width must be one scalar");
-      if (kind == Kind::Text && !width && !text.empty() &&
-          std::string_view(" \t\n\r\v\f").find(text.front()) == text.npos)
-        invalid("unbounded string scan currently requires whitespace or end of pattern");
-      previousRadix = width || kind == Kind::Char ? 0 : radix;
+      if (kind == Kind::Text && !width && text.starts_with("{") && !text.starts_with("{{"))
+        invalid("adjacent variable-width scan fields");
+      previousRadix = width || kind == Kind::Char || kind == Kind::Text ? 0 : radix;
       previousFloat = kind == Kind::Float;
     } else {
       const char c = text.front();

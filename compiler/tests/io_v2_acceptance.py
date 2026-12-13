@@ -806,6 +806,29 @@ class IoV2Acceptance(CompilerCase):
         data = b"2026-12-13 tail\r\n{-17}  3:4?12\t45 7"
         self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
 
+    def test_delimited_scan_strings(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, fmt, result)
+            func main() !void {
+                a,b := fmt.parse<string,i32>("aaab42","{:s}aab{}")!;
+                io.println(a=="a" && b==42)!;
+                first,second := fmt.parse<string,string>(":a b}","{}:{:s}}}")!;
+                io.println(first=="" && second=="a b")!;
+                var label:string="old";
+                var count=0;
+                fmt.scan("{}界{}",mut label,mut count)!;
+                io.println(label.byteLen()==4095 && count==7)!;
+                io.println(io.readLine()! == " tail")!;
+                var failed=fmt.scan("{}END{}",mut label,mut count);
+                io.println(result.errorOf(failed).unwrap()==io.IoError.UnexpectedEof)!;
+                io.println(label.byteLen()==4095 && count==7)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = ("x"*4095 + "界7 tail\nabcEN").encode()
+        self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*6)
+
     def test_mixed_scan_fields(self):
         source = self.source("main.vqr", r"""
             package main

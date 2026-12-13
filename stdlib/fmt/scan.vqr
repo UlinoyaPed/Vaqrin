@@ -37,6 +37,24 @@ class ScanCursor<S: Copyable> {
     pub var width: usize;
     pub init(input: S, value: str) : source(input), pattern(value), position(0), radix(10), width(0) {}
 
+    // Extract only the next fixed literal run. Escaped braces denote
+    // single input bytes; whitespace and the next field remain pending.
+    pub method# delimiter() !coll.Vec<u8> {
+        var bytes = pattern.asBytes();
+        var literal = coll.Vec<u8>();
+        for position < bytes.len() {
+            var byte = bytes[position];
+            if space(i32(byte)) { break; }
+            if byte == 123 || byte == 125 {
+                if position + 1 == bytes.len() || bytes[position + 1] != byte { break; }
+                position++;
+            }
+            literal.push#(byte)!;
+            position++;
+        }
+        move literal
+    }
+
     // Consume literals up to the next field, leaving the first unmatched
     // byte in the shared cursor. The compiler checks the pattern grammar.
     pub method# literals() !void {
@@ -133,10 +151,48 @@ func numericToken<S: Copyable>(cursor: mut ScanCursor<S>, floating: bool) !strin
     text.fromBytes(digits.asSlice())
 }
 
+// Match the first complete delimiter in linear time, even across refills
+// and overlapping prefixes. A partial match is not yet part of the token.
+func delimitedText<S: Copyable>(cursor: mut ScanCursor<S>, delimiter: []const u8) !string {
+    var prefix = coll.Vec<usize>();
+    prefix.reserve#(delimiter.len())!;
+    prefix.push#(0)!;
+    var matched: usize = 0;
+    for i in usize(1)..delimiter.len() {
+        for matched != 0 && delimiter[i] != delimiter[matched] {
+            matched = prefix[matched - 1];
+        }
+        if delimiter[i] == delimiter[matched] { matched++; }
+        prefix.push#(matched)!;
+    }
+    matched = 0;
+    var bytes = coll.Vec<u8>();
+    for {
+        var next = cursor.source.peek()!;
+        if next < 0 { return io.IoError.UnexpectedEof; }
+        var byte = u8(next)!;
+        for matched != 0 && byte != delimiter[matched] {
+            matched = prefix[matched - 1];
+        }
+        if byte == delimiter[matched] { matched++; }
+        if bytes.len() + 1 - matched > 1048576 { return io.IoError.LimitExceeded; }
+        bytes.push#(byte)!;
+        cursor.source.advance#();
+        if matched == delimiter.len() {
+            bytes.truncate#(bytes.len() - matched);
+            return text.fromBytes(bytes.asSlice());
+        }
+    }
+}
+
 // Consume exactly one complete UTF-8 sequence per width unit. fromBytes
 // checks overlong encodings, surrogate values and the scalar upper bound.
 func textField<S: Copyable>(cursor: mut ScanCursor<S>, width: usize) !string {
     var bytes = coll.Vec<u8>();
+    if width == 0 {
+        var delimiter = cursor.delimiter#()!;
+        if !delimiter.isEmpty() { return delimitedText(mut cursor, delimiter.asSlice()); }
+    }
     var count: usize = 0;
     for width == 0 || count < width {
         var byte = cursor.source.peek()!;

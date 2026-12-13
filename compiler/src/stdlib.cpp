@@ -29,6 +29,30 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   auto arity = [&](unsigned count) {
     if (n->children.size() != count + 1) fail(n->span, "wrong intrinsic argument count");
   };
+  if (key == "__vqr_collect_results") {
+    // Private standard-library expansion: (read<A>()!, read<B>()!, ...).
+    // Keep the calls inside the ordinary tuple lowering so propagation
+    // unwinds only the completed elements and runs enclosing defers.
+    arity(1);
+    auto producer = n->children[1];
+    if (types.empty() || producer->kind != NodeKind::Name)
+      fail(n->span, "result collection requires a producer and nonempty type list", "E202");
+    auto node = [&](NodeKind kind, std::vector<Ast> children) {
+      auto result = std::make_shared<Node>();
+      result->kind = kind;
+      result->span = n->span;
+      result->children = std::move(children);
+      return result;
+    };
+    auto tuple = node(NodeKind::Tuple, {});
+    for (auto &type : types) {
+      auto callee = node(NodeKind::Generic, {producer, type});
+      auto item = node(NodeKind::Unary, {node(NodeKind::Call, {callee})});
+      item->text = "post!";
+      tuple->children.push_back(item);
+    }
+    return expression(tuple);
+  }
   if (key == "__vqr_debug_enabled") {
     arity(0);
     return {p.boolTy, ir.getInt1(p.options.debug)};

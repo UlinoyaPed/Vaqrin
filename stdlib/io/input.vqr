@@ -91,3 +91,31 @@ pub func next<T>() core.ResultOptional<T> {
 pub func read<T>() !T {
     next<T>()!? orelse { return IoError.UnexpectedEof; }
 }
+
+// Only the outer operation owns the lock. Never recursively enter read<T>
+// from the tuple producer, even for a one-element readTuple.
+func inputRequired<T>() !T {
+    inputNext<T>()!? orelse { return IoError.UnexpectedEof; }
+}
+
+pub func readTuple<T, Ts...>() !core.Tuple<T, Ts...> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    __vqr_collect_results<T, Ts...>(inputRequired)
+}
+
+pub func read<T, U, Ts...>() !core.Tuple<T, U, Ts...> {
+    readTuple<T, U, Ts...>()
+}
+
+pub func next<T, U, Ts...>() core.ResultOptional<core.Tuple<T, U, Ts...>> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    for {
+        var byte = inputByte()!;
+        if byte < 0 { return null; }
+        if byte != 32 && !(9 <= byte && byte <= 13) { break; }
+        unsafe { __vqr_io_input_advance(); }
+    }
+    some(__vqr_collect_results<T, U, Ts...>(inputRequired))
+}

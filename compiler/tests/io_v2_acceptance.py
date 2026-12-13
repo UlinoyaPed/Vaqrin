@@ -783,6 +783,31 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_typed_input_tuples(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, result, parse)
+            func main() !void {
+                a,b := io.read<i32,i32>()!;
+                io.println(a+b)!;
+                var row = io.read<string,bool,u8>()!;
+                io.println(row.0 == "abc" && row.1 && row.2 == 9)!;
+                var single: (i32,) = io.readTuple<i32>()!;
+                io.println(single.0)!;
+                var bad = io.read<string,u8>();
+                io.println(result.errorOf(bad).unwrap() == parse.ParseError.OutOfRange)!;
+                var pair = io.next<i32,string>()!.unwrap();
+                io.println(pair.0 == 13 && pair.1 == "ok")!;
+                var incomplete = io.next<string,bool>();
+                io.println(result.errorOf(incomplete).unwrap() == io.IoError.UnexpectedEof)!;
+                io.println(io.next<i32,i32>()! == null)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = b"40 2\nabc true 9 11 discard 256 13 ok incomplete   "
+        output = self.process("./program", input=data).stdout.decode()
+        self.assertEqual(output, "42\ntrue\n11\n" + "true\n" * 4)
+
     def test_typed_input_shared_cursor(self):
         source = self.source("main.vqr", r"""
             package main

@@ -787,8 +787,15 @@ ValueAt Body::index(const Ast &n, Type *expected) {
       if (constant && constant->getValue().getActiveBits() <= 32 && origin.canProjectFields &&
           !origin.alternatives)
         origin.fields.push_back(static_cast<unsigned>(constant->getZExtValue()));
-      else
+      else {
+        // We know the enclosing array, not which element was selected.
+        // Retain its generation without making future projections precise.
+        if (origin.canProjectFields && !origin.alternatives && origin.root >= 0) {
+          origin.fields.push_back(std::numeric_limits<unsigned>::max());
+          trackSubposition(origin);
+        }
         origin.canProjectFields = false;
+      }
     } else if (v.origin.raw) {
       origin = v.origin;
     } else if (t->readOnly && v.origin.checkedView && v.origin.root >= 0 && !v.origin.raw) {
@@ -2490,7 +2497,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         returnOrigin.fields.insert(returnOrigin.fields.end(), entry->returnedAddressFields.begin(),
                                    entry->returnedAddressFields.end());
         trackSubposition(returnOrigin);
-        if (isDirectOrWrappedStorageView(returnType)) returnOrigin.canProjectFields = false;
+        if (isDirectOrWrappedStorageView(returnType) ||
+            returnOrigin.fields.back() == std::numeric_limits<unsigned>::max())
+          returnOrigin.canProjectFields = false;
       } else if (projectedResult) {
         // The result denotes storage inside the source, not its whole slot.
         if (returnOrigin.canProjectFields && !returnOrigin.alternatives) {

@@ -2016,9 +2016,13 @@ void Body::emitReturn(ValueAt value, Span span) {
       // invalidate proof of the source for the present branch.
       // Summarize identities already proven by source analysis, rather than
       // guessing from a signature or looking for a specific return spelling.
+      // An opaque element projection is still tied to a known enclosing
+      // storage generation. Do not treat general imprecise joins this way.
+      const bool trackedElements = returned.subposition >= 0 && !returned.fields.empty() &&
+                                   returned.fields.back() == std::numeric_limits<unsigned>::max();
       const int source = returned.raw && !returned.alternatives && !returned.captures &&
                          !returned.independentHeap &&
-                         (isStorageView(result) || addressWrapperPayload(result) || returned.canProjectFields)
+                         (isStorageView(result) || addressWrapperPayload(result) || returned.canProjectFields || trackedElements)
                              ? (returned.root >= 0 ? locals[returned.root].addressParameter
                                                    : returned.addressValueParameter)
                              : -1;
@@ -2026,7 +2030,7 @@ void Body::emitReturn(ValueAt value, Span span) {
       // may itself be a projection (for example, a container field).
       const bool trackedView = isDirectOrWrappedStorageView(result) &&
                                (returned.subposition >= 0 || returned.addressValueParameter >= 0);
-      auto fields = source >= 0 && (trackedView || returned.canProjectFields)
+      auto fields = source >= 0 && (trackedView || trackedElements || returned.canProjectFields)
                         ? returned.fields : std::vector<unsigned>{};
       if (!sawPointerReturn) {
         returnedAddressParameter = source;
@@ -2373,7 +2377,8 @@ void Body::build(FunctionEntry &entry) {
       if (locals[id].borrowedParameter &&
           (t->parameterMode == ParameterMode::In || t->parameterMode == ParameterMode::Mut) &&
           ((result->kind == Kind::Pointer &&
-            (t->parts[0] == result->parts[0] ||
+            (t->parts[0] == result->parts[0] || t->parts[0]->kind == Kind::Array ||
+             t->parts[0]->kind == Kind::Tuple || t->parts[0]->kind == Kind::Class ||
              ((t->parts[0]->kind == Kind::Optional || t->parts[0]->kind == Kind::Result) &&
               t->parts[0]->parts[0] == result->parts[0]))) ||
            isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class))

@@ -597,3 +597,25 @@ reject('convergence.index.known-replacement','positions','S04 PROVENANCE',
        func use() i32 {var cell=Cell{x:1}; var old=raw cell[0]; cell=Cell{x:2};
        *old // BAD
        }''','cell[0]','projected storage position was invalidated',imports=('core',))
+
+for name,decl,projection in [
+    ('direct','','raw a[i]'),
+    ('forwarded','func selectItem(a:in [2]i32,i:usize) *const i32 {raw a[i]}','selectItem(in a,i)'),
+]:
+    reject('convergence.index.dynamic-replacement-'+name,'positions','S04 PROVENANCE',
+           decl+'\nfunc f(i:usize) i32 {var a=[2]i32{1,2}; var old='+projection+'; a=[2]i32{3,4};\n'
+           '*old // BAD\n}', 'a[i]', 'projected storage position was invalidated')
+reject('convergence.index.grid-replacement','positions','S04 PROVENANCE',
+       GRID+'func f(i:i32) i32 {var grid=Grid(); var old=raw grid[i,0]; grid=Grid();\n*old // BAD\n}',
+       'grid[i,0]', 'projected storage position was invalidated',imports=('core as access',),trace=True)
+run('convergence.index.dynamic-sibling-stays-live','positions','S04 PROVENANCE',main(
+    'out(get(1));','''
+    class Rows {pub var first:[2]i32; pub var second:[2]i32;}
+    func get(i:usize) i32 {
+        var rows=Rows{first:[2]i32{1,2},second:[2]i32{3,4}};
+        var selected=raw rows.first[i];
+        rows.second=[2]i32{5,6};
+        rows.first[0]=7;
+        *selected
+    }
+    '''),'2\n')

@@ -473,9 +473,16 @@ void validateUtf8(const Source &source) {
 
 void validateIndexedTokens(const Source &source, const std::vector<Token> &tokens) {
   validateUtf8(source);
-  for (const auto &token : tokens)
-    if (token.kind == TokenKind::Punctuation)
-      validateOperator(token.text, token.span);
+  // The index lexer defers operator diagnostics until a file is selected.
+  // Descend into interpolation code but never treat literal chunks or
+  // format specifiers as operators. UTF-8 was checked once above.
+  auto validate = [&](auto &&self, const std::vector<Token> &items) -> void {
+    for (const auto &token : items) {
+      if (token.interpolation) self(self, *token.interpolation);
+      else if (token.kind == TokenKind::Punctuation) validateOperator(token.text, token.span);
+    }
+  };
+  validate(validate, tokens);
 }
 
 std::vector<Token> lex(const Source &source, bool indexOnly) {

@@ -3075,6 +3075,12 @@ class Acceptance(CompilerCase):
                                       "pub func invalid() i32 { 1 +| 2 }\n", encoding="utf-8")
                     result = self.process(VAQC, "check", source, good=False)
                     self.assertIn(b"error[E104]: saturating operators were removed", result.stderr)
+                    module.write_text("package probe\n" + "// x\n" * size +
+                                      'pub func nested() !string { f"literal +| {f"{1 +| 2}"!}" }\n',
+                                      encoding="utf-8")
+                    nested = self.process(VAQC, "check", source, good=False)
+                    self.assertIn(b"error[E104]: saturating operators were removed", nested.stderr)
+                    self.assertIn(f":{size + 2}:".encode(), nested.stderr)
             module.write_bytes(b"package probe\n// \xff\npub func value() i32 { 0 }\n")
             result = self.process(VAQC, "check", source, good=False)
             self.assertIn(b"error[E100]: invalid UTF-8", result.stderr)

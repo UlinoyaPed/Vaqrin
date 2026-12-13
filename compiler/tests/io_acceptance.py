@@ -349,6 +349,69 @@ class IoAcceptance(CompilerCase):
         ''')
         self.assertEqual(result.stdout, b"-00042 +00042 +001.25\n000FFF\nnan\ninf\n-0.0\n")
 
+    def test_interpolation_allocation_failure_and_cleanup(self):
+        source = self.source("fields.vqr", r'''
+            import (fmt, io, result)
+            extern "C" func observed() void;
+            func step() i32 { unsafe { observed(); } 42 }
+            export "C" func exercise() c_int {
+                var output: !string = f"before {step()} between {step():04X} after";
+                if result.errorOf(output) != null { return 1; }
+                if output.unwrap() == "before 42 between 002A after" { 0 } else { 2 }
+            }
+            export "C" func single() c_int {
+                var data = [4]u8{0,0,0,0};
+                var writer = io.FixedWriter(data[:]);
+                fmt.writeTo(raw writer, "{}", true)! catch { return 1; };
+                if writer.remaining() == 0 { 0 } else { 2 }
+            }
+        ''')
+        client = self.source("client.cpp", r'''
+            #include <cstddef>
+            extern "C" {
+            int exercise(), single();
+            void *__real_malloc(size_t), *__real_aligned_alloc(size_t, size_t);
+            void __real_free(void *);
+            static int attempt, fail_at, live, calls, after_failure;
+            void observed() {
+                if (fail_at && attempt >= fail_at) ++after_failure;
+                ++calls;
+            }
+            void *__wrap_malloc(size_t n) {
+                if (++attempt == fail_at) return nullptr;
+                void *ptr = __real_malloc(n);
+                if (ptr) ++live;
+                return ptr;
+            }
+            void *__wrap_aligned_alloc(size_t a, size_t n) {
+                if (++attempt == fail_at) return nullptr;
+                void *ptr = __real_aligned_alloc(a,n);
+                if (ptr) ++live;
+                return ptr;
+            }
+            void __wrap_free(void *ptr) {
+                if (ptr) --live;
+                __real_free(ptr);
+            }
+            }
+            int main() {
+                attempt = live = 0;
+                if (single() || attempt || live) return 10;
+                if (exercise() || live || calls != 2 || !attempt) return 11;
+                const int steps = attempt;
+                for (fail_at = 1; fail_at <= steps; ++fail_at) {
+                    attempt = calls = 0;
+                    if (exercise() != 1) return 12;
+                    if (live || after_failure || attempt != fail_at) return 13;
+                }
+                return 0;
+            }
+        ''')
+        self.process(VAQC, source, "-O2", "--emit=staticlib", "-o", "libfields.a")
+        self.process("c++", client, "libfields.a", "-Wl,--wrap=malloc,--wrap=aligned_alloc,--wrap=free",
+                     "-pthread", "-o", "client")
+        self.process("./client")
+
     def test_file_raii_and_static_runtime_link(self):
         source = self.source("descriptor.vqr", r'''
             import (fs)

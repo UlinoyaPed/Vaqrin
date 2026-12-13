@@ -406,12 +406,22 @@ pub func eprintln(value: str) !void {
 // A required first value keeps plain strings on the literal-output overload.
 // All operands have been evaluated before any argument is formatted.
 func writePacked<T, Ts...>(writer: *io.Writer, newline: bool, pattern: str, first: in T, rest: in Ts...) !void {
-    var args = coll.Vec<FormatArg>();
-    args.push#(arg(first))!;
-    comptime for item in rest {
-        args.push#(arg(item))!;
+    // Pack arity is constant after specialization. The common one-field
+    // case (including interpolation) needs no heap argument list.
+    var count: usize = 1;
+    comptime for item in rest { count++; }
+    if count == 1 {
+        var one = [1]FormatArg{arg(first)};
+        writeTo(writer, pattern, one[:])!;
+    } else {
+        var args = coll.Vec<FormatArg>();
+        args.reserve#(count)!;
+        args.push#(arg(first))!;
+        comptime for item in rest {
+            args.push#(arg(item))!;
+        }
+        writeTo(writer, pattern, args.asSlice())!;
     }
-    writeTo(writer, pattern, args.asSlice())!;
     if newline { io.writeString(writer, "\n")!; }
 }
 

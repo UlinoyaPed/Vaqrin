@@ -1886,33 +1886,57 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
       : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
 }
 
-// Decimal scan fields consume a maximal run of digits. A following
-// digit or another field would require backtracking to split the input.
+// A variable-width integer consumes a maximal digit run. Its delimiter
+// must not itself be a digit in the selected base.
 static void checkScanPattern(const Ast &pattern, std::size_t count) {
   if (pattern->kind != NodeKind::Text)
     fail(pattern->span, "scan requires a literal pattern", "E202");
   std::string_view text = pattern->text;
-  bool afterNumber = false;
+  unsigned previousRadix = 0;
   std::size_t fields = 0;
+  auto invalid = [&](const char *message) { fail(pattern->span, message, "E202"); };
   while (!text.empty()) {
     if (text.starts_with("{{") || text.starts_with("}}")) {
       text.remove_prefix(2);
-      afterNumber = false;
-    } else if (text.starts_with("{}") || text.starts_with("{:d}")) {
-      if (afterNumber) fail(pattern->span, "adjacent variable-width scan fields", "E202");
-      text.remove_prefix(text[1] == '}' ? 2 : 4);
-      ++fields;
-      afterNumber = true;
-    } else {
-      if (text.front() == '{' || text.front() == '}')
-        fail(pattern->span, "invalid or unsupported decimal scan field", "E202");
-      if (afterNumber && text.front() >= '0' && text.front() <= '9')
-        fail(pattern->span, "decimal scan delimiter cannot start with a digit", "E202");
+      previousRadix = 0;
+    } else if (text.front() == '{') {
+      if (previousRadix) invalid("adjacent variable-width scan fields");
       text.remove_prefix(1);
-      afterNumber = false;
+      unsigned radix = 10;
+      std::size_t width = 0;
+      if (text.starts_with(":")) {
+        text.remove_prefix(1);
+        if (!text.empty() && text.front() >= '0' && text.front() <= '9') {
+          auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), width);
+          if (error != std::errc{} || !width || width > 1048576)
+            invalid("invalid scan field width");
+          text.remove_prefix(end - text.data());
+        }
+        if (text.empty()) invalid("unterminated scan field");
+        switch (text.front()) {
+        case 'b': radix = 2; break;
+        case 'o': radix = 8; break;
+        case 'd': break;
+        case 'x': case 'X': radix = 16; break;
+        default: invalid("unsupported integer scan field");
+        }
+        text.remove_prefix(1);
+      }
+      if (!text.starts_with("}")) invalid("expected closing scan brace");
+      text.remove_prefix(1);
+      ++fields;
+      previousRadix = width ? 0 : radix;
+    } else {
+      const char c = text.front();
+      if (c == '}') invalid("unmatched closing scan brace");
+      if (previousRadix && ((c >= '0' && c <= '9' && unsigned(c - '0') < previousRadix) ||
+          (previousRadix == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))))
+        invalid("scan delimiter cannot start with a digit in the field radix");
+      text.remove_prefix(1);
+      previousRadix = 0;
     }
   }
-  if (count != fields) fail(pattern->span, "scan field count does not match target count", "E202");
+  if (count != fields) invalid("scan field count does not match target count");
 }
 
 // Position of the template in a resolved standard output signature.

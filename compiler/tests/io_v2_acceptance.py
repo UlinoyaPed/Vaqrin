@@ -806,12 +806,41 @@ class IoV2Acceptance(CompilerCase):
         data = b"2026-12-13 tail\r\n{-17}  3:4?12\t45 7"
         self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
 
+    def test_radix_and_width_scan(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, fmt, result, parse)
+            func main() !void {
+                y,m,d := fmt.scan<i32,u8,u8>("{:4d}{:2d}{:2d}")!;
+                io.println(y==2026 && m==12 && d==13)!;
+                a,b,c := fmt.scan<i32,u8,u16>(" {:b}2{:o}:{:X}")!;
+                io.println(a == -5 && b == 63 && c == 43981)!;
+                var x:i32=7;
+                var z:i32=8;
+                var bad=fmt.scan(" {:2x}{:3d}",mut x,mut z);
+                io.println(result.errorOf(bad).unwrap()==fmt.ScanError.FieldWidthMismatch)!;
+                io.println(x==7 && z==8)!;
+                fmt.scan("!{:3d}{:2x}",mut x,mut z)!;
+                io.println(x == -12 && z==255)!;
+                var wide=fmt.scan<u8>(" {:x}");
+                io.println(result.errorOf(wide).unwrap()==parse.ParseError.OutOfRange)!;
+                io.println(io.readLine()! == " end")!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = b"20261213 -101277:aBcD ff12!-12ff 100 end"
+        self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
+
     def test_static_decimal_scan_rejections(self):
         for pattern, reason in [
             ("{}{}", "adjacent variable-width"),
             ("{}1{}", "delimiter cannot start with a digit"),
             ("{}", "scan field count"),
-            ("{}-{:f}", "unsupported decimal scan field"),
+            ("{}-{:f}", "unsupported integer scan field"),
+            ("{:x}a{}", "delimiter cannot start with a digit"),
+            ("{:o}7{}", "delimiter cannot start with a digit"),
+            ("{:0d}{}", "invalid scan field width"),
+            ("{:1048577x}{}", "invalid scan field width"),
         ]:
             with self.subTest(pattern=pattern):
                 source = self.source("main.vqr", 'package main\nimport (fmt)\nfunc main() !void {'

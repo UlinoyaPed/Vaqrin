@@ -4,7 +4,7 @@ import (io, core, coll, parse, text)
 // These operations use the same lookahead as io.read and io.readLine.
 // The lock spans the entire pattern, including the last literal.
 
-pub error ScanError { LiteralMismatch, InvalidInput }
+pub error ScanError { LiteralMismatch, InvalidInput, FieldWidthMismatch }
 
 func peekInput() !i32 {
     var reason: i32 = 0;
@@ -17,7 +17,9 @@ func space(byte: i32) bool { byte == 32 || (9 <= byte && byte <= 13) }
 class ScanCursor {
     var pattern: str;
     var position: usize;
-    pub init(value: str) : pattern(value), position(0) {}
+    pub var radix: u8;
+    pub var width: usize;
+    pub init(value: str) : pattern(value), position(0), radix(10), width(0) {}
 
     // Consume literals up to the next field, leaving the first unmatched
     // byte in the shared cursor. The compiler checks the pattern grammar.
@@ -30,7 +32,27 @@ class ScanCursor {
                 if position == bytes.len() { return FormatError.InvalidFormat; }
                 if i32(bytes[position]) != expected {
                     if expected != 123 { return FormatError.InvalidFormat; }
-                    if bytes[position] == 58 { position += 2; }
+                    radix = 10;
+                    width = 0;
+                    if bytes[position] == 58 {
+                        position++;
+                        for position < bytes.len() && 48 <= bytes[position] && bytes[position] <= 57 {
+                            var digit = usize(bytes[position]) - 48;
+                            if width > (1048576 - digit) / 10 { return FormatError.InvalidFormat; }
+                            width = width * 10 + digit;
+                            position++;
+                        }
+                        if position == bytes.len() { return FormatError.InvalidFormat; }
+                        switch bytes[position] {
+                            98 => { radix = 2; },
+                            111 => { radix = 8; },
+                            100 => { radix = 10; },
+                            120 => { radix = 16; },
+                            88 => { radix = 16; },
+                            _ => return FormatError.InvalidFormat,
+                        }
+                        position++;
+                    }
                     if position >= bytes.len() || bytes[position] != 125 { return FormatError.InvalidFormat; }
                     position++;
                     return;
@@ -54,32 +76,38 @@ class ScanCursor {
     }
 }
 
-func decimalField<T: Integer>(cursor: mut ScanCursor) !T {
+func scanDigit(byte: i32, radix: u8) bool {
+    if 48 <= byte && byte <= 57 { return byte - 48 < i32(radix); }
+    radix == 16 && ((65 <= byte && byte <= 70) || (97 <= byte && byte <= 102))
+}
+
+func integerField<T: Integer>(cursor: mut ScanCursor) !T {
     cursor.literals#()!;
-    var byte = peekInput()!;
-    if byte < 0 { return io.IoError.UnexpectedEof; }
     var digits = coll.Vec<u8>();
-    if byte == 43 || byte == 45 {
-        digits.push#(u8(byte)!)!;
-        unsafe { __vqr_io_input_advance(); }
-        byte = peekInput()!;
-    }
-    if byte < 48 || byte > 57 { return ScanError.InvalidInput; }
-    for 48 <= byte && byte <= 57 {
+    // Integer spelling is ASCII, so the sign and every digit each
+    // occupy one scalar. Never peek beyond an exact-width field.
+    for cursor.width == 0 || digits.len() < cursor.width {
+        var byte = peekInput()!;
+        var sign = digits.isEmpty() && (byte == 43 || byte == 45);
+        if !sign && !scanDigit(byte, cursor.radix) {
+            if byte < 0 && digits.isEmpty() { return io.IoError.UnexpectedEof; }
+            if cursor.width != 0 { return ScanError.FieldWidthMismatch; }
+            if digits.isEmpty() { return ScanError.InvalidInput; }
+            break;
+        }
         if digits.len() >= 1048576 { return io.IoError.LimitExceeded; }
         digits.push#(u8(byte)!)!;
         unsafe { __vqr_io_input_advance(); }
-        byte = peekInput()!;
     }
     var token = text.fromBytes(digits.asSlice())!;
-    parse.parseInt<T>(token)
+    parse.parseInt<T>(token, cursor.radix)
 }
 
 pub func scan<T: Integer>(pattern: str) !T {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor(pattern);
-    var value = decimalField<T>(mut cursor)!;
+    var value = integerField<T>(mut cursor)!;
     cursor.literals#()!;
     value
 }
@@ -87,7 +115,7 @@ pub func scan<T: Integer, U: Integer, Ts...: Integer>(pattern: str) !core.Tuple<
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor(pattern);
-    var fields = __vqr_collect_results<T, U, Ts...>(decimalField, mut cursor);
+    var fields = __vqr_collect_results<T, U, Ts...>(integerField, mut cursor);
     cursor.literals#()!;
     fields
 }
@@ -95,7 +123,7 @@ pub func scan<T: Integer, Ts...: Integer>(pattern: str, first: mut T, rest: mut 
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor(pattern);
-    var fields = __vqr_collect_results<T, Ts...>(decimalField, mut cursor);
+    var fields = __vqr_collect_results<T, Ts...>(integerField, mut cursor);
     cursor.literals#()!;
     __vqr_commit_fields(fields, mut first, mut rest...);
 }

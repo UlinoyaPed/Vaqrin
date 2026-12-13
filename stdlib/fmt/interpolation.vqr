@@ -1,0 +1,24 @@
+package fmt
+import (io, text)
+
+// Compiler-generated interpolation blocks keep this writer local. Only
+// formatting failures are recorded here. Operand propagation stays lexical.
+pub class Interpolation {
+    #copy: disabled
+    var output: io.MemoryWriter;
+    var failure: ?ErrorId;
+    pub init() : output(io.MemoryWriter()), failure(null) {}
+    pub method ready() bool { failure == null }
+    pub method# literal(value: str) void {
+        if failure != null { return; }
+        io.writeString(raw output, value)! catch (reason) { failure = some(reason); };
+    }
+    pub method# field<T>(pattern: str, value: in T) void {
+        if failure != null { return; }
+        writePacked(raw output, false, pattern, in value)! catch (reason) { failure = some(reason); };
+    }
+    pub method finish() !string {
+        if failure != null { return failure.unwrap(); }
+        text.fromBytes(output.asSlice())
+    }
+}

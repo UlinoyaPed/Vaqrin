@@ -1,0 +1,7 @@
+import (fmt)
+
+func main() !void {
+    var a = 19;
+    var b = 23;
+    fmt.println(f"{a} + {b} = {a + b} (0x{a + b:02X})"!)!;
+}

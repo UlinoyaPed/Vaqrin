@@ -112,7 +112,7 @@ constexpr std::string_view punctuation[] = {
 class Lexer {
 public:
   explicit Lexer(const Source &source) : source(source), input(source.bytes) {}
-  void run(std::vector<Token> &tokens, bool indexOnly);
+  void run(std::vector<Token> &tokens, bool indexOnly, unsigned depth = 0);
 
 private:
   const Source &source;
@@ -125,7 +125,7 @@ private:
   Span span(std::size_t begin) const { return {&source, begin, pos}; }
   void trivia();
   Token number(std::size_t begin);
-  Token quoted(std::size_t begin);
+  Token quoted(std::size_t begin, unsigned depth = 0, bool indexOnly = false);
 };
 } // namespace
 
@@ -293,11 +293,31 @@ Token Lexer::number(std::size_t begin) {
   return {TokenKind::Number, std::move(spelling), span(begin), newline};
 }
 
-Token Lexer::quoted(std::size_t begin) {
+Token Lexer::quoted(std::size_t begin, unsigned depth, bool indexOnly) {
+  if (depth > 128) fail(span(begin), "interpolation nesting limit exceeded", "E103");
+  const bool lineBreak = newline;
+  std::shared_ptr<std::vector<Token>> parts;
+  if (depth) parts = std::make_shared<std::vector<Token>>();
+  auto literal = pos + 1;
   char quote = input[pos++];
   std::string output;
   unsigned count = 0;
   while (pos < input.size() && peek() != quote) {
+    if (parts && (peek() == '{' || peek() == '}')) {
+      if (starts("{{") || starts("}}")) {
+        output += peek();
+        pos += 2;
+        continue;
+      }
+      if (peek() == '}') fail(span(pos), "unmatched closing interpolation brace", "E103");
+      parts->push_back({TokenKind::Text, std::move(output), span(literal)});
+      output.clear();
+      auto open = pos++;
+      parts->push_back({TokenKind::Punctuation, "{", span(open)});
+      run(*parts, indexOnly, depth);
+      literal = pos;
+      continue;
+    }
     auto start = pos;
     auto c = scalar(input, pos, span(start));
     if (c == '\n' || c == '\r') fail(span(begin), "newline in literal", "E103");
@@ -344,6 +364,12 @@ Token Lexer::quoted(std::size_t begin) {
     ++count;
   }
   if (pos == input.size()) fail(span(begin), "unterminated literal", "E103");
+  if (parts) {
+    parts->push_back({TokenKind::Text, std::move(output), span(literal)});
+    parts->push_back({TokenKind::End, "", span(pos)});
+    ++pos;
+    return {TokenKind::Punctuation, "f-string", span(begin), lineBreak, std::move(parts)};
+  }
   ++pos;
   if (quote == '\'' && count != 1)
     fail(span(begin), "character literal must contain one Unicode scalar", "E103");
@@ -356,12 +382,34 @@ void validateOperator(std::string_view spelling, Span span) {
     fail(span, "saturating operators were removed; use an explicit saturating function", "E104");
 }
 
-void Lexer::run(std::vector<Token> &tokens, bool indexOnly) {
-  if (!indexOnly) validateUtf8(source);
+void Lexer::run(std::vector<Token> &tokens, bool indexOnly, unsigned depth) {
+  if (!indexOnly && !depth) validateUtf8(source);
+  unsigned nesting = 0;
   for (;;) {
     newline = false;
     trivia();
     auto begin = pos;
+    if (depth && !nesting && (peek() == '}' || (peek() == ':' && !starts(":=")))) {
+      if (peek() == ':') {
+        ++pos;
+        auto spec = pos;
+        while (pos < input.size() && peek() != '}' && peek() != '"' && peek() != '\n') ++pos;
+        if (peek() != '}') fail(span(begin), "unterminated interpolation specifier", "E103");
+        tokens.push_back({TokenKind::Punctuation, ":", {&source, begin, spec}});
+        tokens.push_back({TokenKind::Text, std::string(input.substr(spec, pos - spec)), span(spec)});
+      }
+      auto end = pos++;
+      tokens.push_back({TokenKind::Punctuation, "}", span(end)});
+      return;
+    }
+    if (depth && pos == input.size()) fail(span(begin), "unterminated interpolation", "E103");
+    if (starts("f\"")) {
+      ++pos;
+      tokens.push_back(quoted(begin, depth + 1, indexOnly));
+      continue;
+    }
+    if (depth && (peek() == '(' || peek() == '[' || peek() == '{')) ++nesting;
+    if (nesting && (peek() == ')' || peek() == ']' || peek() == '}')) --nesting;
     if (pos == input.size()) {
       tokens.push_back({TokenKind::End, "", span(begin), newline});
       return;

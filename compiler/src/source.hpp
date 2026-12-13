@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -44,6 +45,7 @@ struct Token {
   std::string text;
   Span span;
   bool newline = false;
+  std::shared_ptr<std::vector<Token>> interpolation{};
 };
 
 void validateUtf8(const Source &source);

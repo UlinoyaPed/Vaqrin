@@ -181,7 +181,19 @@ Type *Body::hint(const Ast &n) {
   }
   case NodeKind::Fields:
     return explicitAggregateType(n);
+  case NodeKind::If: {
+    // Only use evidence available in the current lexical scope. A branch
+    // with declarations may shadow an outer name used by its tail.
+    auto branchType = [&](const Ast &branch) -> Type * {
+      if (!branch || branch->kind != NodeKind::Block || !branch->children.empty() || !branch->tail)
+        return nullptr;
+      return hint(branch->tail);
+    };
+    auto *yes = branchType(n->children[1]);
+    return yes && yes == branchType(n->children[2]) ? yes : nullptr;
+  }
   case NodeKind::Block:
+    if (n->text == "interpolation") return p.aggregate(Kind::Result, {p.textTy});
     return n->tail ? hint(n->tail) : nullptr;
   case NodeKind::Move:
     return hint(n->children[0]);
@@ -2416,6 +2428,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
+  if (!typeOnly && classType && best->definition.file->standard &&
+      best->definition.file->package == "fmt" && d.name == "field" &&
+      classType->def.decl && classType->def.decl->name == "Interpolation")
+    checkOutputPattern(n->children[1], ArrayRef<Type *>(best->parameters).drop_front());
   if (!typeOnly && !classType) {
     if (best->definition.file->standard && best->definition.file->package == "fmt" &&
         (d.name == "scan" || d.name == "parse"))

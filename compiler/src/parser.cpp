@@ -178,6 +178,7 @@ private:
   Ast statement(bool header = false);
   Ast expression(int minimum = 1, bool excludeFields = false);
   Ast primary(bool excludeFields);
+  Ast interpolation(Token literal);
   Ast lambda(bool excludeFields);
   Ast postfix(Ast base, bool excludeFields);
   Ast loop();
@@ -217,6 +218,11 @@ File Parser::file() {
   while (current().kind != TokenKind::End) {
     mark(FormatRole::Blank);
     f.declarations.push_back(declaration());
+  }
+  for (const auto &token : tokens) {
+    if (!token.interpolation) continue;
+    f.imports.push_back({false, "std/fmt", " <format>", token.span});
+    break;
   }
   return f;
 }
@@ -1124,8 +1130,49 @@ Ast Parser::lambda(bool excludeFields) {
   return node;
 }
 
+Ast Parser::interpolation(Token literal) {
+  // Keep the source token opaque to the formatter. Parse each expression
+  // with normal precedence and source spans, in the enclosing lexical scope.
+  Parser fields(*literal.interpolation);
+  fields.depth = depth;
+  const auto span = literal.span;
+  const auto local = " <interpolation " + std::to_string(depth) + ">";
+  auto block = make(NodeKind::Block, span, "interpolation");
+  auto module = make(NodeKind::Name, span, " <format>");
+  auto builder = make(NodeKind::Member, span, "Interpolation", {module});
+  auto init = make(NodeKind::Binding, span, "var", {make(NodeKind::Call, span, "", {builder})});
+  init->names.push_back(local);
+  init->bindingSpans.push_back(span);
+  block->children.push_back(init);
+  auto call = [&](Span at, std::string method, std::vector<Ast> args, bool writable) {
+    auto member = make(NodeKind::Member, at, method, {make(NodeKind::Name, at, local)});
+    args.insert(args.begin(), member);
+    auto result = make(NodeKind::Call, at, writable ? "#" : "", std::move(args));
+    if (writable) result->bindingSpans.push_back(at);
+    return result;
+  };
+  for (;;) {
+    auto text = fields.take();
+    if (!text.text.empty())
+      block->children.push_back(call(text.span, "literal", {make(NodeKind::Text, text.span, text.text)}, true));
+    if (fields.current().kind == TokenKind::End) break;
+    auto open = fields.require("{");
+    auto value = fields.expression();
+    std::string pattern = "{}";
+    if (fields.eat(":")) pattern = "{:" + fields.take().text + "}";
+    fields.require("}");
+    auto append = call(open.span, "field", {make(NodeKind::Text, open.span, pattern), value}, true);
+    auto yes = make(NodeKind::Block, open.span, "", {append});
+    block->children.push_back(make(NodeKind::If, open.span, "",
+                                   {call(open.span, "ready", {}, false), yes, nullptr}));
+  }
+  block->tail = call(span, "finish", {}, false);
+  return block;
+}
+
 Ast Parser::primary(bool excludeFields) {
   auto t = current();
+  if (t.interpolation) return interpolation(take());
   if (t.kind == TokenKind::Number || t.kind == TokenKind::Text || t.kind == TokenKind::Character) {
     take();
     auto k = t.kind == TokenKind::Number ? NodeKind::Number

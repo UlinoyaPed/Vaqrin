@@ -735,3 +735,31 @@ run('convergence.output.first-field-domain','generics','G01',main(
 run('convergence.output.module-shadow','generics','G01',main(
     '''var pattern="{} {}"; out(format(pattern,1));''',
     '''func format<Ts...>(pattern:str, values:in Ts...) i32 {7}'''),'7\n',imports=('fmt',))
+run('convergence.fstring.order','signals','E03',main(
+    '''var n=0;
+    var message:!string=f"{{{step(mut n):04X}}} {step(mut n)}";
+    io.println(message!)!;
+    io.println(n)!;
+    io.println(f"no {{fields}}"!)!;''',
+    'func step(n:mut i32) i32 {n++; n}',result='!void'),
+    '{0001} 2\n2\nno {fields}\n',imports=('io',))
+run('convergence.fstring.nested','signals','E03',main(
+    '''var x=3;
+    io.println(f"你好 {if x>0 { "yes" } else { "no" }} {f"inner {x}"!}"!)!;''',
+    result='!void'),'你好 yes inner 3\n',imports=('io',))
+run('convergence.fstring.operand-error','signals','E03',main(
+    '''var n=0;
+    var text=render(mut n)! catch {"fallback"};
+    io.println(text)!;
+    io.println(n)!;''',
+    '''error Oops { Bad }
+    func failNow() !i32 { Oops.Bad }
+    func step(n:mut i32) i32 {n++; n}
+    func render(n:mut i32) !string { f"{step(mut n)} {failNow()!} {step(mut n)}" }''',
+    result='!void'),'fallback\n1\n',imports=('io',))
+reject('convergence.fstring.spec','generics','G01',
+       'func f() !string {f"{true:x}"} // BAD',
+       'func f() !string {f"{42:x}"}','integer format requires an integer argument')
+reject('convergence.fstring.unmatched','syntax','SYNTAX',
+       'func f() !string {f"text }"} // BAD',
+       'func f() !string {f"text }}"}','unmatched closing interpolation brace',phase='syntax')

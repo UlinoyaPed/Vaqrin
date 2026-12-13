@@ -445,3 +445,28 @@ pub func format<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !string {
     writePacked(raw writer, false, pattern, in first, in rest...)!;
     text.fromBytes(writer.asSlice())
 }
+
+// Keep an owning argument alive through the write, including temporaries
+// produced by explicit propagation from format and interpolation.
+pub func print(value: string) !void {
+    var output = io.stdout();
+    io.writeString(raw output, value)!;
+    output.flush#()
+}
+pub func println(value: string) !void {
+    var output = io.stdout();
+    io.writeString(raw output, value)!;
+    io.writeString(raw output, "\n")!;
+    output.flush#()
+}
+pub func eprint(value: string) !void {
+    var output = io.stderr();
+    io.writeString(raw output, value)!;
+    output.flush#()
+}
+pub func eprintln(value: string) !void {
+    var output = io.stderr();
+    io.writeString(raw output, value)!;
+    io.writeString(raw output, "\n")!;
+    output.flush#()
+}

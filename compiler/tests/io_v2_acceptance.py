@@ -783,6 +783,45 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_typed_input_commit(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, result, parse)
+            func index(calls:mut i32) usize { calls++; 0 }
+            func main() !void {
+                var name:string="initial";
+                var count:u8=12;
+                var bad=io.read(mut name, mut count);
+                io.println(result.errorOf(bad).unwrap()==parse.ParseError.OutOfRange)!;
+                io.println(name=="initial" && count==12)!;
+                io.read(mut name, mut count)!;
+                io.println(name=="updated" && count==23)!;
+                io.read(mut name, mut name)!;
+                io.println(name=="last")!;
+                var calls=0;
+                var values=[1]i32{0};
+                io.read(mut values[index(mut calls)])!;
+                io.println(calls==1 && values[0]==42)!;
+                var shortRead=io.read(mut count, mut name);
+                io.println(result.errorOf(shortRead).unwrap()==io.IoError.UnexpectedEof)!;
+                io.println(count==23 && name=="last")!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = b"discard 256 updated 23 first last 42 33"
+        self.assertEqual(self.process("./program", input=data).stdout, b"true\n" * 7)
+
+    def test_typed_input_requires_live_targets(self):
+        for binding, reason in [
+            ("var value:i32;", "uninitialized"),
+            ("const value=1;", "cannot borrow a read-only object mutably"),
+            ('var value:str="a";', "owning string"),
+        ]:
+            with self.subTest(binding=binding):
+                source = self.source("main.vqr", "package main\nimport (io)\nfunc main() !void {" +
+                                     binding + " io.read(mut value)!; }")
+                self.assertIn(reason, self.process(VAQC, "check", source, good=False).stderr.decode())
+
     def test_typed_input_tuples(self):
         source = self.source("main.vqr", r"""
             package main

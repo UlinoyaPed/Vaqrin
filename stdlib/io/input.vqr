@@ -119,3 +119,10 @@ pub func next<T, U, Ts...>() core.ResultOptional<core.Tuple<T, U, Ts...>> {
     }
     some(__vqr_collect_results<T, U, Ts...>(inputRequired))
 }
+
+pub func read<T, Ts...>(first: mut T, rest: mut Ts...) !void {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var fields = __vqr_collect_results<T, Ts...>(inputRequired);
+    __vqr_commit_fields(fields, mut first, mut rest...);
+}

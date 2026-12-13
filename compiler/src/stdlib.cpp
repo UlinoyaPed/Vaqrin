@@ -29,6 +29,35 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
   auto arity = [&](unsigned count) {
     if (n->children.size() != count + 1) fail(n->span, "wrong intrinsic argument count");
   };
+  if (key == "__vqr_commit_fields") {
+    // Only accept the already materialized tuple and named mut formals.
+    // Argument evaluation and initialization checks happened at the call
+    // boundary. Ordinary assignment handles repeated slots and string drops.
+    if (!types.empty() || n->children.size() < 3 || n->children[1]->kind != NodeKind::Name)
+      fail(n->span, "field commit requires a tuple binding and writable targets", "E202");
+    const auto &row = n->children[1];
+    auto *layout = hint(row);
+    if (!layout || layout->kind != Kind::Tuple || layout->parts.size() != n->children.size() - 2)
+      fail(row->span, "field commit requires matching tuple arity", "E202");
+    for (std::size_t i = 0; i < layout->parts.size(); ++i) {
+      const auto &arg = n->children[i + 2];
+      auto target = argumentExpression(arg);
+      if (argumentMode(arg) != ParameterMode::Mut || target->kind != NodeKind::Name)
+        fail(arg->span, "field commit requires a named mut argument", "E230");
+      auto field = std::make_shared<Node>();
+      field->kind = NodeKind::Member;
+      field->text = std::to_string(i);
+      field->span = row->span;
+      field->children = {row};
+      auto assign = std::make_shared<Node>();
+      assign->kind = NodeKind::Assign;
+      assign->text = "=";
+      assign->span = arg->span;
+      assign->children = {target, field};
+      statement(assign);
+    }
+    return voidValue();
+  }
   if (key == "__vqr_collect_results") {
     // Private standard-library expansion: (read<A>()!, read<B>()!, ...).
     // Keep the calls inside the ordinary tuple lowering so propagation

@@ -1,5 +1,5 @@
 package coll
-import (mem, meta)
+import (core, mem, meta)
 
 class ListNode<T: Movable> {
     #copy: disabled
@@ -89,6 +89,7 @@ pub class IntoListIter<T: Movable> {
 }
 
 pub class LinkedList<T: Movable> {
+    #implements: core.MutableIndexable<usize, T>
     #copy: disabled
     var firstNode: ?*ListNode<T>;
     var lastNode: ?*ListNode<T>;
@@ -225,6 +226,9 @@ pub class LinkedList<T: Movable> {
             some(node) => some(removeNode#(node)),
         }
     }
+
+    pub method atPtr(index: usize) *const T { getPtr(index).unwrap() }
+    pub method# atPtr(index: usize) *T { getPtr#(index).unwrap() }
 
     pub method getPtr(index: usize) ?*const T {
         switch nodeAt(index) {

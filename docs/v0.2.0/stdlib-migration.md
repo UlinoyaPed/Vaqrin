@@ -32,6 +32,8 @@
 
 典型迁移：`ref# count = *freq.getOrInsert#(key, 0)!; count++;`。按签名逐调用点检查，禁止将 ref# r = p 误解为指针目标绑定。全库、示例、API 清单及工具待实现后迁移。
 
+**位置下标（ADR-018）**：`Vec`、`FixedVec`、`VecDeque`、`FixedDeque` 和 `LinkedList` 通过 `core.MutableIndexable<usize, T>` 提供读写位置。索引须有效，缺失时用 `getPtr` / `getPtr#` 查询。写入、`ref#` 和 `mut` 要求可写接收者。自定义类可以使用元组索引，见 [二维示例](../../examples/language/indexing.vqr)。映射不通过下标隐式插入。
+
 **已迁移：** HashMap、BTreeMap 的键查询使用 `get/get#`，返回普通只读/可写指针，无独占借用。编译器可拒绝已知的容器销毁、替换或局部地址外泄；键的增删、扩容和节点重排仍需调用方遵守地址失效契约。HashMap 的 `getOrInsert/getOrInsertWith` 成功返回 `*V`（返回类型为 `!*V`，错误传播不变）；旧 `getOrInsertPtr` 已合并。Vec 的索引查询也已合并成 `get/get#`；保留不同越界行为的 `at/atMut`。
 
 线代的 `Vector.asSlice()`、`Matrix.asSlice()` 与 `Matrix.row()` 返回不拥有存储的只读切片，无需 `from`。位置仍有效时，切片可以观察原对象的写入；所有者销毁或整体替换之后不得继续读取，内部存储重分配仍由调用者按 API 契约避免。

@@ -95,6 +95,7 @@ pub class DequeIter<T: Movable + Copyable> {
 }
 
 pub class VecDeque<T: Movable> {
+    #implements: core.MutableIndexable<usize, T>
     #copy: disabled
     var slots: Vec<mem.MaybeUninit<T>>;
     var head: usize;
@@ -231,6 +232,9 @@ pub class VecDeque<T: Movable> {
         if length == 0 { head = 0; }
         some(move(value))
     }
+
+    pub method atPtr(index: usize) *const T { getPtr(index).unwrap() }
+    pub method# atPtr(index: usize) *T { getPtr#(index).unwrap() }
 
     pub method getPtr(index: usize) ?*const T {
         if index >= length { return null; }
@@ -394,6 +398,7 @@ pub class IntoDequeIter<T: Movable> {
 }
 
 pub class FixedDeque<T: Movable, comptime N: usize> {
+    #implements: core.MutableIndexable<usize, T>
     #copy: disabled
     var slots: FixedVec<mem.MaybeUninit<T>, N>;
     var head: usize;
@@ -451,6 +456,9 @@ pub class FixedDeque<T: Movable, comptime N: usize> {
         if length == 0 { head = 0; }
         some(move(value))
     }
+
+    pub method atPtr(index: usize) *const T { getPtr(index).unwrap() }
+    pub method# atPtr(index: usize) *T { getPtr#(index).unwrap() }
 
     pub method getPtr(index: usize) ?*const T {
         if index >= length { return null; }

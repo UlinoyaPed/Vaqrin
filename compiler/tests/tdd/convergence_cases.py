@@ -565,3 +565,35 @@ reject('convergence.index.builtin-single','positions','S01',
 run('convergence.index.vec-places','containers','S01',main(
     'var v=coll.Vec(1,2,3)!; v[1]+=5; ref# x=v[1]; x++; out(v[1]);',
     result='!void'),'8\n',imports=('coll',))
+run('convergence.index.read-bound-from-write','generics','G01',main(
+    'var g=Grid(); put(mut g); out(get(in g));',GRID+'''
+    func get<C:access.Indexable<(i32,i32),i32>>(g:in C) i32 {g[0,1]}
+    func put<C:access.MutableIndexable<(i32,i32),i32>>(g:mut C) void {g[0,1]=19;}
+    '''),'80\n70\n19\n',imports=('core as access',))
+reject('convergence.index.generic-copy','generics','G01',
+       'func get<T,C:core.Indexable<i32,T>>(g:in C) void {var x=g[1];} // BAD',
+       'func get<T:Copyable,C:core.Indexable<i32,T>>(g:in C) void {var x=g[1];}',
+       'reading this generic place by value requires a declared Copyable proof',imports=('core',))
+reject('convergence.index.generic-call','generics','G05',
+       'func run<F,C:core.Indexable<i32,F>>(g:in C) void {g[1]();} // BAD',
+       'func run<F:func() void,C:core.Indexable<i32,F>>(g:in C) void {g[1]();}',
+       'generic call requires a declared callable constraint',imports=('core',))
+reject('convergence.index.slice-readonly-callback','generics','G05',
+       'func run<F:func#() void>(g:[]const F) void {g[1]#();} // BAD',
+       'func run<F:func#() void>(g:[]F) void {g[1]#();}',
+       'a mutable callable requires a writable receiver')
+run('convergence.index.sequences','containers','S01',main('''
+    var fixed=coll.FixedVec<i32,2>(); fixed.push#(1); fixed[0]+=10; out(fixed[0]);
+    var queue=coll.VecDeque<i32>(); queue.pushBack#(2)!; queue[0]+=10; out(queue[0]);
+    var ring=coll.FixedDeque<i32,2>(); ring.pushBack#(3); ring[0]+=10; out(ring[0]);
+    var list=coll.LinkedList<i32>(); list.pushBack#(4)!; list[0]+=10; out(list[0]);
+    ''',result='!void'),'11\n12\n13\n14\n',imports=('coll',))
+reject('convergence.index.known-replacement','positions','S04 PROVENANCE',
+       '''class Cell {
+           #implements: core.Indexable<i32,i32>
+           pub var x:i32;
+           pub method atPtr(i:i32) *const i32 {raw x}
+       }
+       func use() i32 {var cell=Cell{x:1}; var old=raw cell[0]; cell=Cell{x:2};
+       *old // BAD
+       }''','cell[0]','projected storage position was invalidated',imports=('core',))

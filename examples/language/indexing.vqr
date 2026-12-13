@@ -1,0 +1,28 @@
+import (core, io)
+
+class Grid {
+    #implements: core.MutableIndexable<(usize, usize), i32>
+    var cells: [2][2]i32;
+
+    pub init() : cells([2][2]i32{[2]i32{1, 2}, [2]i32{3, 4}}) {}
+
+    pub method atPtr(key: (usize, usize)) *const i32 {
+        raw cells[key.0][key.1]
+    }
+
+    pub method# atPtr(key: (usize, usize)) *i32 {
+        raw cells[key.0][key.1]
+    }
+}
+
+func first<C: core.Indexable<(usize, usize), i32>>(grid: in C) i32 {
+    grid[0, 0]
+}
+
+func main() !void {
+    var grid = Grid();
+    grid[0, 0] += 40;
+    ref# cell = grid[(0, 0)];
+    cell++;
+    io.println(first(in grid))!;
+}

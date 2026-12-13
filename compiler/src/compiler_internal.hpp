@@ -66,6 +66,14 @@ struct Definition {
   std::vector<unsigned> receiverPath{};
   bool publicPath = true;
 };
+enum class IndexAccess { None, Read, Write };
+inline IndexAccess indexAccess(const Definition &def) {
+  if (!def.file->standard || def.file->package != "core" || def.decl->kind != DeclKind::Interface)
+    return IndexAccess::None;
+  if (def.decl->name == "Indexable") return IndexAccess::Read;
+  if (def.decl->name == "MutableIndexable") return IndexAccess::Write;
+  return IndexAccess::None;
+}
 struct Variant {
   std::string name;
   APInt tag;

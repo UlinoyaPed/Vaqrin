@@ -2343,7 +2343,7 @@ void Body::build(FunctionEntry &entry) {
     } else {
       setBindingOrigin(id, {id, -1, true});
       locals[id].borrowedParameter = true;
-      if (isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class)
+      if (result->kind == Kind::Pointer || isStorageView(result) || addressWrapperPayload(result) || result->kind == Kind::Class)
         locals[id].addressParameter = 0;
     }
     if (borrowArgument == 0) returnRoot = id;

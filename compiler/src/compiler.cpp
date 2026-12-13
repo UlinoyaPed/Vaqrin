@@ -969,6 +969,21 @@ void Program::validateInterfaces(Type *type) {
       }
     }
   }
+  // The mutable protocol includes the exact read operation. Publish its
+  // validated implementation for ordinary generic bounds and interface calls.
+  std::vector<std::pair<Type *, Definition>> reads;
+  for (const auto &[contract, methods] : type->conformances) {
+    if (indexAccess(contract->def) != IndexAccess::Write) continue;
+    auto definitions = resolve(*contract->def.file, "Indexable", declaration.span);
+    if (definitions.size() != 1 || indexAccess(definitions.front()) != IndexAccess::Read)
+      fail(declaration.span, "MutableIndexable requires the standard Indexable declaration");
+    auto *read = nominal(definitions.front(), contract->parts, false);
+    auto method = std::ranges::find_if(methods, [](const Definition &m) { return m.decl->readOnly; });
+    if (method == methods.end()) fail(declaration.span, "MutableIndexable requires a read implementation");
+    reads.emplace_back(read, *method);
+  }
+  for (const auto &[contract, method] : reads)
+    type->conformances.try_emplace(contract, std::vector<Definition>{method});
 }
 
 GlobalVariable *Program::interfaceTable(Type *type, Type *interface, Span span) {
@@ -2580,8 +2595,40 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           return;
         }
         if (place->kind == NodeKind::Index) {
-          if (type.node->kind == NodeKind::TypeArray)
+          if (type.node->kind == NodeKind::TypeArray) {
             visit({type.node->children[1], type.file, type.facts, type.alias}, readOnly);
+          } else if (type.node->kind == NodeKind::TypePrefix &&
+                     (type.node->text == "[]" || type.node->text == "[]const")) {
+            visit({type.node->children.front(), type.file, type.facts, type.alias},
+                  type.node->text == "[]const");
+          } else if (!type.alias && &type.facts == &facts && type.node->kind == NodeKind::TypeName &&
+                     type.node->children.empty()) {
+            auto generic = std::ranges::find(decl.generics, type.node->text, &Parameter::name);
+            if (generic == decl.generics.end() || generic->comptime) return;
+            // Inspect only unambiguous, canonical bounds. The element type
+            // lives in the declaring scope, even through an imported alias.
+            Ast element;
+            bool writable = false, ambiguous = false;
+            for (auto bound = generic->type; bound; bound = bound->tail) {
+              if (bound->kind != NodeKind::TypeName) continue;
+              withExpandedAuditType(program, {bound, file, facts}, [&](AuditType contract) {
+                if (contract.node->kind != NodeKind::TypeName || contract.node->children.size() != 2) return;
+                auto defs = program.resolve(contract.file, contract.node->text, contract.node->span);
+                if (defs.size() != 1) return;
+                auto access = indexAccess(defs.front());
+                if (access == IndexAccess::None) return;
+                auto item = localType(localType, {contract.node->children[1], contract.file,
+                                                 contract.facts, contract.alias});
+                if (!item || (element && element != item &&
+                              (item->kind != NodeKind::TypeName || element->kind != NodeKind::TypeName ||
+                               !item->children.empty() || !element->children.empty() ||
+                               element->text != item->text))) ambiguous = true;
+                element = item;
+                writable |= access == IndexAccess::Write;
+              });
+            }
+            if (element && !ambiguous) visit({element, file, facts}, readOnly || !writable);
+          }
           return;
         }
         if (isTupleType(type)) {

@@ -83,9 +83,8 @@ Type *Body::explicitAggregateType(const Ast &n) {
 static Type *indexContract(Type *type, bool writable, Span span) {
   Type *selected = nullptr;
   for (const auto &[interface, methods] : type->conformances) {
-    if (!interface->def.file->standard || interface->def.file->package != "core") continue;
-    const auto &name = interface->def.decl->name;
-    if (name != "MutableIndexable" && (writable || name != "Indexable")) continue;
+    const auto access = indexAccess(interface->def);
+    if (access == IndexAccess::None || (writable && access != IndexAccess::Write)) continue;
     if (selected && selected->parts != interface->parts)
       fail(span, "ambiguous indexing contracts with different index or element types", "E201");
     selected = interface;
@@ -710,7 +709,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     const bool write = v.writable && requestsWritableIndex(n);
     if (write)
       if (auto *mut = indexContract(t, true, n->span)) contract = mut;
-    const bool writable = write && contract->def.decl->name == "MutableIndexable";
+    const bool writable = write && indexAccess(contract->def) == IndexAccess::Write;
     auto call = std::make_shared<Node>();
     call->kind = NodeKind::Call;
     call->span = n->span;
@@ -730,7 +729,7 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     call->kind = NodeKind::Call;
     call->span = n->span;
     call->children = {nullptr};
-    // Vec subscripting uses an asSlice overload. During argument
+    // Vec slicing uses an asSlice overload. During argument
     // evaluation a reserved Vec is still readable, but cannot produce a
     // mutable slice while its receiver reservation is pending.
     if (p.options.auditBorrows && v.writable && hasReceiverReservation(v)) v.writable = false;
@@ -2290,7 +2289,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     } else {
       auto pointer = asPointer(*receiver, n->span);
       address = pointer.value;
-      if (!addressArguments.empty() && (projectedResult || classResult) && best->definition.receiverPath.empty())
+      if (!addressArguments.empty() && best->definition.receiverPath.empty())
         addressArguments[0] = {pointer.origin, pointer.temporaryBorrow};
     }
     if (dynamic) {

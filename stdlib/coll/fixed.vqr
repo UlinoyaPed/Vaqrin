@@ -8,6 +8,7 @@ pub enum PushResult<T: Movable> {
 }
 
 pub class FixedVec<T: Movable, comptime N: usize> {
+    #implements: core.MutableIndexable<usize, T>
     var slots: mem.MaybeUninit<[N]T>;
     var length: usize;
     pub init() : slots(mem.MaybeUninit<[N]T>.uninit()), length(0) {}
@@ -17,6 +18,9 @@ pub class FixedVec<T: Movable, comptime N: usize> {
 
     pub method# asSlice() []T { (*slots.asPtr#())[0..length] }
     pub method asConstSlice() []const T { (*slots.asConstPtr())[0..length] }
+
+    pub method atPtr(index: usize) *const T { getPtr(index).unwrap() }
+    pub method# atPtr(index: usize) *T { getPtr#(index).unwrap() }
 
     pub method getPtr(index: usize) ?*const T {
         if index >= length { return null; }

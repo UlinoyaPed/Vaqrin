@@ -1886,6 +1886,35 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
       : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
 }
 
+// Decimal scan fields consume a maximal run of digits. A following
+// digit or another field would require backtracking to split the input.
+static void checkScanPattern(const Ast &pattern, std::size_t count) {
+  if (pattern->kind != NodeKind::Text)
+    fail(pattern->span, "scan requires a literal pattern", "E202");
+  std::string_view text = pattern->text;
+  bool afterNumber = false;
+  std::size_t fields = 0;
+  while (!text.empty()) {
+    if (text.starts_with("{{") || text.starts_with("}}")) {
+      text.remove_prefix(2);
+      afterNumber = false;
+    } else if (text.starts_with("{}") || text.starts_with("{:d}")) {
+      if (afterNumber) fail(pattern->span, "adjacent variable-width scan fields", "E202");
+      text.remove_prefix(text[1] == '}' ? 2 : 4);
+      ++fields;
+      afterNumber = true;
+    } else {
+      if (text.front() == '{' || text.front() == '}')
+        fail(pattern->span, "invalid or unsupported decimal scan field", "E202");
+      if (afterNumber && text.front() >= '0' && text.front() <= '9')
+        fail(pattern->span, "decimal scan delimiter cannot start with a digit", "E202");
+      text.remove_prefix(1);
+      afterNumber = false;
+    }
+  }
+  if (count != fields) fail(pattern->span, "scan field count does not match target count", "E202");
+}
+
 // Position of the template in a resolved standard output signature.
 // Ordinary string output and dynamic FormatArg slices are separate overloads.
 static std::optional<unsigned> outputPatternIndex(const Definition &def) {
@@ -2347,6 +2376,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   auto &d = *best->definition.decl;
   if (!typeOnly && !classType) {
+    if (best->definition.file->standard && best->definition.file->package == "fmt" && d.name == "scan")
+      checkScanPattern(n->children[1], d.generics.size());
     if (auto index = outputPatternIndex(best->definition))
       checkOutputPattern(n->children[1 + *index], ArrayRef<Type *>(best->parameters).drop_front(*index));
   }

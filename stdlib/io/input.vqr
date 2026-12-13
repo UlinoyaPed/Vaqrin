@@ -1,11 +1,6 @@
 package io
 import (coll, core, parse, text)
 
-extern "C" func __vqr_io_input_begin() void;
-extern "C" func __vqr_io_input_end() void;
-extern "C" func __vqr_io_input_peek(reason: *i32) i32;
-extern "C" func __vqr_io_input_advance() void;
-
 func inputByte() !i32 {
     var reason: i32 = 0;
     var byte = unsafe { __vqr_io_input_peek(raw reason) };

@@ -62,7 +62,12 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     // Private standard-library expansion: (read<A>()!, read<B>()!, ...).
     // Keep the calls inside the ordinary tuple lowering so propagation
     // unwinds only the completed elements and runs enclosing defers.
-    arity(1);
+    if (n->children.size() != 2 && n->children.size() != 3)
+      fail(n->span, "result collection expects a producer and optional cursor", "E202");
+    if (n->children.size() == 3 &&
+        (argumentMode(n->children[2]) != ParameterMode::Mut ||
+         argumentExpression(n->children[2])->kind != NodeKind::Name))
+      fail(n->span, "result collection requires a named mutable cursor", "E230");
     auto producer = n->children[1];
     if (types.empty() || producer->kind != NodeKind::Name)
       fail(n->span, "result collection requires a producer and nonempty type list", "E202");
@@ -76,11 +81,36 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     auto tuple = node(NodeKind::Tuple, {});
     for (auto &type : types) {
       auto callee = node(NodeKind::Generic, {producer, type});
-      auto item = node(NodeKind::Unary, {node(NodeKind::Call, {callee})});
+      auto call = node(NodeKind::Call, {callee});
+      if (n->children.size() == 3) call->children.push_back(n->children[2]);
+      auto item = node(NodeKind::Unary, {call});
       item->text = "post!";
       tuple->children.push_back(item);
     }
     return expression(tuple);
+  }
+  if (key == "__vqr_io_input_begin" || key == "__vqr_io_input_end" ||
+      key == "__vqr_io_input_peek" || key == "__vqr_io_input_advance") {
+    if (!unsafeDepth) fail(n->span, "raw input cursor operations require unsafe", "E240");
+    // io and fmt share one runtime cursor without exporting its lock or
+    // declaring the same foreign symbol in two independent packages.
+    if (evaluating) fail(n->span, "host I/O is unavailable during compile-time evaluation", "E220");
+    if (!p.hostedLinux64() && !p.hostedMac64())
+      fail(n->span, "buffered standard input requires hosted Linux or macOS", "E290");
+    if (!types.empty()) fail(n->span, "cursor operations do not take type arguments", "E202");
+    if (key == "__vqr_io_input_peek") {
+      arity(1);
+      auto *code = p.integer(32, true);
+      auto reason = expression(n->children[1], p.pointer(code, false));
+      if (!live()) return neverValue();
+      auto peek = p.module->getOrInsertFunction(std::string(key),
+          FunctionType::get(code->ir, {ir.getPtrTy()}, false));
+      return {code, ir.CreateCall(peek, {read(reason, n->span)})};
+    }
+    arity(0);
+    auto action = p.module->getOrInsertFunction(std::string(key), FunctionType::get(ir.getVoidTy(), false));
+    ir.CreateCall(action);
+    return voidValue();
   }
   if (key == "__vqr_debug_enabled") {
     arity(0);

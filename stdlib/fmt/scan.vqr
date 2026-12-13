@@ -1,0 +1,101 @@
+package fmt
+import (io, core, coll, parse, text)
+
+// These operations use the same lookahead as io.read and io.readLine.
+// The lock spans the entire pattern, including the last literal.
+
+pub error ScanError { LiteralMismatch, InvalidInput }
+
+func peekInput() !i32 {
+    var reason: i32 = 0;
+    var byte = unsafe { __vqr_io_input_peek(raw reason) };
+    if reason != 0 { return io.systemError(reason); }
+    byte
+}
+func space(byte: i32) bool { byte == 32 || (9 <= byte && byte <= 13) }
+
+class ScanCursor {
+    var pattern: str;
+    var position: usize;
+    pub init(value: str) : pattern(value), position(0) {}
+
+    // Consume literals up to the next field, leaving the first unmatched
+    // byte in the shared cursor. The compiler checks the pattern grammar.
+    pub method# literals() !void {
+        var bytes = pattern.asBytes();
+        for position < bytes.len() {
+            var expected = i32(bytes[position]);
+            position++;
+            if expected == 123 || expected == 125 {
+                if position == bytes.len() { return FormatError.InvalidFormat; }
+                if i32(bytes[position]) != expected {
+                    if expected != 123 { return FormatError.InvalidFormat; }
+                    if bytes[position] == 58 { position += 2; }
+                    if position >= bytes.len() || bytes[position] != 125 { return FormatError.InvalidFormat; }
+                    position++;
+                    return;
+                }
+                position++;
+            }
+            var byte = peekInput()!;
+            if byte < 0 { return io.IoError.UnexpectedEof; }
+            if space(expected) {
+                if !space(byte) { return ScanError.LiteralMismatch; }
+                for position < bytes.len() && space(i32(bytes[position])) { position++; }
+                for space(byte) {
+                    unsafe { __vqr_io_input_advance(); }
+                    byte = peekInput()!;
+                }
+            } else {
+                if byte != expected { return ScanError.LiteralMismatch; }
+                unsafe { __vqr_io_input_advance(); }
+            }
+        }
+    }
+}
+
+func decimalField<T: Integer>(cursor: mut ScanCursor) !T {
+    cursor.literals#()!;
+    var byte = peekInput()!;
+    if byte < 0 { return io.IoError.UnexpectedEof; }
+    var digits = coll.Vec<u8>();
+    if byte == 43 || byte == 45 {
+        digits.push#(u8(byte)!)!;
+        unsafe { __vqr_io_input_advance(); }
+        byte = peekInput()!;
+    }
+    if byte < 48 || byte > 57 { return ScanError.InvalidInput; }
+    for 48 <= byte && byte <= 57 {
+        if digits.len() >= 1048576 { return io.IoError.LimitExceeded; }
+        digits.push#(u8(byte)!)!;
+        unsafe { __vqr_io_input_advance(); }
+        byte = peekInput()!;
+    }
+    var token = text.fromBytes(digits.asSlice())!;
+    parse.parseInt<T>(token)
+}
+
+pub func scan<T: Integer>(pattern: str) !T {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor(pattern);
+    var value = decimalField<T>(mut cursor)!;
+    cursor.literals#()!;
+    value
+}
+pub func scan<T: Integer, U: Integer, Ts...: Integer>(pattern: str) !core.Tuple<T, U, Ts...> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor(pattern);
+    var fields = __vqr_collect_results<T, U, Ts...>(decimalField, mut cursor);
+    cursor.literals#()!;
+    fields
+}
+pub func scan<T: Integer, Ts...: Integer>(pattern: str, first: mut T, rest: mut Ts...) !void {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor(pattern);
+    var fields = __vqr_collect_results<T, Ts...>(decimalField, mut cursor);
+    cursor.literals#()!;
+    __vqr_commit_fields(fields, mut first, mut rest...);
+}

@@ -783,6 +783,41 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_static_decimal_scan(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, fmt, result)
+            func main() !void {
+                y,m,d := fmt.scan<i32,u8,u8>("{}-{}-{:d}")!;
+                io.println(y==2026 && m==12 && d==13)!;
+                io.println(io.readLine()! == " tail")!;
+                io.println(fmt.scan<i32>("{{{}}}")! == -17)!;
+                var a=1;
+                var b=2;
+                var failed=fmt.scan(" {}:{}!",mut a,mut b);
+                io.println(result.errorOf(failed).unwrap()==fmt.ScanError.LiteralMismatch)!;
+                io.println(a==1 && b==2)!;
+                fmt.scan("?{} {}",mut a,mut a)!;
+                io.println(a==45)!;
+                io.println(io.read<i32>()! == 7)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = b"2026-12-13 tail\r\n{-17}  3:4?12\t45 7"
+        self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
+
+    def test_static_decimal_scan_rejections(self):
+        for pattern, reason in [
+            ("{}{}", "adjacent variable-width"),
+            ("{}1{}", "delimiter cannot start with a digit"),
+            ("{}", "scan field count"),
+            ("{}-{:f}", "unsupported decimal scan field"),
+        ]:
+            with self.subTest(pattern=pattern):
+                source = self.source("main.vqr", 'package main\nimport (fmt)\nfunc main() !void {'
+                                     'var x=fmt.scan<i32,i32>("'+pattern+'")!; }')
+                self.assertIn(reason, self.process(VAQC, "check", source, good=False).stderr.decode())
+
     def test_typed_input_commit(self):
         source = self.source("main.vqr", r"""
             package main

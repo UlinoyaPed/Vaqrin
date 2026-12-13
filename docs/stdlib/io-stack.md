@@ -261,3 +261,24 @@ buffer. `transfer` retains the unwritten suffix of the current chunk in
 that buffer after a destination error and reports committed bytes through
 `copied()`. Pass the same source, destination, total limit, and scratch
 buffer when resuming.
+
+## v0.2.0 高级标准输入
+
+在 hosted Linux 和 macOS 上，`io.read`、`io.next`、`io.readLine`、`io.nextLine` 与
+`fmt.scan` 共用一个带锁的标准输入缓冲区。不要与原始 `io.stdin()` 或单独创建的
+`bufio.Scanner` 混读同一个描述符，后者看不到已经预读的字节。
+
+```vaqrin
+import (io, fmt)
+
+func main() !void {
+    year, month, day := fmt.scan<i32, u8, u8>("{}-{}-{}")!;
+    var label = io.readLine()!;
+    fmt.println("{}-{}-{}{}", year, month, day, label)!;
+}
+```
+
+- `io.read<T>()` 按 ASCII 空白分词，保留词后的分隔符。支持整数、浮点、bool、单个 Unicode 标量和拥有型 string。词和行的有效内容最多 1 MiB。
+- `io.read<T,U,...>()` 返回元组，`io.readTuple<T>()` 保留单元素元组。`io.next` 仅在首字段开始前遇到 EOF 时返回 null，中途 EOF 返回错误。
+- `io.read(mut a, mut b)` 要求目标已经初始化，全部解析成功才按参数顺序写回。同一位置最后一次写入生效。失败保留目标原值，输入不回滚。
+- 当前 `fmt.scan` 支持十进制整数、顺序字段 `{}` 与 `{:d}`、转义花括号及固定文本。连续模板空白匹配至少一个 ASCII 空白。字段之间必须有无歧义的分隔符。可用 `fmt.scan("{}-{}", mut a, mut b)` 写回，末尾固定文本也必须匹配成功。

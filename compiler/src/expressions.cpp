@@ -1886,6 +1886,23 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
       : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
 }
 
+// Position of the template in a resolved standard output signature.
+// Ordinary string output and dynamic FormatArg slices are separate overloads.
+static std::optional<unsigned> outputPatternIndex(const Definition &def) {
+  const auto &d = *def.decl;
+  if (d.expandedPackName.empty() || !def.file->standard || def.file->package != "fmt") return {};
+  if (d.name == "writeTo") return 1;
+  if (d.name == "format" || d.name == "print" || d.name == "println" ||
+      d.name == "eprint" || d.name == "eprintln") return 0;
+  return {};
+}
+
+static bool staticFormatArgument(Type *type) {
+  if (type->kind == Kind::Reference) type = type->parts.front();
+  return type->kind == Kind::Int || type->kind == Kind::Float || type->kind == Kind::Bool ||
+         type->kind == Kind::Char || type->kind == Kind::Text || type->kind == Kind::View;
+}
+
 // Only the resolved variadic std/fmt output overloads use static patterns.
 // The slice-based formatter deliberately retains runtime parsing.
 static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
@@ -1926,9 +1943,6 @@ static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
     if (type->kind == Kind::Reference) type = type->parts.front();
     const bool integer = type->kind == Kind::Int;
     const bool floating = type->kind == Kind::Float;
-    if (!integer && !floating && type->kind != Kind::Bool && type->kind != Kind::Char &&
-        type->kind != Kind::Text && type->kind != Kind::View)
-      invalid("unsupported static output argument type");
     if (eat(':')) {
       if (eat('+') && !integer && !floating) invalid("format sign requires a number");
       if (!eat('<') && !eat('>')) eat('^');
@@ -2150,6 +2164,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       }
       continue;
     }
+    // Apply the formatter's domain before ranking. In particular a
+    // writable FormatArg slice must still select the dynamic overload.
+    if (!classType) {
+      if (auto index = outputPatternIndex(def))
+        if (!llvm::all_of(ArrayRef<Type *>(parameters).drop_front(*index + 1), staticFormatArgument))
+          continue;
+    }
     Candidate c{def, subst, constants, std::move(parameters), {}};
     if (receiver) c.ranks.push_back(receiver->writable && d.readOnly);
     unsigned offset = receiver ? 1 : 0;
@@ -2325,12 +2346,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
-  if (!typeOnly && !classType && !d.expandedPackName.empty() &&
-      best->definition.file->standard && best->definition.file->package == "fmt" &&
-      (d.name == "print" || d.name == "println" || d.name == "eprint" || d.name == "eprintln" ||
-       d.name == "format" || d.name == "writeTo")) {
-    const unsigned prefix = d.name == "writeTo" ? 1 : 0;
-    checkOutputPattern(n->children[1 + prefix], ArrayRef<Type *>(best->parameters).drop_front(prefix));
+  if (!typeOnly && !classType) {
+    if (auto index = outputPatternIndex(best->definition))
+      checkOutputPattern(n->children[1 + *index], ArrayRef<Type *>(best->parameters).drop_front(*index));
   }
   if (queryCallables)
     for (unsigned i = 0; i < d.params.size(); ++i)

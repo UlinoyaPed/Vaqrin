@@ -436,12 +436,11 @@ pub func eprintln<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
     output.flush#()
 }
 
-// The first display value distinguishes a static call from the existing
-// []const FormatArg runtime overload, including for a writable slice.
-pub func writeTo<T: Display, Ts...>(writer: *io.Writer, pattern: str, first: in T, rest: in Ts...) !void {
+// The same static operand types are accepted at every field position.
+pub func writeTo<T, Ts...>(writer: *io.Writer, pattern: str, first: in T, rest: in Ts...) !void {
     writePacked(writer, false, pattern, in first, in rest...)
 }
-pub func format<T: Display, Ts...>(pattern: str, first: in T, rest: in Ts...) !string {
+pub func format<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !string {
     var writer = io.MemoryWriter();
     writePacked(raw writer, false, pattern, in first, in rest...)!;
     text.fromBytes(writer.asSlice())

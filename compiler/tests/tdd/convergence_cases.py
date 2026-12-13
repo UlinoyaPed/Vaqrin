@@ -725,3 +725,13 @@ run('convergence.output.float-overload','generics','G01',main(
     'out(pick(1.25)); out(pick(-2.5));',
     '''func pick(x:[]const u8) i32 {0}
     func pick(x:in f64) i32 {1}'''),'1\n1\n')
+run('convergence.output.first-field-domain','generics','G01',main(
+    '''var buffer=io.MemoryWriter();
+    fmt.writeTo(raw buffer,"{} {}",'A',42i128)!;
+    io.println(text.fromBytes(buffer.asSlice())!)!;
+    io.println(fmt.format("{:X} {}",18446744073709551616u128,'Z')!)!;
+    io.println(fmt.format("{}",-42i128)!)!;''',result='!void'),
+    'A 42\n10000000000000000 Z\n-42\n',imports=('fmt','io','text'))
+run('convergence.output.module-shadow','generics','G01',main(
+    '''var pattern="{} {}"; out(format(pattern,1));''',
+    '''func format<Ts...>(pattern:str, values:in Ts...) i32 {7}'''),'7\n',imports=('fmt',))

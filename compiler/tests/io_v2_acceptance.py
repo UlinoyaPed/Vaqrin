@@ -783,6 +783,32 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_typed_input_shared_cursor(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, result, parse)
+            func main() !void {
+                io.println(io.read<i32>()!)!;
+                io.println(io.readLine()! == "  rest")!;
+                io.println(io.next<bool>()!.unwrap())!;
+                io.println(io.readLine()! == "")!;
+                io.println(io.read<char>()! == '界')!;
+                io.println(io.read<string>()!)!;
+                io.println(io.read<f64>()! == 1.25)!;
+                var bad = io.read<u8>();
+                io.println(result.errorOf(bad).unwrap() == parse.ParseError.OutOfRange)!;
+                io.println(io.read<u8>()! == 7)!;
+                io.println(io.next<i32>()! == null)!;
+                io.println(io.nextLine()! == null)!;
+                var end = io.read<i32>();
+                io.println(result.errorOf(end).unwrap() == io.IoError.UnexpectedEof)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = " " * 4095 + "-12  rest\r\ntrue\n界 word 1.25 256 7"
+        output = self.process("./program", input=data.encode()).stdout.decode()
+        self.assertEqual(output, "-12\n" + "true\n" * 4 + "word\n" + "true\n" * 6)
+
     def test_line_limits_and_resumable_crlf(self):
         self.hosted(r"""
             import (bufio, result)

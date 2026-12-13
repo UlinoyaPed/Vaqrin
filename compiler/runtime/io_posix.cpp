@@ -349,6 +349,30 @@ intptr_t __vqr_io_file_read(int32_t descriptor, uint8_t *dst, size_t length, int
     return (intptr_t)count;
 }
 
+// High-level stdin operations hold this lock across all of their fields.
+// Raw descriptor reads deliberately do not share this lookahead buffer.
+static pthread_mutex_t input_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t input_buffer[4096];
+static size_t input_pos, input_end;
+
+void __vqr_io_input_begin() { pthread_mutex_lock(&input_lock); }
+void __vqr_io_input_end() { pthread_mutex_unlock(&input_lock); }
+
+int32_t __vqr_io_input_peek(int32_t *reason) {
+    if (input_pos == input_end) {
+        intptr_t count = __vqr_io_file_read(STDIN_FILENO, input_buffer, sizeof(input_buffer), reason);
+        if (count <= 0) return -1;
+        input_pos = 0;
+        input_end = static_cast<size_t>(count);
+    }
+    set_error(reason, 0);
+    return input_buffer[input_pos];
+}
+
+void __vqr_io_input_advance() {
+    if (input_pos < input_end) ++input_pos;
+}
+
 intptr_t __vqr_io_file_write(int32_t descriptor, const uint8_t *src, size_t length, int32_t *out_error) {
     if (length == 0) {
         set_error(out_error, 0);

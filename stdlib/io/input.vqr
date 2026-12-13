@@ -1,0 +1,93 @@
+package io
+import (coll, core, parse, text)
+
+extern "C" func __vqr_io_input_begin() void;
+extern "C" func __vqr_io_input_end() void;
+extern "C" func __vqr_io_input_peek(reason: *i32) i32;
+extern "C" func __vqr_io_input_advance() void;
+
+func inputByte() !i32 {
+    var reason: i32 = 0;
+    var byte = unsafe { __vqr_io_input_peek(raw reason) };
+    if reason != 0 { return systemError(reason); }
+    byte
+}
+
+// A token leaves its delimiter available to the next operation. A line
+// consumes LF and strips CR only when it immediately precedes that LF.
+func inputText(line: bool) core.ResultOptional<string> {
+    var bytes = coll.Vec<u8>();
+    var limit: usize = 1048576;
+    for {
+        var byte = inputByte()!;
+        if byte < 0 {
+            if bytes.isEmpty() { return null; }
+            if bytes.len() > limit { return IoError.LimitExceeded; }
+            break;
+        }
+        if line {
+            if byte == 10 {
+                unsafe { __vqr_io_input_advance(); }
+                if !bytes.isEmpty() && bytes[bytes.len() - 1] == 13 {
+                    bytes.truncate#(bytes.len() - 1);
+                }
+                break;
+            }
+        } else if byte == 32 || (9 <= byte && byte <= 13) {
+            if !bytes.isEmpty() { break; }
+            unsafe { __vqr_io_input_advance(); }
+            continue;
+        }
+        if bytes.len() >= limit && !(line && bytes.len() == limit && byte == 13) {
+            return IoError.LimitExceeded;
+        }
+        bytes.push#(u8(byte)!)!;
+        unsafe { __vqr_io_input_advance(); }
+    }
+    some(text.fromBytes(bytes.asSlice())!)
+}
+
+pub func nextLine() core.ResultOptional<string> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    inputText(true)
+}
+pub func readLine() !string {
+    nextLine()!? orelse { return IoError.UnexpectedEof; }
+}
+
+comptime func inputKind<T>() u8 { __vqr_input_value_kind<T>() }
+
+class InputValue<T> {
+    comptime if inputKind<T>() == 1 {
+        pub static func decode(token: owned string) !T { parse.parseBool(token) }
+    } else {
+        comptime if inputKind<T>() == 2 {
+            pub static func decode(token: owned string) !T { move token }
+        } else {
+            comptime if inputKind<T>() == 5 {
+                pub static func decode(token: owned string) !T { parse.parseFloat<T>(token) }
+            } else {
+                comptime if inputKind<T>() == 6 {
+                    pub static func decode(token: owned string) !T { parse.parseChar(token) }
+                } else {
+                    pub static func decode(token: owned string) !T { parse.parseInt<T>(token) }
+                }
+            }
+        }
+    }
+}
+
+func inputNext<T>() core.ResultOptional<T> {
+    var token = inputText(false)!? orelse { return null; };
+    some(InputValue<T>.decode(move token)!)
+}
+
+pub func next<T>() core.ResultOptional<T> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    inputNext<T>()
+}
+pub func read<T>() !T {
+    next<T>()!? orelse { return IoError.UnexpectedEof; }
+}

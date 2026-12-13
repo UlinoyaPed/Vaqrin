@@ -453,9 +453,9 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     ir.CreateMemMove(output, Align(1), input, Align(1), read(count, n->span));
     return voidValue();
   }
-  if (key == "__vqr_serde_value_kind") {
+  if (key == "__vqr_serde_value_kind" || key == "__vqr_input_value_kind") {
     arity(0);
-    if (types.size() != 1) fail(n->span, "serde classification requires one type");
+    if (types.size() != 1) fail(n->span, "value classification requires one type");
     auto *type = parseType(types[0]);
     unsigned code = 0;
     if (type == p.boolTy) code = 1;
@@ -463,6 +463,8 @@ ValueAt Body::standardIntrinsic(std::string_view key, const Ast &n, const std::v
     else if (type->kind == Kind::Int) code = type->sign ? 3 : 4;
     else if (type->kind == Kind::Float) code = 5;
     else if (type->kind == Kind::Char) code = 6;
+    if (!code && key == "__vqr_input_value_kind")
+      fail(n->span, "typed input requires an integer, float, bool, char or owning string", "E230");
     return {p.integer(8, false), ir.getInt8(code)};
   }
   if (key == "__vqr_has_interface") {

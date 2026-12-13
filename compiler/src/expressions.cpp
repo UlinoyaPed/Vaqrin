@@ -78,6 +78,31 @@ Type *Body::explicitAggregateType(const Ast &n) {
   return p.named(path(target), lexicalFile(), target->span, generics, args, visibleConstants(), target->span);
 }
 
+// Conformance validation has already checked visibility, receiver mode,
+// index type and pointer result. Never grant indexing by method name alone.
+static Type *indexContract(Type *type, bool writable, Span span) {
+  Type *selected = nullptr;
+  for (const auto &[interface, methods] : type->conformances) {
+    if (!interface->def.file->standard || interface->def.file->package != "core") continue;
+    const auto &name = interface->def.decl->name;
+    if (name != "MutableIndexable" && (writable || name != "Indexable")) continue;
+    if (selected && selected->parts != interface->parts)
+      fail(span, "ambiguous indexing contracts with different index or element types", "E201");
+    selected = interface;
+  }
+  return selected;
+}
+
+bool Body::requestsWritableIndex(const Ast &index) const {
+  for (auto *node = writablePath; node;) {
+    if (node == index.get()) return true;
+    if (node->kind != NodeKind::Index && node->kind != NodeKind::Member &&
+        !(node->kind == NodeKind::Unary && (node->text == "post?" || node->text == "post!"))) break;
+    node = node->children.front().get();
+  }
+  return false;
+}
+
 static bool isStandardVec(const Type *type) {
   return type->kind == Kind::Class && type->def.file->standard &&
          type->def.file->package == "coll" && type->def.decl->name == "Vec";
@@ -205,7 +230,10 @@ Type *Body::hint(const Ast &n) {
   case NodeKind::Slice: {
     auto *base = hint(n->children[0]);
     if (!base) return nullptr;
-    if (n->kind == NodeKind::Index && isStandardVec(base)) return base->parts.front();
+    if (n->kind == NodeKind::Index && base->kind == Kind::Class) {
+      p.ensureSized(base, n->span);
+      if (auto *contract = indexContract(base, false, n->span)) return contract->parts[1];
+    }
     if (base->kind != Kind::Array && base->kind != Kind::Slice) return nullptr;
     if (n->kind == NodeKind::Index) return base->parts[0];
     if (base->kind == Kind::Slice) return base;
@@ -524,6 +552,7 @@ ValueAt Body::numeric(const Ast &n, Type *t) {
 }
 
 ValueAt Body::place(const Ast &n) {
+  llvm::SaveAndRestore pathGuard(writablePath, static_cast<const Node *>(n.get()));
   llvm::SaveAndRestore guard(positionContext, true);
   auto v = expression(n);
   if (v.type == p.neverTy) return v;
@@ -674,7 +703,29 @@ ValueAt Body::index(const Ast &n, Type *expected) {
     fail(n->span, "indexing a Box payload requires explicit dereference", "E230");
   if (!v.borrowed && p.drops(t))
     fail(n->span, "bind a resource-owning array before indexing or borrowing it", "E290");
-  if (isStandardVec(t)) {
+  if (n->kind == NodeKind::Index && t->kind == Kind::Class) {
+    p.ensureSized(t, n->span);
+    auto *contract = indexContract(t, false, n->span);
+    if (!contract) fail(n->span, "class indexing requires core.Indexable or core.MutableIndexable", "E230");
+    const bool write = v.writable && requestsWritableIndex(n);
+    if (write)
+      if (auto *mut = indexContract(t, true, n->span)) contract = mut;
+    const bool writable = write && contract->def.decl->name == "MutableIndexable";
+    auto call = std::make_shared<Node>();
+    call->kind = NodeKind::Call;
+    call->span = n->span;
+    if (writable) call->text = "#";
+    call->children = {nullptr, n->children[1]};
+    const auto &methods = t->conformances.at(contract);
+    auto selected = std::ranges::find_if(methods, [&](const Definition &method) {
+      return method.decl->readOnly != writable;
+    });
+    if (selected == methods.end()) fail(n->span, "missing indexing implementation", "E230");
+    auto pointer = invoke(call, {*selected}, {}, v, t);
+    if (!live()) return neverValue();
+    return dereference(pointer, n->span);
+  }
+  if (n->kind == NodeKind::Slice && isStandardVec(t)) {
     auto call = std::make_shared<Node>();
     call->kind = NodeKind::Call;
     call->span = n->span;
@@ -820,6 +871,7 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
                                   nullptr, constructing ? destination->destination : nullptr, true};
   auto v = [&] {
     llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
+    llvm::SaveAndRestore access(writablePath, op == "raw" ? static_cast<const Node *>(operand.get()) : writablePath);
     llvm::SaveAndRestore construction(localConstruction, constructing ? &callPlacement : localConstruction);
     return expression(operand, op == "!" ? p.boolTy : nullptr);
   }();
@@ -3284,7 +3336,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(fieldOrigins));
       return {t, value, nullptr, false, -1, false, temporaryBorrow, origin, t->scopedBorrow && origin.root < 0};
     }
-    auto v = expression(base);
+    auto v = [&] {
+      llvm::SaveAndRestore access(writablePath, n->text == "#" ? static_cast<const Node *>(base.get()) : nullptr);
+      return expression(base);
+    }();
     if (!live()) return neverValue();
     auto member = callee->text;
     const bool pointerOffset = member == "offset" && n->children.size() == 2 && types.empty();

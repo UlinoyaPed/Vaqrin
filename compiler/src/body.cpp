@@ -876,6 +876,8 @@ ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
     llvm::SaveAndRestore borrowing(ordinaryBorrowPosition, ordinary);
     llvm::SaveAndRestore positions(positionContext, ordinary || positionContext);
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
+    llvm::SaveAndRestore access(writablePath, t->parameterMode == ParameterMode::Mut
+                                                ? static_cast<const Node *>(n.get()) : nullptr);
     auto value = expression(n, context);
     if (value.type != p.neverTy && t->parameterMode == ParameterMode::Mut &&
         value.temporaryBorrow && !value.origin.untrackedSliceElement)
@@ -2660,6 +2662,7 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     const auto &target = n->children.front();
     auto location = [&] {
       llvm::SaveAndRestore guard(bindingAlias, true);
+      llvm::SaveAndRestore access(writablePath, n->text == "ref#" ? static_cast<const Node *>(target.get()) : nullptr);
       return expression(target);
     }();
     if (!live()) return;

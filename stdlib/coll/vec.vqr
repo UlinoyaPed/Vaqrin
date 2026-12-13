@@ -16,6 +16,7 @@ pub enum ReplaceResult<T: Movable> {
 }
 
 pub class Vec<T: Movable> {
+    #implements: core.Indexable<usize,T>, core.MutableIndexable<usize,T>
     #copy: disabled
     var data: ?*T;
     var length: usize;

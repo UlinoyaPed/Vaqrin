@@ -1252,6 +1252,13 @@ Ast Parser::postfix(Ast base, bool excludeFields) {
         base = make(NodeKind::Slice, t.span, "", {base});
       else {
         auto index = expression();
+        if (eat(",")) {
+          auto tuple = make(NodeKind::Tuple, index->span, "", {index});
+          do {
+            tuple->children.push_back(expression());
+          } while (eat(","));
+          index = tuple;
+        }
         base = make(index->kind == NodeKind::Binary && (index->text == ".." || index->text == "..=")
                         ? NodeKind::Slice
                         : NodeKind::Index,

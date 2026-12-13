@@ -480,6 +480,10 @@ private:
   SmallVector<int, 4> initializingBindings;
   std::optional<std::size_t> repeatedHeaderScope;
   bool positionContext = false;
+  // Only the base chain of a requested place inherits its access mode.
+  // An index expression and other nested operands remain ordinary reads.
+  const Node *writablePath = nullptr;
+  bool requestsWritableIndex(const Ast &index) const;
   bool ordinaryBorrowPosition = false;
   struct DeferredCall {
     FunctionType *signature;

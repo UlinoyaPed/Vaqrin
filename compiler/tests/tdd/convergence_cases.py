@@ -529,3 +529,39 @@ run('convergence.pack.heap-constructor-forward','ownership','M01 G01',main(
     'func make(values:in i32...) !^Pair {new Pair(values...)}',
     result='!void'),'5\n')
 
+
+# ADR-018. The trace distinguishes the selected receiver and orders evaluation.
+GRID = '''
+class Grid {
+    #implements: access.MutableIndexable<(i32,i32),i32>
+    pub var values:[4]i32;
+    pub init():values([4]i32{1,2,3,4}) {}
+    pub method atPtr(key:(i32,i32)) *const i32 {
+        out(70); raw values[key.0*2+key.1]
+    }
+    pub method# atPtr(key:(i32,i32)) *i32 {
+        out(80); raw values[key.0*2+key.1]
+    }
+}
+func mark(i:i32) i32 {out(i); i}
+func bump(x:mut i32) void {x++;}
+func read(x:in i32) i32 {x}
+'''
+run('convergence.index.multi-place','positions','S01',main(
+    'var g=Grid(); g[mark(1),mark(0)]+=mark(5); out(g[(1,0)]); '
+    'ref# item=g[1,0]; item++; bump(mut g[1,0]); out(read(in g[1,0])); '
+    'var address=raw g[1,0]; *address=11; out(g.values[2]);',GRID),
+    '1\n0\n80\n5\n70\n8\n80\n80\n70\n10\n80\n11\n',imports=('core as access',))
+reject('convergence.index.readonly','positions','S01',
+       GRID+'func use(g:in Grid) void {\ng[0,1]=9; // BAD\n}',
+       'out(g[0,1]);','assignment requires a writable location',imports=('core as access',),trace=True)
+reject('convergence.index.no-duck-typing','positions','S01',
+       'class Plain {pub var x:i32; pub method atPtr(i:i32) *const i32 {raw x}}\n'
+       'func use(g:in Plain) i32 {g[0]} // BAD',
+       'func use(g:in Plain) i32 {*g.atPtr(0)}','class indexing requires core.Indexable')
+reject('convergence.index.builtin-single','positions','S01',
+       'func use(g:in [3]i32) i32 {g[0,1]} // BAD',
+       'func use(g:in [3]i32) i32 {g[1]}','array index must be an integer')
+run('convergence.index.vec-places','containers','S01',main(
+    'var v=coll.Vec(1,2,3)!; v[1]+=5; ref# x=v[1]; x++; out(v[1]);',
+    result='!void'),'8\n',imports=('coll',))

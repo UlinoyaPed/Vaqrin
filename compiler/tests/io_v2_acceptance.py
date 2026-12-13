@@ -783,6 +783,46 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_line_limits_and_resumable_crlf(self):
+        self.hosted(r"""
+            import (bufio, result)
+            class Split {
+                #implements: io.Reader
+                pub var source: io.MemoryReader;
+                pub var calls: i32;
+                pub method# read(dst: []u8) !usize {
+                    calls++;
+                    if calls == 2 { return io.IoError.WouldBlock; }
+                    source.read#(dst)
+                }
+            }
+            func main() !void {
+                var split=Split{source:io.MemoryReader("a\r\n\r\nb\r".asBytes()),calls:0};
+                var reader=bufio.BufferedReader(raw split,2)!;
+                var partial=reader.readLine#(1);
+                io.println(result.errorOf(partial).unwrap()==io.IoError.WouldBlock)!;
+                var wrong=reader.readString#(10,2);
+                io.println(result.errorOf(wrong).unwrap()==bufio.BufferError.PendingRead)!;
+                io.println(reader.readLine#(1)!.unwrap()=="a")!;
+                io.println(reader.readLine#(0)!.unwrap()=="")!;
+                io.println(reader.readLine#(2)!.unwrap()=="b\r")!;
+                var source=io.MemoryReader("a\r\n\r\nb\r".asBytes());
+                io.println(bufio.readLine(raw source,1)!.unwrap()=="a")!;
+                io.println(bufio.readLine(raw source,0)!.unwrap()=="")!;
+                io.println(bufio.readLine(raw source,2)!.unwrap()=="b\r")!;
+                var rawInput=io.MemoryReader("a\r\na\rb".asBytes());
+                var bytes=bufio.BufferedReader(raw rawInput,1)!;
+                io.println(bytes.readString#(10,2)!.unwrap()=="a\r")!;
+                var overflow=bytes.readLine#(1);
+                io.println(result.errorOf(overflow).unwrap()==bufio.BufferError.TokenTooLong)!;
+                io.println(bytes.readByte#()!.unwrap()==98)!;
+                var words=io.MemoryReader(" abc def".asBytes());
+                var scanner=bufio.Scanner(raw words)!;
+                io.println(scanner.nextString#()!.unwrap()=="abc" && scanner.position()==5)!;
+                io.println(scanner.nextString#()!.unwrap()=="def" && scanner.nextString#()! == null)!;
+            }
+        """, "true\n" * 13)
+
     def test_buffered_lines_and_binary_scanner(self):
         self.hosted(r"""
             import (bufio, bytes, result)

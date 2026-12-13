@@ -11,7 +11,7 @@ module.exports = grammar({
 
     _atom: $ => choice(
       $.identifier, $.keyword, $.boolean, $.null_literal,
-      $.attribute, $.number, $.string, $.character
+      $.attribute, $.number, $.string, $.interpolated_string, $.character
     ),
     _token: $ => choice($._atom, $.operator, $.delimiter, $.bracket),
 
@@ -53,6 +53,16 @@ module.exports = grammar({
     null_literal: _ => "null",
     attribute: _ => token(/#[_\p{XID_Start}][_\p{XID_Continue}]*/),
     number: _ => token(/(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(\.[0-9][0-9_]*)?([eE][+-]?[0-9][0-9_]*)?)([iuf][0-9]+|[iu]size)?/),
+    interpolated_string: $ => seq('f"', repeat(choice(
+      $.interpolation_text, $.escape, $.escaped_brace, $.interpolation_field
+    )), '"'),
+    interpolation_text: _ => token.immediate(/[^"\\{}\r\n]+/),
+    escaped_brace: _ => token.immediate(choice("{{", "}}")),
+    interpolation_field: $ => seq("{", repeat1(choice(
+      $._atom, $.operator, alias(".", $.delimiter), alias(",", $.delimiter),
+      $.field_group, $.aggregate_fields
+    )), optional($.format_specifier), "}"),
+    format_specifier: _ => token(/:[^}"\r\n]*/),
     string: $ => seq('"', repeat(choice(/[^"\\\r\n]+/, $.escape)), '"'),
     character: $ => seq("'", choice(/[^'\\\r\n]/, $.escape), "'"),
     escape: _ => token(/\\(u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|[^\r\n])/),

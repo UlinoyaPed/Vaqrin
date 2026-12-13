@@ -1,0 +1,23 @@
+==================
+Nested interpolation with field construction and a format specifier
+==================
+f"{{{Point{x: 3}.x:04X}}}{f"{value}"!}"
+---
+
+(source_file
+  (interpolated_string
+    (escaped_brace)
+    (interpolation_field
+      (identifier)
+      (aggregate_fields
+        (aggregate_field
+          (identifier)
+          (field_value (number))))
+      (delimiter)
+      (identifier)
+      (format_specifier))
+    (escaped_brace)
+    (interpolation_field
+      (interpolated_string
+        (interpolation_field (identifier)))
+      (operator))))

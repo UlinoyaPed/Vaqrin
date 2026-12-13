@@ -41,7 +41,57 @@ DECLARED_TYPES = {"class", "interface", "enum", "error", "type"}
 
 
 def masked(text):
-    return MASK.sub(lambda match: re.sub(r"[^\r\n]", " ", match[0]), text)
+    if 'f"' not in text:
+        return MASK.sub(lambda match: re.sub(r"[^\r\n]", " ", match[0]), text)
+
+    # Preserve source offsets and keep code inside interpolations visible
+    # to completion, reference lookup and rename. The stack also tolerates
+    # an unfinished literal while typing.
+    output = list(text)
+    stack = []
+    index = 0
+
+    def hide(end):
+        nonlocal index
+        for at in range(index, end):
+            if text[at] not in "\r\n":
+                output[at] = " "
+        index = end
+
+    while index < len(text):
+        char = text[index]
+        if stack and stack[-1] == '"':
+            if text.startswith(("{{", "}}"), index):
+                hide(index + 2)
+            elif char == "\\":
+                escape = re.match(r"\\u\{[0-9a-fA-F]+\}", text[index:index + 12])
+                hide(index + len(escape[0]) if escape else min(len(text), index + 2))
+            else:
+                if char == "{":
+                    stack.append("field")
+                elif char in '"\r\n':
+                    stack.pop()
+                hide(index + 1)
+        elif text.startswith('f"', index) and (not index or not ("a" + text[index - 1]).isidentifier()):
+            stack.append('"')
+            hide(index + 2)
+        elif match := MASK.match(text, index):
+            hide(match.end())
+        elif stack and stack[-1] == "field" and char == "}":
+            stack.pop()
+            hide(index + 1)
+        elif stack and stack[-1] == "field" and char == ":" and not text.startswith(":=", index):
+            end = index + 1
+            while end < len(text) and text[end] not in '}"\r\n':
+                end += 1
+            hide(end)
+        else:
+            if stack and char in "([{":
+                stack.append({"(": ")", "[": "]", "{": "}"}[char])
+            elif stack and char == stack[-1]:
+                stack.pop()
+            index += 1
+    return "".join(output)
 
 
 def import_text(text):

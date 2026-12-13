@@ -140,6 +140,30 @@ func transfer(box: move ^i32) ^i32 {
         self.process(VAQC, "fmt", "--check", source)
         self.process(VAQC, "check", "--syntax-only", source)
 
+    def test_interpolation_preserves_expression_symbols(self):
+        source = self.source("main.vqr", '''func main() !void {
+    var value=42;
+    var label=f"界 {{value}} {value:04X} {f"{value}"!}"!;
+}
+''')
+        self.process(VAQC, "fmt", "--write", source)
+        self.process(VAQC, "fmt", "--check", source)
+        data = source.read_bytes()
+        symbols = json.loads(self.process(VAQC, "check", "--editor-workspace-symbols", source).stdout)
+        declaration = data.index(b"value")
+        uses = {item["begin"] for item in symbols if item["declaration"] == declaration}
+        self.assertIn(data.index(b"value:04X"), uses)
+        self.assertIn(data.rindex(b"value"), uses)
+        self.assertNotIn(data.index(b"value}}"), uses)
+        script = """import server, sys
+code = server.masked(sys.stdin.read())
+assert code.count('value') == 3 and '04X' not in code, code
+assert 'value' in server.masked('f"{pick({x: value}, "}")}"')
+assert 'value' in server.masked('f"{value')
+"""
+        self.process(sys.executable, "-c", "import sys; sys.path.insert(0, " +
+                     repr(str(REPOSITORY / "editors/zed/src")) + ")\n" + script, input=data)
+
     def test_formatter_preserves_contextual_aggregate_fields(self):
         source = self.source("aggregate.vqr", """class Point { pub var x: i32; }
 func origin() Point {

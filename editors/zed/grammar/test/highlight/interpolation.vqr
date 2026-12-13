@@ -1,0 +1,9 @@
+var text = f"item {value:04X} {{ok}}";
+          // ^ string
+                // ^ variable
+                     // ^ string.special
+                           // ^ string.escape
+var nested = f"{format(Point{x:1})} {f"{other}"!}";
+             // ^ function
+                          // ^ property
+                                     // ^ variable

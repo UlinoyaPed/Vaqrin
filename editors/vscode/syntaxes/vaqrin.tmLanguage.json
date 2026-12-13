@@ -13,6 +13,39 @@
       "end": "\\*/"
     },
     {
+      "name": "string.interpolated.vaqrin",
+      "begin": "\\bf\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.vaqrin",
+          "match": "\\\\(?:u\\{[0-9A-Fa-f]+\\}|x[0-9A-Fa-f]{2}|[^\\r\\n])"
+        },
+        {
+          "name": "constant.character.escape.vaqrin",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "name": "meta.interpolation.vaqrin",
+          "contentName": "source.vaqrin",
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "name": "constant.other.format.vaqrin",
+              "match": ":(?!=)[^}\"\\r\\n]*"
+            },
+            {
+              "include": "#interpolation-group"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "string.quoted.double.vaqrin",
       "begin": "\"",
       "end": "\"|$",
@@ -151,5 +184,47 @@
       "name": "keyword.operator.vaqrin",
       "match": "\\.\\.=|\\.\\.|=>|:=|<<%=?|(?:<<|>>|==|!=|<=|>=|&&|\\|\\||\\+\\+|--|[+*\\-]%=?|[+*/%&^|\\-]=|[-+*/%&^|~!?<>=#])"
     }
-  ]
+  ],
+  "repository": {
+    "interpolation-group": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#interpolation-group"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "include": "#interpolation-group"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "patterns": [
+            {
+              "include": "#interpolation-group"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    }
+  }
 }

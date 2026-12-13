@@ -107,6 +107,10 @@
           "named": true
         },
         {
+          "type": "interpolated_string",
+          "named": true
+        },
+        {
           "type": "keyword",
           "named": true
         },
@@ -167,6 +171,10 @@
         },
         {
           "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolated_string",
           "named": true
         },
         {
@@ -243,6 +251,100 @@
       "types": [
         {
           "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "interpolated_string",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape",
+          "named": true
+        },
+        {
+          "type": "escaped_brace",
+          "named": true
+        },
+        {
+          "type": "interpolation_field",
+          "named": true
+        },
+        {
+          "type": "interpolation_text",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "interpolation_field",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "aggregate_fields",
+          "named": true
+        },
+        {
+          "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "character",
+          "named": true
+        },
+        {
+          "type": "delimiter",
+          "named": true
+        },
+        {
+          "type": "field_group",
+          "named": true
+        },
+        {
+          "type": "format_specifier",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "interpolated_string",
+          "named": true
+        },
+        {
+          "type": "keyword",
+          "named": true
+        },
+        {
+          "type": "null_literal",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "operator",
+          "named": true
+        },
+        {
+          "type": "string",
           "named": true
         }
       ]
@@ -343,6 +445,10 @@
         },
         {
           "type": "import_declaration",
+          "named": true
+        },
+        {
+          "type": "interpolated_string",
           "named": true
         },
         {
@@ -705,11 +811,19 @@
     "named": true
   },
   {
+    "type": "escaped_brace",
+    "named": true
+  },
+  {
     "type": "export",
     "named": false
   },
   {
     "type": "extern",
+    "named": false
+  },
+  {
+    "type": "f\"",
     "named": false
   },
   {
@@ -719,6 +833,10 @@
   {
     "type": "for",
     "named": false
+  },
+  {
+    "type": "format_specifier",
+    "named": true
   },
   {
     "type": "func",
@@ -747,6 +865,10 @@
   {
     "type": "interface",
     "named": false
+  },
+  {
+    "type": "interpolation_text",
+    "named": true
   },
   {
     "type": "line_comment",

@@ -52,3 +52,10 @@
 (source_file (delimiter ".") . (identifier) @function.method . (bracket "("))
 (source_file (delimiter ".") . (identifier) @function.method . (operator "#") .
   [(bracket "(") (operator "<")])
+
+(interpolated_string ["f\"" "\""] @string)
+(interpolation_text) @string
+(escaped_brace) @string.escape
+(interpolation_field ["{" "}"] @punctuation.special)
+(format_specifier) @string.special
+(interpolation_field (identifier) @function . (field_group "("))

@@ -632,11 +632,9 @@ class Acceptance(CompilerCase):
             "callback_value_needs_copy": ("""
                 func bad<T, F: func#(value: T) void>(f: mut F) void {}
             """, "generic Value parameter requires a declared Copyable proof"),
-            "copyable_consume": ("""
-                func apply<F: move func() void>(f: in F) void {}
-                func callback() void {}
-                func bad() void { apply(callback); }
-            """, "no accessible overload"),
+            "copyable_consume_borrowed": ("""
+                func apply<F: move func() void>(f: in F) void { (move f)(); }
+            """, "a consuming callable requires an owning parameter"),
             "callback_parameter_mode": ("""
                 func apply<F: func(in i32) i32>(f: in F) i32 { f(1) }
                 func callback(value: i32) i32 { value }
@@ -674,6 +672,29 @@ class Acceptance(CompilerCase):
             with self.subTest(case=name):
                 source = self.source(name + ".vqr", code)
                 self.assertIn(message.encode(), self.process(VAQC, "check", source, good=False).stderr)
+
+    def test_v020_consuming_copyable_callbacks(self):
+        self.hosted("""
+            func once<F: move func() i32>(callback: move F) i32 { (move callback)() }
+            func answer() i32 { 7 }
+            func main() !void {
+                var f = answer;
+                var saved = f;
+                io.println(once(move f))!;
+                io.println(saved())!;
+                io.println(once(() => 8))!;
+                var n = 9;
+                var edit = [n]() i32 => { n++; n };
+                io.println(once(move edit))!;
+                io.println(n)!;
+            }
+        """, "7\n7\n8\n10\n9\n")
+        source = self.source("used.vqr", """
+            func once<F: move func() i32>(callback: move F) i32 { (move callback)() }
+            func answer() i32 { 7 }
+            func bad() i32 { var f=answer; once(move f); f() }
+        """)
+        self.assertIn(b"not initialized", self.process(VAQC, "check", source, good=False).stderr)
 
     def test_v020_captureless_lambda_uses_generic_callable_context(self):
         self.hosted("""

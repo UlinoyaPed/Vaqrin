@@ -1038,7 +1038,7 @@ bool Program::satisfies(Type *t, const Ast &constraint, const File &file, const 
           t->count != signature->count)
         return false;
       if (item->callableReceiver == ParameterMode::Move) {
-        if (copyable(t) || !movable(t)) return false;
+        if (!validMoveParameter(t)) return false;
       } else if (t->callableReceiver == ParameterMode::Move ||
                  (t->callableReceiver == ParameterMode::Mut && item->callableReceiver == ParameterMode::In)) {
         return false;
@@ -1457,7 +1457,8 @@ std::vector<Type *> Program::parameters(Definition d, const Types &types, Type *
 
 Type *Program::inPlaceReturnObject(Type *result) {
   auto *object = result->kind == Kind::Result ? result->parts[0] : result;
-  return object->kind == Kind::Class && !movable(object) && !hasReference(result) ? object : nullptr;
+  const bool aggregate = object->kind == Kind::Class || object->kind == Kind::Tuple || object->kind == Kind::Array;
+  return aggregate && !movable(object) && !hasReference(result) ? object : nullptr;
 }
 
 bool Program::inPlaceValueParameter(Type *t) {
@@ -2716,12 +2717,33 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     for (const auto &name : hidden) scope.erase(name);
     scope.merge(projected);
   };
-  auto introduceBinding = [&](const Ast &statement, Bindings &scope, const auto &knownValue) {
+  auto tupleSyntax = [&](const Ast &node, const Names &hidden) -> Ast {
+    if (node->kind == NodeKind::Tuple) return node;
+    if (node->kind != NodeKind::Call) return {};
+    auto callee = node->children.front();
+    auto generic = callee->kind == NodeKind::Generic ? callee : Ast{};
+    if (generic) callee = generic->children.front();
+    auto target = path(callee);
+    if (hidden.contains(target.substr(0, target.find('.'))) || !program.isCoreTuple(file, target)) return {};
+    auto tuple = std::make_shared<Node>();
+    tuple->kind = NodeKind::Tuple;
+    tuple->span = node->span;
+    tuple->children.assign(node->children.begin()+1, node->children.end());
+    if (generic) {
+      tuple->type = std::make_shared<Node>();
+      tuple->type->kind = NodeKind::TypeTuple;
+      tuple->type->span = generic->span;
+      tuple->type->children.assign(generic->children.begin()+1, generic->children.end());
+    }
+    return tuple;
+  };
+  auto introduceBinding = [&](const Ast &statement, Bindings &scope, const Names &hidden,
+                              const auto &knownValue, bool diagnose) {
     std::optional<BindingType> binding;
     if (statement->tail && statement->tail->kind == NodeKind::PatternTuple && !statement->children.empty()) {
       Names hidden;
       auto projected = patternBindings(ArrayRef<Ast>(statement->tail), statement->children.front(),
-                                       scope, hidden, true);
+                                       scope, hidden, diagnose);
       for (const auto &name : hidden) scope.erase(name);
       if (statement->text == "const")
         for (auto &[_, item] : projected) item.passing = ParameterMode::In;
@@ -2744,7 +2766,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       } else if (!statement->children.empty()) {
         auto source = statement->children.front();
         if (!fixed && source->kind == NodeKind::Move) source = source->children.front();
-        binding = fixed ? knownPlace(source, scope) : knownValue(knownValue, source, scope);
+        binding = fixed ? knownPlace(source, scope) : knownValue(knownValue, source, scope, hidden);
         if (binding) {
           binding->borrowed = fixed;
           if (!fixed)
@@ -2758,33 +2780,50 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     for (const auto &name : statement->names) scope.erase(name);
     if (binding) scope.emplace(statement->names.front(), std::move(*binding));
   };
-  auto knownValue = [&](auto &&self, const Ast &node, const Bindings &bindings)
+  auto knownValue = [&](auto &&self, const Ast &node, const Bindings &bindings, const Names &hidden)
       -> std::optional<BindingType> {
     if (!node) return {};
+    if (auto tuple = tupleSyntax(node, hidden)) {
+      if (tuple->type) return declaredBinding(tuple->type, ParameterMode::Move);
+      auto type = std::make_shared<Node>();
+      type->kind = NodeKind::TypeTuple;
+      type->span = node->span;
+      for (const auto &element : tuple->children) {
+        const auto &input = element->kind == NodeKind::Move ? element->children.front() : element;
+        auto part = self(self, input, bindings, hidden);
+        if (!part) return {};
+        type->children.push_back(part->dataType);
+      }
+      return declaredBinding(type, ParameterMode::Move);
+    }
     if (node->kind == NodeKind::Block) {
       auto scope = bindings;
+      auto lexical = hidden;
       for (const auto &statement : node->children) {
         if (statement->kind == NodeKind::Binding) {
-          introduceBinding(statement, scope, self);
+          introduceBinding(statement, scope, lexical, self, false);
+          lexical.insert(statement->names.begin(), statement->names.end());
         } else if (statement->kind != NodeKind::Assign || statement->text != "=") {
           return {};
         }
         // Assignment cannot change the type of an existing binding. Its
         // ownership and copy requirements are checked by the body walk.
       }
-      return self(self, node->tail, scope);
+      return self(self, node->tail, scope, lexical);
     }
     if (node->kind == NodeKind::If || node->kind == NodeKind::Switch) {
       std::optional<BindingType> result;
       for (const auto &branch : llvm::drop_begin(node->children)) {
         auto scope = bindings;
+        auto lexical = hidden;
         Ast tail = branch;
         if (branch && branch->kind == NodeKind::Arm) {
-          Names hidden(branch->names.begin(), branch->names.end());
-          enterPattern(branch, node->children.front(), scope, hidden, false);
+          Names names(branch->names.begin(), branch->names.end());
+          enterPattern(branch, node->children.front(), scope, names, false);
+          lexical.insert(names.begin(), names.end());
           tail = branch->tail;
         }
-        auto value = self(self, tail, scope);
+        auto value = self(self, tail, scope, lexical);
         // A mixed or unknown arm does not establish one generic identity.
         if (!value || !value->genericAtom ||
             (result && !sameGenericType(*result, *value)))
@@ -2889,7 +2928,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           continue;
         }
         const auto &source = arg->kind == NodeKind::Move ? arg->children.front() : arg;
-        if (auto known = knownValue(knownValue, source, bindings); known && known->genericAtom) {
+        if (auto known = knownValue(knownValue, source, bindings, shadowed); known && known->genericAtom) {
           checkCopy(*parameter, copyMode, known->dataType, source->span);
           if (callableBound(*parameter) && !known->signature)
             candidateMissing = MissingContract{source->span, false};
@@ -2954,7 +2993,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
     }
     if (valueUse && (node->kind == NodeKind::Name || node->kind == NodeKind::Member ||
                      node->kind == NodeKind::Index || node->kind == NodeKind::Switch)) {
-      auto known = knownValue(knownValue, node, bindings);
+      auto known = knownValue(knownValue, node, bindings, shadowed);
       if (known && known->genericAtom) {
         ActiveCopyTypes active;
         if (lacksGenericCopy(proveGenericCopy(program, file, known->dataType, facts, active)))
@@ -2966,7 +3005,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       const auto &target = node->children[0];
       const auto &source = node->children[1];
       if (auto location = knownPlace(target, bindings); location && location->passing != ParameterMode::In)
-        if (auto value = knownValue(knownValue, source, bindings); value && sameGenericType(*location, *value)) {
+        if (auto value = knownValue(knownValue, source, bindings, shadowed); value && sameGenericType(*location, *value)) {
           ActiveCopyTypes active;
           if (lacksGenericCopy(proveGenericCopy(program, file, value->dataType, facts, active)))
             fail(source->span, "assigning this generic place by value requires a declared Copyable proof", "E230");
@@ -2984,12 +3023,12 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
              node->text != "ref" && node->text != "ref#", node->type);
       return;
     }
-    if (node->kind == NodeKind::Tuple) {
-      for (std::size_t i = 0; i < node->children.size(); ++i) {
-        const auto item = expected && expected->kind == NodeKind::TypeTuple &&
-                                  expected->children.size() == node->children.size()
-                            ? expected->children[i] : Ast{};
-        self(self, node->children[i], shadowed, bindings, true, item);
+    if (auto tuple = tupleSyntax(node, shadowed)) {
+      auto context = tuple->type ? tuple->type : expected;
+      for (std::size_t i = 0; i < tuple->children.size(); ++i) {
+        const auto item = context && (context->kind == NodeKind::TypeTuple || program.isCoreTuple(file, context->text)) && context->children.size() == tuple->children.size()
+                            ? context->children[i] : Ast{};
+        self(self, tuple->children[i], shadowed, bindings, true, item);
       }
       return;
     }
@@ -3017,8 +3056,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
       for (const auto &statement : node->children) {
         self(self, statement, lexical, receivers);
         if (statement->kind != NodeKind::Binding) continue;
+        introduceBinding(statement, receivers, lexical, knownValue, true);
         lexical.insert(statement->names.begin(), statement->names.end());
-        introduceBinding(statement, receivers, knownValue);
       }
       self(self, node->tail, lexical, receivers, valueUse, expected);
       return;
@@ -3062,7 +3101,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
           });
         });
       } else if (auto init = node->children.front(); init && init->kind == NodeKind::Binding) {
-        introduceBinding(init, receivers, knownValue);
+        introduceBinding(init, receivers, shadowed, knownValue, true);
       }
       for (std::size_t i = 1; i < node->children.size(); ++i)
         self(self, node->children[i], lexical, receivers);

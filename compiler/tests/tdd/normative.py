@@ -1499,3 +1499,50 @@ run('aggregate.return-pinned-constructor-partial-fields-unwind-in-reverse','resu
     }
     func use() !void {var object=Envelope()!; return;}
     '''),'107\n102\n101\n90\n')
+
+run('tuple.final-nested-array-return','result-location','AGGREGATE',main(
+    'var packet=make(); out(packet.0.id()); out(packet.1[0].id()); out(packet.1[1].id());',
+    RETURN_ANCHOR+'''
+    func make() core.Tuple<ReturnAnchor,[2]ReturnAnchor> {
+        core.Tuple(ReturnAnchor(1),[2]ReturnAnchor{ReturnAnchor(2),ReturnAnchor(3)})
+    }
+    '''),'1\n2\n3\n103\n102\n101\n',imports=('core',))
+run('tuple.final-partial-unwind','result-location','AGGREGATE',main(
+    'use(null); use(some(8));',RETURN_ANCHOR+'''
+    func use(item:?i32) void {
+        var packet: (ReturnAnchor,ReturnAnchor,i32) = (ReturnAnchor(4),ReturnAnchor(5),item?) orelse {return;};
+        out(packet.2);
+    }
+    '''),'105\n104\n8\n105\n104\n')
+run('tuple.final-custom-copy','result-location','AGGREGATE',main(
+    'var source=ValueAnchor(6); var packet=core.Tuple<ValueAnchor>(source); '
+    'out(source.id()); out(packet.0.id());',VALUE_ANCHOR),'206\n6\n6\n106\n106\n',imports=('core',))
+run('tuple.final-inferred-nested','result-location','AGGREGATE',main(
+    'var value=core.Tuple((ReturnAnchor(7),),8); out(value.0.0.id()); out(value.1);',
+    RETURN_ANCHOR),'7\n8\n107\n',imports=('core',))
+run('tuple.final-branch-assignment','result-location','AGGREGATE',main(
+    'use(true); use(false);',RETURN_ANCHOR+'''
+    func use(flag:bool) void {
+        var result:(ReturnAnchor,);
+        result=if flag {(ReturnAnchor(3),)} else {(ReturnAnchor(4),)};
+        out(result.0.id());
+    }
+    '''),'3\n103\n4\n104\n')
+reject('tuple.final-no-replace','ownership','AGGREGATE',
+       RETURN_ANCHOR+'func use() void {var value=(ReturnAnchor(3),);\nvalue=(ReturnAnchor(4),); // BAD\n}',
+       'out(value.0.id());','cannot replace an immovable value',trace=True)
+
+for spelling, expression in [('literal','(move f,move g)'),('explicit','core.Tuple<F,F>(move f,move g)'),
+                             ('inferred','core.Tuple(move f,move g)')]:
+    reject('tuple.generic-projected-call-'+spelling,'generics','G05',
+           'func use<F>(f:move F,g:move F) void {var pair='+expression+'; pair.0();} // BAD',
+           'func use<F:func() void>(f:move F,g:move F) void {var pair='+expression+'; pair.0();}',
+           'generic call requires a declared callable constraint',imports=('core',))
+reject('tuple.generic-destructure-copy','generics','G01',
+       'func use<T>(source:in (T,i32)) void {var (left,_)=source;} // BAD',
+       'func use<T:Copyable>(source:in (T,i32)) void {var (left,_)=source;}',
+       'binding this generic payload by value requires a declared Copyable proof')
+reject('tuple.generic-destructure-call','generics','G05',
+       'func use<F>(pair:move (F,F)) void {var (left,_)=move pair; left();} // BAD',
+       'func use<F:func() void>(pair:move (F,F)) void {var (left,_)=move pair; left();}',
+       'generic call requires a declared callable constraint')

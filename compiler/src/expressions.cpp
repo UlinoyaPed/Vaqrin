@@ -1191,17 +1191,19 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
   auto *leftEntry = ir.GetInsertBlock();
   auto *destination = localConstruction;
   const auto &left = n->children.front();
+  auto *sharedSlot = branchDestination(n, expected);
   const bool canConstruct = caught && destination && destination->initializer == n.get() &&
                             left->kind == NodeKind::Unary && left->text == "post!";
   LocalConstruction leftPlacement{left.get(), canConstruct ? destination->expected : nullptr,
                                   nullptr, canConstruct ? destination->destination : nullptr};
   propagationHandlers.push_back(&handler);
   auto normal = [&] {
+    if (sharedSlot) return branchValue(left, expected, sharedSlot);
     llvm::SaveAndRestore target(localConstruction, canConstruct ? &leftPlacement : localConstruction);
     return expression(left);
   }();
   propagationHandlers.pop_back();
-  auto *finalAddress = leftPlacement.address;
+  auto *finalAddress = sharedSlot ? sharedSlot : leftPlacement.address;
   if (!routesSignal(n->children.front(), caught))
     fail(n->span, "'" + n->text + "' requires a matching postfix propagation on the left", "E231");
 
@@ -1932,8 +1934,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       const auto *generic = genericForParameter(d, i);
       if (!generic || subst.contains(generic->name)) continue;
       for (auto bound = generic->type; bound; bound = bound->tail) {
-        if (bound->kind != NodeKind::TypeFunction ||
-            (!capturing && bound->callableReceiver == ParameterMode::Move)) continue;
+        if (bound->kind != NodeKind::TypeFunction) continue;
         if (!typeReady(typeReady, bound)) continue;
         auto *signature = p.type(bound, *def.file, subst, constants);
         if (signature->cAbi || signature->parts.size() != lambda->parameters.size() + 1) continue;
@@ -3092,6 +3093,10 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         if (!argumentModeMatches(item, ParameterMode::Value)) rejectArgumentMode(item);
       auto *target = types.empty() ? expected
           : p.named(key, lexicalFile(), n->span, generics, types, visibleConstants());
+      if (localConstruction && localConstruction->initializer == n.get()) {
+        llvm::SaveAndRestore initializer(localConstruction->initializer, static_cast<const Node *>(tuple.get()));
+        return expression(tuple, target);
+      }
       return expression(tuple, target);
     }
     auto ds = p.resolve(lexicalFile(), key, n->span);

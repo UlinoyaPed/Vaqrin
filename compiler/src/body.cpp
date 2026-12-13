@@ -2491,12 +2491,12 @@ Type *Body::parseType(const Ast &n) {
 }
 
 Value *Body::branchDestination(const Ast &n, Type *type) {
-  if (!type || type->kind != Kind::Class || !localConstruction ||
+  if (!type || !localConstruction ||
       localConstruction->initializer != n.get() ||
       (localConstruction->expected && localConstruction->expected != type))
     return nullptr;
   p.ensureSized(type, n->span);
-  if (p.movable(type)) return nullptr;
+  if (p.inPlaceReturnObject(type) != type) return nullptr;
   return localConstruction->destination ? localConstruction->destination : slot(type, "branch.result");
 }
 
@@ -2855,8 +2855,8 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       // immediately, but a movable loop-carried slot may be live on reentry.
       // Expressions that can construct in place opt in through placement.
       // Other expressions keep the ordinary assignment path.
-      const bool pinned = l.type->kind == Kind::Class && !p.movable(l.type);
-      if ((aggregate || pinned) && l.type->kind == Kind::Class && fresh && !evaluating &&
+      const bool pinned = p.inPlaceReturnObject(l.type) == l.type;
+      if (((aggregate && l.type->kind == Kind::Class) || pinned) && fresh && !evaluating &&
           !repeatedHeader && (!loopCarried || pinned)) {
         LocalConstruction placement{rhs.get(), l.type, nullptr, l.address};
         llvm::SaveAndRestore target(localConstruction, &placement);
@@ -3589,7 +3589,39 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       t = n->type->children[0] ? parseType(n->type) : p.aggregate(Kind::Array, {element}, n->children.size());
       if (t->count != n->children.size()) fail(n->span, "array initializer count does not match its length");
     }
-    if (!array && t && t->parts.size() != n->children.size()) fail(n->span, "tuple arity mismatch");
+    // Resolve the layout before emitting any element. A nested constructor
+    // must see its final field address, including during partial unwinding.
+    if (!t && localConstruction && localConstruction->initializer == n.get()) {
+      auto *context = localConstruction->expected;
+      if (context && context->kind == Kind::Tuple && !p.movable(context)) t = context;
+      if (!t && !context) {
+        // Literal defaults apply only without contextual types. Do not feed
+        // them back into overload resolution as explicit argument types.
+        auto layout = [&](auto &&self, const Ast &item) -> Type * {
+          if (item->kind == NodeKind::Array) {
+            if (item->type->children.front()) return parseType(item->type);
+            auto *part = parseType(item->type->children[1]);
+            p.ensureSized(part, item->span);
+            return p.aggregate(Kind::Array, {part}, item->children.size());
+          }
+          if (item->kind != NodeKind::Tuple || item->type) {
+            if (mathInteger(item)) return p.integer(32, true);
+            return hint(item);
+          }
+          std::vector<Type *> parts;
+          for (const auto &child : item->children) {
+            auto *part = self(self, child);
+            if (!part || part == p.neverTy || part == p.voidTy) return nullptr;
+            p.ensureSized(part, child->span);
+            parts.push_back(part);
+          }
+          return p.aggregate(Kind::Tuple, parts);
+        };
+        if (auto *inferred = layout(layout, n); inferred && !p.movable(inferred)) t = inferred;
+      }
+    }
+    if (t && !array && t->parts.size() != n->children.size()) fail(n->span, "tuple arity mismatch");
+    auto *destination = branchDestination(n, t);
     std::vector<Type *> types;
     std::vector<Value *> elements;
     std::vector<int> temporaries;
@@ -3602,6 +3634,12 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     for (unsigned i = 0; i < n->children.size(); ++i) {
       const auto &syntax = n->children[i];
       auto *expectedItem = array ? element : t ? t->parts[i] : nullptr;
+      Value *address = nullptr;
+      if (destination)
+        address = array ? ir.CreateInBoundsGEP(t->ir, destination, {ir.getInt32(0), ir.getInt32(i)})
+                        : ir.CreateStructGEP(t->ir, destination, i);
+      LocalConstruction placement{syntax.get(), expectedItem, nullptr, address};
+      llvm::SaveAndRestore target(localConstruction, address ? &placement : localConstruction);
       auto item = expectedItem && expectedItem->kind == Kind::Reference
                       ? borrowExpression(syntax, expectedItem)
                       : expression(syntax, expectedItem);
@@ -3612,7 +3650,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       types.push_back(item.type);
       temporaryBorrow |= item.temporaryBorrow;
       rejectViewEscape(item, syntax->span);
-      auto *value = read(item, n->span);
+      auto *value = placement.address ? nullptr : read(item, syntax->span);
+      if (address && value) ir.CreateStore(value, address);
       if (!p.hasReference(item.type) && (carriesBorrow(item.type) || item.type->kind == Kind::Class)) {
         auto stored = storedBorrow(item);
         if (stored.raw || stored.elements) elementOrigins.emplace(i, std::move(stored));
@@ -3630,7 +3669,7 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       int temporary = -1;
       if (p.drops(item.type)) {
         // Retain ownership until the remaining elements have been evaluated.
-        temporary = bind("", item.type, true, value, n->span);
+        temporary = bind("", item.type, true, address ? nullptr : value, n->span, {}, address);
         locals[temporary].name = " <element " + std::to_string(i) + ">";
         initialized[temporary].ownedAllocations = item.ownedAllocations;
         if (item.ownedAllocations)
@@ -3642,8 +3681,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
     if (!t) t = p.aggregate(Kind::Tuple, types);
     if (referenceElements && (!p.copyable(t) || p.drops(t)))
       fail(n->span, "a tuple with references requires copyable, non-owning elements", "E230");
-    Value *out = Constant::getNullValue(t->ir);
-    if (array) {
+    Value *out = destination ? nullptr : Constant::getNullValue(t->ir);
+    if (!destination && array) {
       // Building an LLVM constant one insertvalue at a time copies the
       // entire aggregate on each fold.
       std::vector<Constant *> initial;
@@ -3655,13 +3694,17 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
       out = ConstantArray::get(cast<ArrayType>(t->ir), initial);
     }
     for (unsigned i = 0; i < elements.size(); ++i) {
-      if (!array || !isa<Constant>(elements[i])) out = ir.CreateInsertValue(out, elements[i], i);
+      if (!destination && (!array || !isa<Constant>(elements[i]))) out = ir.CreateInsertValue(out, elements[i], i);
       if (temporaries[i] != -1) setAlive(temporaries[i], false);
     }
     leave();
     if (!elementOrigins.empty())
       origin.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(elementOrigins));
-    v = {t, out, nullptr, false, -1, false, temporaryBorrow, origin, p.hasReference(t) && origin.root < 0};
+    v = {t, out, destination, false, -1, false, temporaryBorrow, origin, p.hasReference(t) && origin.root < 0};
+    if (destination) {
+      localConstruction->address = destination;
+      v.constructedInPlace = true;
+    }
     if (!ownedAllocations.empty())
       v.ownedAllocations = std::make_shared<const std::vector<int>>(std::move(ownedAllocations));
     break;

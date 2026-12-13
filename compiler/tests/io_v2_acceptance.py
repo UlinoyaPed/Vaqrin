@@ -806,6 +806,29 @@ class IoV2Acceptance(CompilerCase):
         data = b"2026-12-13 tail\r\n{-17}  3:4?12\t45 7"
         self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*7)
 
+    def test_mixed_scan_fields(self):
+        source = self.source("main.vqr", r"""
+            package main
+            import (io, fmt, result)
+            func main() !void {
+                a,b,c := fmt.parse<f64,i32,f32>("-1.25e+2/17/+0.5","{:e}/{}/{:f}")!;
+                io.println(a == -125.0 && b == 17 && c == 0.5f32)!;
+                ch,label,n := fmt.parse<char,string,u8>("界🚀é17","{:c}{:2s}{}")!;
+                io.println(ch=='界' && label=="🚀é" && n==17)!;
+                var x:string="old";
+                var y:f64=7.0;
+                var failed=fmt.scan("{:s} {:g}",mut x,mut y);
+                io.println(result.errorOf(failed).unwrap()==fmt.ScanError.InvalidInput)!;
+                io.println(x=="old" && y==7.0)!;
+                fmt.scan(" {:s} {}",mut x,mut y)!;
+                io.println(x=="new" && y==1.25)!;
+                io.println(io.readLine()! == " rest")!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        data = b"discard -2e+ new 1.25 rest"
+        self.assertEqual(self.process("./program", input=data).stdout, b"true\n"*6)
+
     def test_static_parse_full_input(self):
         self.hosted(r"""
             import (fmt as f, result, parse)

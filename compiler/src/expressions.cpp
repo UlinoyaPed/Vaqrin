@@ -1886,13 +1886,13 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
       : "ambiguous class type arguments; supply explicit type arguments or a concrete context", "E202");
 }
 
-// A variable-width integer consumes a maximal digit run. Its delimiter
-// must not itself be a digit in the selected base.
-static void checkScanPattern(const Ast &pattern, std::size_t count) {
+// A variable-width field must end unambiguously before the next literal.
+static void checkScanPattern(const Ast &pattern, const Decl &decl, const Types &bindings) {
   if (pattern->kind != NodeKind::Text)
     fail(pattern->span, "scan requires a literal pattern", "E202");
   std::string_view text = pattern->text;
   unsigned previousRadix = 0;
+  bool previousFloat = false;
   std::size_t fields = 0;
   auto invalid = [&](const char *message) { fail(pattern->span, message, "E202"); };
   while (!text.empty()) {
@@ -1902,6 +1902,10 @@ static void checkScanPattern(const Ast &pattern, std::size_t count) {
     } else if (text.front() == '{') {
       if (previousRadix) invalid("adjacent variable-width scan fields");
       text.remove_prefix(1);
+      if (fields >= decl.generics.size()) invalid("scan field count does not match target count");
+      const auto kind = bindings.at(decl.generics[fields].name)->kind;
+      if (kind != Kind::Int && kind != Kind::Float && kind != Kind::Char && kind != Kind::Text)
+        invalid("scan requires integer, floating, char or owning string targets");
       unsigned radix = 10;
       std::size_t width = 0;
       if (text.starts_with(":")) {
@@ -1913,22 +1917,36 @@ static void checkScanPattern(const Ast &pattern, std::size_t count) {
           text.remove_prefix(end - text.data());
         }
         if (text.empty()) invalid("unterminated scan field");
-        switch (text.front()) {
+        const char spec = text.front();
+        if (kind == Kind::Float && std::string_view("feg").find(spec) == text.npos)
+          invalid("unsupported floating scan field");
+        if (kind == Kind::Int && std::string_view("bodxX").find(spec) == text.npos)
+          invalid("unsupported integer scan field");
+        if (kind == Kind::Char && spec != 'c') invalid("character scan requires c");
+        if (kind == Kind::Text && spec != 's') invalid("string scan requires s");
+        switch (spec) {
         case 'b': radix = 2; break;
         case 'o': radix = 8; break;
         case 'd': break;
         case 'x': case 'X': radix = 16; break;
-        default: invalid("unsupported integer scan field");
+        default: break;
         }
         text.remove_prefix(1);
       }
       if (!text.starts_with("}")) invalid("expected closing scan brace");
       text.remove_prefix(1);
       ++fields;
-      previousRadix = width ? 0 : radix;
+      if (kind == Kind::Char && width > 1) invalid("character scan width must be one scalar");
+      if (kind == Kind::Text && !width && !text.empty() &&
+          std::string_view(" \t\n\r\v\f").find(text.front()) == text.npos)
+        invalid("unbounded string scan currently requires whitespace or end of pattern");
+      previousRadix = width || kind == Kind::Char ? 0 : radix;
+      previousFloat = kind == Kind::Float;
     } else {
       const char c = text.front();
       if (c == '}') invalid("unmatched closing scan brace");
+      if (previousRadix && previousFloat && (c == '.' || c == 'e' || c == 'E'))
+        invalid("scan delimiter conflicts with a floating field");
       if (previousRadix && ((c >= '0' && c <= '9' && unsigned(c - '0') < previousRadix) ||
           (previousRadix == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))))
         invalid("scan delimiter cannot start with a digit in the field radix");
@@ -1936,7 +1954,7 @@ static void checkScanPattern(const Ast &pattern, std::size_t count) {
       previousRadix = 0;
     }
   }
-  if (count != fields) invalid("scan field count does not match target count");
+  if (decl.generics.size() != fields) invalid("scan field count does not match target count");
 }
 
 // Position of the template in a resolved standard output signature.
@@ -2402,7 +2420,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (!typeOnly && !classType) {
     if (best->definition.file->standard && best->definition.file->package == "fmt" &&
         (d.name == "scan" || d.name == "parse"))
-      checkScanPattern(n->children[d.name == "parse" ? 2 : 1], d.generics.size());
+      checkScanPattern(n->children[d.name == "parse" ? 2 : 1], d, best->substitutions);
     if (auto index = outputPatternIndex(best->definition))
       checkOutputPattern(n->children[1 + *index], ArrayRef<Type *>(best->parameters).drop_front(*index));
   }

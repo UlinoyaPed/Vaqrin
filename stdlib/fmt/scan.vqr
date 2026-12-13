@@ -63,6 +63,11 @@ class ScanCursor<S: Copyable> {
                             98 => { radix = 2; },
                             111 => { radix = 8; },
                             100 => { radix = 10; },
+                            102 => { radix = 10; },
+                            101 => { radix = 10; },
+                            103 => { radix = 10; },
+                            99 => { radix = 10; },
+                            115 => { radix = 10; },
                             120 => { radix = 16; },
                             88 => { radix = 16; },
                             _ => return FormatError.InvalidFormat,
@@ -97,49 +102,122 @@ func scanDigit(byte: i32, radix: u8) bool {
     radix == 16 && ((65 <= byte && byte <= 70) || (97 <= byte && byte <= 102))
 }
 
-func integerField<T: Integer, S: Copyable>(cursor: mut ScanCursor<S>) !T {
-    cursor.literals#()!;
+func numericToken<S: Copyable>(cursor: mut ScanCursor<S>, floating: bool) !string {
     var digits = coll.Vec<u8>();
-    // Integer spelling is ASCII, so the sign and every digit each
-    // occupy one scalar. Never peek beyond an exact-width field.
+    var point = false;
+    var exponent = false;
+    var allowSign = true;
+    var hasDigit = false;
     for cursor.width == 0 || digits.len() < cursor.width {
         var byte = cursor.source.peek()!;
-        var sign = digits.isEmpty() && (byte == 43 || byte == 45);
-        if !sign && !scanDigit(byte, cursor.radix) {
+        var sign = allowSign && (byte == 43 || byte == 45);
+        allowSign = false;
+        if scanDigit(byte, cursor.radix) {
+            hasDigit = true;
+        } else if floating && byte == 46 && !point && !exponent {
+            point = true;
+        } else if floating && (byte == 69 || byte == 101) && hasDigit && !exponent {
+            exponent = true;
+            allowSign = true;
+            hasDigit = false;
+        } else if !sign {
             if byte < 0 && digits.isEmpty() { return io.IoError.UnexpectedEof; }
             if cursor.width != 0 { return ScanError.FieldWidthMismatch; }
-            if digits.isEmpty() { return ScanError.InvalidInput; }
             break;
         }
         if digits.len() >= 1048576 { return io.IoError.LimitExceeded; }
         digits.push#(u8(byte)!)!;
         cursor.source.advance#();
     }
-    var token = text.fromBytes(digits.asSlice())!;
-    numbers.parseInt<T>(token, cursor.radix)
+    if !hasDigit { return ScanError.InvalidInput; }
+    text.fromBytes(digits.asSlice())
 }
 
-pub func scan<T: Integer>(pattern: str) !T {
+// Consume exactly one complete UTF-8 sequence per width unit. fromBytes
+// checks overlong encodings, surrogate values and the scalar upper bound.
+func textField<S: Copyable>(cursor: mut ScanCursor<S>, width: usize) !string {
+    var bytes = coll.Vec<u8>();
+    var count: usize = 0;
+    for width == 0 || count < width {
+        var byte = cursor.source.peek()!;
+        if byte < 0 || (width == 0 && space(byte)) {
+            if byte < 0 && count == 0 { return io.IoError.UnexpectedEof; }
+            if width != 0 { return ScanError.FieldWidthMismatch; }
+            if count == 0 { return ScanError.InvalidInput; }
+            break;
+        }
+        var size: usize = 1;
+        if byte >= 128 {
+            if byte < 194 || byte > 244 { return ScanError.InvalidInput; }
+            size = if byte < 224 { 2 } else if byte < 240 { 3 } else { 4 };
+        }
+        if bytes.len() > 1048576 - size { return io.IoError.LimitExceeded; }
+        for offset in usize(0)..size {
+            if offset != 0 {
+                byte = cursor.source.peek()!;
+                if byte < 128 || byte > 191 { return ScanError.InvalidInput; }
+            }
+            bytes.push#(u8(byte)!)!;
+            cursor.source.advance#();
+        }
+        count++;
+    }
+    text.fromBytes(bytes.asSlice())
+}
+
+comptime func fieldKind<T>() u8 { __vqr_input_value_kind<T>() }
+
+class Field<T, S: Copyable> {
+    comptime if fieldKind<T>() == 2 {
+        pub static func read(cursor: mut ScanCursor<S>) !T { textField(mut cursor, cursor.width) }
+    } else {
+        comptime if fieldKind<T>() == 6 {
+            pub static func read(cursor: mut ScanCursor<S>) !T {
+                var token = textField(mut cursor, 1)!;
+                numbers.parseChar(token)
+            }
+        } else {
+            comptime if fieldKind<T>() == 5 {
+                pub static func read(cursor: mut ScanCursor<S>) !T {
+                    var token = numericToken(mut cursor, true)!;
+                    numbers.parseFloat<T>(token)
+                }
+            } else {
+                pub static func read(cursor: mut ScanCursor<S>) !T {
+                    var token = numericToken(mut cursor, false)!;
+                    numbers.parseInt<T>(token, cursor.radix)
+                }
+            }
+        }
+    }
+}
+
+func scanField<T, S: Copyable>(cursor: mut ScanCursor<S>) !T {
+    cursor.literals#()!;
+    Field<T, S>.read(mut cursor)
+}
+
+pub func scan<T: Copyable>(pattern: str) !T {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
-    var value = integerField<T>(mut cursor)!;
+    var value = scanField<T>(mut cursor)!;
     cursor.literals#()!;
     value
 }
-pub func scan<T: Integer, U: Integer, Ts...: Integer>(pattern: str) !core.Tuple<T, U, Ts...> {
+pub func scan<T: Copyable, U: Copyable, Ts...: Copyable>(pattern: str) !core.Tuple<T, U, Ts...> {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
-    var fields = __vqr_collect_results<T, U, Ts...>(integerField, mut cursor);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
     cursor.literals#()!;
     fields
 }
-pub func scan<T: Integer, Ts...: Integer>(pattern: str, first: mut T, rest: mut Ts...) !void {
+pub func scan<T: Copyable, Ts...: Copyable>(pattern: str, first: mut T, rest: mut Ts...) !void {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
     var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
-    var fields = __vqr_collect_results<T, Ts...>(integerField, mut cursor);
+    var fields = __vqr_collect_results<T, Ts...>(scanField, mut cursor);
     cursor.literals#()!;
     __vqr_commit_fields(fields, mut first, mut rest...);
 }
@@ -149,15 +227,15 @@ func finishParse(cursor: mut ScanCursor<StringInput>) !void {
     if cursor.source.peek()! >= 0 { return ScanError.TrailingInput; }
 }
 
-pub func parse<T: Integer>(input: str, pattern: str) !T {
+pub func parse<T: Copyable>(input: str, pattern: str) !T {
     var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
-    var value = integerField<T>(mut cursor)!;
+    var value = scanField<T>(mut cursor)!;
     finishParse(mut cursor)!;
     value
 }
-pub func parse<T: Integer, U: Integer, Ts...: Integer>(input: str, pattern: str) !core.Tuple<T, U, Ts...> {
+pub func parse<T: Copyable, U: Copyable, Ts...: Copyable>(input: str, pattern: str) !core.Tuple<T, U, Ts...> {
     var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
-    var fields = __vqr_collect_results<T, U, Ts...>(integerField, mut cursor);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
     finishParse(mut cursor)!;
     fields
 }

@@ -701,8 +701,9 @@ public:
   std::map<std::string, std::vector<Definition>> definitions;
   std::map<std::string, GlobalEntry> globals;
   std::map<std::string, FunctionEntry> functions;
-  std::map<std::pair<const Decl *, std::size_t>, Decl> valuePackInstances;
-  Definition specializeValuePack(Definition definition, std::size_t argumentCount);
+  std::map<std::pair<const Decl *, std::size_t>, Decl> packInstances;
+  Definition specializePacks(Definition definition, std::size_t argumentCount,
+                              std::size_t standaloneTypeCount = 0);
   std::vector<AllocaInst *> deferredStackAlignment;
   std::set<std::string> cSymbols;
   unsigned lambdaCount = 0, matchCount = 0;

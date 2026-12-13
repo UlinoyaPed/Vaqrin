@@ -272,7 +272,7 @@ Type *Body::hint(const Ast &n) {
       callee = callee->children.front();
     }
     const auto hasPackCandidate = [](const std::vector<Definition> &defs) {
-      return std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl); });
+      return std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl) || hasTypePack(*def.decl); });
     };
     auto probePack = [&](const std::vector<Definition> &defs, Type *declaring,
                          std::optional<ValueAt> receiver = std::nullopt) -> Type * {
@@ -384,7 +384,7 @@ Type *Body::hint(const Ast &n) {
               if (member.kind == DeclKind::Conditional &&
                   (self(self, member.members) || self(self, member.otherwise))) return true;
               if (member.kind == DeclKind::Function && member.associated &&
-                  member.name == callee->text && hasValuePack(member)) return true;
+                  member.name == callee->text && (hasValuePack(member) || hasTypePack(member))) return true;
             }
             return false;
           };
@@ -1809,7 +1809,7 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
   collect(collect, decl.members);
   std::vector<Type *> instances;
   for (const auto *original : constructors) {
-    auto expanded = p.specializeValuePack({definition.file, original}, n->children.size() - 1);
+    auto expanded = p.specializePacks({definition.file, original}, n->children.size() - 1);
     const auto *init = expanded.decl;
     std::set<std::string> typeNames, valueNames;
     for (const auto &g : decl.generics) {
@@ -1928,7 +1928,30 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   };
   for (auto def : defs) {
     if (def.decl->kind != DeclKind::Function || !acceptsArity(*def.decl, n->children.size() - 1)) continue;
-    def = p.specializeValuePack(def, n->children.size() - 1);
+    std::size_t typeCount = 0;
+    if (hasTypePack(*def.decl) && !hasValuePack(*def.decl)) {
+      // The tuple remains a single argument. Only its static arity is
+      // used here; normal generic deduction still checks each component.
+      const auto fixed = def.decl->generics.size() - 1;
+      if (args.size() > fixed) typeCount = args.size() - fixed;
+      else {
+        for (std::size_t i = 0; i < def.decl->params.size(); ++i) {
+          auto formal = def.decl->params[i].type;
+          if (parameterMode(formal) != ParameterMode::Value) formal = formal->children.front();
+          if (formal->kind != NodeKind::TypeName || !p.isCoreTuple(*def.file, formal->text) ||
+              formal->children.empty() || formal->children.back()->kind != NodeKind::PackExpansion) continue;
+          const auto &arg = argumentExpression(n->children[i + 1]);
+          auto *type = arg->kind == NodeKind::Tuple ? nullptr : hint(arg);
+          const auto arity = arg->kind == NodeKind::Tuple ? arg->children.size()
+                           : type && type->kind == Kind::Tuple ? type->parts.size() : 0;
+          if (arity >= formal->children.size() - 1) {
+            typeCount = arity - (formal->children.size() - 1);
+            break;
+          }
+        }
+      }
+    }
+    def = p.specializePacks(def, n->children.size() - 1, typeCount);
     const auto &d = *def.decl;
     if (classType && (!d.visible || !def.publicPath) && owner != classType) continue;
     if (sourceReceiver && (d.consumingReceiver != explicitConsumption ||

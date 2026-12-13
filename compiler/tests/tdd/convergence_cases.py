@@ -653,3 +653,20 @@ reject('convergence.pack.heterogeneous-wrong-name','generics','G01',
        'func f<T,Ts...>(items:in Ts...) void {var x:core.Tuple<T...>;} // BAD',
        'func f<T,Ts...>(items:in Ts...) void {var x:core.Tuple<T,Ts...>;}',
        'type expansion requires a declared type pack',imports=('core',))
+run('convergence.pack.types-relay','generics','G01',main(
+    'var x=(7,true); var a=relay<i32,bool>(x); var b=relay(x); out(a.0); out(if b.1 {1}else{0});',
+    '''func pass<Ts...:Copyable>(x:core.Tuple<Ts...>) core.Tuple<Ts...> {x}
+    func relay<Us...:Copyable>(x:core.Tuple<Us...>) core.Tuple<Us...> {pass<Us...>(x)}'''),
+    '7\n1\n',imports=('core',))
+run('convergence.pack.types-prefix','generics','G01',main(
+    'var a=(2,); var b=(3,true,4); out(first(a)); out(first(b)); out(first((5,false)));',
+    'func first<Ts...>(x:in core.Tuple<i32,Ts...>) i32 {x.0}'),
+    '2\n3\n5\n',imports=('core',))
+run('convergence.pack.types-no-values','generics','G01',main(
+    'out(if bytes<i32,bool>() > bytes<i32>() {1}else{0});',
+    'func bytes<Ts...>() usize {meta.sizeOf<core.Tuple<Ts...>>()}'),
+    '1\n',imports=('core','meta'))
+reject('convergence.pack.types-constraint','generics','G01',
+       RESOURCE+'func sink<Ts...:Copyable>() void {}\n'
+       'func f() void {sink<i32,Resource>();} // BAD',
+       'func f() void {sink<i32,bool>();}', 'no accessible overload')

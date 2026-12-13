@@ -411,10 +411,11 @@ Decl Parser::declaration(bool member, bool iface) {
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     if (!specialMember || d.name == "init") genericParameters(d);
     parameters(d);
-    if (!d.generics.empty() && d.generics.back().pack) {
+    if (hasTypePack(d) && (specialMember || iface || d.external || d.exported ||
+                           d.comptime || d.generator || isOperator))
+      fail(d.generics.back().span, "type packs require a native statically specialized function or method", "E110");
+    if (hasTypePack(d) && hasValuePack(d)) {
       const auto &types = d.generics.back();
-      if (!hasValuePack(d) || specialMember)
-        fail(types.span, "a type pack requires a corresponding trailing value pack", "E290");
       auto element = d.params.back().type;
       if (parameterMode(element) != ParameterMode::Value) element = element->children.front();
       if (element->kind != NodeKind::TypeName || element->text != types.name || !element->children.empty())

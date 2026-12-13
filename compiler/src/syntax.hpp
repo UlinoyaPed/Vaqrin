@@ -160,6 +160,10 @@ struct Decl {
   Ast expandedPackType;
 };
 
+inline bool hasTypePack(const Decl &d) {
+  return !d.generics.empty() && d.generics.back().pack;
+}
+
 inline bool hasValuePack(const Decl &d) {
   return !d.params.empty() && d.params.back().pack;
 }

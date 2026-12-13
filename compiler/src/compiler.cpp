@@ -1409,21 +1409,26 @@ GlobalEntry &Program::global(Definition d) {
   return g;
 }
 
-Definition Program::specializeValuePack(Definition definition, std::size_t argumentCount) {
-  if (!hasValuePack(*definition.decl)) return definition;
+Definition Program::specializePacks(Definition definition, std::size_t argumentCount,
+                                    std::size_t standaloneTypeCount) {
+  const bool values = hasValuePack(*definition.decl);
+  const bool heterogeneous = hasTypePack(*definition.decl);
+  if (!values && !heterogeneous) return definition;
   if (!acceptsArity(*definition.decl, argumentCount))
     fail(definition.decl->span, "too few arguments for value pack", "E202");
-  auto [it, inserted] = valuePackInstances.try_emplace(std::pair{definition.decl, argumentCount}, *definition.decl);
+  const auto first = definition.decl->params.size() - (values ? 1 : 0);
+  const auto count = values ? argumentCount - first : standaloneTypeCount;
+  auto [it, inserted] = packInstances.try_emplace(std::pair{definition.decl, count}, *definition.decl);
   auto &specialized = it->second;
   if (inserted) {
-    auto pack = specialized.params.back();
-    specialized.params.pop_back();
-    specialized.expandedPackName = pack.name;
-    specialized.expandedPackType = pack.type;
-    pack.pack = false;
-    const bool heterogeneous = !specialized.generics.empty() && specialized.generics.back().pack;
-    const auto first = specialized.params.size();
-    const auto count = argumentCount - first;
+    Parameter pack{};
+    if (values) {
+      pack = specialized.params.back();
+      specialized.params.pop_back();
+      specialized.expandedPackName = pack.name;
+      specialized.expandedPackType = pack.type;
+      pack.pack = false;
+    }
     if (heterogeneous) {
       // Each element gets a distinct type variable, so the ordinary call
       // solver checks its constraint, conversions and ownership independently.
@@ -1436,9 +1441,10 @@ Definition Program::specializeValuePack(Definition definition, std::size_t argum
         specialized.generics.push_back(parameter);
         auto type = std::make_shared<Node>();
         type->kind = NodeKind::TypeName;
-        type->span = pack.type->span;
+        type->span = parameter.span;
         type->text = parameter.name;
         types.push_back(type);
+        if (!values) continue;
         auto item = pack;
         if (parameterMode(pack.type) == ParameterMode::Value) item.type = type;
         else {
@@ -3293,7 +3299,7 @@ void auditValuePackUses(Program &program, const File &file, const Decl &decl,
   };
   using Scope = std::map<std::string, PackBinding>;
   Scope initial;
-  const auto *types = !decl.generics.empty() && decl.generics.back().pack ? &decl.generics.back() : nullptr;
+  const auto *types = hasTypePack(decl) ? &decl.generics.back() : nullptr;
   // Validate even unused declarations before specialization erases the
   // expansions. Only the paired value parameter can use the bare pack.
   auto checkTypes = [&](auto &&self, const Ast &node) -> void {
@@ -3549,7 +3555,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
 std::unique_ptr<Module> Program::build() {
   // Validate concrete unused signatures without emitting a function body.
   auto checkConcretePack = [&](Definition definition, Type *owner = nullptr) {
-    auto expanded = specializeValuePack(definition, definition.decl->params.size() - 1);
+    auto expanded = specializePacks(definition, definition.decl->params.size() - 1);
     auto types = owner ? classTypes(owner) : Types{};
     auto values = owner ? owner->comptimeArguments : Constants{};
     auto signature = parameters(expanded, types, owner, values);

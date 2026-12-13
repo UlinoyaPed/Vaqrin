@@ -1888,7 +1888,7 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
 
 // Only the resolved variadic std/fmt output overloads use static patterns.
 // The slice-based formatter deliberately retains runtime parsing.
-static void checkOutputPattern(const Ast &pattern, const std::vector<Type *> &params) {
+static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
   if (pattern->kind != NodeKind::Text)
     fail(pattern->span, "static output requires a literal format pattern", "E202");
   const std::string_view text = pattern->text;
@@ -2176,6 +2176,22 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       auto *from = t->kind == Kind::Reference ? referenceHint(a) : hint(a);
       if (!from)
         from = standaloneLambdaType(p, a, [&](const Ast &type) { return parseType(type); });
+      // Context can select the precision of a floating literal, but it
+      // cannot turn it into an unrelated type such as a slice.
+      if (!from) {
+        auto literal = a;
+        while (literal->kind == NodeKind::Unary && literal->text == "-")
+          literal = literal->children.front();
+        if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating) {
+          auto *payload = target;
+          while (payload->kind == Kind::Optional || payload->kind == Kind::Result)
+            payload = payload->parts.front();
+          if (payload->kind != Kind::Float) {
+            valid = false;
+            break;
+          }
+        }
+      }
       if (t->parameterMode != ParameterMode::Value) {
         if (!from || from == t->parts[0] ||
             (from->kind == Kind::Reference && from->parts == t->parts && (t->readOnly || !from->readOnly)) ||
@@ -2311,8 +2327,11 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   auto &d = *best->definition.decl;
   if (!typeOnly && !classType && !d.expandedPackName.empty() &&
       best->definition.file->standard && best->definition.file->package == "fmt" &&
-      (d.name == "print" || d.name == "println" || d.name == "eprint" || d.name == "eprintln"))
-    checkOutputPattern(n->children[1], best->parameters);
+      (d.name == "print" || d.name == "println" || d.name == "eprint" || d.name == "eprintln" ||
+       d.name == "format" || d.name == "writeTo")) {
+    const unsigned prefix = d.name == "writeTo" ? 1 : 0;
+    checkOutputPattern(n->children[1 + prefix], ArrayRef<Type *>(best->parameters).drop_front(prefix));
+  }
   if (queryCallables)
     for (unsigned i = 0; i < d.params.size(); ++i)
       if (const auto *generic = genericForParameter(d, i))

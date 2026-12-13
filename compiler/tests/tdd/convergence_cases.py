@@ -702,3 +702,26 @@ for name,pattern,why in [
     reject('convergence.output.'+name,'generics','G01',
            'func f() !void {fmt.println("'+pattern+'",true)!;} // BAD',
            'func f() !void {fmt.println("{}",true)!;}',why,imports=('fmt',))
+run('convergence.output.destinations','generics','G01',main(
+    '''var buffer=io.MemoryWriter();
+    fmt.writeTo(raw buffer,"{} {}",12,true)!;
+    fmt.writeTo(raw buffer,"/{:04X}",15)!;
+    io.println(text.fromBytes(buffer.asSlice())!)!;
+    var label=fmt.format("{}:{}", "port", 80)!;
+    io.println(label)!;
+    var args=[1]fmt.FormatArg{fmt.arg(9)};
+    var dynamic="value {}";
+    io.println(fmt.format(dynamic,args[:])!)!;''',result='!void'),
+    '12 true/000F\nport:80\nvalue 9\n',imports=('fmt','io','text'))
+reject('convergence.output.writer-spec','generics','G01',
+       'func f(w:*io.Writer) !void {fmt.writeTo(w,"{:f}",1)!;} // BAD',
+       'func f(w:*io.Writer) !void {fmt.writeTo(w,"{:f}",1.0)!;}',
+       'floating format requires a floating argument',imports=('fmt','io'))
+reject('convergence.output.dynamic-pattern','generics','G01',
+       'func f(pattern:str) !string {fmt.format(pattern,2)} // BAD',
+       'func f(pattern:str) !string {fmt.format("{}",2)}',
+       'static output requires a literal format pattern',imports=('fmt',))
+run('convergence.output.float-overload','generics','G01',main(
+    'out(pick(1.25)); out(pick(-2.5));',
+    '''func pick(x:[]const u8) i32 {0}
+    func pick(x:in f64) i32 {1}'''),'1\n1\n')

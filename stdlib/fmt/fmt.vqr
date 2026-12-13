@@ -413,22 +413,36 @@ func writePacked<T, Ts...>(writer: *io.Writer, newline: bool, pattern: str, firs
     }
     writeTo(writer, pattern, args.asSlice())!;
     if newline { io.writeString(writer, "\n")!; }
-    writer.flush#()
 }
 
 pub func print<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
     var output = io.stdout();
-    writePacked(raw output, false, pattern, in first, in rest...)
+    writePacked(raw output, false, pattern, in first, in rest...)!;
+    output.flush#()
 }
 pub func println<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
     var output = io.stdout();
-    writePacked(raw output, true, pattern, in first, in rest...)
+    writePacked(raw output, true, pattern, in first, in rest...)!;
+    output.flush#()
 }
 pub func eprint<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
     var output = io.stderr();
-    writePacked(raw output, false, pattern, in first, in rest...)
+    writePacked(raw output, false, pattern, in first, in rest...)!;
+    output.flush#()
 }
 pub func eprintln<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !void {
     var output = io.stderr();
-    writePacked(raw output, true, pattern, in first, in rest...)
+    writePacked(raw output, true, pattern, in first, in rest...)!;
+    output.flush#()
+}
+
+// The first display value distinguishes a static call from the existing
+// []const FormatArg runtime overload, including for a writable slice.
+pub func writeTo<T: Display, Ts...>(writer: *io.Writer, pattern: str, first: in T, rest: in Ts...) !void {
+    writePacked(writer, false, pattern, in first, in rest...)
+}
+pub func format<T: Display, Ts...>(pattern: str, first: in T, rest: in Ts...) !string {
+    var writer = io.MemoryWriter();
+    writePacked(raw writer, false, pattern, in first, in rest...)!;
+    text.fromBytes(writer.asSlice())
 }

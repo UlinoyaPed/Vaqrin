@@ -358,3 +358,13 @@ pub func unmarshal<T>(data: []const u8, codec: *serde.Codec<T>) !T {
     var input = Decoder();
     serde.decodeFromBytes<T>(data, raw input, codec)
 }
+
+pub func marshal<T>(value: *const T) !coll.Vec<u8> {
+    var output = Encoder();
+    serde.encodeToBytes<T>(value, raw output)
+}
+
+pub func unmarshal<T>(data: []const u8) !T {
+    var input = Decoder();
+    serde.decodeFromBytes<T>(data, raw input)
+}

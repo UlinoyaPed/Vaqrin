@@ -168,7 +168,7 @@ private:
     return items;
   }
 
-  std::vector<Attribute> attributes();
+  std::vector<Attribute> attributes(bool classHeader = false);
   Decl declaration(bool member = false, bool iface = false);
   void members(std::vector<Decl> &out, bool iface);
   void parameters(Decl &d);
@@ -230,9 +230,11 @@ File Parser::file() {
   return f;
 }
 
-std::vector<Attribute> Parser::attributes() {
+std::vector<Attribute> Parser::attributes(bool classHeader) {
   std::vector<Attribute> out;
-  while (at("#")) {
+  // A serialized name belongs to a field, even at the start of the class
+  // body immediately after the class-level attributes.
+  while (at("#") && !(classHeader && current(1).text == "serde_name")) {
     mark(FormatRole::Line);
     take();
     auto t = at("move") ? take() : name();
@@ -525,7 +527,7 @@ Decl Parser::declaration(bool member, bool iface) {
   genericParameters(d);
   mark(FormatRole::Block);
   require("{");
-  auto inside = attributes();
+  auto inside = attributes(d.kind == DeclKind::Class);
   d.attributes.insert(d.attributes.end(), inside.begin(), inside.end());
   if (d.kind == DeclKind::Enum || d.kind == DeclKind::Error) {
     list("}", [&] {

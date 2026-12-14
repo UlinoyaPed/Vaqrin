@@ -6,9 +6,9 @@ comptime func valueKind<T>() u8 { __vqr_serde_value_kind<T>() }
 class ValueCodec<T> {
     comptime if valueKind<T>() == 1 {
         pub static func encode(value: *const T, serializer: *Serializer) !void {
-            serializer.writeBool(*value)
+            serializer.writeBool#(*value)
         }
-        pub static func decode(deserializer: *Deserializer) !T { deserializer.readBool() }
+        pub static func decode(deserializer: *Deserializer) !T { deserializer.readBool#() }
     } else {
         comptime if valueKind<T>() == 2 {
             pub static func encode(value: *const T, serializer: *Serializer) !void {

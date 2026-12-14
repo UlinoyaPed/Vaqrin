@@ -227,3 +227,142 @@ run('proposal.api.parse-canonical-typed-input-and-scan','programs','API',main(""
     out(if real==-2.5f32 {1} else {0});
     """,result='!void'),'-128\n1\n1\n255\n1\n',imports=('io','fmt'),suite=P,
     stdin='-128 -0 true 中 文本\n')
+
+# ADR-013: implicit codec selection is only an overload convenience; wire
+# formats, finalization and explicit codecs still go through the same paths.
+SERDE_ENTRY = '''
+class Entry {
+    #derive: serde
+    #serde_name: "item-id"
+    pub var id: i32;
+    pub var name: string;
+}
+'''
+SERDE_BOX = '''
+class Envelope<T> {
+    #derive: serde
+    pub var item: T;
+    pub var quantity: ?i8;
+}
+'''
+run('proposal.api.serde-default-json','programs','API',main(r'''
+    var original = Envelope<Entry>{item: Entry{id:42, name:"雪"}, quantity:null};
+    var encoded = json.marshal(raw original)!;
+    io.println(encoded)!;
+    var decoded = json.unmarshal<Envelope<Entry>>(encoded)!;
+    out(decoded.item.id);
+    out(if decoded.item.name == "雪" && decoded.quantity == null {1} else {0});
+    var missing = json.unmarshal<Envelope<Entry>>("{}");
+    var unknown = json.unmarshal<Envelope<Entry>>("{\"unexpected\":1}");
+    out(if result.errorOf(missing).unwrap()==serde.SerdeError.MissingField {1} else {0});
+    out(if result.errorOf(unknown).unwrap()==serde.SerdeError.UnknownField {1} else {0});
+    ''',SERDE_ENTRY+SERDE_BOX,result='!void'),
+    '{"item":{"item-id":42,"name":"雪"},"quantity":null}\n42\n1\n1\n1\n',
+    imports=('io','json','serde','result'),suite=P)
+
+run('proposal.api.serde-default-toml','programs','API',main('''
+    var original = Entry{id:7,name:"sky"};
+    var encoded = toml.encode(raw original)!;
+    var decoded = toml.decode<Entry>(encoded)!;
+    out(decoded.id);
+    out(if decoded.name=="sky" {1} else {0});
+    var number:i32=2;
+    var notTable=toml.encode(raw number);
+    out(if result.errorOf(notTable).unwrap()==toml.TomlError.TypeMismatch {1} else {0});
+    ''',SERDE_ENTRY,result='!void'),'7\n1\n1\n',imports=('serde','toml','result'),suite=P)
+
+run('proposal.api.serde-default-cbor-bytes','programs','API',main('''
+    const number:i16=-42;
+    var serializer=cbor.Encoder();
+    var binary=serde.encodeToBytes(raw number,raw serializer)!;
+    var exact=[2]u8{56,41};
+    out(if bytes.equal(binary.asConstSlice(),exact[:]) {1} else {0});
+    var deserializer=cbor.Decoder();
+    out(i32(serde.decodeFromBytes<i16>(exact[:],raw deserializer)!));
+    var truncated=[1]u8{56};
+    var trailing=[3]u8{56,41,0};
+    var tooShort=serde.decodeFromBytes<i16>(truncated[:],raw deserializer);
+    var tooLong=serde.decodeFromBytes<i16>(trailing[:],raw deserializer);
+    out(if result.errorOf(tooShort).unwrap()==serde.SerdeError.UnexpectedEnd {1} else {0});
+    out(if result.errorOf(tooLong).unwrap()==serde.SerdeError.TrailingInput {1} else {0});
+    var limited=cbor.Decoder(serde.DecodeLimits.withLimits(8,8,1));
+    var tooLarge=serde.decodeFromBytes<i16>(exact[:],raw limited);
+    out(if result.errorOf(tooLarge).unwrap()==serde.SerdeError.ByteLimit {1} else {0});
+    out(i32(serde.decodeFromBytes<i16>(exact[:],raw deserializer)!));
+    ''',result='!void'),'1\n-42\n1\n1\n1\n-42\n',
+    imports=('bytes','cbor','serde','result'),suite=P)
+
+run('proposal.api.serde-default-cbor-record','programs','API',main('''
+    var original=Entry{id:42,name:"snow"};
+    var written=cbor.marshal(raw original)!;
+    var codec=serde.DerivedCodec<Entry>();
+    var explicit=cbor.marshal(raw original,raw codec)!;
+    out(if bytes.equal(written.asConstSlice(),explicit.asConstSlice()) {1} else {0});
+    var decoded=cbor.unmarshal<Entry>(written.asConstSlice())!;
+    out(decoded.id);
+    out(if decoded.name=="snow" {1} else {0});
+    ''',SERDE_ENTRY,result='!void'),'1\n42\n1\n',
+    imports=('bytes','cbor','serde'),suite=P)
+
+run('proposal.api.serde-default-adapters','programs','API',main('''
+    var serializer=json.JsonDomSerializer();
+    const b=true;
+    serde.encode(raw b,raw serializer)!;
+    var node=serializer.takeValue#()!;
+    var deserializer=json.JsonDomDeserializer(move node);
+    out(if serde.decode<bool>(raw deserializer)! {1} else {0});
+    deserializer.finish#()!;
+    ''',result='!void'),'1\n',imports=('json','serde'),suite=P)
+
+run('proposal.api.serde-default-explicit-control','programs','API',main('''
+    var codec=ShiftCodec();
+    const x=7i32;
+    var encoded=json.marshal(raw x,raw codec)!;
+    out(if encoded=="17" {1} else {0});
+    out(json.unmarshal<i32>("21",raw codec)!);
+    var serializer=cbor.Encoder();
+    var wire=serde.encodeToBytes(raw x,raw serializer,raw codec)!;
+    out(i32(wire[0]));
+    var reader=cbor.Decoder();
+    out(serde.decodeFromBytes<i32>(wire.asConstSlice(),raw reader,raw codec)!);
+    ''','''
+    class ShiftCodec {
+        #implements: serde.Codec<i32>
+        pub method# encode(value:*const i32, serializer:*serde.Serializer) !void {
+            serializer.writeI64#(i64(*value)+10)
+        }
+        pub method# decode(deserializer:*serde.Deserializer) !i32 {
+            i32(deserializer.readI64#()!-10)
+        }
+    }
+    ''',result='!void'),'1\n11\n17\n7\n',imports=('json','cbor','serde'),suite=P)
+
+run('proposal.api.serde-default-character','programs','API',main('''
+    const value='𐐷';
+    var encoded=json.marshal(raw value)!;
+    io.println(encoded)!;
+    out(if json.unmarshal<char>(encoded)! == value {1} else {0});
+    ''',result='!void'),'"𐐷"\n1\n',imports=('io','json','serde'),suite=P)
+
+run('proposal.api.serde-default-explicit-composition','programs','API',main('''
+    var base=serde.SignedIntegerCodec<i16>();
+    var opt=serde.OptionalCodec<i16>(raw base);
+    var seq=serde.SequenceCodec<?i16>(raw opt);
+    var data=coll.Vec<?i16>();
+    data.push#(some(i16(-12)))!;
+    data.push#(null)!;
+    var encoded=json.marshal(raw data,raw seq)!;
+    io.println(encoded)!;
+    var decoded=json.unmarshal<coll.Vec<?i16>>(encoded,raw seq)!;
+    out(i32(decoded[0].unwrap()));
+    out(if decoded.len()==2 && decoded[1]==null {1} else {0});
+
+    var baseMap=serde.UnsignedIntegerCodec<u32>();
+    var map=serde.StringMapCodec<u32>(raw baseMap);
+    var values=coll.Vec<(string,u32)>();
+    values.push#(("a",41u32))!;
+    var wire=cbor.marshal(raw values,raw map)!;
+    var ret=cbor.unmarshal<coll.Vec<(string,u32)>>(wire.asConstSlice(),raw map)!;
+    out(if ret[0].0=="a" && ret[0].1==41u32 {1} else {0});
+    ''',result='!void'),'[-12,null]\n-12\n1\n1\n',
+    imports=('io','json','serde','coll','cbor'),suite=P)

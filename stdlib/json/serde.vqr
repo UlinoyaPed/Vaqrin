@@ -244,3 +244,13 @@ pub func unmarshal<T>(value: str, codec: *serde.Codec<T>) !T {
     deserializer.finish#()!;
     move(result)
 }
+
+pub func marshal<T>(value: *const T) !string {
+    var codec = serde.DerivedCodec<T>();
+    marshal<T>(value, raw codec)
+}
+
+pub func unmarshal<T>(value: str) !T {
+    var codec = serde.DerivedCodec<T>();
+    unmarshal<T>(value, raw codec)
+}

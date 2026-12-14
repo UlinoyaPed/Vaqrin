@@ -259,3 +259,13 @@ pub func decode<T>(value: str, codec: *serde.Codec<T>) !T {
     deserializer.finish#()!;
     move(result)
 }
+
+pub func encode<T>(value: *const T) !string {
+    var codec = serde.DerivedCodec<T>();
+    encode<T>(value, raw codec)
+}
+
+pub func decode<T>(value: str) !T {
+    var codec = serde.DerivedCodec<T>();
+    decode<T>(value, raw codec)
+}

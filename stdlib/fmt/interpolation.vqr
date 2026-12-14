@@ -17,6 +17,11 @@ pub class Interpolation {
         if failure != null { return; }
         writePacked(raw output, false, pattern, in value)! catch (reason) { failure = some(reason); };
     }
+    // Invoked only by direct lowering of the resolved field method.
+    method# fieldPrepared<T>(plan: []const OutputPart, value: in T) void {
+        if failure != null { return; }
+        writePrepared(raw output, plan, in value)! catch (reason) { failure = some(reason); };
+    }
     pub method finish() !string {
         if failure != null { return failure.unwrap(); }
         text.fromBytes(output.asSlice())

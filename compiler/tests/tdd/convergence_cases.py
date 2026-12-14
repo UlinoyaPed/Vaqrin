@@ -752,6 +752,30 @@ run('convergence.output.first-field-domain','generics','G01',main(
 run('convergence.output.module-shadow','generics','G01',main(
     '''var pattern="{} {}"; out(format(pattern,1));''',
     '''func format<Ts...>(pattern:str, values:in Ts...) i32 {7}'''),'7\n',imports=('fmt',))
+# The builder must use the same compiled representation as ordinary
+# static output; its ready guard and lexical propagation still apply.
+add('convergence.fstring.plan-ir','format','API','ir',unit("""
+    func main() !void {
+        var n: i32 = 13;
+        var word = text.fromBytes("雨".asBytes())!;
+        io.println(f"{{{n:04X}}} {word}"!)!;
+    }
+    """, ('io','text')), opt=['-O0'], patterns=[r'@fmt[.]output[.]plan.*private .*constant',
+                                                  r'call .*fmt[.]Interpolation[.]fieldPrepared'],
+    forbidden=[r'call .*fmt[.](writePacked|parseSpec)'])
+run('convergence.fstring.operand-null','signals','E03',main("""
+    var n=0; var value=render(null, mut n);
+    io.println(value? orelse "fallback")!;
+    io.println(n)!;
+    n=0;
+    io.println(render(some(3), mut n)? orelse "bad")!;
+    io.println(n)!;
+    """, """
+    func step(n:mut i32) i32 {n++; n}
+    func render(value: ?i32, n:mut i32) ?string {
+        some(f"{step(mut n)} {value?} {step(mut n)}"! catch {"unexpected formatting error"})
+    }
+    """, result='!void'), 'fallback\n1\n1 3 2\n2\n', imports=('io',))
 run('convergence.fstring.order','signals','E03',main(
     '''var n=0;
     var message:!string=f"{{{step(mut n):04X}}} {step(mut n)}";

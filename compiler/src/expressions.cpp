@@ -2724,37 +2724,48 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     literal->text = bytes.take_front(size).str();
     return literal;
   };
+  auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
   auto loweredDefinition = best->definition;
   std::optional<unsigned> plannedArgument;
   Constant *plannedValue = nullptr;
-  if (!typeOnly && classType && best->definition.file->standard &&
-      best->definition.file->package == "fmt" && d.name == "field" &&
-      classType->def.decl && classType->def.decl->name == "Interpolation")
-    compileOutputPattern(n->children[1], ArrayRef<Type *>(best->parameters).drop_front(), p.sizeTy->bits);
-  if (!typeOnly && !classType) {
-    const auto &file = *best->definition.file;
-    if (file.standard && file.package == "fmt" && (d.name == "scan" || d.name == "parse"))
-      checkScanPattern(staticPattern(n->children[d.name == "parse" ? 2 : 1]), d, best->substitutions);
-    if (auto index = outputPatternIndex(best->definition)) {
-      auto plan = compileOutputPattern(staticPattern(n->children[1 + *index]),
-                                       ArrayRef<Type *>(best->parameters).drop_front(*index), p.sizeTy->bits);
-      // Only after ordinary overload resolution, substitute the internal
-      // ABI for this known stdlib definition. All value operands still go
-      // through the original call's argument evaluation and lifetime checks.
-      auto internal = p.resolve(file, d.name == "writeTo" ? "writePrepared" : d.name + "Prepared", n->span);
-      if (internal.size() != 1 || !internal.front().file->standard || internal.front().file->module != file.module)
-        fail(n->span, "missing standard fmt output plan executor", "E290");
-      loweredDefinition = p.specializePacks(internal.front(), d.params.size());
-      auto signature = best->parameters;
-      auto *part = p.named("OutputPart", file, n->span);
-      auto *slice = p.slice(part, true);
-      signature[*index] = slice;
-      if (p.parameters(loweredDefinition, best->substitutions, nullptr, best->constants) != signature ||
-          p.type(loweredDefinition.decl->type, *loweredDefinition.file, best->substitutions, best->constants) !=
-          p.type(d.type, file, best->substitutions, best->constants))
-        fail(n->span, "incompatible standard fmt output plan executor", "E290");
-      plannedArgument = *index + 1;
-      plannedValue = outputPlanConstant(p, slice, plan, n->children[*plannedArgument]->span);
+  const auto &file = *best->definition.file;
+  unsigned offset = receiver.has_value();
+  auto prepareOutput = [&](unsigned index, const Ast &pattern, const std::vector<Definition> &internal,
+                           Type *owner) {
+    auto plan = compileOutputPattern(pattern, ArrayRef<Type *>(best->parameters).drop_front(offset + index),
+                                     p.sizeTy->bits);
+    // Only after ordinary overload resolution, substitute this private
+    // stdlib ABI. The original receiver and other operands still use the
+    // original call's evaluation, permissions, and lifetime checks.
+    if (internal.size() != 1 || !internal.front().file->standard || internal.front().file->module != file.module)
+      fail(n->span, "missing standard fmt output plan executor", "E290");
+    loweredDefinition = p.specializePacks(internal.front(), d.params.size());
+    const auto &implementation = *loweredDefinition.decl;
+    auto signature = best->parameters;
+    auto *slice = p.slice(p.named("OutputPart", file, n->span), true);
+    signature[offset + index] = slice;
+    if (implementation.unsafe != d.unsafe || implementation.readOnly != d.readOnly ||
+        implementation.consumingReceiver != d.consumingReceiver ||
+        p.parameters(loweredDefinition, best->substitutions, owner, best->constants) != signature ||
+        p.type(implementation.type, *loweredDefinition.file, best->substitutions, best->constants) !=
+        p.type(d.type, file, best->substitutions, best->constants))
+      fail(n->span, "incompatible standard fmt output plan executor", "E290");
+    plannedArgument = index + 1;
+    plannedValue = outputPlanConstant(p, slice, plan, n->children[*plannedArgument]->span);
+  };
+  if (!typeOnly && file.standard && file.package == "fmt") {
+    if (classType && receiver && d.name == "field" && classType->def.decl &&
+        classType->def.decl->name == "Interpolation") {
+      // The enclosing interpolation block still guards the original
+      // operand with ready(), then records a formatting failure locally.
+      prepareOutput(0, n->children[1], p.methods(declaring, "fieldPrepared", false), declaring);
+    } else if (!classType) {
+      if (d.name == "scan" || d.name == "parse")
+        checkScanPattern(staticPattern(n->children[d.name == "parse" ? 2 : 1]), d, best->substitutions);
+      if (auto index = outputPatternIndex(best->definition))
+        prepareOutput(*index, staticPattern(n->children[1 + *index]),
+                      p.resolve(file, d.name == "writeTo" ? "writePrepared" : d.name + "Prepared", n->span),
+                      nullptr);
     }
   }
   if (queryCallables)
@@ -2771,7 +2782,6 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (callee->kind == NodeKind::Name || callee->kind == NodeKind::Member)
       indexSymbol(callee->span, d.nameSpan, false);
   }
-  unsigned offset = receiver.has_value();
   for (unsigned i = 0; i < d.params.size(); ++i) {
     const auto &param = d.params[i];
     auto *t = best->parameters[i + offset];
@@ -2785,7 +2795,6 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     constant = p.evaluate(n->children[i + 1], lexicalFile(), t, generics, visibleConstants(), this);
     if (comparisonMiddle && i == 0) *comparisonMiddle = {constant.first, constant.second};
   }
-  auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
   if (typeOnly && !d.generator && (!declaring || declaring->kind != Kind::Generator))
     return {p.type(d.type, *best->definition.file, best->substitutions, best->constants)};
   bool dynamic = declaring && declaring->kind == Kind::Interface;

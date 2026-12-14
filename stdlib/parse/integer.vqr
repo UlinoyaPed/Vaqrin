@@ -53,17 +53,35 @@ func scanInteger<T>(source: in []const u8, radix: u8, allowNegative: bool, allow
     Parsed<T>(__vqr_parse_bits<T>(bits), position)
 }
 
-func wholeInteger<T>(value: in str, radix: u8, allowNegative: bool, allowPrefix: bool) !T {
-    var result = scanInteger<T>(value.asBytes(), radix, allowNegative, allowPrefix)!;
-    if result.consumed != value.byteLen() { return ParseError.TrailingInput; }
-    result.value
+func requireComplete(consumed: usize, source: in str) !void {
+    if consumed != source.byteLen() { return ParseError.TrailingInput; }
 }
 
-pub func parseInt<T>(value: in str, radix: u8) !T { wholeInteger<T>(value, radix, true, false) }
-pub func parseUint<T>(value: str, radix: u8) !T { wholeInteger<T>(value, radix, false, false) }
-pub func parseIntPrefix<T>(value: str, radix: u8) !Parsed<T> {
+func finishNumber<T: Numeric>(parsed: in Parsed<T>, source: in str) !T {
+    requireComplete(parsed.consumed, source)!;
+    parsed.value
+}
+
+func wholeInteger<T>(value: in str, radix: u8, allowNegative: bool, allowPrefix: bool) !T {
+    var parsed = scanInteger<T>(value.asBytes(), radix, allowNegative, allowPrefix)!;
+    requireComplete(parsed.consumed, value)!;
+    parsed.value
+}
+
+pub func int<T: Integer>(value: in str, radix: u8) !T {
+    wholeInteger<T>(value, radix, true, false)
+}
+pub func int<T: Integer>(value: in str) !T { int<T>(value, 10) }
+
+pub func intPrefix<T: Integer>(value: in str, radix: u8) !Parsed<T> {
     scanInteger<T>(value.asBytes(), radix, true, false)
 }
+pub func intPrefix<T: Integer>(value: in str) !Parsed<T> { intPrefix<T>(value, 10) }
+
+// Existing names forward to the same parser during API migration.
+pub func parseInt<T>(value: in str, radix: u8) !T { wholeInteger<T>(value, radix, true, false) }
+pub func parseIntPrefix<T>(value: str, radix: u8) !Parsed<T> { scanInteger<T>(value.asBytes(), radix, true, false) }
+pub func parseUint<T>(value: str, radix: u8) !T { wholeInteger<T>(value, radix, false, false) }
 pub func parseHex<T>(value: str) !T { wholeInteger<T>(value, 16, true, true) }
 pub func parseBinary<T>(value: str) !T { wholeInteger<T>(value, 2, true, true) }
 pub func parseOctal<T>(value: str) !T { wholeInteger<T>(value, 8, true, true) }

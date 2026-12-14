@@ -1,5 +1,5 @@
 package io
-import (coll, core, mem, parse, text)
+import (coll, core, mem, meta, parse, text)
 
 func inputByte() !i32 {
     var reason: i32 = 0;
@@ -60,13 +60,12 @@ class InputValue<T> {
         comptime if inputKind<T>() == 2 {
             pub static func decode(token: owned string) !T { move token }
         } else {
-            comptime if inputKind<T>() == 5 {
-                pub static func decode(token: owned string) !T { parse.parseFloat<T>(token) }
+            comptime if inputKind<T>() == 6 {
+                pub static func decode(token: owned string) !T { parse.parseChar(token) }
             } else {
-                comptime if inputKind<T>() == 6 {
-                    pub static func decode(token: owned string) !T { parse.parseChar(token) }
-                } else {
-                    pub static func decode(token: owned string) !T { parse.parseInt<T>(token) }
+                // The owning-string case above must not acquire a Copyable bound.
+                comptime if meta.isCopyable<T>() {
+                    pub static func decode(token: owned string) !T { parse.value<T>(token) }
                 }
             }
         }

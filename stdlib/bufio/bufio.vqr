@@ -364,24 +364,24 @@ pub class Scanner {
         var item = nextBytes#()!? orelse { return null; };
         some(text.fromBytes(item.bytes())!)
     }
-    pub method# nextInt<T>() core.ResultOptional<T> {
+    pub method# nextInt<T: Integer>() core.ResultOptional<T> {
         var item = next#()!;
         switch move(item) {
             null => null,
-            some(token) => some(parse.parseInt<T>(token.text())!),
+            some(token) => some(parse.int<T>(token.text())!),
         }
     }
-    pub method# readInt<T>() !T {
+    pub method# readInt<T: Integer>() !T {
         nextInt#<T>()!? orelse { return io.IoError.UnexpectedEof; }
     }
-    pub method# nextFloat<T>() core.ResultOptional<T> {
+    pub method# nextFloat<T: Float>() core.ResultOptional<T> {
         var item = next#()!;
         switch move(item) {
             null => null,
-            some(token) => some(parse.parseFloat<T>(token.text())!),
+            some(token) => some(parse.float<T>(token.text())!),
         }
     }
-    pub method# readFloat<T>() !T {
+    pub method# readFloat<T: Float>() !T {
         nextFloat#<T>()!? orelse { return io.IoError.UnexpectedEof; }
     }
     pub method# reset(source: *io.Reader) void {

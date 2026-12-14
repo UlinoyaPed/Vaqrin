@@ -1,5 +1,5 @@
 package fmt
-import (io, core, coll, parse as numbers, text)
+import (io, core, coll, meta, parse as numbers, text)
 
 pub error ScanError { LiteralMismatch, InvalidInput, FieldWidthMismatch, TrailingInput }
 
@@ -233,15 +233,17 @@ class Field<T, S: Copyable> {
                 numbers.parseChar(token)
             }
         } else {
-            comptime if fieldKind<T>() == 5 {
+            comptime if meta.isCopyable<T>() && fieldKind<T>() == 5 {
                 pub static func read(cursor: mut ScanCursor<S>) !T {
                     var token = numericToken(mut cursor, true)!;
-                    numbers.parseFloat<T>(token)
+                    numbers.float<T>(token)
                 }
             } else {
-                pub static func read(cursor: mut ScanCursor<S>) !T {
-                    var token = numericToken(mut cursor, false)!;
-                    numbers.parseInt<T>(token, cursor.radix)
+                comptime if meta.isCopyable<T>() {
+                    pub static func read(cursor: mut ScanCursor<S>) !T {
+                        var token = numericToken(mut cursor, false)!;
+                        numbers.int<T>(token, cursor.radix)
+                    }
                 }
             }
         }

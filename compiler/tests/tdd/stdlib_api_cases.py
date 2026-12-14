@@ -147,3 +147,83 @@ run('proposal.api.binary-generic-native-order-all-consumers','programs','API', m
     out(i32(mag.to<u32>()!)!);
     ''', result='!void'), '1\n1\n1\n1\n-65537\n1193046\n',
     imports=('binary','bytes','encoding','meta','num'),suite=P)
+
+run('proposal.api.parse-canonical-legacy-control','numeric','API',main('''
+    var p=parse.parseIntPrefix<i32>("+Z0𐐷",36)!;
+    out(p.value); out(i32(p.consumed)!);
+    out(i32(parse.parseOctal<i16>("-0o17")!));
+    out(if bitCast<u32>(parse.parseFloat<f32>("1.0000000596046448")!) == 1065353217u32 {1} else {0});
+    ''',result='!void'),'1260\n3\n-15\n1\n',imports=('parse',),suite=P)
+
+run('proposal.api.parse-canonical-integer','numeric','API',main('''
+    out(i32(parse.int<i1>("-1")!));
+    out(i32(parse.int<i8>("+7f",16)!));
+    out(i32(parse.int<u16>("Z0",36)!));
+    var prefix=parse.intPrefix<i32>("+Z0𐐷",36)!;
+    var decimal=parse.intPrefix<i32>("-42℃")!;
+    out(prefix.value); out(i32(prefix.consumed)!);
+    out(decimal.value); out(i32(decimal.consumed)!);
+    out(if parse.int<u128>("340282366920938463463374607431768211455")! == ~u128(0) {1} else {0});
+    out(if bitCast<u128>(parse.int<i128>("-170141183460469231731687303715884105728")!) == (1u128 << 127) {1} else {0});
+    var trailing=parse.int<i8>("12中");
+    var overflow=parse.int<i8>("-129");
+    var badBase=parse.int<u8>("9",37);
+    var negative=parse.int<u1>("-0");
+    out(if result.errorOf(trailing).unwrap()==parse.ParseError.TrailingInput {1} else {0});
+    out(if result.errorOf(overflow).unwrap()==parse.ParseError.OutOfRange {1} else {0});
+    out(if result.errorOf(badBase).unwrap()==parse.ParseError.InvalidRadix {1} else {0});
+    out(if result.errorOf(negative).unwrap()==parse.ParseError.InvalidSyntax {1} else {0});
+    ''',result='!void'),'-1\n127\n1260\n1260\n3\n-42\n3\n1\n1\n1\n1\n1\n1\n',
+    imports=('parse','result'),suite=P)
+
+run('proposal.api.parse-canonical-float','numeric','API',main('''
+    var prefix=parse.floatPrefix<f64>("+1.25e2制")!;
+    out(if prefix.value==125.0 && prefix.consumed==7 {1} else {0});
+    var exponent=parse.floatPrefix<f64>("1e+")!;
+    out(if exponent.value==1.0 && exponent.consumed==1 {1} else {0});
+    out(if bitCast<u32>(parse.float<f32>("1.0000000596046448")!)==1065353217u32 {1} else {0});
+    out(if bitCast<u64>(parse.float<f64>("-0")!)==0x8000000000000000u64 {1} else {0});
+    out(if bitCast<u64>(parse.float<f64>("5e-324")!)==1u64 {1} else {0});
+    var overflow=parse.float<f32>("1e39");
+    var trailing=parse.float<f32>("1e+");
+    var empty=parse.float<f32>("");
+    out(if result.errorOf(overflow).unwrap()==parse.ParseError.OutOfRange {1} else {0});
+    out(if result.errorOf(trailing).unwrap()==parse.ParseError.TrailingInput {1} else {0});
+    out(if result.errorOf(empty).unwrap()==parse.ParseError.InvalidSyntax {1} else {0});
+    ''',result='!void'),'1\n'*8,imports=('parse','result'),suite=P)
+
+run('proposal.api.parse-canonical-generic-value','numeric','API',main('''
+    out(i32(decode<u16>("0017")!));
+    out(if bitCast<u32>(decode<f32>("-0")!) == 0x80000000u32 {1} else {0});
+    var pref=parse.valuePrefix<i8>("-12x")!;
+    out(i32(pref.value)); out(i32(pref.consumed)!);
+    var real=parse.valuePrefix<f64>("12.5x")!;
+    out(if real.value==12.5 && real.consumed==4 {1} else {0});
+    var bad=decode<i32>("7x");
+    out(if result.errorOf(bad).unwrap()==parse.ParseError.TrailingInput {1} else {0});
+    ''','''
+    func decode<T: Numeric>(text: in str) !T { parse.value<T>(text) }
+    ''',result='!void'),'17\n1\n-12\n3\n1\n1\n',imports=('parse','result'),suite=P)
+
+for name, bad, good, input_ in [
+    ('integer','f64','i32','"12"'), ('float','i32','f64','"1.2"'),
+    ('value','bool','i32','"12"'),
+]:
+    public={'integer':'int','float':'float','value':'value'}[name]
+    reject('proposal.api.parse-canonical-reject-'+name,'numeric','API',
+           f'func f() !void {{\n parse.{public}<{bad}>({input_})!; // BAD\n}}',
+           f' parse.{public}<{good}>({input_})!;',
+           'no accessible overload matches the argument types',
+           imports=('parse',),suite=P,diagnostic_code='E202',
+           diagnostic_columns=[len(f' parse.{public}<{bad}>'),len(f' parse.{public}<{bad}>')+1])
+
+run('proposal.api.parse-canonical-typed-input-and-scan','programs','API',main("""
+    a,b,c,d,e := io.read<i8,f32,bool,char,string>()!;
+    out(i32(a));
+    out(if bitCast<u32>(b)==0x80000000u32 {1} else {0});
+    out(if c && d=='中' && e=="文本" {1} else {0});
+    num,real := fmt.parse<i32,f32>("ff:-2.5","{:x}:{}")!;
+    out(num);
+    out(if real==-2.5f32 {1} else {0});
+    """,result='!void'),'-128\n1\n1\n255\n1\n',imports=('io','fmt'),suite=P,
+    stdin='-128 -0 true 中 文本\n')

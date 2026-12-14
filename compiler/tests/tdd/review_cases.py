@@ -168,4 +168,5 @@ reject('target.review.static-format-type','programs','IO',
 reject('target.review.scan-ambiguous','programs','IO',
        'func f() !void {a,b:=fmt.scan<i32,i32>("{}{}")!;} // BAD',
        'func f() !void {a,b:=fmt.scan<i32,i32>("{}:{}")!;}',
-       r'ambig|field.*boundary|delimiter',imports=('fmt',))
+       r'^adjacent variable-width scan fields E202$',imports=('fmt',),
+       diagnostic_code='E202',diagnostic_columns=[39,45])

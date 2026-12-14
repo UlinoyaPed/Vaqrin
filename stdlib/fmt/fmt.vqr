@@ -21,41 +21,46 @@ pub class FormatOptions {
 func formatMagnitude(value: u128, radix: u8, negative: bool, uppercase: bool) !string {
     if radix < 2 || radix > 36 { return FormatError.InvalidRadix; }
     var digits = if uppercase { "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" } else { "0123456789abcdefghijklmnopqrstuvwxyz" };
-    var buffer = mem.zeroedBytes<130>();
-    var length: usize = 0;
+    // At most 128 binary digits and a leading minus. Populate the suffix
+    // in output order, keeping the returned string independent of this buffer.
+    var buffer = mem.zeroedBytes<129>();
+    var start = buffer.len();
     var number = value;
     for {
         var digit = usize(number % u128(radix))!;
-        buffer[length] = digits.asBytes()[digit];
-        length++;
+        start--;
+        buffer[start] = digits.asBytes()[digit];
         number = number / u128(radix);
         if number == 0 { break; }
     }
-    if negative { buffer[length] = 45u8; length++; }
-    var output = coll.Vec<u8>();
-    for index := length; index > 0; index-- { output.push#(buffer[index - 1])!; }
-    text.fromBytes(output.asConstSlice())
+    if negative { start--; buffer[start] = 45u8; }
+    text.fromBytes(buffer[start..buffer.len()])
 }
 
-func formatSigned<T: Copyable>(value: T, radix: u8, uppercase: bool) !string {
-    var number = i128(value);
-    var negative = number < 0;
-    var magnitude = if negative { 0u128 -% bitCast<u128>(number) } else { bitCast<u128>(number) };
-    formatMagnitude(magnitude, radix, negative, uppercase)
+class IntegerFormat<T: Integer> {
+    comptime if __vqr_parse_signed<T>() {
+        pub static func render(value: T, radix: u8, uppercase: bool) !string {
+            var number = i128(value);
+            var negative = number < 0;
+            var bits = bitCast<u128>(number);
+            var magnitude = if negative { 0u128 -% bits } else { bits };
+            formatMagnitude(magnitude, radix, negative, uppercase)
+        }
+        pub static func argument(value: T) FormatArg { FormatArg.Signed(i128(value)) }
+    } else {
+        pub static func render(value: T, radix: u8, uppercase: bool) !string {
+            formatMagnitude(u128(value), radix, false, uppercase)
+        }
+        pub static func argument(value: T) FormatArg { FormatArg.Unsigned(u128(value)) }
+    }
 }
-func formatUnsigned<T: Copyable>(value: T, radix: u8, uppercase: bool) !string {
-    formatMagnitude(u128(value), radix, false, uppercase)
+
+pub func formatInt<T: Integer>(value: T, radix: u8) !string {
+    IntegerFormat<T>.render(value, radix, false)
 }
-pub func formatInt(value: i8, radix: u8) !string { formatSigned<i8>(value, radix, false) }
-pub func formatInt(value: i16, radix: u8) !string { formatSigned<i16>(value, radix, false) }
-pub func formatInt(value: i32, radix: u8) !string { formatSigned<i32>(value, radix, false) }
-pub func formatInt(value: i64, radix: u8) !string { formatSigned<i64>(value, radix, false) }
-pub func formatInt(value: i128, radix: u8) !string { formatSigned<i128>(value, radix, false) }
-pub func formatUint(value: u8, radix: u8) !string { formatUnsigned<u8>(value, radix, false) }
-pub func formatUint(value: u16, radix: u8) !string { formatUnsigned<u16>(value, radix, false) }
-pub func formatUint(value: u32, radix: u8) !string { formatUnsigned<u32>(value, radix, false) }
-pub func formatUint(value: u64, radix: u8) !string { formatUnsigned<u64>(value, radix, false) }
-pub func formatUint(value: u128, radix: u8) !string { formatUnsigned<u128>(value, radix, false) }
+pub func formatUint<T: UnsignedInteger>(value: T, radix: u8) !string {
+    formatInt<T>(value, radix)
+}
 
 func byte(value: u32) u8 { u8(value)! catch { panic("UTF-8 encoder byte overflow"); } }
 
@@ -177,22 +182,18 @@ func writeNumber(writer: *io.Writer, value: str, options: FormatOptions) !void {
     writeFill(writer, options.fill, width - left)
 }
 
-pub func writeSigned(writer: *io.Writer, value: i128, options: FormatOptions) !void {
-    var output = formatMagnitude(
-        if value < 0 { 0u128 -% bitCast<u128>(value) } else { bitCast<u128>(value) },
-        options.radix, value < 0, options.uppercase
-    )!;
+pub func writeInt<T: Integer>(writer: *io.Writer, value: T, options: FormatOptions) !void {
+    var output = IntegerFormat<T>.render(value, options.radix, options.uppercase)!;
     writeNumber(writer, output, options)
+}
+pub func writeSigned(writer: *io.Writer, value: i128, options: FormatOptions) !void {
+    writeInt<i128>(writer, value, options)
 }
 pub func writeUnsigned(writer: *io.Writer, value: u128, options: FormatOptions) !void {
-    var output = formatMagnitude(value, options.radix, false, options.uppercase)!;
-    writeNumber(writer, output, options)
+    writeInt<u128>(writer, value, options)
 }
-pub func writeInt(writer: *io.Writer, value: i64, options: FormatOptions) !void {
-    writeSigned(writer, i128(value), options)
-}
-pub func writeUint(writer: *io.Writer, value: u64, options: FormatOptions) !void {
-    writeUnsigned(writer, u128(value), options)
+pub func writeUint<T: UnsignedInteger>(writer: *io.Writer, value: T, options: FormatOptions) !void {
+    writeInt<T>(writer, value, options)
 }
 pub func writeHex(writer: *io.Writer, data: []const u8, uppercase: bool) !void {
     var digits = if uppercase { "0123456789ABCDEF" } else { "0123456789abcdef" };
@@ -209,16 +210,7 @@ pub enum FormatArg {
 }
 pub func arg(value: str) FormatArg { FormatArg.Text(value) }
 pub func arg(value: string) FormatArg { FormatArg.OwnedText(move(value)) }
-pub func arg(value: i8) FormatArg { FormatArg.Signed(i128(value)) }
-pub func arg(value: i16) FormatArg { FormatArg.Signed(i128(value)) }
-pub func arg(value: i128) FormatArg { FormatArg.Signed(value) }
-pub func arg(value: u8) FormatArg { FormatArg.Unsigned(u128(value)) }
-pub func arg(value: u16) FormatArg { FormatArg.Unsigned(u128(value)) }
-pub func arg(value: u128) FormatArg { FormatArg.Unsigned(value) }
-pub func arg(value: i32) FormatArg { FormatArg.Signed(i128(value)) }
-pub func arg(value: i64) FormatArg { FormatArg.Signed(i128(value)) }
-pub func arg(value: u32) FormatArg { FormatArg.Unsigned(u128(value)) }
-pub func arg(value: u64) FormatArg { FormatArg.Unsigned(u128(value)) }
+pub func arg<T: Integer>(value: T) FormatArg { IntegerFormat<T>.argument(value) }
 pub func arg(value: f32) FormatArg { FormatArg.Float(f64(value)) }
 pub func arg(value: f64) FormatArg { FormatArg.Float(value) }
 pub func arg(value: bool) FormatArg { FormatArg.Boolean(value) }

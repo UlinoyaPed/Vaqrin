@@ -1416,3 +1416,35 @@ reject('convergence.builder.no-use-after-consuming','ownership','M01',
        }''',
        'builder=text.StringBuilder(); builder.build()',
        r"builder.*is not initialized on every incoming path",imports=('text',),diagnostic_code='E230')
+
+run('convergence.intrinsic-conversion-context','generics','G01',main('''
+    var calls=0;
+    out(relay(bitCast<i32>(once(mut calls))));
+    out(i32(relay(truncToInt<u8>(12.75f32)!)));
+    out(i32(relay(roundToInt<u8>(3.5f64)!)));
+    out(calls);
+    var slot=17;
+    unsafe { out(*relay(ptrCast<*const i32>(raw slot))); }
+    ''','''
+    func relay<T: Copyable>(value: T) T {value}
+    func once(calls: mut i32) u32 {calls++; 42}
+    ''',result='!void'),'42\n12\n4\n1\n17\n')
+
+run('convergence.intrinsic-conversion-shadowing','generics','G01',main('''
+    out(relay(bitCast<u64>(2)));
+    var bitCast:func(i32) i32=(v:i32) i32 => v+5;
+    out(relay(bitCast(2)));
+    ''','''
+    func relay<T: Copyable>(value: T) T {value}
+    func bitCast<T>(value:i32) i32 {value+1}
+    '''),'3\n7\n')
+
+reject('convergence.intrinsic-conversion-width','generics','G01','''
+    func relay<T: Copyable>(value: T) T {value}
+    func f() void {
+     relay(bitCast<i32>(1u64)); // BAD
+    }
+    ''',' relay(bitCast<i32>(1u32));',
+    'bitCast requires padding-free integer or float types with equal widths',
+    diagnostic_code='E200',
+    diagnostic_columns=[len(' relay(bitCast<i32>'),len(' relay(bitCast<i32>')+1])

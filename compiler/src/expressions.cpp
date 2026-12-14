@@ -171,6 +171,18 @@ static Type *literalNumericContext(const Ast &node, Type *target) {
   return nullptr;
 }
 
+enum class ExplicitConversionResult { None, Value, Checked };
+
+// Direct source-level conversions whose result shape is fixed by the
+// explicit type argument. Operand legality remains a lowering check.
+static ExplicitConversionResult explicitConversionResult(std::string_view name) {
+  if (name == "bitCast" || name == "ptrFromInt" || name == "ptrCast" || name == "constCast")
+    return ExplicitConversionResult::Value;
+  if (name == "truncToInt" || name == "roundToInt")
+    return ExplicitConversionResult::Checked;
+  return ExplicitConversionResult::None;
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -298,6 +310,16 @@ Type *Body::hint(const Ast &n) {
     if (callee->kind == NodeKind::Generic) {
       typeArguments = ArrayRef<Ast>(callee->children).drop_front();
       callee = callee->children.front();
+    }
+    if (callee->kind == NodeKind::Name && typeArguments.empty()) {
+      if (const auto local = findLocal(callee->text); local >= 0) {
+        // A local callable shadows package functions and intrinsics. Its
+        // existing signature is type evidence, without reading its value.
+        auto *type = locals[local].type;
+        if (type->kind != Kind::Function && type->kind != Kind::Closure) return nullptr;
+        const auto &signature = type->kind == Kind::Closure ? type->callable : type->parts;
+        return signature.size() == n->children.size() ? signature.back() : nullptr;
+      }
     }
     const auto hasPackCandidate = [](const std::vector<Definition> &defs) {
       return std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl) || hasTypePack(*def.decl); });
@@ -467,6 +489,19 @@ Type *Body::hint(const Ast &n) {
         result = type;
       }
       if (result) return result;
+      // Use the declared target for inference, not the expression's source
+      // type. Never evaluate an operand while checking an outer overload.
+      if (ds.empty() && dot == key.npos && n->text.empty() && typeArguments.size() == 1 &&
+          n->children.size() == 2 && argumentModeMatches(n->children[1], ParameterMode::Value)) {
+        switch (explicitConversionResult(key)) {
+        case ExplicitConversionResult::Value:
+          return parseType(typeArguments.front());
+        case ExplicitConversionResult::Checked:
+          return p.aggregate(Kind::Result, {parseType(typeArguments.front())});
+        case ExplicitConversionResult::None:
+          break;
+        }
+      }
       if (typeArguments.empty() && (generics.contains(key) || key == "bool" || key == "char" || key == "usize" || key == "isize" || key == "f32" ||
           key == "f64" ||
           (key.size() > 1 && (key[0] == 'i' || key[0] == 'u') && key[1] >= '0' && key[1] <= '9'))) {
@@ -3653,10 +3688,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
         return castNumber(t, n->children[1], n->span);
       }
     }
-    const std::set<std::string_view> intrinsics{"some",       "ok",         "bitCast",      "ptrFromInt",
-                                                "ptrCast",    "constCast",  "volatileLoad", "volatileStore",
-                                                "truncToInt", "roundToInt", "panic"};
-    if (dot == key.npos && intrinsics.contains(key)) {
+    const std::set<std::string_view> intrinsics{"some", "ok", "volatileLoad", "volatileStore", "panic"};
+    if (dot == key.npos &&
+        (intrinsics.contains(key) || explicitConversionResult(key) != ExplicitConversionResult::None)) {
       rejectWritableMarker(n);
       if (defer) fail(n->span, "intrinsics cannot be deferred directly", "E290");
       return builtin(key, n, types, expected);

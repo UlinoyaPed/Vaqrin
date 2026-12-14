@@ -953,7 +953,11 @@ run('convergence.comptime.array-argument','generics','G01',main(
 run('convergence.defer.indirect-c-scalar','cleanup','D01 ABI',main(
     'var callback:extern "C" func(i8) void = record; var value:i8=-3; unsafe {defer callback(value); value=9; out(1);} out(i32(value));',
     'export "C" func record(value:i8) void {out(i32(value));}'), '1\n-3\n9\n')
-reject('convergence.defer.indirect-c-aggregate','abi','ABI',
-       'class Pair {#repr: C; pub var x:i32; pub var y:i32;} export "C" func record(value:Pair) void {} func f() void {var callback:extern "C" func(Pair) void=record; unsafe {defer callback(Pair{x:1,y:2});}} // BAD',
-       'export "C" func record(value:i32) void {} func f() void {var callback:extern "C" func(i32) void=record; unsafe {defer callback(1);}}',
-       'deferred indirect C calls with aggregate arguments are not supported')
+run('convergence.defer.indirect-c-aggregate','abi','ABI D01',main(
+    'var callback:extern "C" func(Quad,i8) void=record; var value=Quad{a:1,b:2,c:3,d:4}; unsafe {defer callback(value,-2i8); value.a=40; out(1);} out(if value.a==40 {40} else {99});',
+    'class Quad {#repr: C; pub var a:i64; pub var b:i64; pub var c:i64; pub var d:i64;} export "C" func record(value:Quad, n:i8) void {out(if value.a==1 && value.b==2 && value.c==3 && value.d==4 && n == -2 {8} else {99});}'),
+    '1\n8\n40\n')
+reject('convergence.defer.indirect-c-aggregate-generator','abi','ABI D01',
+       'class Pair {#repr: C; pub var x:i32; pub var y:i32;} export "C" func record(value:Pair) void {} generator f() i32 {var callback:extern "C" func(Pair) void=record; unsafe {defer callback(Pair{x:1,y:2});} yield 1;} func main() void {var it=f();} // BAD',
+       'export "C" func record(value:i32) void {} generator f() i32 {var callback:extern "C" func(i32) void=record; unsafe {defer callback(1);} yield 1;} func main() void {var it=f();}',
+       'deferred indirect C aggregate calls in generators are not supported')

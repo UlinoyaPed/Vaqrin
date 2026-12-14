@@ -4062,9 +4062,19 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto params = ArrayRef<Type *>(parts).drop_back();
     p.validateCAbi(ret, params, n->span);
     if (p.hasAggregateCAbi(ret, params)) {
-      if (defer)
-        fail(n->span, "deferred indirect C calls with aggregate arguments are not supported", "E290");
+      // C ABI lowering may place indirect aggregate arguments in stack
+      // temporaries. They remain stable in a normal invocation, but are not
+      // generator-frame slots that can survive suspension and relocation.
+      if (defer && generatorItem)
+        fail(n->span, "deferred indirect C aggregate calls in generators are not supported", "E290");
       auto *value = p.callIndirectC(ir, address, ret, params, values, n->span);
+      if (defer) {
+        for (auto i : deferredLoans) retainDeferredLocal(i, defer->scope);
+        registerDefer(cast<CallInst>(value), n->span, *defer);
+        for (auto i : drops) setAlive(i, false);
+        leave();
+        return voidValue();
+      }
       leave();
       return ret == p.voidTy ? voidValue() : ValueAt{ret, value};
     }

@@ -2471,7 +2471,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto name = call ? calleePath(arg->children.front()) : path(arg);
     if (name.empty()) return false;
     auto root = name.substr(0, name.find('.'));
-    if (!call && arg->kind == NodeKind::Name && names.contains(root)) return true;
+    if (!call && (arg->kind == NodeKind::Name || arg->kind == NodeKind::Member) && names.contains(root))
+      return true;
     if (names.contains(root) || findLocal(root) >= 0) return false;
     if (owner && findLocal("self") >= 0 &&
         llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; })) return false;
@@ -2491,11 +2492,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
     if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
                               [&](const Ast &arg) { return staticValue(staticValue, arg, staticNames); })) return pattern;
-    const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block ||
-                            pattern->kind == NodeKind::Switch;
     auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
-    if (!expression && qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));
+    const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block ||
+                            pattern->kind == NodeKind::Switch ||
+                            (pattern->kind == NodeKind::Member && staticNames.contains(root));
+    if (!expression && qualified.empty()) return pattern;
     auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();
     Type *type = nullptr;
     Constant *value = nullptr;

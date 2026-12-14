@@ -1035,3 +1035,39 @@ reject('convergence.defer.static-slot-mut-readonly','cleanup','D01',
        'const counter:i32=2; func inc(value:mut i32) void {value++;}\nfunc f() void {defer inc(mut counter);} // BAD',
        'func f() void {var local=2; defer inc(mut local);}',
        r'cannot borrow a read-only object mutably',diagnostic_code='E230')
+
+run('convergence.float.contextual-expression','numeric','API',main(
+    '''var a:f32 = (16777216.0 + 1.0) - 16777216.0;
+    var b:f32 = -(1.25 + 2.5);
+    var c = b + (0.25 * 3.0);
+    var d = (1.25 * 2.0) + c;
+    out(if a == 0.0 && b == -3.75 && c == -3.0 && d == -0.5 {1} else {0});'''),
+    '1\n')
+run('convergence.float.contextual-comparison','numeric','API',main(
+    '''var calls=0;
+    out(if -4.0 < 0.25 + 0.25 < middle(mut calls) <= 2.0 {1} else {0});
+    out(if -1.0 > middle(mut calls) < middle(mut calls) {1} else {0});
+    out(calls);''', 'func middle(calls:mut i32) f32 {calls++; 1.5}'),
+    '1\n0\n2\n')
+run('convergence.float.contextual-call','numeric','API',main(
+    '''var a = identity(1.25 + 2.5);
+    var b = same(-1.25 * 2.0, 2.5f32);
+    out(if precision(a) == 64 && precision(b) == 32 && take(-(1.0 + 1.5)) == 1 {1} else {0});''',
+    '''func identity<T>(x: T) T {x}
+    func same<T>(a: T, b: T) T {a}
+    func precision(x:f64) i32 {64}
+    func precision(x:f32) i32 {32}
+    func take(x:f32) i32 {if x == -2.5 {1} else {0}}
+    func take(x:[]const u8) i32 {0}'''), '1\n')
+run('convergence.float.contextual-comptime','numeric','API',main(
+    '''comptime const delta:f32 = (16777216.0 + 1.0) - 16777216.0;
+    comptime const inside = -(1.0 + 0.5) < delta < 1.0;
+    out(if delta == 0.0 && inside {1} else {0});'''),'1\n')
+reject('convergence.float.explicit-width-mismatch','numeric','API',
+       'func f(n:f32) f32 { n + (1.0f64 * -2.0) } // BAD',
+       'func f(n:f32) f32 { n + (1.0f32 * -2.0f32) }',
+       r"incompatible operands 'f32' and 'f64'", diagnostic_code='E200', diagnostic_columns=[22,23])
+reject('convergence.float.explicit-chain-width-mismatch','numeric','API',
+       'func f(n:f32) bool { -1.0 < n < 2.0f64 } // BAD',
+       'func f(n:f32) bool { -1.0f32 < n < 2.0f32 }',
+       r"incompatible operands 'f32' and 'f64'", diagnostic_code='E200', diagnostic_columns=[30,31])

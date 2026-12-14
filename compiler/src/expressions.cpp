@@ -149,6 +149,28 @@ Ast Body::expandPackArguments(const Ast &call) {
   return expanded;
 }
 
+// An entirely unsuffixed floating arithmetic expression can take the
+// precision of its context. A concrete leaf fixes its own precision.
+static bool contextualFloat(const Ast &node) {
+  if (node->kind == NodeKind::Number) {
+    const auto literal = parseNumber(node->text);
+    return literal.floating && literal.suffix.empty();
+  }
+  if (node->kind == NodeKind::Unary && node->text == "-")
+    return contextualFloat(node->children.front());
+  if (node->kind != NodeKind::Binary) return false;
+  const auto &op = node->text;
+  return (op == "+" || op == "-" || op == "*" || op == "/" || op == "%") &&
+         contextualFloat(node->children[0]) && contextualFloat(node->children[1]);
+}
+
+static Type *literalNumericContext(const Ast &node, Type *target) {
+  if (!target) return nullptr;
+  if (target->kind == Kind::Int && mathInteger(node)) return target;
+  if (target->kind == Kind::Float && contextualFloat(node)) return target;
+  return nullptr;
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -224,15 +246,9 @@ Type *Body::hint(const Ast &n) {
     if (operation.starts_with("<<") || operation == ">>")
       return left && left->kind == Kind::Int ? left : nullptr;
     auto *right = hint(n->children[1]);
-    auto arithmetic = [&](Type *type, const Ast &other) -> Type * {
-      if (!type) return nullptr;
-      if (type->kind == Kind::Int && mathInteger(other)) return type;
-      if (type->kind == Kind::Float && other->kind == NodeKind::Number &&
-          parseNumber(other->text).floating)
-        return type;
-      return nullptr;
-    };
-    if (!left || !right) return left ? arithmetic(left, n->children[1]) : arithmetic(right, n->children[0]);
+    if (!left || !right)
+      return left ? literalNumericContext(n->children[1], left)
+                  : literalNumericContext(n->children[0], right);
     if (left == right && left->kind == Kind::Float) return left;
     if (left == right && left->kind == Kind::Int) return left;
     return nullptr;
@@ -910,7 +926,9 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
     llvm::SaveAndRestore guard(positionContext, positionContext || op == "raw");
     llvm::SaveAndRestore access(writablePath, op == "raw" ? static_cast<const Node *>(operand.get()) : writablePath);
     llvm::SaveAndRestore construction(localConstruction, constructing ? &callPlacement : localConstruction);
-    return expression(operand, op == "!" ? p.boolTy : nullptr);
+    auto *context = op == "!" ? p.boolTy
+                              : op == "-" ? literalNumericContext(operand, expected) : nullptr;
+    return expression(operand, context);
   }();
   if (v.type == p.neverTy) return v;
   if (op == "raw") {
@@ -999,7 +1017,6 @@ ValueAt Body::unary(const Ast &n, Type *expected) {
   if (v.type->kind != Kind::Int) fail(n->span, "integer operand required for '" + op + "'");
   auto *t = v.type;
   if (op == "~") return {t, ir.CreateNot(raw)};
-  (void)expected;
   return {t, checkedNumber("-", ConstantInt::get(t->ir, 0), raw, t->sign, t->sign)};
 }
 
@@ -1148,16 +1165,11 @@ ValueAt Body::binary(const Ast &n, Type *expected) {
       return {p.boolTy, op == "==" ? ir.CreateNot(tag) : tag};
     }
   }
-  auto *leftHint = hint(n->children[0]);
   auto *rightHint = hint(n->children[1]);
-  auto wants = [&](const Ast &a, Type *t) -> Type * {
-    if (t && mathInteger(a) && t->kind == Kind::Int) return t;
-    if (t && a->kind == NodeKind::Number && parseNumber(a->text).floating &&
-        parseNumber(a->text).suffix.empty() && t->kind == Kind::Float)
-      return t;
-    return nullptr;
-  };
-  auto left = expression(n->children[0], wants(n->children[0], shift ? expected : rightHint));
+  auto *context = shift ? expected : rightHint;
+  if (!shift && !rightHint && expected && expected->kind == Kind::Float)
+    context = expected;
+  auto left = expression(n->children[0], literalNumericContext(n->children[0], context));
   if (left.type == p.neverTy) return left;
   if (left.type->kind == Kind::Class) {
     auto defs = p.methods(left.type, "operator" + op, false);
@@ -1170,18 +1182,18 @@ ValueAt Body::binary(const Ast &n, Type *expected) {
     return compareText(n, left);
   left = {left.type, read(left, n->span, false)};
   auto right =
-      expression(n->children[1], shift ? nullptr : wants(n->children[1], leftHint ? leftHint : left.type));
+      expression(n->children[1], shift ? nullptr : literalNumericContext(n->children[1], left.type));
   return operate(op, left, right, n->span);
 }
 
 ValueAt Body::chain(const Ast &n) {
   auto first = n->children[0];
   Type *context = nullptr;
-  if (mathInteger(first)) {
+  const bool integer = bool(mathInteger(first));
+  if (integer || contextualFloat(first)) {
     for (const auto &operand : llvm::ArrayRef(n->children).drop_front()) {
-      if (mathInteger(operand)) continue;
-      auto *type = hint(operand);
-      if (type && type->kind == Kind::Int) context = type;
+      if (integer ? bool(mathInteger(operand)) : contextualFloat(operand)) continue;
+      context = literalNumericContext(first, hint(operand));
       break;
     }
   }
@@ -1194,11 +1206,11 @@ ValueAt Body::chain(const Ast &n) {
   auto size = initialized.size();
   for (std::size_t i = 0; i < n->names.size(); ++i) {
     auto next = n->children[i + 1];
-    auto *t = left.type;
-    auto right = expression(next, mathInteger(next) && t->kind == Kind::Int ? t : nullptr);
+    auto right = expression(next, literalNumericContext(next, left.type));
     if (right.type == p.neverTy) break;
-    right = {right.type, read(right, n->span, false)};
-    auto v = operate(n->names[i], left, right, n->span);
+    const auto op = n->bindingSpans[i];
+    right = {right.type, read(right, op, false)};
+    auto v = operate(n->names[i], left, right, op);
     auto *from = ir.GetInsertBlock();
     states.push_back(initialized);
     if (i + 1 == n->names.size()) {
@@ -1757,11 +1769,8 @@ bool Body::inferCallArguments(const Ast &n, Definition def,
       if (!alias && pattern->children.empty() && typeNames.contains(pattern->text)) {
         if (mathInteger(node)) {
           untyped.emplace_back(pattern->text, p.integer(32, true));
-        } else {
-          auto literal = node;
-          while (literal->kind == NodeKind::Unary && literal->text == "-") literal = literal->children[0];
-          if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating)
-            untyped.emplace_back(pattern->text, p.canonical.at("f64"));
+        } else if (contextualFloat(node)) {
+          untyped.emplace_back(pattern->text, p.canonical.at("f64"));
         }
         return;
       }
@@ -2281,18 +2290,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         from = standaloneLambdaType(p, a, [&](const Ast &type) { return parseType(type); });
       // Context can select the precision of a floating literal, but it
       // cannot turn it into an unrelated type such as a slice.
-      if (!from) {
-        auto literal = a;
-        while (literal->kind == NodeKind::Unary && literal->text == "-")
-          literal = literal->children.front();
-        if (literal->kind == NodeKind::Number && parseNumber(literal->text).floating) {
-          auto *payload = target;
-          while (payload->kind == Kind::Optional || payload->kind == Kind::Result)
-            payload = payload->parts.front();
-          if (payload->kind != Kind::Float) {
-            valid = false;
-            break;
-          }
+      if (!from && contextualFloat(a)) {
+        auto *payload = target;
+        while (payload->kind == Kind::Optional || payload->kind == Kind::Result)
+          payload = payload->parts.front();
+        if (payload->kind != Kind::Float) {
+          valid = false;
+          break;
         }
       }
       if (t->parameterMode != ParameterMode::Value) {

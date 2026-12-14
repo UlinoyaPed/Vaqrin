@@ -3925,8 +3925,6 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
   auto *resultSlot = inPlace ? callResultSlot(n, returnedObject, fallibleInPlace) : nullptr;
   if (defer && ret != p.voidTy)
     fail(n->span, "defer requires a runtime void call; handle errors within the deferred function", "E231");
-  if (defer && target.type->cAbi)
-    fail(n->span, "deferred indirect calls currently require a Vaqrin function value", "E290");
   std::vector<Value *> values;
   std::vector<llvm::Type *> irTypes;
   std::vector<int> drops, deferredLoans;
@@ -4064,6 +4062,8 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     auto params = ArrayRef<Type *>(parts).drop_back();
     p.validateCAbi(ret, params, n->span);
     if (p.hasAggregateCAbi(ret, params)) {
+      if (defer)
+        fail(n->span, "deferred indirect C calls with aggregate arguments are not supported", "E290");
       auto *value = p.callIndirectC(ir, address, ret, params, values, n->span);
       leave();
       return ret == p.voidTy ? voidValue() : ValueAt{ret, value};

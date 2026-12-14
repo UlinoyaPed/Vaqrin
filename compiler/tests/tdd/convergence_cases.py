@@ -949,3 +949,11 @@ reject('convergence.format.runtime-array-index','format','API',
 run('convergence.comptime.array-argument','generics','G01',main(
     'comptime const values=[2]i32{3,4}; out(twice(values[1]));',
     'comptime func twice(x:i32) i32 {x * 2}'), '8\n')
+
+run('convergence.defer.indirect-c-scalar','cleanup','D01 ABI',main(
+    'var callback:extern "C" func(i8) void = record; var value:i8=-3; unsafe {defer callback(value); value=9; out(1);} out(i32(value));',
+    'export "C" func record(value:i8) void {out(i32(value));}'), '1\n-3\n9\n')
+reject('convergence.defer.indirect-c-aggregate','abi','ABI',
+       'class Pair {#repr: C; pub var x:i32; pub var y:i32;} export "C" func record(value:Pair) void {} func f() void {var callback:extern "C" func(Pair) void=record; unsafe {defer callback(Pair{x:1,y:2});}} // BAD',
+       'export "C" func record(value:i32) void {} func f() void {var callback:extern "C" func(i32) void=record; unsafe {defer callback(1);}}',
+       'deferred indirect C calls with aggregate arguments are not supported')

@@ -450,7 +450,16 @@ reject('convergence.pack.zero-owned-immovable','ownership','M01 G01',
        r'owned parameter requires an owning, movable type')
 reject('convergence.pack.main-parameter','parameters','CALL.CONTRACT',
        'func main(values:in i32...) void {} // BAD',
-       'func main() void {}',r'main.*value pack')
+       'func consume(values:in i32...) void {}\nfunc main() void {consume(1,2);}',
+       r'main cannot declare a value pack')
+reject('convergence.pack.main-heterogeneous-parameter','parameters','CALL.CONTRACT',
+       'func main<Ts...>(values:in Ts...) void {} // BAD',
+       'func consume<Ts...>(values:in Ts...) void {}\nfunc main() void {consume(1,true);}',
+       r'main cannot declare a value pack')
+reject('convergence.main.generic-signature','parameters','CALL.CONTRACT',
+       'func main<T>() void {} // BAD',
+       'func helper<T>() void {}\nfunc main() void {helper<i32>();}',
+       r'main cannot declare generic parameters')
 reject('convergence.pack.borrowed-expansion-move','ownership','M01',
        'func sink(values:owned i32...) void {}\n'
        'func relay(values:in i32...) void {sink(move values...);} // BAD\n'

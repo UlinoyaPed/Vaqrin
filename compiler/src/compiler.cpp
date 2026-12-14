@@ -65,9 +65,15 @@ void Program::indexFiles() {
     const auto &source = files[indexed++];
     for (const auto &d : source.declarations) {
       auto &group = definitions[key({&source, &d})];
-      if (d.name == "main" && !d.external && !d.exported && (d.kind != DeclKind::Function || !group.empty() || d.visible ||
-          d.unsafe || d.comptime || !d.params.empty() || !d.generics.empty()))
-        fail(d.span, "main must be a unique file-private function with no parameters");
+      if (d.name == "main" && !d.external && !d.exported) {
+        if (d.kind != DeclKind::Function || !group.empty() || d.visible || d.unsafe || d.comptime)
+          fail(d.span, "main must be a unique file-private function with no parameters");
+        // Reject invalid entry signatures here, before a general arity error
+        // hides the reason or generic declaration checking begins.
+        if (hasValuePack(d)) fail(d.params.back().span, "main cannot declare a value pack", "E230");
+        if (!d.generics.empty()) fail(d.generics.front().span, "main cannot declare generic parameters", "E230");
+        if (!d.params.empty()) fail(d.span, "main must be a unique file-private function with no parameters");
+      }
       if (!group.empty() && (d.kind != DeclKind::Function || group.front().decl->kind != DeclKind::Function))
         fail(d.span, "duplicate declaration '" + d.name + "'");
       group.push_back({&source, &d});
@@ -3625,7 +3631,6 @@ std::unique_ptr<Module> Program::build() {
             if (!options.check && options.emit == "exe" && options.profile == "hosted")
               fail(d.span, "C symbol main conflicts with the generated host entry");
           } else {
-            if (hasValuePack(d)) fail(d.params.back().span, "main cannot declare a value pack", "E230");
             auto *result = type(d.type, file);
             if (result->kind == Kind::Result) result = result->parts[0];
             if (result != voidTy && result != integer(32, true))

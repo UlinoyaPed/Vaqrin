@@ -86,9 +86,9 @@ class IoAcceptance(CompilerCase):
                 fs.writeFile("scanner.txt", "19 23".asBytes())!;
                 var closed: i32;
                 {
-                    var owned = io.HostFile.open("scanner.txt".asBytes(), 1, 0)!;
-                    closed = owned.systemDescriptor()!;
-                    var scanner = bufio.newScanner(move(owned))!;
+                    var ownedValue = io.HostFile.open("scanner.txt".asBytes(), 1, 0)!;
+                    closed = ownedValue.systemDescriptor()!;
+                    var scanner = bufio.newScanner(move(ownedValue))!;
                     io.println(scanner.readInt#<i32>()!)!;
                 }
                 if unsafe { fcntl(closed, 1) } >= 0 { panic("scanner left owned file open"); }

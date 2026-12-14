@@ -184,8 +184,8 @@ class ContainerAcceptance(CompilerCase):
                 var slot: ?Owned = some(Owned(11));
                 var value = Owned(12);
                 var old = opt.Storage<Owned>.replace(mut slot, move(value)).unwrap();
-                var owned = opt.take(mut slot).unwrap();
-                if old.id != 11 || owned.id != 12 || slot != null { panic("wrong ownership"); }
+                var ownedValue = opt.take(mut slot).unwrap();
+                if old.id != 11 || ownedValue.id != 12 || slot != null { panic("wrong ownership"); }
                 slot = some(Owned(13));
                 var rawOwned = unsafe { opt.takeRaw(raw slot) }.unwrap();
                 if rawOwned.id != 13 || slot != null { panic("raw take failed to leave a valid slot"); }
@@ -1504,10 +1504,10 @@ class ContainerAcceptance(CompilerCase):
                         var alreadyTaken = iterator.next#().unwrap();
                         if alreadyTaken.id != 1 { panic("wrong prior cursor position"); }
                     }
-                    var owned = coll.BinaryHeap<Owner>.fromOwnedIter(move(iterator), lessOwner, coll.HeapOrder.Max)!;
-                    if drops != 1 || owned.len() != 3 { panic("iterator prematurely discarded payload"); }
+                    var ownedValue = coll.BinaryHeap<Owner>.fromOwnedIter(move(iterator), lessOwner, coll.HeapOrder.Max)!;
+                    if drops != 1 || ownedValue.len() != 3 { panic("iterator prematurely discarded payload"); }
                     for rank in 2..5 {
-                        var element = owned.pop#().unwrap();
+                        var element = ownedValue.pop#().unwrap();
                         if element.id != 6 - rank { panic("wrong transferred priority"); }
                     }
                 }
@@ -1515,9 +1515,9 @@ class ContainerAcceptance(CompilerCase):
                 {
                     var values = coll.Vec<Owner>();
                     values.push#(Owner(99, raw drops))!;
-                    var owned = coll.BinaryHeap<Owner>.fromOwnedIter<coll.IntoVecIter<Owner>>(
+                    var ownedValue = coll.BinaryHeap<Owner>.fromOwnedIter<coll.IntoVecIter<Owner>>(
                         coll.Vec<Owner>.intoIter(move(values)), lessOwner, coll.HeapOrder.Min)!;
-                    if owned.peekPtr().unwrap().id != 99 { panic("owning iterator temporary lost"); }
+                    if ownedValue.peekPtr().unwrap().id != 99 { panic("owning iterator temporary lost"); }
                 }
                 if drops != 5 { panic("owning iterator temporary cleanup was not exact"); }
             }

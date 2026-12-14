@@ -84,8 +84,8 @@ pub class Context {
     }
 
     method makeChild(deadline: ?time.Deadline) !(Self, CancelHandle) {
-        var owned = mem.Shared<CancelState>.new(CancelState(state))!;
-        (Context(some(owned), deadline), CancelHandle(move(owned)))
+        var ownedValue = mem.Shared<CancelState>.new(CancelState(state))!;
+        (Context(some(ownedValue), deadline), CancelHandle(move(ownedValue)))
     }
 }
 

@@ -58,8 +58,8 @@ pub func pointerSet(value: *Value, pointer: str, newValue: move Value) !void {
         if index == bytes.len() {
             switch *current {
                 Value.Object(ref# object) => {
-                    var owned = text.fromBytes(token.asBytes())!;
-                    var previous = object.insert#(move(owned), move(newValue))!;
+                    var ownedValue = text.fromBytes(token.asBytes())!;
+                    var previous = object.insert#(move(ownedValue), move(newValue))!;
                     return;
                 },
                 Value.Array(ref# array) => {

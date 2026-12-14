@@ -41,11 +41,6 @@
    (keyword "_") (operator "=") (bracket "(")])
  (#eq? @keyword "let"))
 
-; owned is still tokenized contextually until its remaining identifier uses migrate.
-((source_file (delimiter ":") . (identifier) @keyword .
-  [(identifier) (operator ["*" "^" "?" "!"]) (bracket ["[" "("]) (keyword "func")])
- (#eq? @keyword "owned"))
-
 ; A member name after a dot remains an identifier even when its spelling
 ; also matches a contextual keyword in the surrounding flat token stream.
 (source_file (delimiter ".") . (identifier) @property)

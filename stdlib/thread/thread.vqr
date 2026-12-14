@@ -21,7 +21,7 @@ class State<T: Movable + Sendable> {
 
 func release<T: Movable + Sendable>(state: *State<T>) void {
     if unsafe { (*state).references.fetchSub#(1, atomic.Order.AcqRel) } == 1 {
-        var owned = unsafe { Box<State<T>>.fromRaw(state) };
+        var ownedValue = unsafe { Box<State<T>>.fromRaw(state) };
     }
 }
 
@@ -33,7 +33,7 @@ class Work<T: Movable + Sendable, F: Movable + Sendable> {
     pub method# run() void {
         var shared = state;
         {
-            var owned = unsafe { Box<Work<T, F>>.fromRaw(self) };
+            var ownedValue = unsafe { Box<Work<T, F>>.fromRaw(self) };
             unsafe { __vqr_thread_set_stop(raw (*shared).stop); }
             var ready = opt.take<F>(mut callback);
             var call = (move ready).unwrap();

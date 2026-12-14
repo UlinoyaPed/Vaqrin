@@ -908,6 +908,10 @@
     "named": false
   },
   {
+    "type": "owned",
+    "named": false
+  },
+  {
     "type": "package",
     "named": false
   },

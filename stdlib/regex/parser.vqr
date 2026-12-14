@@ -452,8 +452,8 @@ pub class NfaCompiler {
 
     method# concatenate(left: move Fragment, right: move Fragment) !Fragment {
         patchAll#(raw left.outs, right.start);
-        var owned = move(right);
-        Fragment(left.start, core.Exchange<coll.Vec<Patch>>.replace(mut owned.outs, coll.Vec<Patch>()))
+        var ownedValue = move(right);
+        Fragment(left.start, core.Exchange<coll.Vec<Patch>>.replace(mut ownedValue.outs, coll.Vec<Patch>()))
     }
 
     method# emptyFragment() !Fragment {

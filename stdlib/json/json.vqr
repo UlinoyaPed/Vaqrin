@@ -37,8 +37,8 @@ pub class JsonNumber {
     init(value: string) : numberText(move(value)) {}
     pub static func parse(value: str) !Self {
         validateNumber(value)!;
-        var owned = text.fromBytes(value.asBytes())!;
-        JsonNumber(move(owned))
+        var ownedValue = text.fromBytes(value.asBytes())!;
+        JsonNumber(move(ownedValue))
     }
     pub method text() str { numberText }
     pub method isInteger() bool { !hasFractionOrExponent(numberText.asBytes()) }

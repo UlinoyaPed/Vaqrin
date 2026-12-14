@@ -517,9 +517,9 @@ class StandardLibraryAcceptance(CompilerCase):
                 var values = pipeline.collectVec()!;
                 debug.assert(values.len() == 3 && values[0] == 6 && values[1] == 10 && values[2] == 4);
                 debug.assert(pipeline.reduce(0, add)! == 20);
-                var owned = pipeline.map#<Output>(boxed)!;
-                owned.forEach(check)!;
-                var objects = owned.collectVec()!;
+                var ownedValue = pipeline.map#<Output>(boxed)!;
+                ownedValue.forEach(check)!;
+                var objects = ownedValue.collectVec()!;
                 debug.assert(objects.len() == 3 && objects[2].value == 4);
                 data[0] = 3;
                 var bad = parallel.fromSlice<i32>(data[:], options)!;

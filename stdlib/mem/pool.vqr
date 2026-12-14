@@ -84,8 +84,8 @@ pub class Pool<T> {
 pub class Cow<T: Copyable + Movable> {
     #copy: disabled
     var borrowed: ?*const T;
-    var owned: ?T;
-    init(source: ?*const T, value: ?T) : borrowed(source), owned(move(value)) {}
+    var ownedValue: ?T;
+    init(source: ?*const T, value: ?T) : borrowed(source), ownedValue(move(value)) {}
     pub static func fromOwned(value: T) Self { Cow<T>(null, some(move(value))) }
     pub unsafe static func borrow(source: *const T) Self { Cow<T>(some(source), null) }
 
@@ -95,24 +95,24 @@ pub class Cow<T: Copyable + Movable> {
     pub method asRef() *const T {
         switch borrowed {
             some(source) => source,
-            null => __vqr_optional_pointer(raw owned).unwrap(),
+            null => __vqr_optional_pointer(raw ownedValue).unwrap(),
         }
     }
 
     pub method# toMut() *T {
         switch borrowed {
-            some(source) => { owned = some(*source); borrowed = null; },
+            some(source) => { ownedValue = some(*source); borrowed = null; },
             null => {},
         }
-        __vqr_optional_pointer(raw owned).unwrap()
+        __vqr_optional_pointer(raw ownedValue).unwrap()
     }
 
     pub static func intoOwned(value: move Self) T {
         switch value.borrowed {
             some(source) => *source,
             null => {
-                var owned = core.Exchange<?T>.replace(mut value.owned, null);
-                (move owned).unwrap()
+                var ownedValue = core.Exchange<?T>.replace(mut value.ownedValue, null);
+                (move ownedValue).unwrap()
             },
         }
     }

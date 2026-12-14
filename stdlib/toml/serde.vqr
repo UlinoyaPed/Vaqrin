@@ -41,8 +41,8 @@ pub class TomlDomSerializer {
         }
     }
     pub method# writeString(value: str) !void {
-        var owned = text.fromBytes(value.asBytes())!;
-        appendValue#(Value.String(move(owned)))
+        var ownedValue = text.fromBytes(value.asBytes())!;
+        appendValue#(Value.String(move(ownedValue)))
     }
     pub method# beginSeq(length: ?usize) !void { frames.push#(TomlWriteFrame(false))!; }
     pub method# endSeq() !void {

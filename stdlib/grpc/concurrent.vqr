@@ -117,8 +117,8 @@ class ConcurrentCalls {
         var deadline = request.deadline;
         var input = ConcurrentInput(handler, move(request));
         var run = [move input, limit]() !ConcurrentOutput => {
-            var owned = move(input);
-            owned.run#(limit)
+            var ownedValue = move(input);
+            ownedValue.run#(limit)
         };
         var job = group.spawnOwned#<ConcurrentOutput>(move(run))!;
         running.push#(PendingCall(stream, deadline, move(job), compression))
@@ -139,8 +139,8 @@ class ConcurrentCalls {
                                             move(request), options);
         var input = ConcurrentStreamInput(handler, move(stream));
         var run = [move input]() !void => {
-            var owned = move(input);
-            owned.run#()
+            var ownedValue = move(input);
+            ownedValue.run#()
         };
         var job = group.spawnOwned#<void>(move(run))!;
         streaming.push#(PendingStream(id, alarm, move(job), move(commands), move(reply), move(decoder)))

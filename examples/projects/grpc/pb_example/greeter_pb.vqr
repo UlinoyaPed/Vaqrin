@@ -18,8 +18,8 @@ pub class Codec_HelloRequest {
         if !(value.f_name.byteLen() == 0) {
             writer.writeString#(1, value.f_name)!;
         }
-        for raw in value.unknownFields.iterRef() {
-            writer.appendUnknown#(raw.asConstSlice())!;
+        for unknownField in value.unknownFields.iterRef() {
+            writer.appendUnknown#(unknownField.asConstSlice())!;
         }
     }
     pub method# merge(value: *Msg_HelloRequest, reader: *protobuf.Reader) !void {
@@ -55,8 +55,8 @@ pub class Codec_HelloReply {
         if !(value.f_greeting.byteLen() == 0) {
             writer.writeString#(1, value.f_greeting)!;
         }
-        for raw in value.unknownFields.iterRef() {
-            writer.appendUnknown#(raw.asConstSlice())!;
+        for unknownField in value.unknownFields.iterRef() {
+            writer.appendUnknown#(unknownField.asConstSlice())!;
         }
     }
     pub method# merge(value: *Msg_HelloReply, reader: *protobuf.Reader) !void {

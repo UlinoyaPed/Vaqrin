@@ -20,6 +20,14 @@ for label,bad,good in [
 reject('convergence.syntax.empty-generics-call','syntax','SYNTAX',
        'func id(x:i32) i32 {x}\nfunc f() i32 {id<>(1)} // BAD',
        'func f() i32 {id(1)}',r'generic|expected an expression|type argument',phase='syntax')
+for label, bad, good in [
+    ('local', 'func f() void {var owned=1;} // BAD', 'func f() void {var value=1;}'),
+    ('field', 'class C {var owned:i32;} // BAD', 'class C {var value:i32;}'),
+    ('parameter', 'func f(owned:i32) void {} // BAD', 'func f(value:owned i32) void {}'),
+    ('function', 'func owned() void {} // BAD', 'func method() void {}'),
+]:
+    reject('convergence.syntax.reserved-owned-'+label,'syntax','SYNTAX',bad,good,
+           'expected an identifier',phase='syntax')
 run('convergence.syntax.grouped-equality','syntax','SYNTAX',main(
     'var a=true; var b=false; var c=false; out(if (a==b)==c {1}else{0});'),'1\n')
 reject('convergence.syntax.ungrouped-equality','syntax','SYNTAX',

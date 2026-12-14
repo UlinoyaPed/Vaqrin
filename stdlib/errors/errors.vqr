@@ -212,9 +212,9 @@ pub class ErrorSink {
     pub method isEmpty() bool { reports.isEmpty() }
     pub method# clear() void { reports.clear(); }
     pub method# drain() ReportDrain {
-        var owned = core.Exchange<coll.Vec<Report>>.replace(mut reports, coll.Vec<Report>());
-        owned.reverse#();
-        ReportDrain(move(owned))
+        var ownedValue = core.Exchange<coll.Vec<Report>>.replace(mut reports, coll.Vec<Report>());
+        ownedValue.reverse#();
+        ReportDrain(move(ownedValue))
     }
     pub method# toReport() !Report {
         if reports.isEmpty() { return ReportError.Empty; }

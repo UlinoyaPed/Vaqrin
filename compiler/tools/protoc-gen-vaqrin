@@ -238,8 +238,8 @@ class Generator:
                 p.end(",")
             p.line(f"{choice}.Unset => {{}},")
             p.end(";")
-        p.start("for raw in value.unknownFields.iterRef()")
-        p.line("writer.appendUnknown#(raw.asConstSlice())!;")
+        p.start("for unknownField in value.unknownFields.iterRef()")
+        p.line("writer.appendUnknown#(unknownField.asConstSlice())!;")
         p.end()
         p.end()
 

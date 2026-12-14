@@ -93,8 +93,8 @@ pub class QueryParams {
     }
 
     pub method getAll(key: str) !QueryValueIter {
-        var owned = text.fromBytes(key.asBytes())!;
-        QueryValueIter(entries.asConstSlice(), move(owned))
+        var ownedValue = text.fromBytes(key.asBytes())!;
+        QueryValueIter(entries.asConstSlice(), move(ownedValue))
     }
 
     pub method# remove(key: str) usize {

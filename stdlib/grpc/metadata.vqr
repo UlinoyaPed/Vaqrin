@@ -41,9 +41,9 @@ pub class Metadata {
         add#(name, value)
     }
     pub method cloneOwned() !Self {
-        var owned = Metadata();
-        for field in entries.iterRef() { owned.add#(field.name, field.value.asConstSlice())!; }
-        move(owned)
+        var ownedValue = Metadata();
+        for field in entries.iterRef() { ownedValue.add#(field.name, field.value.asConstSlice())!; }
+        move(ownedValue)
     }
     pub method items() []const MetadataField { entries.asConstSlice() }
     pub method get(name: str) ?[]const u8 {

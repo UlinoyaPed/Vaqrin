@@ -603,6 +603,10 @@
         },
         {
           "type": "STRING",
+          "value": "owned"
+        },
+        {
+          "type": "STRING",
           "value": "raw"
         },
         {

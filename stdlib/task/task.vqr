@@ -57,7 +57,7 @@ class Job<T: Movable + Sendable, F: Movable + Sendable> {
     }
 
     pub static func discard(value: *Completion<T>) void {
-        var owned = unsafe { Box<Completion<T>>.fromRaw(value) };
+        var ownedValue = unsafe { Box<Completion<T>>.fromRaw(value) };
     }
 }
 

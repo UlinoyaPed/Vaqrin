@@ -40,8 +40,8 @@ pub class JsonDomSerializer {
         appendValue#(Value.Number(move(number)))
     }
     pub method# writeString(value: str) !void {
-        var owned = text.fromBytes(value.asBytes())!;
-        appendValue#(Value.String(move(owned)))
+        var ownedValue = text.fromBytes(value.asBytes())!;
+        appendValue#(Value.String(move(ownedValue)))
     }
     pub method# beginSeq(length: ?usize) !void { frames.push#(JsonWriteFrame(false))!; }
     pub method# endSeq() !void {

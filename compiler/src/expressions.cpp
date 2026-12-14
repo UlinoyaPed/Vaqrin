@@ -1992,16 +1992,34 @@ Type *Body::inferClassConstruction(const Ast &n, Definition definition, Type *ex
 }
 
 // A variable-width field must end unambiguously before the next literal.
-static void checkScanPattern(const Ast &pattern, const Decl &decl, const Types &bindings) {
+struct ScanPart {
+  enum Operation : unsigned { Literal, Space, Field };
+  Operation operation;
+  std::string literal;
+  std::size_t width = 0;
+  unsigned radix = 10;
+};
+
+static std::vector<ScanPart> compileScanPattern(const Ast &pattern, const Decl &decl,
+                                                const Types &bindings) {
   if (pattern->kind != NodeKind::Text)
     fail(pattern->span, "scan requires a literal pattern", "E202");
   std::string_view text = pattern->text;
   unsigned previousRadix = 0;
   bool previousFloat = false;
   std::size_t fields = 0;
+  std::vector<ScanPart> plan;
+  std::string literal;
+  auto flush = [&] {
+    if (!literal.empty()) {
+      plan.push_back({ScanPart::Literal, std::move(literal)});
+      literal.clear();
+    }
+  };
   auto invalid = [&](const char *message) { fail(pattern->span, message, "E202"); };
   while (!text.empty()) {
     if (text.starts_with("{{") || text.starts_with("}}")) {
+      literal.push_back(text.front());
       text.remove_prefix(2);
       previousRadix = 0;
     } else if (text.front() == '{') {
@@ -2041,6 +2059,8 @@ static void checkScanPattern(const Ast &pattern, const Decl &decl, const Types &
       if (!text.starts_with("}")) invalid("expected closing scan brace");
       text.remove_prefix(1);
       ++fields;
+      flush();
+      plan.push_back({ScanPart::Field, {}, width, radix});
       if (kind == Kind::Char && width > 1) invalid("character scan width must be one scalar");
       if (kind == Kind::Text && !width && text.starts_with("{") && !text.starts_with("{{"))
         invalid("adjacent variable-width scan fields");
@@ -2054,11 +2074,20 @@ static void checkScanPattern(const Ast &pattern, const Decl &decl, const Types &
       if (previousRadix && ((c >= '0' && c <= '9' && unsigned(c - '0') < previousRadix) ||
           (previousRadix == 16 && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))))
         invalid("scan delimiter cannot start with a digit in the field radix");
+      if (c == ' ' || ('\t' <= c && c <= '\r')) {
+        flush();
+        if (plan.empty() || plan.back().operation != ScanPart::Space)
+          plan.push_back({ScanPart::Space, {}});
+      } else {
+        literal.push_back(c);
+      }
       text.remove_prefix(1);
       previousRadix = 0;
     }
   }
   if (decl.generics.size() != fields) invalid("scan field count does not match target count");
+  flush();
+  return plan;
 }
 
 // Position of the template in a resolved standard output signature.
@@ -2175,39 +2204,59 @@ static std::vector<OutputPart> compileOutputPattern(const Ast &pattern, ArrayRef
   return plan;
 }
 
-static Constant *outputPlanConstant(Program &p, Type *slice, ArrayRef<OutputPart> parts, Span span) {
+static Constant *fmtPlanText(Program &p, const std::string &text) {
+  return ConstantStruct::get(cast<StructType>(p.viewTy->ir),
+                             {p.bytes(text), ConstantInt::get(p.sizeTy->ir, text.size())});
+}
+
+template <typename Part, typename Encode>
+static Constant *fmtPlanConstant(Program &p, Type *slice, const std::vector<Part> &parts, Span span,
+                                 StringRef name, Encode encode) {
   auto *step = slice->parts.front();
   p.ensureSized(step, span);
   auto *layout = dyn_cast<StructType>(step->ir);
-  if (!layout || step->fields.size() != 6)
-    fail(span, "incompatible standard fmt output plan", "E290");
-  auto size = [&](std::uint64_t v) { return ConstantInt::get(p.sizeTy->ir, v); };
-  auto byte = [&](unsigned v) { return ConstantInt::get(p.integer(8, false)->ir, v); };
+  if (!layout) fail(span, "incompatible standard fmt plan", "E290");
   SmallVector<Constant *> entries;
   for (const auto &part : parts) {
-    auto *str = ConstantStruct::get(cast<StructType>(p.viewTy->ir),
-                                  {p.bytes(part.literal), size(part.literal.size())});
-    std::array<std::pair<std::string_view, Constant *>, 6> values{{
-        {"literal", str}, {"index", size(part.argument ? *part.argument : ~std::uint64_t(0))},
-        {"width", size(part.width)}, {"precision", ConstantInt::getSigned(p.integer(32, true)->ir, part.precision)},
-        {"flags", byte(part.flags)}, {"style", byte(part.style)}}};
+    auto values = encode(part);
+    if (values.size() != step->fields.size())
+      fail(span, "incompatible standard fmt plan layout", "E290");
     SmallVector<Constant *> fields(layout->getNumElements());
     for (const auto &field : step->fields) {
-      auto item = std::ranges::find(values, std::string_view(field.decl->name),
-                                   &std::pair<std::string_view, Constant *>::first);
+      auto item = std::ranges::find_if(values, [&](const auto &value) { return value.first == field.decl->name; });
       if (item == values.end() || layout->getElementType(field.index) != item->second->getType())
-        fail(span, "incompatible standard fmt output plan field", "E290");
+        fail(span, "incompatible standard fmt plan field", "E290");
       fields[field.index] = item->second;
     }
     if (std::ranges::find(fields, nullptr) != fields.end())
-      fail(span, "incompatible standard fmt output plan layout", "E290");
+      fail(span, "incompatible standard fmt plan layout", "E290");
     entries.push_back(ConstantStruct::get(layout, fields));
   }
   auto *array = ArrayType::get(layout, entries.size());
   auto *global = new GlobalVariable(*p.module, array, true, GlobalValue::PrivateLinkage,
-                                    ConstantArray::get(array, entries), "fmt.output.plan");
+                                    ConstantArray::get(array, entries), name);
   global->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
-  return ConstantStruct::get(cast<StructType>(slice->ir), {global, size(entries.size())});
+  return ConstantStruct::get(cast<StructType>(slice->ir), {global, ConstantInt::get(p.sizeTy->ir, entries.size())});
+}
+
+static Constant *outputPlanConstant(Program &p, Type *slice, const std::vector<OutputPart> &parts, Span span) {
+  auto size = [&](std::uint64_t v) { return ConstantInt::get(p.sizeTy->ir, v); };
+  auto byte = [&](unsigned v) { return ConstantInt::get(p.integer(8, false)->ir, v); };
+  return fmtPlanConstant(p, slice, parts, span, "fmt.output.plan", [&](const OutputPart &part) {
+    return std::array<std::pair<std::string_view, Constant *>, 6>{{
+        {"literal", fmtPlanText(p, part.literal)}, {"index", size(part.argument ? *part.argument : ~std::uint64_t(0))},
+        {"width", size(part.width)}, {"precision", ConstantInt::getSigned(p.integer(32, true)->ir, part.precision)},
+        {"flags", byte(part.flags)}, {"style", byte(part.style)}}};
+  });
+}
+
+static Constant *scanPlanConstant(Program &p, Type *slice, const std::vector<ScanPart> &parts, Span span) {
+  return fmtPlanConstant(p, slice, parts, span, "fmt.scan.plan", [&](const ScanPart &part) {
+    auto byte = [&](unsigned v) { return ConstantInt::get(p.integer(8, false)->ir, v); };
+    return std::array<std::pair<std::string_view, Constant *>, 4>{{
+        {"literal", fmtPlanText(p, part.literal)}, {"width", ConstantInt::get(p.sizeTy->ir, part.width)},
+        {"radix", byte(part.radix)}, {"operation", byte(part.operation)}}};
+  });
 }
 
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
@@ -2730,28 +2779,41 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   Constant *plannedValue = nullptr;
   const auto &file = *best->definition.file;
   unsigned offset = receiver.has_value();
-  auto prepareOutput = [&](unsigned index, const Ast &pattern, const std::vector<Definition> &internal,
-                           Type *owner) {
-    auto plan = compileOutputPattern(pattern, ArrayRef<Type *>(best->parameters).drop_front(offset + index),
-                                     p.sizeTy->bits);
+  auto bindFormatPlan = [&](unsigned index, const char *partType, const std::vector<Definition> &internal,
+                            Type *owner, auto materialize) {
     // Only after ordinary overload resolution, substitute this private
     // stdlib ABI. The original receiver and other operands still use the
     // original call's evaluation, permissions, and lifetime checks.
     if (internal.size() != 1 || !internal.front().file->standard || internal.front().file->module != file.module)
-      fail(n->span, "missing standard fmt output plan executor", "E290");
-    loweredDefinition = p.specializePacks(internal.front(), d.params.size());
+      fail(n->span, "missing standard fmt plan executor", "E290");
+    const auto &executor = *internal.front().decl;
+    std::size_t standaloneTypes = 0;
+    if (hasTypePack(executor) && !hasValuePack(executor)) {
+      const auto fixed = executor.generics.size() - 1;
+      if (fixed > d.generics.size()) fail(n->span, "incompatible standard fmt plan type pack", "E290");
+      standaloneTypes = d.generics.size() - fixed;
+    }
+    loweredDefinition = p.specializePacks(internal.front(), d.params.size(), standaloneTypes);
     const auto &implementation = *loweredDefinition.decl;
     auto signature = best->parameters;
-    auto *slice = p.slice(p.named("OutputPart", file, n->span), true);
+    auto *slice = p.slice(p.named(partType, file, n->span), true);
     signature[offset + index] = slice;
     if (implementation.unsafe != d.unsafe || implementation.readOnly != d.readOnly ||
         implementation.consumingReceiver != d.consumingReceiver ||
         p.parameters(loweredDefinition, best->substitutions, owner, best->constants) != signature ||
         p.type(implementation.type, *loweredDefinition.file, best->substitutions, best->constants) !=
         p.type(d.type, file, best->substitutions, best->constants))
-      fail(n->span, "incompatible standard fmt output plan executor", "E290");
+      fail(n->span, "incompatible standard fmt plan executor", "E290");
     plannedArgument = index + 1;
-    plannedValue = outputPlanConstant(p, slice, plan, n->children[*plannedArgument]->span);
+    plannedValue = materialize(slice, n->children[*plannedArgument]->span);
+  };
+  auto prepareOutput = [&](unsigned index, const Ast &pattern, const std::vector<Definition> &internal,
+                           Type *owner) {
+    auto plan = compileOutputPattern(pattern, ArrayRef<Type *>(best->parameters).drop_front(offset + index),
+                                     p.sizeTy->bits);
+    bindFormatPlan(index, "OutputPart", internal, owner, [&](Type *slice, Span span) {
+      return outputPlanConstant(p, slice, plan, span);
+    });
   };
   if (!typeOnly && file.standard && file.package == "fmt") {
     if (classType && receiver && d.name == "field" && classType->def.decl &&
@@ -2760,8 +2822,17 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       // operand with ready(), then records a formatting failure locally.
       prepareOutput(0, n->children[1], p.methods(declaring, "fieldPrepared", false), declaring);
     } else if (!classType) {
-      if (d.name == "scan" || d.name == "parse")
-        checkScanPattern(staticPattern(n->children[d.name == "parse" ? 2 : 1]), d, best->substitutions);
+      if (d.name == "scan" || d.name == "parse") {
+        const bool parse = d.name == "parse";
+        const unsigned index = parse ? 1 : 0;
+        const bool one = d.generics.size() == 1;
+        const char *executor = parse ? (one ? "parseOnePrepared" : "parseTuplePrepared")
+            : d.params.size() > 1 ? "scanIntoPrepared"
+                                 : (one ? "scanOnePrepared" : "scanTuplePrepared");
+        auto plan = compileScanPattern(staticPattern(n->children[index + 1]), d, best->substitutions);
+        bindFormatPlan(index, "ScanPart", p.resolve(file, executor, n->span), nullptr,
+                       [&](Type *slice, Span span) { return scanPlanConstant(p, slice, plan, span); });
+      }
       if (auto index = outputPatternIndex(best->definition))
         prepareOutput(*index, staticPattern(n->children[1 + *index]),
                       p.resolve(file, d.name == "writeTo" ? "writePrepared" : d.name + "Prepared", n->span),

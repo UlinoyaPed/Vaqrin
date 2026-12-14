@@ -29,17 +29,73 @@ class StringInput {
 
 func space(byte: i32) bool { byte == 32 || (9 <= byte && byte <= 13) }
 
-class ScanCursor<S: Copyable> {
+// Internal compiler ABI: 0 = exact text, 1 = whitespace, 2 = field.
+class ScanPart {
+    pub var literal: str;
+    pub var width: usize;
+    pub var radix: u8;
+    pub var operation: u8;
+}
+
+class ScanCursor<S: Copyable, comptime Prepared: usize> {
     pub var source: S;
     var pattern: str;
+    var steps: ?[]const ScanPart;
     var position: usize;
     pub var radix: u8;
     pub var width: usize;
-    pub init(input: S, value: str) : source(input), pattern(value), position(0), radix(10), width(0) {}
+    pub init(input: S, value: str) :
+        source(input), pattern(value), steps(null), position(0), radix(10), width(0) {}
+    pub init(input: S, plan: []const ScanPart) :
+        source(input), pattern(""), steps(some(plan)), position(0), radix(10), width(0) {}
+
+    comptime if Prepared == 1 {
+        pub method# literals() !void { preparedLiterals#() }
+    } else {
+        pub method# literals() !void { runtimeLiterals#() }
+    }
+
+    pub method# preparedDelimiter() []const u8 {
+        var plan = steps.unwrap();
+        if position < plan.len() && plan[position].operation == 0 {
+            var text = plan[position].literal;
+            position++;
+            return text.asBytes();
+        }
+        "".asBytes()
+    }
+    method# preparedLiterals() !void {
+        var plan = steps.unwrap();
+        for position < plan.len() {
+            var part = plan[position];
+            position++;
+            if part.operation == 2 {
+                radix = part.radix;
+                width = part.width;
+                return;
+            }
+            if part.operation == 1 {
+                var byte = source.peek()!;
+                if byte < 0 { return io.IoError.UnexpectedEof; }
+                if !space(byte) { return ScanError.LiteralMismatch; }
+                for space(byte) {
+                    source.advance#();
+                    byte = source.peek()!;
+                }
+            } else {
+                for expected in part.literal.asBytes() {
+                    var byte = source.peek()!;
+                    if byte < 0 { return io.IoError.UnexpectedEof; }
+                    if byte != i32(expected) { return ScanError.LiteralMismatch; }
+                    source.advance#();
+                }
+            }
+        }
+    }
 
     // Extract only the next fixed literal run. Escaped braces denote
     // single input bytes; whitespace and the next field remain pending.
-    pub method# delimiter() !coll.Vec<u8> {
+    pub method# runtimeDelimiter() !coll.Vec<u8> {
         var bytes = pattern.asBytes();
         var literal = coll.Vec<u8>();
         for position < bytes.len() {
@@ -57,7 +113,7 @@ class ScanCursor<S: Copyable> {
 
     // Consume literals up to the next field, leaving the first unmatched
     // byte in the shared cursor. The compiler checks the pattern grammar.
-    pub method# literals() !void {
+    method# runtimeLiterals() !void {
         var bytes = pattern.asBytes();
         for position < bytes.len() {
             var expected = i32(bytes[position]);
@@ -120,7 +176,7 @@ func scanDigit(byte: i32, radix: u8) bool {
     radix == 16 && ((65 <= byte && byte <= 70) || (97 <= byte && byte <= 102))
 }
 
-func numericToken<S: Copyable>(cursor: mut ScanCursor<S>, floating: bool) !string {
+func numericToken<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, Prepared>, floating: bool) !string {
     var digits = coll.Vec<u8>();
     var point = false;
     var exponent = false;
@@ -153,7 +209,7 @@ func numericToken<S: Copyable>(cursor: mut ScanCursor<S>, floating: bool) !strin
 
 // Match the first complete delimiter in linear time, even across refills
 // and overlapping prefixes. A partial match is not yet part of the token.
-func delimitedText<S: Copyable>(cursor: mut ScanCursor<S>, delimiter: []const u8) !string {
+func delimitedText<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, Prepared>, delimiter: []const u8) !string {
     var prefix = coll.Vec<usize>();
     prefix.reserve#(delimiter.len())!;
     prefix.push#(0)!;
@@ -185,13 +241,32 @@ func delimitedText<S: Copyable>(cursor: mut ScanCursor<S>, delimiter: []const u8
     }
 }
 
+// A prepared cursor borrows its already-decoded literal from the
+// immutable plan; an indirect runtime call still decodes its delimiter.
+class ScanDelimiter<S: Copyable, comptime Prepared: usize> {
+    comptime if Prepared == 1 {
+        pub static func read(cursor: mut ScanCursor<S, Prepared>) !?string {
+            var delimiter = cursor.preparedDelimiter#();
+            if delimiter.len() == 0 { return null; }
+            some(delimitedText(mut cursor, delimiter)!)
+        }
+    } else {
+        pub static func read(cursor: mut ScanCursor<S, Prepared>) !?string {
+            var delimiter = cursor.runtimeDelimiter#()!;
+            if delimiter.isEmpty() { return null; }
+            some(delimitedText(mut cursor, delimiter.asSlice())!)
+        }
+    }
+}
+
 // Consume exactly one complete UTF-8 sequence per width unit. fromBytes
 // checks overlong encodings, surrogate values and the scalar upper bound.
-func textField<S: Copyable>(cursor: mut ScanCursor<S>, width: usize) !string {
+func textField<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, Prepared>, width: usize) !string {
     var bytes = coll.Vec<u8>();
     if width == 0 {
-        var delimiter = cursor.delimiter#()!;
-        if !delimiter.isEmpty() { return delimitedText(mut cursor, delimiter.asSlice()); }
+        if let some(value) = ScanDelimiter<S, Prepared>.read(mut cursor)! {
+            return value;
+        }
     }
     var count: usize = 0;
     for width == 0 || count < width {
@@ -223,24 +298,24 @@ func textField<S: Copyable>(cursor: mut ScanCursor<S>, width: usize) !string {
 
 comptime func fieldKind<T>() u8 { __vqr_input_value_kind<T>() }
 
-class Field<T, S: Copyable> {
+class Field<T, S: Copyable, comptime Prepared: usize> {
     comptime if fieldKind<T>() == 2 {
-        pub static func read(cursor: mut ScanCursor<S>) !T { textField(mut cursor, cursor.width) }
+        pub static func read(cursor: mut ScanCursor<S, Prepared>) !T { textField(mut cursor, cursor.width) }
     } else {
         comptime if fieldKind<T>() == 6 {
-            pub static func read(cursor: mut ScanCursor<S>) !T {
+            pub static func read(cursor: mut ScanCursor<S, Prepared>) !T {
                 var token = textField(mut cursor, 1)!;
                 numbers.parseChar(token)
             }
         } else {
             comptime if meta.isCopyable<T>() && fieldKind<T>() == 5 {
-                pub static func read(cursor: mut ScanCursor<S>) !T {
+                pub static func read(cursor: mut ScanCursor<S, Prepared>) !T {
                     var token = numericToken(mut cursor, true)!;
                     numbers.float<T>(token)
                 }
             } else {
                 comptime if meta.isCopyable<T>() {
-                    pub static func read(cursor: mut ScanCursor<S>) !T {
+                    pub static func read(cursor: mut ScanCursor<S, Prepared>) !T {
                         var token = numericToken(mut cursor, false)!;
                         numbers.int<T>(token, cursor.radix)
                     }
@@ -250,15 +325,15 @@ class Field<T, S: Copyable> {
     }
 }
 
-func scanField<T, S: Copyable>(cursor: mut ScanCursor<S>) !T {
+func scanField<T, S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, Prepared>) !T {
     cursor.literals#()!;
-    Field<T, S>.read(mut cursor)
+    Field<T, S, Prepared>.read(mut cursor)
 }
 
 pub func scan<T: Copyable>(pattern: str) !T {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
+    var cursor = ScanCursor<StandardInput, 0>(StandardInput{}, pattern);
     var value = scanField<T>(mut cursor)!;
     cursor.literals#()!;
     value
@@ -266,7 +341,7 @@ pub func scan<T: Copyable>(pattern: str) !T {
 pub func scan<T: Copyable, U: Copyable, Ts...: Copyable>(pattern: str) !core.Tuple<T, U, Ts...> {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
+    var cursor = ScanCursor<StandardInput, 0>(StandardInput{}, pattern);
     var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
     cursor.literals#()!;
     fields
@@ -274,25 +349,65 @@ pub func scan<T: Copyable, U: Copyable, Ts...: Copyable>(pattern: str) !core.Tup
 pub func scan<T: Copyable, Ts...: Copyable>(pattern: str, first: mut T, rest: mut Ts...) !void {
     unsafe { __vqr_io_input_begin(); }
     defer { unsafe { __vqr_io_input_end(); } }
-    var cursor = ScanCursor<StandardInput>(StandardInput{}, pattern);
+    var cursor = ScanCursor<StandardInput, 0>(StandardInput{}, pattern);
     var fields = __vqr_collect_results<T, Ts...>(scanField, mut cursor);
     cursor.literals#()!;
     __vqr_commit_fields(fields, mut first, mut rest...);
 }
 
-func finishParse(cursor: mut ScanCursor<StringInput>) !void {
+func finishParse<comptime Prepared: usize>(cursor: mut ScanCursor<StringInput, Prepared>) !void {
     cursor.literals#()!;
     if cursor.source.peek()! >= 0 { return ScanError.TrailingInput; }
 }
 
 pub func parse<T: Copyable>(input: str, pattern: str) !T {
-    var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
+    var cursor = ScanCursor<StringInput, 0>(StringInput(input), pattern);
     var value = scanField<T>(mut cursor)!;
     finishParse(mut cursor)!;
     value
 }
 pub func parse<T: Copyable, U: Copyable, Ts...: Copyable>(input: str, pattern: str) !core.Tuple<T, U, Ts...> {
-    var cursor = ScanCursor<StringInput>(StringInput(input), pattern);
+    var cursor = ScanCursor<StringInput, 0>(StringInput(input), pattern);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
+    finishParse(mut cursor)!;
+    fields
+}
+
+
+// Private entry points for statically resolved calls. The shared stdin
+// lock still covers both field reads and the final literal operation.
+func scanOnePrepared<T: Copyable>(plan: []const ScanPart) !T {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor<StandardInput, 1>(StandardInput{}, plan);
+    var value = scanField<T>(mut cursor)!;
+    cursor.literals#()!;
+    value
+}
+func scanTuplePrepared<T: Copyable, U: Copyable, Ts...: Copyable>(plan: []const ScanPart) !core.Tuple<T, U, Ts...> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor<StandardInput, 1>(StandardInput{}, plan);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    fields
+}
+func scanIntoPrepared<T: Copyable, Ts...: Copyable>(plan: []const ScanPart, first: mut T, rest: mut Ts...) !void {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var cursor = ScanCursor<StandardInput, 1>(StandardInput{}, plan);
+    var fields = __vqr_collect_results<T, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    __vqr_commit_fields(fields, mut first, mut rest...);
+}
+func parseOnePrepared<T: Copyable>(input: str, plan: []const ScanPart) !T {
+    var cursor = ScanCursor<StringInput, 1>(StringInput(input), plan);
+    var value = scanField<T>(mut cursor)!;
+    finishParse(mut cursor)!;
+    value
+}
+func parseTuplePrepared<T: Copyable, U: Copyable, Ts...: Copyable>(input: str, plan: []const ScanPart) !core.Tuple<T, U, Ts...> {
+    var cursor = ScanCursor<StringInput, 1>(StringInput(input), plan);
     var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
     finishParse(mut cursor)!;
     fields

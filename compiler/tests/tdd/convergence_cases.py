@@ -910,6 +910,21 @@ reject('convergence.format.comptime-invalid-pattern','format','API',
        'func f() !string {comptime const pattern="{1}"; fmt.format(pattern,7)} // BAD',
        'func f() !string {comptime const pattern="{0}"; fmt.format(pattern,7)}',
        'format field has no corresponding argument', imports=('fmt',))
+add('convergence.scan.plan-ir','format','API','ir',unit("""
+    func main() !void {
+        a,b := fmt.parse<i32,u16>("12{:FF}", "{}{{:{:X}}}")!;
+        c := fmt.scan<i32>("{:3d}")!;
+        io.println(a + i32(b) + c)!;
+    }
+    """, ('fmt','io')), opt=['-O0'],
+    patterns=[r'@fmt[.]scan[.]plan.*private .*constant', r'call .*fmt[.]scanOnePrepared',
+              r'call .*fmt[.]parseTuplePrepared'],
+    forbidden=[r'call .*fmt[.]ScanCursor.*[.](runtimeLiterals|runtimeDelimiter)'])
+run('convergence.scan.plan-literals','format','API',main("""
+    a,b := fmt.parse<string,u16>("ababa{界}\\tFF", "{:s}ba{{界}} {:X}")!;
+    io.println(a)!;
+    io.println(b)!;
+    """, result='!void'), 'aba\n255\n', imports=('fmt','io'))
 reject('convergence.scan.runtime-const-pattern','format','API',
        'func f() !i32 {const pattern="{}"; fmt.scan<i32>(pattern)} // BAD',
        'func f() !i32 {comptime const pattern="{}"; fmt.scan<i32>(pattern)}',

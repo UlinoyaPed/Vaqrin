@@ -241,7 +241,7 @@ pub func concat(a: str, b: str) !string {
     var out = StringBuilder();
     out.append#(a)!;
     out.append#(b)!;
-    out.build()
+    (move out).intoString()
 }
 
 pub func join(parts: []const str, separator: str) !string {
@@ -250,7 +250,7 @@ pub func join(parts: []const str, separator: str) !string {
         if index != 0 { out.append#(separator)!; }
         out.append#(parts[index])!;
     }
-    out.build()
+    (move out).intoString()
 }
 
 pub func repeat(value: str, n: usize) !string {
@@ -258,7 +258,7 @@ pub func repeat(value: str, n: usize) !string {
     if n > ~usize(0) / value.byteLen() { return coll.CapacityError.Overflow; }
     var out = StringBuilder.withCapacity(n * value.byteLen())!;
     for i in usize(0)..n { out.append#(value)!; }
-    out.build()
+    (move out).intoString()
 }
 
 func replaceLimited(value: str, old: str, replacement: str, limit: usize) !string {
@@ -271,7 +271,7 @@ func replaceLimited(value: str, old: str, replacement: str, limit: usize) !strin
             if done == limit { break; }
             out.append#(replacement)!;
             done++;
-            if offset == data.len() { return out.build(); }
+            if offset == data.len() { return (move out).intoString(); }
             var end = offset + scalarWidthAt(data, offset);
             out.append#(view(data, offset, end))!;
             offset = end;
@@ -286,7 +286,7 @@ func replaceLimited(value: str, old: str, replacement: str, limit: usize) !strin
         }
     }
     out.append#(view(data, offset, data.len()))!;
-    out.build()
+    (move out).intoString()
 }
 
 pub func replace(value: str, old: str, replacement: str) !string {

@@ -95,7 +95,7 @@ Vec 的索引查询同样用 `get(i)` / `get#(i)`，越界返回 `null`；`at/at
 
 当前的 `iterRef()` 和 `iterMut()` 仍返回裸指针迭代器，不提供静态生命周期保证。对于 Copyable 元素，可按索引读取副本；需要借用时，用 `get` / `getMut`，使编译器追踪借用来源。
 
-文本按字节比较，`chars` 按 Unicode 标量遍历。`fromBytes` 验证 UTF-8 后复制成不可变字符串，`StringBuilder.build()` 生成可独立持有的快照。拥有型 `string` 的副本共享不可变存储，`str` 与字节视图遵守来源的生命周期。
+文本按字节比较，`chars` 按 Unicode 标量遍历。`fromBytes` 验证 UTF-8 后复制成不可变字符串，`StringBuilder.build()` 生成可独立持有的快照，之后仍可继续追加；不再使用构建器时，可用 `(move builder).intoString()` 完成转换。两者都返回 `!string`，`intoString()` 在成功或失败后都不归还构建器，也不保证零拷贝。拥有型 `string` 的副本共享不可变存储，`str` 与字节视图遵守来源的生命周期。
 
 `algo.partition` 将满足谓词的元素移到切片前部，返回前部长度。`stablePartition` 保持两组元素各自的原始顺序，最坏 O(n log n) 时间、O(log n) 栈空间。两者均支持仅可移动的元素，且不分配堆内存。`isPartitioned` 检查分区顺序，`partitionPoint` 在已分区的切片上二分查找分界位置。
 

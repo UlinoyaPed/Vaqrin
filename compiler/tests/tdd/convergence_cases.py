@@ -1376,3 +1376,43 @@ run('convergence.utf8.validation-retains-error-categories','programs','API',main
            result.errorOf(c).unwrap()==text.Utf8Error.InvalidUtf8 {1} else {0});
     out(if text.fromBytes(good[:])! == "\u{10ffff}" {1} else {0});""",
     result='!void'),'1\n1\n',imports=('result','text'))
+
+run('convergence.builder.snapshot-and-consume','ownership','M01',main(
+    '''var builder=text.StringBuilder.withCapacity(64)!;
+    builder.append#("Р")!;
+    var snapshot=builder.build()!;
+    builder.appendChar#('🚀')!;
+    var result=(move builder).intoString()!;
+    builder=text.StringBuilder();
+    builder.append#("new")!;
+    out(if snapshot=="Р" && result=="Р🚀" && builder.asStr()=="new" {1} else {0});''',
+    result='!void'),'1\n',imports=('text',))
+run('convergence.builder.final-string-outlives-local','ownership','M01',main(
+    '''var result=finish("ꀀ🚀")!;
+    var empty=finish("")!;
+    out(if result=="ꀀ🚀" && empty=="" {1} else {0});''',
+    '''func finish(value:str) !string {
+        var builder=text.StringBuilder();
+        builder.append#(value)!;
+        (move builder).intoString()
+    }''',result='!void'),'1\n',imports=('text',))
+run('convergence.builder.text-helper-results','programs','API',main(
+    '''var parts=[3]str{"","Р","🚀"};
+    out(if text.concat("Р","🚀")! == "Р🚀" && text.join(parts[:],":")! == ":Р:🚀" {1} else {0});
+    out(if text.repeat("界",3)! == "界界界" && text.repeat("界",0)! == "" {1} else {0});
+    out(if text.replace("Р界","",":")! == ":Р:界:" && text.replaceFirst("Р界","",":")! == ":Р界" &&
+           text.replace("Р界Р","Р","🚀")! == "🚀界🚀" {1} else {0});''',
+    result='!void'),'1\n1\n1\n',imports=('text',))
+reject('convergence.builder.requires-explicit-move','ownership','M01',
+       'func f() !string {var builder=text.StringBuilder(); builder.intoString()} // BAD',
+       'func f() !string {var builder=text.StringBuilder(); builder.build()}',
+       r'consuming calls require a move method on an explicitly moved owning receiver',
+       imports=('text',),diagnostic_code='E230',diagnostic_columns=[70,71])
+reject('convergence.builder.no-use-after-consuming','ownership','M01',
+       '''func f() !string {
+          var builder=text.StringBuilder();
+          var result=(move builder).intoString()!;
+          builder.build() // BAD
+       }''',
+       'builder=text.StringBuilder(); builder.build()',
+       r"builder.*is not initialized on every incoming path",imports=('text',),diagnostic_code='E230')

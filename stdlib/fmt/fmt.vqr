@@ -354,6 +354,19 @@ pub func format(pattern: str, args: []const FormatArg) !string {
     writeTo(raw writer, pattern, args)!;
     text.fromBytes(writer.asSlice())
 }
+// Dynamic templates are checked while formatting. The FormatArg slice keeps
+// its existing ownership and the writer may report a partial write on error.
+pub func writeDynamicTo(writer: *io.Writer, pattern: str, args: []const FormatArg) !void {
+    writeTo(writer, pattern, args)
+}
+pub func formatDynamic(pattern: str, args: []const FormatArg) !string {
+    format(pattern, args)
+}
+pub func printDynamic(pattern: str, args: []const FormatArg) !void {
+    var output = io.stdout();
+    writeDynamicTo(raw output, pattern, args)!;
+    output.flush#()
+}
 pub func format(value: str) !string { text.fromBytes(value.asBytes()) }
 pub func writeTo(writer: *io.Writer, value: str) !void { io.writeString(writer, value) }
 

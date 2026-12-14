@@ -783,6 +783,24 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_dynamic_format_entry_points(self):
+        source = self.source("dynamic.vqr", r"""
+            import (fmt, io, result, text)
+            func run(pattern: str) !void {
+                var args = [2]fmt.FormatArg{fmt.arg(23), fmt.arg("ok")};
+                io.println(fmt.formatDynamic(pattern, args[:])!)!;
+                var output = io.MemoryWriter();
+                fmt.writeDynamicTo(raw output, "{1}:{0}", args[:])!;
+                io.println(text.fromBytes(output.asSlice())!)!;
+                var bad = fmt.formatDynamic("{2}", args[:]);
+                io.println(result.errorOf(bad).unwrap() == fmt.FormatError.InvalidFormat)!;
+                fmt.printDynamic("{} {}", args[:])!;
+            }
+            func main() !void { run("{}-{}")!; }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        self.assertEqual(self.process("./program").stdout, b"23-ok\nok:23\ntrue\n23 ok")
+
     def test_static_decimal_scan(self):
         source = self.source("main.vqr", r"""
             package main

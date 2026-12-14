@@ -2431,20 +2431,22 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   // A named comptime constant is as static as the literal it contains.
   // Only consult lexical compile-time bindings, never ordinary const locals.
   auto staticPattern = [&](const Ast &pattern) -> Ast {
-    if (pattern->kind != NodeKind::Name) return pattern;
+    auto qualified = path(pattern);
+    if (qualified.empty()) return pattern;
+    auto root = qualified.substr(0, qualified.find('.'));
     auto constants = visibleConstants();
-    auto found = constants.find(pattern->text);
+    auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();
     Type *type = nullptr;
     Constant *value = nullptr;
     if (found != constants.end()) {
       std::tie(type, value) = found->second;
     } else {
       // A runtime local or receiver field hides a package constant.
-      if (findLocal(pattern->text) >= 0) return pattern;
+      if (findLocal(root) >= 0) return pattern;
       if (owner && findLocal("self") >= 0 &&
-          llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == pattern->text; }))
+          llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; }))
         return pattern;
-      auto definitions = p.resolve(lexicalFile(), pattern->text, pattern->span);
+      auto definitions = p.resolve(lexicalFile(), qualified, pattern->span);
       if (definitions.size() != 1 || definitions[0].decl->kind != DeclKind::Global ||
           !definitions[0].decl->comptime) return pattern;
       auto &global = p.global(definitions[0]);

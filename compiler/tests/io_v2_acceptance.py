@@ -783,6 +783,22 @@ class IoV2Acceptance(CompilerCase):
         self.assertEqual((self.root / "external" / "sentinel").read_bytes(), b"untouched")
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
+    def test_cross_module_comptime_format_pattern(self):
+        self.source("patterns/data.vqr", "package patterns\npub comptime const template = \"value={}\";\n")
+        source = self.source("main.vqr", r"""
+            import (fmt, io, patterns as p)
+            func main() !void { io.println(fmt.format(p.template, 17)!)!; }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        self.assertEqual(self.process("./program").stdout, b"value=17\n")
+        shadow = self.source("shadow.vqr", r"""
+            import (fmt, patterns as p)
+            class Data {pub var template:str;}
+            func f() !string {var p=Data{template:"{}"}; fmt.format(p.template,7)}
+        """)
+        self.assertIn(b"static output requires a literal format pattern",
+                      self.process(VAQC, "check", shadow, good=False).stderr)
+
     def test_dynamic_format_entry_points(self):
         source = self.source("dynamic.vqr", r"""
             import (fmt, io, result, text)

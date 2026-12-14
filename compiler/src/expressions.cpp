@@ -2434,26 +2434,36 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   auto calleePath = [&](const Ast &callee) {
     return path(callee->kind == NodeKind::Generic ? callee->children.front() : callee);
   };
-  auto staticValue = [&](auto &&self, const Ast &arg) -> bool {
+  std::set<std::string> staticNames;
+  for (const auto &[name, unused] : constantsInScope) staticNames.insert(name);
+  auto staticValue = [&](auto &&self, const Ast &arg, const std::set<std::string> &names) -> bool {
     if (!arg) return false;
     if (arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
         arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character) return true;
     if (arg->kind == NodeKind::Unary) {
       if (arg->text != "+" && arg->text != "-" && arg->text != "!" && arg->text != "~") return false;
-      return self(self, arg->children.front());
+      return self(self, arg->children.front(), names);
     }
     if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare || arg->kind == NodeKind::If)
-      return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child); });
-    if (arg->kind == NodeKind::Block)
-      return arg->children.empty() && arg->tail && self(self, arg->tail);
+      return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child, names); });
+    if (arg->kind == NodeKind::Block) {
+      auto scope = names;
+      for (const auto &statement : arg->children) {
+        if (!statement || statement->kind != NodeKind::Binding || statement->text != "comptime" ||
+            statement->names.size() != 1 || statement->children.size() != 1 ||
+            !self(self, statement->children.front(), scope)) return false;
+        scope.insert(statement->names.front());
+      }
+      return arg->tail && self(self, arg->tail, scope);
+    }
     if (arg->kind == NodeKind::Switch) {
-      if (arg->children.empty() || !self(self, arg->children.front())) return false;
+      if (arg->children.empty() || !self(self, arg->children.front(), names)) return false;
       return llvm::all_of(ArrayRef<Ast>(arg->children).drop_front(), [&](const Ast &arm) {
-        if (!arm || arm->kind != NodeKind::Arm || !arm->tail || !self(self, arm->tail)) return false;
+        if (!arm || arm->kind != NodeKind::Arm || !arm->tail || !self(self, arm->tail, names)) return false;
         return llvm::all_of(arm->children, [&](const Ast &pattern) {
           return pattern && (pattern->kind == NodeKind::PatternAny ||
               (pattern->kind == NodeKind::PatternValue && pattern->children.size() == 1 &&
-               self(self, pattern->children.front())));
+               self(self, pattern->children.front(), names)));
         });
       });
     }
@@ -2461,8 +2471,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto name = call ? calleePath(arg->children.front()) : path(arg);
     if (name.empty()) return false;
     auto root = name.substr(0, name.find('.'));
-    if (!call && arg->kind == NodeKind::Name && constantsInScope.contains(root)) return true;
-    if (findLocal(root) >= 0) return false;
+    if (!call && arg->kind == NodeKind::Name && names.contains(root)) return true;
+    if (names.contains(root) || findLocal(root) >= 0) return false;
     if (owner && findLocal("self") >= 0 &&
         llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; })) return false;
     auto definitions = p.resolve(lexicalFile(), name, arg->span);
@@ -2472,7 +2482,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     return declaration.kind == DeclKind::Function && !hasTypePack(declaration) && !hasValuePack(declaration) &&
            declaration.params.size() + 1 == arg->children.size() &&
            llvm::all_of(ArrayRef<Ast>(arg->children).drop_front(),
-                        [&](const Ast &child) { return self(self, child); });
+                        [&](const Ast &child) { return self(self, child, names); });
   };
   // A named comptime constant is as static as the literal it contains.
   // Only consult lexical compile-time bindings, never ordinary const locals.
@@ -2480,7 +2490,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto &constants = constantsInScope;
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
     if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
-                              [&](const Ast &arg) { return staticValue(staticValue, arg); })) return pattern;
+                              [&](const Ast &arg) { return staticValue(staticValue, arg, staticNames); })) return pattern;
     const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block ||
                             pattern->kind == NodeKind::Switch;
     auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
@@ -2490,7 +2500,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     Type *type = nullptr;
     Constant *value = nullptr;
     if (expression) {
-      if (!staticValue(staticValue, pattern)) return pattern;
+      if (!staticValue(staticValue, pattern, staticNames)) return pattern;
       std::tie(type, value) = p.evaluate(pattern, lexicalFile(), nullptr, generics, constants, this);
     } else if (found != constants.end()) {
       std::tie(type, value) = found->second;
@@ -2616,7 +2626,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         auto *t = best->parameters[item.index()];
         return parameterMode(item.value().type) == ParameterMode::Value &&
                (t->kind == Kind::Int || t->kind == Kind::Float || t->kind == Kind::Bool || t->kind == Kind::Char) &&
-               staticValue(staticValue, n->children[item.index() + 1]);
+               staticValue(staticValue, n->children[item.index() + 1], staticNames);
       })) {
     std::vector<Constant *> values;
     for (unsigned i = 0; i < d.params.size(); ++i) {

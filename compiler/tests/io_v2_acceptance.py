@@ -974,6 +974,27 @@ class IoV2Acceptance(CompilerCase):
         output = self.process("./program", input=data).stdout.decode()
         self.assertEqual(output, "42\ntrue\n11\n" + "true\n" * 4)
 
+    def test_typed_input_collections(self):
+        source = self.source("collections.vqr", r"""
+            import (io, result, parse)
+            func main() !void {
+                var empty = io.readArray<i32, 0>()!;
+                var zero = io.readVec<string>(0)!;
+                var nums = io.readArray<i32, 2>()!;
+                var words = io.readVec<string>(2)!;
+                io.println(nums[0] == 7 && nums[1] == 9 && zero.len() == 0)!;
+                io.println(words[0] == "alpha" && words[1] == "beta")!;
+                var bad = io.readArray<u8, 2>();
+                io.println(result.errorOf(bad).unwrap() == parse.ParseError.OutOfRange)!;
+                io.println(io.read<i32>()! == 11)!;
+                var incomplete = io.readVec<string>(2);
+                io.println(result.errorOf(incomplete).unwrap() == io.IoError.UnexpectedEof)!;
+            }
+        """)
+        self.process(VAQC, source, "-o", "program")
+        output = self.process("./program", input=b"7 9 alpha beta 3 256 11 last").stdout
+        self.assertEqual(output, b"true\n" * 5)
+
     def test_typed_input_shared_cursor(self):
         source = self.source("main.vqr", r"""
             package main

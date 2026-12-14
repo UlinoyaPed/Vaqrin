@@ -1,5 +1,5 @@
 package io
-import (coll, core, parse, text)
+import (coll, core, mem, parse, text)
 
 func inputByte() !i32 {
     var reason: i32 = 0;
@@ -120,4 +120,41 @@ pub func read<T, Ts...>(first: mut T, rest: mut Ts...) !void {
     defer { unsafe { __vqr_io_input_end(); } }
     var fields = __vqr_collect_results<T, Ts...>(inputRequired);
     __vqr_commit_fields(fields, mut first, mut rest...);
+}
+
+// The count records which array elements own a value while input can fail.
+class InputArray<T: Movable, comptime N: usize> {
+    var storage: mem.MaybeUninit<[N]T>;
+    var count: usize;
+    pub init() : storage(mem.MaybeUninit<[N]T>.uninit()), count(0) {}
+    pub method# append(value: owned T) void {
+        unsafe { __vqr_slot_write<T>(raw (*storage.asPtr#())[count], __vqr_slot_take<T>(raw value)); }
+        count++;
+    }
+    pub method# finish() [N]T {
+        count = 0;
+        unsafe { storage.assumeInit#() }
+    }
+    deinit() {
+        for count > 0 {
+            count--;
+            unsafe { __vqr_slot_drop<T>(raw (*storage.asPtr#())[count]); }
+        }
+    }
+}
+
+pub func readArray<T: Movable, comptime N: usize>() ![N]T {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var result = InputArray<T, N>();
+    for _ in usize(0)..N { result.append#(inputRequired<T>()!); }
+    result.finish#()
+}
+
+pub func readVec<T: Movable>(count: usize) !coll.Vec<T> {
+    unsafe { __vqr_io_input_begin(); }
+    defer { unsafe { __vqr_io_input_end(); } }
+    var result = coll.Vec<T>();
+    for _ in usize(0)..count { result.push#(inputRequired<T>()!)!; }
+    move result
 }

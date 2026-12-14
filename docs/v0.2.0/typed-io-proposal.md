@@ -15,7 +15,7 @@ func main() !void {
 }
 ```
 
-采用当前可解析的 a,b := 解构；ADR-019 另将不可失败 var/const 元组模式声明纳入目标，尚待实现。单元素用 .0 或元组模式。io.read<T>() 返回 !T；多类型返回 !(T1,T2,...)；io.readTuple<Ts...>() 始终返回 !core.Tuple<Ts...>，且类型包非空。可变目标使用 io.read(mut a, mut b)!；目标须已初始化且精确匹配 mut。另提供 io.next<Ts...>()（!?结果）、readLine/nextLine、readArray<T,N>、readVec<T>(count)；零长度数组/向量不读输入。
+采用当前可解析的 a,b := 解构；ADR-019 另将不可失败 var/const 元组模式声明纳入目标，尚待实现。单元素用 .0 或元组模式。io.read<T>() 返回 !T；多类型返回 !(T1,T2,...)；io.readTuple<Ts...>() 始终返回 !core.Tuple<Ts...>，且类型包非空。可变目标使用 io.read(mut a, mut b)!；目标须已初始化且精确匹配 mut。另提供 io.next<Ts...>()（!?结果）、readLine/nextLine、readArray<T,N>、readVec<T>(count)；零长度数组/向量不读输入。集合读取共享标准输入游标，在整个操作期间持锁；中途解析失败或遇到 EOF 会清理已经读取的元素，已消费的输入不回退。
 
 ## 2. 参数包与元组（ADR-011）
 

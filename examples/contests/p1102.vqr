@@ -1,12 +1,10 @@
-import (io, bufio, coll)
+import (io, coll)
 
 func main() !void {
-    var scan = bufio.newScanner(io.stdin())!;
-    var n = scan.readInt#<i64>()!;
-    var c = scan.readInt#<i64>()!;
+    n, c := io.read<i64, i64>()!;
     var freq = coll.i64Map<i64>();
     for _ in 0i64..n {
-        var key = scan.readInt#<i64>()!;
+        var key = io.read<i64>()!;
         ref# count = *freq.getOrInsertPtr#(key, 0)!;
         count++;
     }

@@ -561,7 +561,7 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
     return local(source.root) &&
            (!source.alternatives || std::ranges::all_of(*source.alternatives, local));
   };
-  auto mergeRaw = [&](Borrow origin, bool preserveEscapeProof) {
+  auto mergeRaw = [&](Borrow &result, bool &seen, Borrow origin, bool preserveEscapeProof) {
     // Capture permanent invalidations while the producing edge still has
     // its own binding state. Keep live and unknown candidates in the join.
     if (origin.raw && !origin.alternatives && !origin.captures) {
@@ -578,9 +578,9 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
         }
       }
     }
-    if (!payload) combined = origin;
-    else if (combined != origin) {
-      const bool local = preserveEscapeProof && allLocal(combined) && allLocal(origin);
+    if (!seen) result = origin;
+    else if (result != origin) {
+      const bool local = preserveEscapeProof && allLocal(result) && allLocal(origin);
       std::vector<RawAddressSource> sources;
       auto collect = [&](const Borrow &candidate) {
         if (!candidate.raw || candidate.alternatives || candidate.captures) return false;
@@ -602,18 +602,52 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
         append({candidate.root, candidate.subposition, candidate.heapAllocation});
         return true;
       };
-      const bool complete = collect(combined) && collect(origin);
-      combined = {};
-      combined.raw = local || complete;
-      combined.allRawOriginsLocal = local;
+      const bool complete = collect(result) && collect(origin);
+      result = {};
+      result.raw = local || complete;
+      result.allRawOriginsLocal = local;
       if (complete)
-        combined.rawSources = std::make_shared<const std::vector<RawAddressSource>>(std::move(sources));
+        result.rawSources = std::make_shared<const std::vector<RawAddressSource>>(std::move(sources));
     }
     // Count unknown incoming addresses as possible values, not absent payloads.
-    payload = true;
+    seen = true;
   };
   if (value.type->kind == Kind::Pointer) {
-    mergeRaw(storedBorrow(value), true);
+    mergeRaw(combined, payload, storedBorrow(value), true);
+    return;
+  }
+  if (isFixedAddressAggregate(value.type) && !p.hasReference(value.type)) {
+    // Shape is fixed across edges. Merge the address payload of each
+    // position separately, sampling invalidation on the producing edge.
+    // An unknown address in any edge erases only that position's proof.
+    auto mergeElements = [&](auto &&self, Type *type, Borrow &result, bool seen, const Borrow &origin) -> void {
+      if (!isFixedAddressAggregate(type)) {
+        if (type->kind == Kind::Pointer || isDirectOrWrappedStorageView(type) || addressWrapperPayload(type))
+          mergeRaw(result, seen, origin.raw ? origin : Borrow{}, true);
+        else
+          result = {};
+        return;
+      }
+      const auto prior = std::move(result.elements);
+      result = {};
+      if (!origin.elements || (seen && !prior)) return;
+      std::map<unsigned, Borrow> elements;
+      for (const auto &[index, incomingOrigin] : *origin.elements) {
+        Borrow field;
+        if (seen) {
+          auto previous = prior->find(index);
+          if (previous == prior->end()) continue;
+          field = previous->second;
+        }
+        auto *elementType = type->kind == Kind::Array ? type->parts.front() : type->parts[index];
+        self(self, elementType, field, seen, incomingOrigin);
+        if (field.raw || field.elements) elements.emplace(index, std::move(field));
+      }
+      if (!elements.empty())
+        result.elements = std::make_shared<const std::map<unsigned, Borrow>>(std::move(elements));
+    };
+    mergeElements(mergeElements, value.type, combined, payload, storedBorrow(value));
+    payload = true;
     return;
   }
   const auto rawOrigin = [&] { return value.origin.raw ? value.origin : Borrow{}; };
@@ -626,12 +660,12 @@ void Body::mergeValueBorrow(Borrow &combined, bool &payload, ValueAt value, Span
       combined = payload ? joinBorrow(combined, value.origin, value.type, span) : value.origin;
       payload = true;
     } else {
-      mergeRaw(rawOrigin(), true);
+      mergeRaw(combined, payload, rawOrigin(), true);
     }
     return;
   }
   if (!p.hasReference(value.type) && carriesBorrow(value.type) && value.hasBorrowPayload()) {
-    mergeRaw(rawOrigin(), isDirectOrWrappedStorageView(value.type));
+    mergeRaw(combined, payload, rawOrigin(), isDirectOrWrappedStorageView(value.type));
     return;
   }
   if (!p.hasReference(value.type) || !value.hasBorrowPayload()) return;

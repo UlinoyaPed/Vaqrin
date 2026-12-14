@@ -1122,3 +1122,38 @@ reject('boundary.correlated-address-join-orelse','lifetime','S04 S06',
        'var p={ if flag { var signal=missing()?; } var q=raw a.0; a=(5,6); q } '
        'orelse { var q=raw b.0; b=(7,8); q };\nreturn *p; // BAD\n}',
        'return a.0+b.0;', 'all possible address targets have ended')
+
+for form, join, dead, live in [
+    ('if-tuple', 'if flag {(raw a,raw z)} else {(raw b,raw z)}', 'pair.0', 'pair.1'),
+    ('switch-array', 'switch flag {true=>[2]*i32{raw a,raw z},false=>[2]*i32{raw b,raw z}}',
+     'pair[0]', 'pair[1]'),
+    ('orelse-nested', '{if flag {var signal=missing()?;} ([2]*i32{raw a,raw z},0)} '
+     'orelse {([2]*i32{raw b,raw z},0)}', 'pair.0[0]', 'pair.0[1]'),
+]:
+    reject('boundary.aggregate-address-join-'+form,'lifetime','S04 S06',
+           'func missing() ?i32 {null}\nfunc stale(flag:bool) i32 {var a=1; var b=2; var z=3;\n'
+           f'var pair={join};\ndrop a; drop b;\nreturn *{dead}; // BAD\n}}',
+           f'return *{live};', 'all possible address targets have ended')
+
+reject('boundary.aggregate-address-join-local-escape','lifetime','S04 S06',
+       'func stale(flag:bool,external:*i32) (*i32,*i32) {var a=1; var b=2;\n'
+       'if flag {(raw a,external)} else {(raw b,external)} // BAD\n}',
+       'if flag {(external,external)} else {(external,external)}',
+       'address of local storage cannot escape through a return')
+
+reject('boundary.aggregate-address-join-correlated-projections','lifetime','S04 S06',
+       'func stale(flag:bool) i32 {var a=(1,2); var b=(3,4); var live=9;\n'
+       'var pair=if flag {var p=raw a.0; a=(5,6); (p,raw live)} '
+       'else {var p=raw b.0; b=(7,8); (p,raw live)};\n'
+       'return *pair.0; // BAD\n}', 'return *pair.1;', 'all possible address targets have ended')
+
+run('boundary.aggregate-address-join-keeps-unknown-and-siblings','lifetime','S04 S06',main(
+    'var live=7; out(f(false,raw live)); out(f(true,raw live));',
+    '''
+    func f(flag:bool, external:*i32) i32 {
+        var a=1; var b=2;
+        var pair=if flag {([2]*i32{raw a,external},raw a)} else {([2]*i32{raw b,external},external)};
+        drop a; drop b;
+        if flag {*pair.0[1]} else {*pair.1}
+    }
+    '''),'7\n7\n')

@@ -206,6 +206,10 @@ inline bool isDirectOrWrappedStorageView(const Type *type) {
   return isStorageView(type) || (payload && isStorageView(payload));
 }
 
+inline bool isFixedAddressAggregate(const Type *type) {
+  return type->kind == Kind::Tuple || type->kind == Kind::Array;
+}
+
 struct RawAddressSource {
   int root;
   int subposition;

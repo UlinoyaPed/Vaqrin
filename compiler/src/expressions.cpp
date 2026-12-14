@@ -1314,7 +1314,7 @@ ValueAt Body::fallback(const Ast &n, Type *expected) {
       } else if (origin != storedBorrow(value) || normal.ownedAllocations != value.ownedAllocations) {
         fail(n->span, "immovable catch paths have incompatible tracked ownership or address origins", "E290");
       }
-    } else if (value.type->kind == Kind::Pointer || p.hasReference(value.type) ||
+    } else if (value.type->kind == Kind::Pointer || isFixedAddressAggregate(value.type) || p.hasReference(value.type) ||
                isDirectOrWrappedStorageView(value.type)) {
       mergeValueBorrow(origin, borrowPayload, value, n->span);
     } else if (edges.empty()) {

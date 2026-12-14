@@ -821,3 +821,16 @@ reject('convergence.scan.runtime-const-pattern','format','API',
        'func f() !i32 {const pattern="{}"; fmt.scan<i32>(pattern)} // BAD',
        'func f() !i32 {comptime const pattern="{}"; fmt.scan<i32>(pattern)}',
        'scan requires a literal pattern', imports=('fmt',))
+
+run('convergence.format.global-comptime-pattern','format','API',main(
+    'io.println(fmt.format(template, 7)!)!;',
+    'comptime const template="value={}";', result='!void'),
+    'value=7\n', imports=('fmt','io'))
+reject('convergence.format.global-shadowed-pattern','format','API',
+       'comptime const template="{}"; func f() !string {const template="{}"; fmt.format(template,7)} // BAD',
+       'comptime const template="{}"; func f() !string {fmt.format(template,7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+reject('convergence.format.global-runtime-pattern','format','API',
+       'const template="{}"; func f() !string {fmt.format(template,7)} // BAD',
+       'comptime const template="{}"; func f() !string {fmt.format(template,7)}',
+       'static output requires a literal format pattern', imports=('fmt',))

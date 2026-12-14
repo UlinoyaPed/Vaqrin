@@ -2434,8 +2434,23 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (pattern->kind != NodeKind::Name) return pattern;
     auto constants = visibleConstants();
     auto found = constants.find(pattern->text);
-    if (found == constants.end()) return pattern;
-    auto [type, value] = found->second;
+    Type *type = nullptr;
+    Constant *value = nullptr;
+    if (found != constants.end()) {
+      std::tie(type, value) = found->second;
+    } else {
+      // A runtime local or receiver field hides a package constant.
+      if (findLocal(pattern->text) >= 0) return pattern;
+      if (owner && findLocal("self") >= 0 &&
+          llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == pattern->text; }))
+        return pattern;
+      auto definitions = p.resolve(lexicalFile(), pattern->text, pattern->span);
+      if (definitions.size() != 1 || definitions[0].decl->kind != DeclKind::Global ||
+          !definitions[0].decl->comptime) return pattern;
+      auto &global = p.global(definitions[0]);
+      type = global.type;
+      value = global.ir->getInitializer();
+    }
     if (type != p.textTy && type != p.viewTy) return pattern;
     auto *address = value->getAggregateElement(0u);
     auto *length = dyn_cast_or_null<ConstantInt>(value->getAggregateElement(1u));

@@ -2430,7 +2430,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   auto &d = *best->definition.decl;
   // Prove scalar expressions from lexical comptime values and immutable
   // package comptime declarations before evaluating them at the call site.
-  auto constantsInScope = visibleConstants();
+  Constants constantsInScope;
+  if (!typeOnly && (d.comptime ||
+      (best->definition.file->standard && best->definition.file->package == "fmt")))
+    constantsInScope = visibleConstants();
   auto calleePath = [&](const Ast &callee) {
     return path(callee->kind == NodeKind::Generic ? callee->children.front() : callee);
   };

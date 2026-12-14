@@ -210,7 +210,14 @@ void Body::checkPattern(const Ast &pat, ValueAt subject, BasicBlock *failure,
                       failure);
       return;
     }
-    if (t->kind == Kind::Enum && ds.size() == 1 && ds[0].decl == t->def.decl) {
+    // An alias pattern denotes its specific instantiated enum, not just
+    // its target declaration (distinct generic arguments may have different payloads).
+    const bool matchesEnum = t->kind == Kind::Enum && ds.size() == 1 &&
+        (ds[0].decl == t->def.decl ||
+         (ds[0].decl->kind == DeclKind::Alias && ds[0].decl->generics.empty() &&
+          p.named(pat->text.substr(0, dot), lexicalFile(), pat->span, generics, {},
+                  visibleConstants()) == t));
+    if (matchesEnum) {
       auto variant = std::ranges::find(t->variants, tag, &Variant::name);
       if (variant == t->variants.end() || variant->fields.size() != pat->children.size())
         fail(pat->span, "enum pattern member or payload arity mismatch");

@@ -1278,3 +1278,33 @@ run('boundary.num-width-midpoint-extremes','numeric','NUMERIC',main('''
     out(if num.midpoint<u128>(0,end)==end/2 {1} else {0});
     out(if num.midpoint<u128>(end,0)==end/2+1 {1} else {0});
     ''') ,'1\n1\n1\n1\n1\n1\n',imports=('num',))
+
+run('boundary.bare-enum-through-generic-alias','control','S06',main('''
+    var alias: Final = Alias<i32>.Empty;
+    var found: Original<i32> = Final.Found(41);
+    out(if switch alias { Final.Empty => true, _ => false } {1} else {0});
+    out(switch found { Original.Found(n) => n, _ => 0 });
+    ''','''
+    enum Original<T> { Empty, Found(T) }
+    type Alias<T> = Original<T>;
+    type Final = Alias<i32>;
+    '''),'1\n41\n')
+
+reject('boundary.bare-enum-alias-keeps-payload-check','control','S06','''
+    enum Maybe<T> { Empty, Found(T) }
+    type Alias = Maybe<i32>;
+    func f() Alias {
+        return Alias.Found; // BAD
+    }
+    ''','        return Alias.Found(3);','expected an enum member without a payload')
+
+reject('boundary.bare-enum-alias-pattern-checks-instantiation','control','S06',
+       """
+       enum Value<T> { Item(T) }
+       type A = Value<i32>;
+       type B = Value<i64>;
+       func f(value: A) i32 {
+           return switch value { B.Item(n) => n }; // BAD
+       }
+       """,'           return switch value { A.Item(n) => n };',
+       "pattern does not match subject type")

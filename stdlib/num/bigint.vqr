@@ -73,7 +73,7 @@ pub class BigUint {
         for i in usize(0)..count { words.push#(0)!; }
         var data = words.asSlice#();
         for i in usize(0)..bytes.len() {
-            var source = if endian == meta.Endian.Little { i } else { bytes.len() - i - 1 };
+            var source = if meta.isLittleEndian(endian) { i } else { bytes.len() - i - 1 };
             var word = i / 4;
             var shift = (i % 4) * 8;
             data[word] = data[word] | (u32(bytes[source]) << shift);
@@ -274,7 +274,7 @@ pub class BigUint {
                 out.truncate#(out.len() - 1);
             }
         }
-        if endian == meta.Endian.Big { out.reverse#(); }
+        if !meta.isLittleEndian(endian) { out.reverse#(); }
         move(out)
     }
 
@@ -435,7 +435,7 @@ pub class BigInt {
         if bytes.len() == 0 { return NumError.InvalidSyntax; }
         var little = coll.Vec<u8>.withCapacity(bytes.len())!;
         for i in usize(0)..bytes.len() {
-            var source = if endian == meta.Endian.Little { i } else { bytes.len() - i - 1 };
+            var source = if meta.isLittleEndian(endian) { i } else { bytes.len() - i - 1 };
             little.push#(bytes[source])!;
         }
         var data = little.asSlice#();
@@ -617,7 +617,7 @@ pub class BigInt {
             }
             if (data[data.len() - 1] & 0x80) == 0 { out.push#(0xff)!; }
         }
-        if endian == meta.Endian.Big { out.reverse#(); }
+        if !meta.isLittleEndian(endian) { out.reverse#(); }
         move(out)
     }
 }

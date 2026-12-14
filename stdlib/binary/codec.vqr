@@ -1,34 +1,68 @@
 package binary
+import (mem, meta)
 
-pub enum Endian { Little, Big, Native }
-pub error BinaryError { EndOfBuffer, InvalidVarint, LengthLimit }
+pub type Endian = meta.Endian;
+pub error BinaryError { EndOfBuffer, InvalidVarint, LengthLimit, UnsupportedWidth }
 
-func littleEndian(endian: Endian) bool {
-    switch endian {
-        Endian.Little => true,
-        Endian.Big => false,
-        Endian.Native => __vqr_little_endian(),
+comptime func byteWidth<T: Numeric>() usize { meta.bitWidth<T>() / 8 }
+
+func checkedWidth<T: Numeric>() !usize {
+    var bits = meta.bitWidth<T>();
+    if bits < 8 || bits % 8 != 0 { return BinaryError.UnsupportedWidth; }
+    byteWidth<T>()
+}
+
+// Encode only the logical bytes, never the representation's allocation padding.
+class ScalarBits<T: Numeric> {
+    comptime if meta.isFloat<T>() {
+        comptime if meta.bitWidth<T>() == 32 {
+            pub static func fromWord(value: u128) T { bitCast<T>(__vqr_parse_bits<u32>(value)) }
+            pub static func toWord(value: T) u128 { u128(bitCast<u32>(value)) }
+        } else {
+            pub static func fromWord(value: u128) T { bitCast<T>(__vqr_parse_bits<u64>(value)) }
+            pub static func toWord(value: T) u128 { u128(bitCast<u64>(value)) }
+        }
+    } else {
+        pub static func fromWord(value: u128) T { __vqr_parse_bits<T>(value) }
+        comptime if __vqr_parse_signed<T>() {
+            pub static func toWord(value: T) u128 { bitCast<u128>(i128(value)) }
+        } else {
+            pub static func toWord(value: T) u128 { u128(value) }
+        }
     }
 }
 
-func readUnsigned(data: []const u8, width: usize, endian: Endian) !u64 {
+func readScalar<T: Numeric>(data: []const u8, endian: Endian) !T {
+    var width = checkedWidth<T>()!;
     if data.len() < width { return BinaryError.EndOfBuffer; }
-    var little = littleEndian(endian);
-    var value = 0u64;
+    var little = meta.isLittleEndian(endian);
+    var word = 0u128;
     for i in usize(0)..width {
         var index = if little { i } else { width - 1 - i };
-        value |= u64(data[index]) << (i * 8);
+        word |= u128(data[index]) << (i * 8);
     }
-    value
+    ScalarBits<T>.fromWord(word)
 }
 
-func writeUnsigned(data: []u8, value: u64, width: usize, endian: Endian) !void {
+func writeScalar<T: Numeric>(data: []u8, value: T, endian: Endian) !void {
+    var width = checkedWidth<T>()!;
     if data.len() < width { return BinaryError.EndOfBuffer; }
-    var little = littleEndian(endian);
+    var little = meta.isLittleEndian(endian);
+    var word = ScalarBits<T>.toWord(value);
     for i in usize(0)..width {
         var index = if little { i } else { width - 1 - i };
-        data[index] = u8((value >> (i * 8)) & 255u64)!;
+        data[index] = u8((word >> (i * 8)) & 255u128)!;
     }
+}
+
+pub func read<T: Numeric>(data: []const u8, endian: Endian) !T { readScalar<T>(data, endian) }
+pub func write<T: Numeric>(data: []u8, value: T, endian: Endian) !void { writeScalar(data, value, endian) }
+
+pub func toBytes<T: Numeric>(value: T, endian: Endian) ![byteWidth<T>()]u8 {
+    comptime const width = byteWidth<T>();
+    var bytes = mem.zeroedBytes<width>();
+    write(bytes[:], value, endian)!;
+    bytes
 }
 
 func readVarintWord(data: []const u8) !(u64, usize) {
@@ -81,61 +115,28 @@ pub func readVarInt(data: []const u8) !(i64, usize) {
 
 pub func writeVarInt(value: i64, dst: []u8) !usize { writeVarUint(zigZagEncode(value), dst) }
 
-pub func readU16(data: []const u8, endian: Endian) !u16 {
-    u16(readUnsigned(data, 2, endian)!)
-}
-pub func readI16(data: []const u8, endian: Endian) !i16 {
-    bitCast<i16>(readU16(data, endian)!)
-}
-pub func writeU16(data: []u8, value: u16, endian: Endian) !void {
-    writeUnsigned(data, u64(value), 2, endian)
-}
-pub func u16ToBytes(value: u16, endian: Endian) [2]u8 {
-    var bytes = [2]u8{0, 0};
-    writeU16(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
-    bytes
-}
+// Width-specific protocol entry points use the same codec.
+pub func readU16(data: []const u8, endian: Endian) !u16 { read<u16>(data, endian) }
+pub func readI16(data: []const u8, endian: Endian) !i16 { read<i16>(data, endian) }
+pub func readU32(data: []const u8, endian: Endian) !u32 { read<u32>(data, endian) }
+pub func readI32(data: []const u8, endian: Endian) !i32 { read<i32>(data, endian) }
+pub func readU64(data: []const u8, endian: Endian) !u64 { read<u64>(data, endian) }
+pub func readI64(data: []const u8, endian: Endian) !i64 { read<i64>(data, endian) }
+pub func readF32(data: []const u8, endian: Endian) !f32 { read<f32>(data, endian) }
+pub func readF64(data: []const u8, endian: Endian) !f64 { read<f64>(data, endian) }
 
-pub func readU32(data: []const u8, endian: Endian) !u32 {
-    u32(readUnsigned(data, 4, endian)!)
-}
-pub func readI32(data: []const u8, endian: Endian) !i32 {
-    bitCast<i32>(readU32(data, endian)!)
-}
-pub func writeU32(data: []u8, value: u32, endian: Endian) !void {
-    writeUnsigned(data, u64(value), 4, endian)
+pub func writeU16(data: []u8, value: u16, endian: Endian) !void { write(data, value, endian) }
+pub func writeU32(data: []u8, value: u32, endian: Endian) !void { write(data, value, endian) }
+pub func writeU64(data: []u8, value: u64, endian: Endian) !void { write(data, value, endian) }
+pub func writeF32(data: []u8, value: f32, endian: Endian) !void { write(data, value, endian) }
+pub func writeF64(data: []u8, value: f64, endian: Endian) !void { write(data, value, endian) }
+
+pub func u16ToBytes(value: u16, endian: Endian) [2]u8 {
+    toBytes(value, endian)! catch { panic("fixed-size buffer invariant"); }
 }
 pub func u32ToBytes(value: u32, endian: Endian) [4]u8 {
-    var bytes = [4]u8{0, 0, 0, 0};
-    writeU32(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
-    bytes
-}
-
-pub func readU64(data: []const u8, endian: Endian) !u64 {
-    readUnsigned(data, 8, endian)
-}
-pub func readI64(data: []const u8, endian: Endian) !i64 {
-    bitCast<i64>(readU64(data, endian)!)
-}
-pub func writeU64(data: []u8, value: u64, endian: Endian) !void {
-    writeUnsigned(data, u64(value), 8, endian)
+    toBytes(value, endian)! catch { panic("fixed-size buffer invariant"); }
 }
 pub func u64ToBytes(value: u64, endian: Endian) [8]u8 {
-    var bytes = [8]u8{0, 0, 0, 0, 0, 0, 0, 0};
-    writeU64(bytes[:], value, endian)! catch { panic("fixed-size buffer invariant"); };
-    bytes
-}
-
-pub func readF32(data: []const u8, endian: Endian) !f32 {
-    bitCast<f32>(readU32(data, endian)!)
-}
-pub func writeF32(data: []u8, value: f32, endian: Endian) !void {
-    writeU32(data, bitCast<u32>(value), endian)
-}
-
-pub func readF64(data: []const u8, endian: Endian) !f64 {
-    bitCast<f64>(readU64(data, endian)!)
-}
-pub func writeF64(data: []u8, value: f64, endian: Endian) !void {
-    writeU64(data, bitCast<u64>(value), endian)
+    toBytes(value, endian)! catch { panic("fixed-size buffer invariant"); }
 }

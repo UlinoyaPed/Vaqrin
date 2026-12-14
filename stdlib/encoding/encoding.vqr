@@ -140,7 +140,7 @@ func readUnit(data: []const u8, i: usize, little: bool) u32 {
 pub func utf16Decode(data: []const u8, endian: meta.Endian) !string {
     if data.len() % 2 != 0 { return EncodingError.InvalidLength; }
     var out = coll.Vec<u8>();
-    var little = endian == meta.Endian.Little;
+    var little = meta.isLittleEndian(endian);
     for i := usize(0); i < data.len(); i += 2 {
         var value = readUnit(data, i, little);
         if 0xd800 <= value && value <= 0xdbff {
@@ -169,7 +169,7 @@ func appendUnit(value: u32, little: bool, out: *coll.Vec<u8>) !void {
 
 pub func utf16Encode(value: str, endian: meta.Endian) !coll.Vec<u8> {
     var out = coll.Vec<u8>();
-    var little = endian == meta.Endian.Little;
+    var little = meta.isLittleEndian(endian);
     for char in text.chars(value) {
         var scalar = convert.fromChar(char);
         if scalar < 0x10000 {

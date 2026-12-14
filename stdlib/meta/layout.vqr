@@ -1,6 +1,14 @@
 package meta
 
-pub enum Endian { Little, Big }
+pub enum Endian { Little, Big, Native }
+
+pub func isLittleEndian(endian: Endian) bool {
+    switch endian {
+        Endian.Little => true,
+        Endian.Big => false,
+        Endian.Native => __vqr_little_endian(),
+    }
+}
 
 pub comptime func typeName<T>() str { __vqr_type_name<T>() }
 pub comptime func sizeOf<T>() usize { __vqr_alloc_size<T>() }

@@ -47,7 +47,7 @@ pub class Utf16Decoder {
     var output: coll.Vec<u8>;
     var finished: bool;
     pub init(endian: meta.Endian)
-        : little(endian == meta.Endian.Little), first(null), high(null),
+        : little(meta.isLittleEndian(endian)), first(null), high(null),
           output(coll.Vec<u8>()), finished(false) {}
 
     pub method# feed(bytes: []const u8) !void {

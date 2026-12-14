@@ -649,10 +649,14 @@ ValueAt Body::member(const Ast &n) {
         indexSymbol(target->span, defs[0].decl->nameSpan, false);
       return {p.errorTy, ir.getInt32(p.errorCode(defs[0], n->text))};
     }
-    if (defs.size() == 1 && defs[0].decl->kind == DeclKind::Enum) {
+    if (defs.size() == 1 &&
+        (defs[0].decl->kind == DeclKind::Enum || defs[0].decl->kind == DeclKind::Alias)) {
       std::vector<Ast> args;
       if (target != base) args.assign(base->children.begin() + 1, base->children.end());
+      // Named type resolution already applies transparent aliases and
+      // visibility checks. A bare variant uses its target's enum identity.
       auto *t = p.named(basePath, lexicalFile(), n->span, generics, args, visibleConstants(), target->span);
+      if (t->kind != Kind::Enum) fail(n->span, "a bare type member requires an enum type", "E201");
       p.ensureSized(t, n->span);
       auto v = std::ranges::find(t->variants, n->text, &Variant::name);
       if (v == t->variants.end() || !v->fields.empty())

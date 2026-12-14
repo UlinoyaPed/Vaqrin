@@ -1171,22 +1171,44 @@ ValueAt Body::binary(const Ast &n, Type *expected) {
     context = expected;
   auto left = expression(n->children[0], literalNumericContext(n->children[0], context));
   if (left.type == p.neverTy) return left;
-  if (left.type->kind == Kind::Class) {
+  if (left.type->kind == Kind::Class || left.type->kind == Kind::Interface) {
     auto defs = p.methods(left.type, "operator" + op, false);
-    if (defs.empty()) fail(n->span, "class does not implement '" + op + "'");
+    if (defs.empty()) fail(n->span, "type does not implement '" + op + "'");
+    if (!left.address) {
+      // Like a method receiver, an owning temporary must be registered before
+      // evaluating the right operand, including its error-propagation paths.
+      const auto local = bind(" <operator receiver " + std::to_string(locals.size()) + ">",
+                              left.type, false, read(left, n->span), n->span, temporaryScope);
+      recordBorrow(local, left, n->span);
+      initialized[local].ownedAllocations = left.ownedAllocations;
+      left = {left.type, nullptr, locals[local].slot, false, local, true, true, bindingOrigin(local)};
+    }
     auto fake = std::make_shared<Node>(*n);
     fake->children = {nullptr, n->children[1]};
-    return invoke(fake, defs, {}, left, left.type);
+    auto value = invoke(fake, defs, {}, left, left.type);
+    if (value.type != p.neverTy && value.type != p.boolTy &&
+        (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="))
+      fail(n->span, "comparison operator must return bool", "E201");
+    return value;
   }
   if ((left.type == p.textTy || left.type == p.viewTy) && (op == "==" || op == "!="))
     return compareText(n, left);
   left = {left.type, read(left, n->span, false)};
   auto right =
       expression(n->children[1], shift ? nullptr : literalNumericContext(n->children[1], left.type));
+  if (right.type == p.neverTy) return right;
   return operate(op, left, right, n->span);
 }
 
 ValueAt Body::chain(const Ast &n) {
+  // A single ordered comparison is a binary operator, including its normal
+  // overload and argument rules. Only actual chains need shared operands.
+  if (n->names.size() == 1) {
+    auto comparison = std::make_shared<Node>(*n);
+    comparison->kind = NodeKind::Binary;
+    comparison->text = n->names.front();
+    return binary(comparison, p.boolTy);
+  }
   auto first = n->children[0];
   Type *context = nullptr;
   const bool integer = bool(mathInteger(first));

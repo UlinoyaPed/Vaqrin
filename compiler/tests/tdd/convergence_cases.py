@@ -1071,3 +1071,86 @@ reject('convergence.float.explicit-chain-width-mismatch','numeric','API',
        'func f(n:f32) bool { -1.0 < n < 2.0f64 } // BAD',
        'func f(n:f32) bool { -1.0f32 < n < 2.0f32 }',
        r"incompatible operands 'f32' and 'f64'", diagnostic_code='E200', diagnostic_columns=[30,31])
+
+run('convergence.operator.ordered-class','numeric','API',main(
+    '''var low=Rank(1); var high=Rank(3);
+    out(if low < high && high > low && low <= low && high >= high && low != high {1} else {0});
+    out(if low > high || high < low || high <= low || low >= high {0} else {1});''',
+    '''class Rank {
+        #copy: disabled
+        var value: i32;
+        pub init(n: i32) : value(n) {}
+        pub operator <(other: in Rank) bool {value < other.value}
+        pub operator <=(other: in Rank) bool {value <= other.value}
+        pub operator >(other: in Rank) bool {value > other.value}
+        pub operator >=(other: in Rank) bool {value >= other.value}
+        pub operator !=(other: in Rank) bool {value != other.value}
+    }'''),'1\n1\n')
+run('convergence.operator.temporary-receiver','cleanup','D01',main(
+    '''out(next(1) + next(2));
+    var order = next(3) < next(4);
+    out(if order {100} else {0});''',
+    '''class Rank {
+        #copy: disabled
+        var value: i32;
+        pub init(n:i32) : value(n) {}
+        deinit() { out(value + 10); }
+        pub operator +(other: in Rank) i32 { out(20); value + other.value }
+        pub operator <(other: in Rank) bool { out(30); value < other.value }
+    }
+    func next(n:i32) Rank {out(n); Rank(n)}'''),
+    '1\n2\n20\n3\n12\n11\n3\n4\n30\n14\n13\n100\n')
+run('convergence.operator.order-through-interface','numeric','API',main(
+    '''var low=Rank(1); var high=Rank(3);
+    var left: *const Less = raw low; var right: *const Less = raw high;
+    out(if ordered(left, high) {1} else {0});
+    out(if ordered(right, low) {0} else {1});''',
+    '''interface Less {
+        pub operator <(key: i32) bool;
+    }
+    class Rank {
+        #implements: Less
+        pub var value: i32;
+        pub init(n:i32) : value(n) {}
+        pub operator <(key:i32) bool {value < key}
+    }
+    func ordered(low: *const Less, high: in Rank) bool {(*low) < high.value}'''),
+    '1\n1\n')
+for label, symbol in [('logical','&&'),('assignment','+='),('bitwise','&'),('shift','<<%'),('range','..')]:
+    bad=f'class Rank {{ pub operator {symbol}(right:i32) bool {{ true }} }} // BAD'
+    column=bad.index(symbol)
+    reject('convergence.operator.nonoverloadable-'+label,'syntax','SYNTAX',
+           bad,'class Rank { pub operator <(right:i32) bool { true } }',
+           r'operator is not overloadable',phase='syntax',diagnostic_code='E110',
+           diagnostic_columns=[column, column+len(symbol)])
+reject('convergence.operator.binary-arity','syntax','SYNTAX',
+       'class Rank { pub operator +(a:i32,b:i32) i32 { a+b } } // BAD',
+       'class Rank { pub operator +(a:i32) i32 { a } }',
+       r'binary operator requires exactly one argument',phase='syntax',diagnostic_code='E110',
+       diagnostic_columns=[26,27])
+reject('convergence.operator.invalid-comparison-result','numeric','API',
+       'class Rank { pub operator ==(rhs:in Rank) i32 { 1 } }\n'
+       'func f(lhs:in Rank, rhs:in Rank) i32 {lhs == rhs} // BAD',
+       'func f(lhs:in Rank, rhs:in Rank) i32 { 1 }',
+       r'comparison operator must return bool',diagnostic_code='E201',diagnostic_columns=[42,44])
+
+run('convergence.operator.left-cleans-on-right-propagation','cleanup','D01',main(
+    'var got = compare()! catch false; out(if got {1} else {0});',
+    '''error Failure { Missing }
+    class Rank {
+        #copy: disabled
+        var value: i32;
+        pub init(n:i32) : value(n) {}
+        deinit() { out(value + 10); }
+        pub operator <(other: in Rank) bool {out(99); value < other.value}
+    }
+    func unavailable() !Rank {Failure.Missing}
+    func compare() !bool { Rank(5) < unavailable()! }'''),'15\n0\n')
+
+for mode in ('mut', 'move', 'owned'):
+    bad=f'class Rank {{ pub operator +(right:{mode} i32) i32 {{ 1 }} }} // BAD'
+    column=bad.index(mode)
+    reject('convergence.operator.argument-mode-'+mode,'syntax','SYNTAX',
+           bad,'class Rank { pub operator +(right:in i32) i32 { right } }',
+           r'operator argument must be by value or read-only in',phase='syntax',diagnostic_code='E110',
+           diagnostic_columns=[column,column+len(mode)])

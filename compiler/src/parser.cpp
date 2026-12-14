@@ -35,6 +35,9 @@ constexpr Operator operators[] = {{"catch", 1}, {"orelse", 2}, {"||", 3}, {"&&",
                                   {"|", 8}, {"^", 9}, {"&", 10}, {"<<", 11}, {">>", 11}, {"<<%", 11},
                                   {"+", 12},    {"-", 12},  {"+%", 12},  {"-%", 12},
                                   {"*", 13},    {"/", 13},  {"%", 13},   {"*%", 13}};
+// The EBNF permits overloads only for ordinary arithmetic and comparison.
+constexpr std::string_view overloadOperators[] = {
+    "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">="};
 constexpr std::string_view assignments[] = {
     "=",  "+=",  "-=",  "*=",   "/=",  "%=",  "<<=", ">>=",  "&=", "|=",
     "^=", "+%=",   "-%=", "*%=", "<<%=", "++", "--"};
@@ -398,6 +401,11 @@ Decl Parser::declaration(bool member, bool iface) {
     d.kind = DeclKind::Function;
     const bool markedReceiver = !isOperator && !d.generator && !specialMember && eat("#");
     auto n = (isOperator || at("select") || (d.associated && at("new"))) ? take() : name();
+    if (isOperator && (n.kind != TokenKind::Punctuation ||
+                       std::ranges::find(overloadOperators, n.text) == std::end(overloadOperators)))
+      fail(n.span, "operator is not overloadable", "E110");
+    if (isOperator && d.associated)
+      fail(n.span, "a binary operator requires an instance receiver", "E110");
     d.name = isOperator ? "operator" + n.text : n.text;
     const bool lifecycle = d.name == "init" || d.name == "deinit";
     if (isConst)
@@ -417,6 +425,14 @@ Decl Parser::declaration(bool member, bool iface) {
     if (d.generator && d.name == "main") fail(n.span, "main cannot be a generator", "E110");
     if (!specialMember || d.name == "init") genericParameters(d);
     parameters(d);
+    if (isOperator) {
+      if (d.params.size() != 1)
+        fail(n.span, "binary operator requires exactly one argument", "E110");
+      const auto &right = d.params.front().type;
+      const auto mode = parameterMode(right);
+      if (mode != ParameterMode::Value && mode != ParameterMode::In)
+        fail(right->span, "operator argument must be by value or read-only in", "E110");
+    }
     if (hasTypePack(d) && (specialMember || iface || d.external || d.exported ||
                            d.comptime || d.generator || isOperator))
       fail(d.generics.back().span, "type packs require a native statically specialized function or method", "E110");

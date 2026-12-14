@@ -1573,6 +1573,75 @@ class Acceptance(CompilerCase):
         """)
         self.process(VAQC, "check", "--audit-generic-copy", deferred)
 
+    def test_v020_generic_copy_audit_alias_receivers_and_known_layouts(self):
+        self.source("workers/worker.vqr", """
+            package workers
+            import (meta)
+            pub class Worker<Tag> {
+                pub method constrained<U: Copyable>(value: in U) void {}
+                comptime if meta.isCopyable<Tag>() {
+                    pub method conditional<U: Copyable>(value: in U) void {}
+                } else {
+                    pub method conditional<U>(value: in U) void {}
+                }
+            }
+        """)
+        self.source("aliases/alias.vqr", """
+            package aliases
+            import (workers as origin)
+            pub type Renamed<T> = origin.Worker<T>;
+            pub type Identity<T> = T;
+        """)
+        prelude = "import (workers, aliases as renamed)\ntype Local<T> = renamed.Renamed<T>;\n"
+        cases = {
+            "explicit": ("receiver: in Local<i32>, value: in T", "receiver.constrained<T>(value)"),
+            "inferred": ("receiver: in renamed.Renamed<i32>, value: in T", "receiver.constrained(value)"),
+            "concrete_layout": ("receiver: in workers.Worker<i32>, value: in T",
+                                "receiver.conditional<T>(value)"),
+            "alias_layout": ("receiver: in Local<i32>, value: in T", "receiver.conditional<T>(value)"),
+            "generic_layout": ("receiver: in Local<Tag>, value: in T", "receiver.conditional<T>(value)"),
+            "identity": ("receiver: in renamed.Identity<workers.Worker<i32>>, value: in T",
+                         "receiver.constrained<T>(value)"),
+        }
+        for case, (parameters, call) in cases.items():
+            for bound in ("", ": Copyable"):
+                with self.subTest(case=case, bound=bound):
+                    tag = ", Tag: Copyable" if case == "generic_layout" else ""
+                    line = f"func use<T{bound}{tag}>({parameters}) void {{ {call}; }}"
+                    source = self.source(case + ".vqr", prelude + line)
+                    result = self.process(VAQC, "check", "--audit-generic-copy", "--diagnostics=json",
+                                          source, good=bool(bound))
+                    if not bound:
+                        diagnostic = json.loads(result.stderr.splitlines()[0])
+                        self.assertEqual(diagnostic["code"], "E230")
+                        self.assertIn("generic call requires a declared Copyable proof", diagnostic["message"])
+                        token = "<T>" if "<T>" in call else "value"
+                        call_start = line.index(call)
+                        begin = line.index(token, call_start) + (1 if token == "<T>" else 0)
+                        end = begin + (1 if token == "<T>" else len(token))
+                        self.assertEqual(diagnostic["range"]["start"], {"line": 2, "character": begin})
+                        self.assertEqual(diagnostic["range"]["end"], {"line": 2, "character": end})
+
+        control = self.source("known-layout-controls.vqr", prelude + """
+            func unresolved<T, Tag>(receiver: in Local<Tag>, value: in T) void {
+                receiver.conditional<T>(value);
+            }
+            func notCopyable<T>(receiver: in Local<^i32>, value: in T) void {
+                receiver.conditional<T>(value);
+            }
+            class Fallback {
+                pub method constrained<U>(value: in U) void {}
+            }
+            func lexical<T>(value: in T) void {
+                var receiver: Local<i32> = Local<i32>();
+                {
+                    var receiver: Fallback = Fallback();
+                    receiver.constrained<T>(value);
+                }
+            }
+        """)
+        self.process(VAQC, "check", "--audit-generic-copy", control)
+
     def test_v020_generic_copy_inference_in_nominal_and_callback_types(self):
         prelude = """
             class Slot<T, comptime N: usize> { pub var data: [N]T; }

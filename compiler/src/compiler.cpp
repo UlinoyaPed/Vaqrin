@@ -2406,30 +2406,47 @@ std::vector<Definition> genericAuditInstanceMethods(Program &program, const File
   if (!syntax) return {};
   if (parameterMode(syntax) != ParameterMode::Value)
     syntax = syntax->children.front();
-  if (syntax->kind != NodeKind::TypeName || syntax->text == "Self" || facts.contains(syntax->text))
-    return {};
-  auto types = program.resolve(file, syntax->text, syntax->span);
-  if (types.size() != 1 || types.front().decl->kind != DeclKind::Class ||
-      types.front().decl->generics.size() != syntax->children.size())
-    return {};
-
-  const auto &receiver = types.front();
   std::vector<Definition> methods;
-  auto collect = [&](auto &&self, const std::vector<Decl> &members) -> bool {
-    for (const auto &member : members) {
-      // Promoted overloads would require resolving another receiver type.
-      if (member.embed) return false;
-      if (member.kind == DeclKind::Conditional) {
-        // Retain both branches so this pass cannot rule out an alternative
-        // overload on the basis of an unevaluated class layout.
-        if (!self(self, member.members) || !self(self, member.otherwise)) return false;
-      } else if (member.kind == DeclKind::Function && !member.associated && member.name == callee->text) {
-        methods.push_back({receiver.file, &member});
+  withExpandedAuditType(program, {syntax, file, facts}, [&](AuditType resolved) {
+    const auto &name = resolved.node;
+    if (name->kind != NodeKind::TypeName || name->text == "Self" ||
+        (name->children.empty() && resolved.facts.contains(name->text)))
+      return;
+    auto types = program.resolve(resolved.file, name->text, name->span);
+    if (types.size() != 1 || types.front().decl->kind != DeclKind::Class ||
+        hasTypePack(*types.front().decl) || types.front().decl->generics.size() != name->children.size())
+      return;
+
+    const auto &receiver = types.front();
+    auto receiverFacts = auditTypeArguments(program, resolved, *receiver.decl);
+    for (const auto &generic : receiver.decl->generics)
+      if (generic.comptime) receiverFacts.erase(generic.name);
+
+    auto collect = [&](auto &&self, const std::vector<Decl> &members,
+                       const GenericCopyFacts &layoutFacts) -> bool {
+      for (const auto &member : members) {
+        // Promoted overloads require resolving a different receiver.
+        if (member.embed) return false;
+        if (member.kind == DeclKind::Conditional) {
+          // Match only branches proved by the existing class-layout facts.
+          // An unknown guard is not permission to discard an overload.
+          auto known = knownGenericCopyCondition(program, *receiver.file, member.body, layoutFacts);
+          if (known) {
+            if (!self(self, *known ? member.members : member.otherwise, layoutFacts)) return false;
+          } else {
+            auto yes = layoutFacts, no = layoutFacts;
+            refineGenericCopyFacts(program, *receiver.file, member.body, true, yes);
+            refineGenericCopyFacts(program, *receiver.file, member.body, false, no);
+            if (!self(self, member.members, yes) || !self(self, member.otherwise, no)) return false;
+          }
+        } else if (member.kind == DeclKind::Function && !member.associated && member.name == callee->text) {
+          methods.push_back({receiver.file, &member});
+        }
       }
-    }
-    return true;
-  };
-  if (!collect(collect, receiver.decl->members)) return {};
+      return true;
+    };
+    if (!collect(collect, receiver.decl->members, receiverFacts)) methods.clear();
+  });
   return methods;
 }
 
@@ -2469,6 +2486,7 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
     candidate = true;
     std::set<std::string> inferNames;
     GenericCopyFacts inferred;
+    std::map<std::string, Span> inferredSites;
     for (std::size_t i = arguments.size(); i < decl.generics.size(); ++i)
       if (!decl.generics[i].comptime) inferNames.insert(decl.generics[i].name);
     for (std::size_t i = 0; i < decl.params.size() && !inferNames.empty(); ++i) {
@@ -2477,7 +2495,10 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
       if (!actual || !pattern) continue;
       if (parameterMode(pattern) != ParameterMode::Value)
         pattern = pattern->children.front();
-      inferGenericAuditCopy(program, {pattern, *def.file, facts}, {actual, file, facts}, inferNames, inferred);
+      inferGenericAuditCopy(program, {pattern, *def.file, facts}, {actual, file, facts}, inferNames, inferred,
+                            false, false, [&](const std::string &name, AuditType) {
+        inferredSites.try_emplace(name, call->children[i + 1]->span);
+      });
     }
     bool missingBound = false;
     for (std::size_t i = 0; i < decl.generics.size(); ++i) {
@@ -2493,6 +2514,8 @@ void auditGenericCopyCall(Program &program, const File &file, const Ast &call,
       if (lacksGenericCopy(proof)) {
         missingBound = true;
         if (i < arguments.size()) missing = arguments[i]->span;
+        else if (auto site = inferredSites.find(generic.name); site != inferredSites.end())
+          missing = site->second;
       }
     }
     // Do not choose an overload here. Report only when every arity-

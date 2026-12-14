@@ -810,12 +810,19 @@ class IoV2Acceptance(CompilerCase):
                 io.println(text.fromBytes(output.asSlice())!)!;
                 var bad = fmt.formatDynamic("{2}", args[:]);
                 io.println(result.errorOf(bad).unwrap() == fmt.FormatError.InvalidFormat)!;
+                var textArg = [1]fmt.FormatArg{fmt.arg("text")};
+                var badKind = fmt.formatDynamic("{:x}", textArg[:]);
+                var badPrecision = fmt.formatDynamic("{:.2}", textArg[:]);
+                var badSign = fmt.formatDynamic("{:+}", textArg[:]);
+                io.println(result.errorOf(badKind).unwrap() == fmt.FormatError.InvalidFormat &&
+                           result.errorOf(badPrecision).unwrap() == fmt.FormatError.InvalidFormat &&
+                           result.errorOf(badSign).unwrap() == fmt.FormatError.InvalidFormat)!;
                 fmt.printDynamic("{} {}", args[:])!;
             }
             func main() !void { run("{}-{}")!; }
         """)
         self.process(VAQC, source, "-o", "program")
-        self.assertEqual(self.process("./program").stdout, b"23-ok\nok:23\ntrue\n23 ok")
+        self.assertEqual(self.process("./program").stdout, b"23-ok\nok:23\ntrue\ntrue\n23 ok")
 
     def test_static_decimal_scan(self):
         source = self.source("main.vqr", r"""

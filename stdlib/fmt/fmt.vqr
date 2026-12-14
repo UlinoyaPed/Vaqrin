@@ -286,6 +286,30 @@ func parseSpec(value: str) !FormatOptions {
     options
 }
 
+// Keep dynamic templates subject to the same type rules as static templates.
+func validateArgumentSpec(value: in FormatArg, spec: str, options: FormatOptions) !void {
+    var isInteger = false;
+    var isFloat = false;
+    switch value {
+        FormatArg.Signed(_) => { isInteger = true; },
+        FormatArg.Unsigned(_) => { isInteger = true; },
+        FormatArg.Float(_) => { isFloat = true; },
+        _ => {},
+    }
+    if options.showSign && !isInteger && !isFloat { return FormatError.InvalidFormat; }
+    if options.precision >= 0 && !isFloat { return FormatError.InvalidFormat; }
+    var bytes = spec.asBytes();
+    if bytes.len() != 0 {
+        var last = bytes[bytes.len() - 1];
+        if (last == 98 || last == 111 || last == 100 || last == 120 || last == 88) && !isInteger {
+            return FormatError.InvalidFormat;
+        }
+        if (last == 102 || last == 101 || last == 103) && !isFloat {
+            return FormatError.InvalidFormat;
+        }
+    }
+}
+
 pub func writeTo(writer: *io.Writer, pattern: str, args: []const FormatArg) !void {
     var bytes = pattern.asBytes();
     var index: usize = 0;
@@ -328,6 +352,7 @@ pub func writeTo(writer: *io.Writer, pattern: str, args: []const FormatArg) !voi
                            unsafe { __vqr_text_borrow_utf8(bytes[cursor + 1..end]) }
                        } else { return FormatError.InvalidFormat; };
             var options = parseSpec(spec)!;
+            validateArgumentSpec(args[selected], spec, options)!;
             writeArg(writer, args[selected], options)!;
             index = end + 1;
             literal = index;

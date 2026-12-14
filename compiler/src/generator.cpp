@@ -98,6 +98,7 @@ bool Program::generatorBorrowed(Type *t, Span span, bool includeViews) {
 }
 
 bool Body::generatorStaticView(ValueAt value, Span span) {
+  if (hasStaticReadonlyView(value)) return true;
   if (value.local >= 0 && value.address == locals[value.local].slot &&
       locals[value.local].staticGeneratorView)
     return true;

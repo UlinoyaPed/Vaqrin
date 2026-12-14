@@ -970,3 +970,40 @@ run('convergence.defer.indirect-c-aggregate-generator','abi','ABI D01',main(
     '{var g=f(); out(g.next#().unwrap()); var moved=move(g); moved.close#(); out(3);} {var g=f(); out(g.next#().unwrap()); out(g.next#().unwrap()); if g.next#()==null {out(4);}}',
     'class Quad {#repr: C; pub var a:i64; pub var b:i64; pub var c:i64; pub var d:i64;} export "C" func record(value:Quad,n:i8) void {out(if value.a==1 && value.b==2 && value.c==3 && value.d==4 && n == -2 {8} else {99});} generator f() i32 {var cb:extern "C" func(Quad,i8) void=record; var value=Quad{a:1,b:2,c:3,d:4}; unsafe {defer cb(value,-2i8); value.a=40; yield 1;} yield 2;}'),
     '1\n8\n3\n1\n8\n2\n4\n')
+
+# D01: a Value view snapshots a descriptor; a proven static payload survives cleanup.
+STATIC_VIEW_REPORT = ('func report(value:str) void {out(if value=="hi" {2} else if value=="world" {5} '
+                      'else if value=="orange" {6} else if value=="hello" {5} else {99});}')
+run('convergence.defer.static-view-literal','cleanup','D01',main(
+    'defer report("hi"); out(1);',STATIC_VIEW_REPORT),'1\n2\n')
+run('convergence.defer.static-view-global-indirect','cleanup','D01',main(
+    'var callback:func(str) void=report; defer callback((message)); out(1);',
+    'const message:str="world"; '+STATIC_VIEW_REPORT),'1\n5\n')
+run('convergence.defer.static-view-local-and-block','cleanup','D01',main(
+    'const message:str="orange"; defer report(message); defer {report(message); out(3);} out(1);',
+    STATIC_VIEW_REPORT),'1\n6\n3\n6\n')
+run('convergence.defer.static-view-generator','cleanup','D01 GENERATOR',main(
+    '{var g=produce(); out(g.next#().unwrap()); var moved=move g; moved.close#(); out(3);}'
+    ' {var g=produce(); out(g.next#().unwrap()); if g.next#()==null {out(4);}}',
+    'const greeting:str="hello"; '+STATIC_VIEW_REPORT+
+    ' generator produce() i32 {const text:str=greeting; defer report(text); yield 1;}'),
+    '1\n5\n3\n1\n5\n4\n')
+reject('convergence.defer.static-view-mutable-descriptor','cleanup','D01',
+       STATIC_VIEW_REPORT+'\nvar message:str="world";\nfunc f() void {defer report(message);} // BAD',
+       'func f() void {report(message);}',
+       r'deferred calls cannot save pointers, views or other untracked borrows',trace=True,diagnostic_code='E230',
+       diagnostic_columns=[28,35])
+reject('convergence.defer.static-view-unknown-descriptor','cleanup','D01',
+       STATIC_VIEW_REPORT+'\nfunc f(value:str) void {const local:str=value; defer report(local);} // BAD',
+       'func f(value:str) void {const local:str=value; report(local);}',
+       r'deferred calls cannot save pointers, views or other untracked borrows',trace=True,diagnostic_code='E230',
+       diagnostic_columns=[60,65])
+reject('convergence.defer.static-view-in-temporary','cleanup','D01',
+       'func report(value:in str) void {}\nfunc f() void {defer report(in "temporary");} // BAD',
+       'func f() void {report(in "temporary");}',
+       r'scoped view input cannot be saved for deferred calls',diagnostic_code='E230')
+
+run('convergence.defer.static-view-readonly-bytes','cleanup','D01',main(
+    'defer report("AB".asBytes()); defer report(byteView); out(1);',
+    'comptime const byteView="CD".asBytes(); func report(bytes:[]const u8) void {out(i32(bytes[1]));}'),
+    '1\n68\n66\n')

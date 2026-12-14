@@ -341,6 +341,7 @@ struct Local {
   bool receiverReservation = false;
   bool relocatedDeferLoan = false;
   bool staticGeneratorView = false;
+  bool staticReadonlyView = false;
   Value *patternSubject = nullptr;
   bool borrowedParameter = false;
   int addressParameter = -1;
@@ -469,6 +470,7 @@ private:
   void finishGenerator();
   void validateGeneratorLoans(Span span);
   bool generatorStaticView(ValueAt value, Span span);
+  bool hasStaticReadonlyView(ValueAt value) const;
   static constexpr unsigned generatorCreated = 0, generatorRunning = 1,
                             generatorClosing = 2, generatorCompleted = 3;
   unsigned unsafeDepth = 0;

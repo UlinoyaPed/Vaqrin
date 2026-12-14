@@ -1529,7 +1529,34 @@ void Body::registerDeferBlock(const Ast &syntax, Span span, DeferRegistration &r
   registerDefer(call, span, registration);
 }
 
+bool Body::hasStaticReadonlyView(ValueAt value) const {
+  if (!p.readonlyView(value.type) || value.origin.checkedView) return false;
+  if (value.local >= 0 && value.address == locals[value.local].slot &&
+      locals[value.local].staticReadonlyView)
+    return true;
+  auto *descriptor = dyn_cast_or_null<Constant>(value.value);
+  if (!descriptor) {
+    // A global descriptor may be reassigned even though its initializer
+    // points at a literal. Only the complete, immutable slot is a proof.
+    auto *global = dyn_cast_or_null<GlobalVariable>(value.address);
+    if (!global || !global->isConstant() || !global->hasDefinitiveInitializer())
+      return false;
+    descriptor = global->getInitializer();
+  }
+  auto *data = descriptor->getAggregateElement(0u);
+  auto *length = dyn_cast_or_null<ConstantInt>(descriptor->getAggregateElement(1u));
+  if (!length || !data || isa<UndefValue>(data)) return false;
+  if (isa<ConstantPointerNull>(data)) return length->isZero();
+  auto *backing = dyn_cast<GlobalVariable>(getUnderlyingObject(data, 0));
+  return backing && backing->isConstant() && backing->hasDefinitiveInitializer();
+}
+
 void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, bool closureEnvironment) {
+  // Value captures save the descriptor, not a borrow of its slot.
+  // Prove the backing storage independently; a static leaf cannot justify
+  // retaining arbitrary pointer or view fields elsewhere in an aggregate.
+  if (hasStaticReadonlyView(value)) return;
+
   const bool checkedCaptureEnvironment = closureEnvironment && value.type->kind == Kind::Closure &&
       value.origin.captures && !value.origin.captures->empty() && !value.origin.raw;
   // A tracked reference elsewhere in an aggregate does not prove that its
@@ -2811,8 +2838,11 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
         initialized[allocation] = false;
         initialized[id].ownedAllocations = std::make_shared<const std::vector<int>>(1, allocation);
       }
-      if (generatorItem && !writable && !n->children.empty() && p.generatorBorrowed(v.type, n->span))
-        locals[id].staticGeneratorView = generatorStaticView(v, n->span);
+      if (!writable && !n->children.empty()) {
+        locals[id].staticReadonlyView = hasStaticReadonlyView(v);
+        if (generatorItem && p.generatorBorrowed(v.type, n->span))
+          locals[id].staticGeneratorView = generatorStaticView(v, n->span);
+      }
       debugLocal(id, n->span);
       if (!n->type)
         hintBinding(n->bindingSpans[0], locals[id].reference ? locals[id].reference : locals[id].type,

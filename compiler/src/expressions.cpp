@@ -2446,6 +2446,17 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child); });
     if (arg->kind == NodeKind::Block)
       return arg->children.empty() && arg->tail && self(self, arg->tail);
+    if (arg->kind == NodeKind::Switch) {
+      if (arg->children.empty() || !self(self, arg->children.front())) return false;
+      return llvm::all_of(ArrayRef<Ast>(arg->children).drop_front(), [&](const Ast &arm) {
+        if (!arm || arm->kind != NodeKind::Arm || !arm->tail || !self(self, arm->tail)) return false;
+        return llvm::all_of(arm->children, [&](const Ast &pattern) {
+          return pattern && (pattern->kind == NodeKind::PatternAny ||
+              (pattern->kind == NodeKind::PatternValue && pattern->children.size() == 1 &&
+               self(self, pattern->children.front())));
+        });
+      });
+    }
     const bool call = arg->kind == NodeKind::Call && !arg->children.empty();
     auto name = call ? calleePath(arg->children.front()) : path(arg);
     if (name.empty()) return false;
@@ -2470,7 +2481,8 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
     if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
                               [&](const Ast &arg) { return staticValue(staticValue, arg); })) return pattern;
-    const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block;
+    const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block ||
+                            pattern->kind == NodeKind::Switch;
     auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
     if (!expression && qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));

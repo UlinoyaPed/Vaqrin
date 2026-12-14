@@ -894,3 +894,14 @@ reject('convergence.format.runtime-if-pattern','format','API',
 run('convergence.comptime.if-argument','generics','G01',main(
     'comptime const flag=true; out(twice(if flag {4} else {5}));',
     'comptime func twice(x:i32) i32 {x * 2}'), '8\n')
+
+run('convergence.format.comptime-switch-pattern','format','API',main(
+    'comptime const flag=true; io.println(fmt.format(switch flag {true => "yes={}", false => "no={}"}, 8)!)!;',
+    result='!void'), 'yes=8\n', imports=('fmt','io'))
+reject('convergence.format.runtime-switch-pattern','format','API',
+       'func f(flag:bool) !string {fmt.format(switch flag {true => "{}", false => "{}"},7)} // BAD',
+       'func f() !string {comptime const flag=true; fmt.format(switch flag {true => "{}", false => "{}"},7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+run('convergence.comptime.switch-argument','generics','G01',main(
+    'comptime const flag=true; out(twice(switch flag {true => 4, false => 5}));',
+    'comptime func twice(x:i32) i32 {x * 2}'), '8\n')

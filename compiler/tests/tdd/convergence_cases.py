@@ -925,6 +925,48 @@ run('convergence.scan.plan-literals','format','API',main("""
     io.println(a)!;
     io.println(b)!;
     """, result='!void'), 'aba\n255\n', imports=('fmt','io'))
+run('convergence.scan.from-shared-cursor','format','API',main("""
+    var source = io.MemoryReader("alpha界42;7:8?03~".asBytes());
+    var cursor = bufio.BufferedReader(raw source, 2)!;
+    name,number := fmt.scanFrom<string,i32>(mut cursor, "{:s}界{}")!;
+    io.println(name)!;
+    io.println(number)!;
+    io.println(cursor.readByte#()!.unwrap() == 59u8)!;
+    var a=11; var b=12;
+    var failed=fmt.scanFrom(mut cursor, "{}:{}!", mut a, mut b);
+    io.println(result.errorOf(failed).unwrap() == fmt.ScanError.LiteralMismatch)!;
+    io.println(a == 11 && b == 12)!;
+    fmt.scanFrom(mut cursor, "?{:2d}", mut a)!;
+    io.println(a)!;
+    io.println(fmt.scanFrom<char>(mut cursor, "{}")! == '~')!;
+    io.println(cursor.readByte#()! == null)!;
+    """, result='!void'), 'alpha\n42\ntrue\ntrue\ntrue\n3\ntrue\ntrue\n',
+    imports=('fmt','io','bufio','result'))
+run('convergence.scan.from-reader-error','format','API',main("""
+    var source = Source();
+    var cursor = bufio.BufferedReader(raw source, 1)!;
+    var failure = fmt.scanFrom<i32>(mut cursor, "{}");
+    io.println(result.errorOf(failure).unwrap() == bufio.BufferError.BufferFull)!;
+    io.println(fmt.scanFrom<i32>(mut cursor, "{}")!)!;
+    var eof = fmt.scanFrom<i32>(mut cursor, "{}");
+    io.println(result.errorOf(eof).unwrap() == io.IoError.UnexpectedEof)!;
+    """, """
+    class Source {
+        #implements: io.Reader
+        var failed: bool;
+        var data: io.MemoryReader;
+        pub init() : failed(false), data(io.MemoryReader("9".asBytes())) {}
+        pub method# read(dst: []u8) !usize {
+            if !failed { failed=true; return bufio.BufferError.BufferFull; }
+            data.read#(dst)
+        }
+    }
+    """, result='!void'), 'true\n9\ntrue\n', imports=('fmt','io','bufio','result'))
+reject('convergence.scan.from-runtime-pattern','format','API',
+       'func f(cursor:mut bufio.BufferedReader, pattern:str) !i32 {fmt.scanFrom<i32>(mut cursor,pattern)} // BAD',
+       'func f(cursor:mut bufio.BufferedReader, pattern:str) !i32 {fmt.scanFrom<i32>(mut cursor,"{}")}',
+       '^scan requires a literal pattern E202$', imports=('fmt','bufio'),
+       diagnostic_code='E202', diagnostic_columns=[88,95])
 reject('convergence.scan.runtime-const-pattern','format','API',
        'func f() !i32 {const pattern="{}"; fmt.scan<i32>(pattern)} // BAD',
        'func f() !i32 {comptime const pattern="{}"; fmt.scan<i32>(pattern)}',

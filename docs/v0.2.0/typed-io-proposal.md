@@ -43,7 +43,7 @@ io.read 以 ASCII 空白分隔 Token，跨行，按目标类型完整解析，�
 
 fmt.scan<Ts...>(pattern) 与 fmt.scan(pattern, mut targets...) 从标准输入读取；fmt.scanFrom(mut cursor, pattern...) 使用共享的显式游标；fmt.parse<Ts...>(input, pattern) 匹配整个输入。输出/输入共享模板词法，规格与类型检查独立。输入默认顺序字段（不支持索引、对齐、符号填充），d/b/o/x/X 整数、f/e/g 浮点、s 字符串、c 字符。输入宽度是精确 Unicode 标量数量（例如 {:4d}{:2d}{:2d}），不是输出最小宽度。数值最长合法前缀，不进行回溯，固定文本精确匹配，模板中连续 ASCII 空白匹配至少一个；模板外不隐式跳过空白。相邻无定界可变宽字段编译拒绝；相邻固定宽字段可接受；数值后与其词法冲突的字面定界（例如十进制后的数字）拒绝或要求宽度，不能猜测切分。字符串有紧随的固定非空白文本时读至其首次出现（包括空字符串）；无定界时读取非空 Token；需要跨空白且无后续定界时指定宽度或使用 readLine。扫描消费成功的前缀，错误后游标保持实际消费位置；不承诺事务回滚或自动重试。解析整个字符串的剩余输入返回 TrailingInput（含空白，除非模板明确消费）。错误含 InvalidInput、LiteralMismatch、UnexpectedEof、Overflow、FieldWidthMismatch、TokenTooLong、TrailingInput；区分已消费字段/字节数的诊断元数据，保留底层错误码。格式不合法是编译期诊断；动态扫描另议。
 
-直接调用标准 fmt.scan/parse 时，编译器生成只读的字面段、空白组和带字段宽度及进制的读取计划。执行计划时不再扫描模板，输入仍按原类型解析，固定分隔符保留跨缓冲区匹配。同一共享 stdin 锁覆盖完整模板；多目标赋值仍在最后一个字面段匹配后提交。保留原有函数体作为间接调用路径；设计里的 scanFrom 显式游标尚未实现。
+直接调用标准 fmt.scan/scanFrom/parse 时，编译器生成只读的字面段、空白组和带字段宽度及进制的读取计划。执行计划时不再扫描模板，输入仍按原类型解析，固定分隔符保留跨缓冲区匹配。同一共享 stdin 锁覆盖完整模板；多目标赋值仍在最后一个字面段匹配后提交。保留运行时解析的函数体作为间接调用路径。显式游标签名使用已有的 bufio.BufferedReader：fmt.scanFrom<Ts...>(mut reader, pattern) 返回标量或元组，fmt.scanFrom(mut reader, pattern, mut targets...) 只在整次匹配成功后更新目标。readByte、下一次扫描等读取可以共用该缓冲；第一次不匹配的字节不丢失。底层错误原样返回，EOF 独立于 BufferFull。
 
 ## 6. 架构与实施
 

@@ -78,6 +78,14 @@ pub class BufferedReader {
         if count == 0 { return null; }
         some(one[0])
     }
+    // Observe one byte without advancing. EOF is null rather than
+    // BufferFull; the source's own error, if any, is preserved.
+    pub method# peekByte() core.ResultOptional<u8> {
+        if !pending.isEmpty() { return BufferError.PendingRead; }
+        if position == filled { fill#()!; }
+        if position == filled { return null; }
+        some(data.asConstSlice()[position])
+    }
     pub method# unreadByte(value: u8) !void {
         if !pending.isEmpty() { return BufferError.PendingRead; }
         if position == 0 { return BufferError.UnreadUnavailable; }

@@ -1,30 +1,46 @@
 package fmt
-import (io, core, coll, meta, parse as numbers, text)
+import (io, core, coll, meta, parse as numbers, text, bufio)
 
 pub error ScanError { LiteralMismatch, InvalidInput, FieldWidthMismatch, TrailingInput }
 
 // Only the hosted source touches the shared stdin cursor. The caller
 // holds its lock across the entire pattern, including the last literal.
 class StandardInput {
-    pub method peek() !i32 {
+    pub method# peek() !i32 {
         var reason: i32 = 0;
         var byte = unsafe { __vqr_io_input_peek(raw reason) };
         if reason != 0 { return io.systemError(reason); }
         byte
     }
-    pub method# advance() void { unsafe { __vqr_io_input_advance(); } }
+    pub method# advance() !void { unsafe { __vqr_io_input_advance(); } }
 }
 
 class StringInput {
     var data: str;
     var offset: usize;
     pub init(input: str) : data(input), offset(0) {}
-    pub method peek() !i32 {
+    pub method# peek() !i32 {
         var bytes = data.asBytes();
         if offset == bytes.len() { return -1; }
         i32(bytes[offset])
     }
-    pub method# advance() void { offset++; }
+    pub method# advance() !void { offset++; }
+}
+
+// Keep the caller's buffer rather than creating a cursor that could
+// prefetch and discard unread input at the end of one scan.
+class BufferedInput {
+    var reader: *bufio.BufferedReader;
+    pub init(source: *bufio.BufferedReader) : reader(source) {}
+    pub method# peek() !i32 {
+        switch reader.peekByte#()! {
+            null => -1,
+            some(byte) => i32(byte),
+        }
+    }
+    pub method# advance() !void {
+        if reader.discard#(1)! != 1 { return io.IoError.UnexpectedEof; }
+    }
 }
 
 func space(byte: i32) bool { byte == 32 || (9 <= byte && byte <= 13) }
@@ -75,19 +91,19 @@ class ScanCursor<S: Copyable, comptime Prepared: usize> {
                 return;
             }
             if part.operation == 1 {
-                var byte = source.peek()!;
+                var byte = source.peek#()!;
                 if byte < 0 { return io.IoError.UnexpectedEof; }
                 if !space(byte) { return ScanError.LiteralMismatch; }
                 for space(byte) {
-                    source.advance#();
-                    byte = source.peek()!;
+                    source.advance#()!;
+                    byte = source.peek#()!;
                 }
             } else {
                 for expected in part.literal.asBytes() {
-                    var byte = source.peek()!;
+                    var byte = source.peek#()!;
                     if byte < 0 { return io.IoError.UnexpectedEof; }
                     if byte != i32(expected) { return ScanError.LiteralMismatch; }
-                    source.advance#();
+                    source.advance#()!;
                 }
             }
         }
@@ -154,18 +170,18 @@ class ScanCursor<S: Copyable, comptime Prepared: usize> {
                 }
                 position++;
             }
-            var byte = source.peek()!;
+            var byte = source.peek#()!;
             if byte < 0 { return io.IoError.UnexpectedEof; }
             if space(expected) {
                 if !space(byte) { return ScanError.LiteralMismatch; }
                 for position < bytes.len() && space(i32(bytes[position])) { position++; }
                 for space(byte) {
-                    source.advance#();
-                    byte = source.peek()!;
+                    source.advance#()!;
+                    byte = source.peek#()!;
                 }
             } else {
                 if byte != expected { return ScanError.LiteralMismatch; }
-                source.advance#();
+                source.advance#()!;
             }
         }
     }
@@ -183,7 +199,7 @@ func numericToken<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<
     var allowSign = true;
     var hasDigit = false;
     for cursor.width == 0 || digits.len() < cursor.width {
-        var byte = cursor.source.peek()!;
+        var byte = cursor.source.peek#()!;
         var sign = allowSign && (byte == 43 || byte == 45);
         allowSign = false;
         if scanDigit(byte, cursor.radix) {
@@ -201,7 +217,7 @@ func numericToken<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<
         }
         if digits.len() >= 1048576 { return io.IoError.LimitExceeded; }
         digits.push#(u8(byte)!)!;
-        cursor.source.advance#();
+        cursor.source.advance#()!;
     }
     if !hasDigit { return ScanError.InvalidInput; }
     text.fromBytes(digits.asSlice())
@@ -224,7 +240,7 @@ func delimitedText<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor
     matched = 0;
     var bytes = coll.Vec<u8>();
     for {
-        var next = cursor.source.peek()!;
+        var next = cursor.source.peek#()!;
         if next < 0 { return io.IoError.UnexpectedEof; }
         var byte = u8(next)!;
         for matched != 0 && byte != delimiter[matched] {
@@ -233,7 +249,7 @@ func delimitedText<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor
         if byte == delimiter[matched] { matched++; }
         if bytes.len() + 1 - matched > 1048576 { return io.IoError.LimitExceeded; }
         bytes.push#(byte)!;
-        cursor.source.advance#();
+        cursor.source.advance#()!;
         if matched == delimiter.len() {
             bytes.truncate#(bytes.len() - matched);
             return text.fromBytes(bytes.asSlice());
@@ -270,7 +286,7 @@ func textField<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, 
     }
     var count: usize = 0;
     for width == 0 || count < width {
-        var byte = cursor.source.peek()!;
+        var byte = cursor.source.peek#()!;
         if byte < 0 || (width == 0 && space(byte)) {
             if byte < 0 && count == 0 { return io.IoError.UnexpectedEof; }
             if width != 0 { return ScanError.FieldWidthMismatch; }
@@ -285,11 +301,11 @@ func textField<S: Copyable, comptime Prepared: usize>(cursor: mut ScanCursor<S, 
         if bytes.len() > 1048576 - size { return io.IoError.LimitExceeded; }
         for offset in usize(0)..size {
             if offset != 0 {
-                byte = cursor.source.peek()!;
+                byte = cursor.source.peek#()!;
                 if byte < 128 || byte > 191 { return ScanError.InvalidInput; }
             }
             bytes.push#(u8(byte)!)!;
-            cursor.source.advance#();
+            cursor.source.advance#()!;
         }
         count++;
     }
@@ -357,7 +373,7 @@ pub func scan<T: Copyable, Ts...: Copyable>(pattern: str, first: mut T, rest: mu
 
 func finishParse<comptime Prepared: usize>(cursor: mut ScanCursor<StringInput, Prepared>) !void {
     cursor.literals#()!;
-    if cursor.source.peek()! >= 0 { return ScanError.TrailingInput; }
+    if cursor.source.peek#()! >= 0 { return ScanError.TrailingInput; }
 }
 
 pub func parse<T: Copyable>(input: str, pattern: str) !T {
@@ -411,4 +427,43 @@ func parseTuplePrepared<T: Copyable, U: Copyable, Ts...: Copyable>(input: str, p
     var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
     finishParse(mut cursor)!;
     fields
+}
+
+
+pub func scanFrom<T: Copyable>(reader: mut bufio.BufferedReader, pattern: str) !T {
+    var cursor = ScanCursor<BufferedInput, 0>(BufferedInput(raw reader), pattern);
+    var value = scanField<T>(mut cursor)!;
+    cursor.literals#()!;
+    value
+}
+pub func scanFrom<T: Copyable, U: Copyable, Ts...: Copyable>(reader: mut bufio.BufferedReader, pattern: str) !core.Tuple<T, U, Ts...> {
+    var cursor = ScanCursor<BufferedInput, 0>(BufferedInput(raw reader), pattern);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    fields
+}
+pub func scanFrom<T: Copyable, Ts...: Copyable>(reader: mut bufio.BufferedReader, pattern: str, first: mut T, rest: mut Ts...) !void {
+    var cursor = ScanCursor<BufferedInput, 0>(BufferedInput(raw reader), pattern);
+    var fields = __vqr_collect_results<T, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    __vqr_commit_fields(fields, mut first, mut rest...);
+}
+
+func scanFromOnePrepared<T: Copyable>(reader: mut bufio.BufferedReader, plan: []const ScanPart) !T {
+    var cursor = ScanCursor<BufferedInput, 1>(BufferedInput(raw reader), plan);
+    var value = scanField<T>(mut cursor)!;
+    cursor.literals#()!;
+    value
+}
+func scanFromTuplePrepared<T: Copyable, U: Copyable, Ts...: Copyable>(reader: mut bufio.BufferedReader, plan: []const ScanPart) !core.Tuple<T, U, Ts...> {
+    var cursor = ScanCursor<BufferedInput, 1>(BufferedInput(raw reader), plan);
+    var fields = __vqr_collect_results<T, U, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    fields
+}
+func scanFromIntoPrepared<T: Copyable, Ts...: Copyable>(reader: mut bufio.BufferedReader, plan: []const ScanPart, first: mut T, rest: mut Ts...) !void {
+    var cursor = ScanCursor<BufferedInput, 1>(BufferedInput(raw reader), plan);
+    var fields = __vqr_collect_results<T, Ts...>(scanField, mut cursor);
+    cursor.literals#()!;
+    __vqr_commit_fields(fields, mut first, mut rest...);
 }

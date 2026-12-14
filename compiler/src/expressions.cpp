@@ -2822,13 +2822,15 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       // operand with ready(), then records a formatting failure locally.
       prepareOutput(0, n->children[1], p.methods(declaring, "fieldPrepared", false), declaring);
     } else if (!classType) {
-      if (d.name == "scan" || d.name == "parse") {
+      if (d.name == "scan" || d.name == "parse" || d.name == "scanFrom") {
         const bool parse = d.name == "parse";
-        const unsigned index = parse ? 1 : 0;
+        const bool from = d.name == "scanFrom";
+        const unsigned index = parse || from ? 1 : 0;
         const bool one = d.generics.size() == 1;
+        const bool targets = d.params.size() > index + 1;
         const char *executor = parse ? (one ? "parseOnePrepared" : "parseTuplePrepared")
-            : d.params.size() > 1 ? "scanIntoPrepared"
-                                 : (one ? "scanOnePrepared" : "scanTuplePrepared");
+            : from ? (targets ? "scanFromIntoPrepared" : (one ? "scanFromOnePrepared" : "scanFromTuplePrepared"))
+                   : (targets ? "scanIntoPrepared" : (one ? "scanOnePrepared" : "scanTuplePrepared"));
         auto plan = compileScanPattern(staticPattern(n->children[index + 1]), d, best->substitutions);
         bindFormatPlan(index, "ScanPart", p.resolve(file, executor, n->span), nullptr,
                        [&](Type *slice, Span span) { return scanPlanConstant(p, slice, plan, span); });

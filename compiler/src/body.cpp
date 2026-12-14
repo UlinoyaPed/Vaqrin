@@ -827,6 +827,8 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
   // An explicit dereference supplies existing storage even if its owner
   // is opaque. That is distinct from a temporary materialized for in.
   const bool existingIndirectPlace = v.indirectPlace || v.origin.raw;
+  const bool packageSlot = t->parameterMode != ParameterMode::Value &&
+                           isa_and_nonnull<GlobalVariable>(v.address);
   checkAccess(v, !t->readOnly, span);
   v.origin.raw = false;
   if (ordinaryBorrowPosition) trackSubposition(v.origin);
@@ -835,6 +837,9 @@ ValueAt Body::borrow(ValueAt v, Type *t, Span span, bool materialize) {
     // argument passing preserves the caller's lifetime contract; explicitly
     // checked storage still cannot escape on the strength of this origin.
     if (!ordinaryBorrowPosition) v.temporaryBorrow = true;
+  } else if (packageSlot) {
+    // A whole package binding is an existing place with static storage,
+    // not an opaque pointer or a full-expression materialization.
   } else if (v.origin.root < 0 && ordinaryBorrowPosition && t->parameterMode != ParameterMode::Value) {
     v.temporaryBorrow |= !existingIndirectPlace;
   } else if (v.origin.root < 0 && explicitBorrowDepth) {
@@ -1556,6 +1561,14 @@ void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, b
   // Prove the backing storage independently; a static leaf cannot justify
   // retaining arbitrary pointer or view fields elsewhere in an aggregate.
   if (hasStaticReadonlyView(value)) return;
+  if (p.scopedViewInput(value.type)) {
+    // For in, both the descriptor slot and its bytes must survive. A
+    // literal's bytes may be static while its materialized slot is not.
+    const ValueAt descriptor{value.type->parts[0], nullptr, value.value, false, value.origin.root,
+                             true, value.temporaryBorrow, value.origin};
+    if (value.temporaryBorrow || !hasStaticReadonlyView(descriptor))
+      fail(span, "scoped view input cannot be saved for deferred calls", "E230");
+  }
 
   const bool checkedCaptureEnvironment = closureEnvironment && value.type->kind == Kind::Closure &&
       value.origin.captures && !value.origin.captures->empty() && !value.origin.raw;
@@ -1605,6 +1618,10 @@ void Body::validateDeferredBorrow(ValueAt value, Span span, std::size_t scope, b
     fail(span, "a deferred aggregate borrow cannot be relocated in a generator", "E230");
   rejectTemporaryBorrow(value, span);
   if (!value.hasBorrowPayload()) return;
+  // A direct package slot cannot leave scope. Do not generalize this to
+  // projections or loaded addresses, whose owners may be replaced.
+  if (value.type->kind == Kind::Reference && isa_and_nonnull<GlobalVariable>(value.value))
+    return;
   auto expired = [&](int root) { return root < 0 || locals[root].scope > scope; };
   if (value.origin.raw || expired(value.origin.root) ||
       (value.origin.alternatives && std::ranges::any_of(*value.origin.alternatives, expired)))

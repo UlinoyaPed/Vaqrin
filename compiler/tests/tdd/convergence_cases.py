@@ -1007,3 +1007,31 @@ run('convergence.defer.static-view-readonly-bytes','cleanup','D01',main(
     'defer report("AB".asBytes()); defer report(byteView); out(1);',
     'comptime const byteView="CD".asBytes(); func report(bytes:[]const u8) void {out(i32(bytes[1]));}'),
     '1\n68\n66\n')
+
+# A deferred exact borrow retains the slot, not the registration-time value.
+run('convergence.defer.static-slot-in-mut','cleanup','D01',main(
+    '{defer report(in counter); defer increment(mut counter); counter=4; out(counter);} out(counter);',
+    'var counter:i32=3; func report(value:in i32) void {out(value);} '
+    'func increment(value:mut i32) void {value+=10;}'),'4\n14\n14\n')
+run('convergence.defer.static-slot-in-view','cleanup','D01',main(
+    'var callback:func(in str) void=show; const local:str="orange";'
+    ' defer callback(in local); defer show(in greeting); out(1);',
+    'const greeting:str="hello"; func show(value:in str) void {'
+    'out(if value=="hello" {5} else if value=="orange" {6} else {99});}'),
+    '1\n5\n6\n')
+run('convergence.defer.static-slot-generator','cleanup','D01 GENERATOR',main(
+    '{var g=produce(); out(g.next#().unwrap()); var moved=move g; '
+    'counter=4; moved.close#(); out(counter);} '
+    '{var g=produce(); out(g.next#().unwrap()); if g.next#()==null {out(counter);}}',
+    'var counter:i32=2; const prompt:str="hello"; '
+    'func report(value:in str,n:mut i32) void {if value=="hello" {n+=10;} out(n);} '
+    'generator produce() i32 {const text:str=prompt; defer report(in text,mut counter); yield 1;}'),
+    '1\n14\n14\n1\n24\n24\n')
+reject('convergence.defer.static-slot-in-view-unknown','cleanup','D01',
+       'func inspect(value:in str) void {}\nfunc f(value:str) void {const text:str=value; defer inspect(in text);} // BAD',
+       'func f(value:str) void {const text:str=value; inspect(in text);}',
+       r'scoped view input cannot be saved for deferred calls',diagnostic_code='E230')
+reject('convergence.defer.static-slot-mut-readonly','cleanup','D01',
+       'const counter:i32=2; func inc(value:mut i32) void {value++;}\nfunc f() void {defer inc(mut counter);} // BAD',
+       'func f() void {var local=2; defer inc(mut local);}',
+       r'cannot borrow a read-only object mutably',diagnostic_code='E230')

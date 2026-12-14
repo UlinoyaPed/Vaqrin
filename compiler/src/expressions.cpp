@@ -2782,8 +2782,6 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       leave();
       return neverValue();
     }
-    if (defer && p.scopedViewInput(t))
-      fail(n->children[i]->span, "scoped view input cannot be saved for deferred calls", "E230");
     if (!p.scopedViewInput(t)) rejectViewEscape(value, n->children[i]->span);
     if (defer)
       if (auto saved = reserveDeferredArgument(value, n->children[i]->span, defer->scope); saved >= 0)
@@ -3991,8 +3989,6 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
       leave();
       return neverValue();
     }
-    if (defer && p.scopedViewInput(parts[i]))
-      fail(n->children[i + 1]->span, "scoped view input cannot be saved for deferred calls", "E230");
     if (!p.scopedViewInput(parts[i])) rejectViewEscape(v, n->children[i + 1]->span);
     if (defer)
       if (auto saved = reserveDeferredArgument(v, n->children[i + 1]->span, defer->scope); saved >= 0)

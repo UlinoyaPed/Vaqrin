@@ -805,3 +805,19 @@ reject('convergence.proof.callable-tail','generics','G01',
        'func relay<F,G:func() i32>(x:in F,y:in G) void {apply(y,x);} // BAD',
        'func relay<F:func() i32,G:func() i32>(x:in F,y:in G) void {apply(y,x);}',
        'generic call requires a declared callable constraint')
+
+run('convergence.format.comptime-pattern','format','API',main(
+    'comptime const pattern="{}:{}"; io.println(fmt.format(pattern, 7, true)!)!;',
+    result='!void'), '7:true\n', imports=('fmt','io'))
+reject('convergence.format.runtime-const-pattern','format','API',
+       'func f() !string {const pattern="{}"; fmt.format(pattern,7)} // BAD',
+       'func f() !string {comptime const pattern="{}"; fmt.format(pattern,7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+reject('convergence.format.comptime-invalid-pattern','format','API',
+       'func f() !string {comptime const pattern="{1}"; fmt.format(pattern,7)} // BAD',
+       'func f() !string {comptime const pattern="{0}"; fmt.format(pattern,7)}',
+       'format field has no corresponding argument', imports=('fmt',))
+reject('convergence.scan.runtime-const-pattern','format','API',
+       'func f() !i32 {const pattern="{}"; fmt.scan<i32>(pattern)} // BAD',
+       'func f() !i32 {comptime const pattern="{}"; fmt.scan<i32>(pattern)}',
+       'scan requires a literal pattern', imports=('fmt',))

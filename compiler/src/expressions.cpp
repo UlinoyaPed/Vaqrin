@@ -2428,6 +2428,29 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
+  // A named comptime constant is as static as the literal it contains.
+  // Only consult lexical compile-time bindings, never ordinary const locals.
+  auto staticPattern = [&](const Ast &pattern) -> Ast {
+    if (pattern->kind != NodeKind::Name) return pattern;
+    auto constants = visibleConstants();
+    auto found = constants.find(pattern->text);
+    if (found == constants.end()) return pattern;
+    auto [type, value] = found->second;
+    if (type != p.textTy && type != p.viewTy) return pattern;
+    auto *address = value->getAggregateElement(0u);
+    auto *length = dyn_cast_or_null<ConstantInt>(value->getAggregateElement(1u));
+    auto *global = address ? dyn_cast<GlobalVariable>(address->stripPointerCasts()) : nullptr;
+    auto *data = global && global->hasInitializer()
+        ? dyn_cast<ConstantDataArray>(global->getInitializer()) : nullptr;
+    if (!length || !data || !data->isString()) return pattern;
+    auto bytes = data->getRawDataValues();
+    auto size = length->getValue().getLimitedValue();
+    if (size > bytes.size()) return pattern;
+    auto literal = std::make_shared<Node>(*pattern);
+    literal->kind = NodeKind::Text;
+    literal->text = bytes.take_front(size).str();
+    return literal;
+  };
   if (!typeOnly && classType && best->definition.file->standard &&
       best->definition.file->package == "fmt" && d.name == "field" &&
       classType->def.decl && classType->def.decl->name == "Interpolation")
@@ -2435,9 +2458,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (!typeOnly && !classType) {
     if (best->definition.file->standard && best->definition.file->package == "fmt" &&
         (d.name == "scan" || d.name == "parse"))
-      checkScanPattern(n->children[d.name == "parse" ? 2 : 1], d, best->substitutions);
+      checkScanPattern(staticPattern(n->children[d.name == "parse" ? 2 : 1]), d, best->substitutions);
     if (auto index = outputPatternIndex(best->definition))
-      checkOutputPattern(n->children[1 + *index], ArrayRef<Type *>(best->parameters).drop_front(*index));
+      checkOutputPattern(staticPattern(n->children[1 + *index]), ArrayRef<Type *>(best->parameters).drop_front(*index));
   }
   if (queryCallables)
     for (unsigned i = 0; i < d.params.size(); ++i)

@@ -1,5 +1,5 @@
 package random
-import (coll, convert, io, math, mem, meta, text)
+import (coll, convert, core, io, math, mem, meta, text)
 
 pub error RandomError {
     EmptyRange,
@@ -464,9 +464,7 @@ pub func shuffle<R: Rng, T: Movable>(items: []T, rng: *R) void {
         index--;
         var selected = indexFromU64(rangeInt<R>(rng, 0, u64(index + 1))!);
         if selected != index {
-            var value = move(items[index]);
-            items[index] = move(items[selected]);
-            items[selected] = move(value);
+            core.swap<T>(mut items[index], mut items[selected]);
         }
     }
 }

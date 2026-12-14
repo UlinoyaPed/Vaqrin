@@ -2557,7 +2557,7 @@ void auditGenericCopyCalls(Program &program, const File &file, const Ast &node,
 }
 
 void checkGenericBody(Program &program, const File &file, const Decl &decl,
-                      const GenericCopyFacts &facts, bool implicitReceiver) {
+                      const GenericCopyFacts &facts, const Decl *owner) {
   struct BindingType {
     Ast signature;
     Ast dataType;
@@ -2570,10 +2570,20 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
   using Bindings = std::map<std::string, BindingType>;
   Bindings parameters;
   if (facts.empty()) return;
+  // Match the lexical precedence used by addGenericCopyFacts. Callable
+  // and indexing proofs must see the same symbol as the copy proof.
+  auto typeParameter = [&](const Ast &type) -> const Parameter * {
+    if (!type || type->kind != NodeKind::TypeName || !type->children.empty()) return nullptr;
+    for (auto *scope : {&decl, owner}) {
+      if (!scope) continue;
+      auto it = std::ranges::find(scope->generics, type->text, &Parameter::name);
+      if (it != scope->generics.end()) return it->comptime ? nullptr : &*it;
+    }
+    return nullptr;
+  };
   auto declaredBinding = [&](const Ast &data, ParameterMode passing) {
-    auto generic = data->kind == NodeKind::TypeName && data->children.empty()
-        ? std::ranges::find(decl.generics, data->text, &Parameter::name) : decl.generics.end();
-    const bool genericAtom = generic != decl.generics.end() && !generic->comptime;
+    auto *generic = typeParameter(data);
+    const bool genericAtom = generic != nullptr;
     Ast signature;
     if (genericAtom)
       for (auto bound = generic->type; bound; bound = bound->tail) {
@@ -2660,8 +2670,8 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
                   type.node->text == "[]const");
           } else if (!type.alias && &type.facts == &facts && type.node->kind == NodeKind::TypeName &&
                      type.node->children.empty()) {
-            auto generic = std::ranges::find(decl.generics, type.node->text, &Parameter::name);
-            if (generic == decl.generics.end() || generic->comptime) return;
+            auto *generic = typeParameter(type.node);
+            if (!generic) return;
             // Inspect only unambiguous, canonical bounds. The element type
             // lives in the declaring scope, even through an imported alias.
             Ast element;
@@ -2969,11 +2979,22 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (bound->kind == NodeKind::TypeFunction) return true;
       return false;
     };
-    for (const auto &def : program.resolve(file, target, callee->span)) {
+    // A forwarded pack does not have a known argument count yet. Do not
+    // conflate the one expansion node with one concrete argument.
+    if (call->children.back()->kind == NodeKind::PackExpansion ||
+        (explicitTypes && explicitTypes->children.back()->kind == NodeKind::PackExpansion)) return;
+    const auto arity = call->children.size() - 1;
+    for (auto def : program.resolve(file, target, callee->span)) {
+      if (def.decl->kind != DeclKind::Function || !acceptsArity(*def.decl, arity)) continue;
+      if (hasValuePack(*def.decl) || hasTypePack(*def.decl)) {
+        const auto fixed = def.decl->generics.size() - (hasTypePack(*def.decl) ? 1 : 0);
+        // Use the same specialized formals as invoke. A tuple-inferred
+        // standalone pack still needs the concrete argument layout.
+        if (!hasValuePack(*def.decl) && explicitCount <= fixed) return;
+        def = program.specializePacks(def, arity, explicitCount > fixed ? explicitCount - fixed : 0);
+      }
       const auto &destination = *def.decl;
-      if (destination.kind != DeclKind::Function || destination.params.size() + 1 != call->children.size() ||
-          explicitCount > destination.generics.size())
-        continue;
+      if (explicitCount > destination.generics.size()) continue;
       std::optional<MissingContract> candidateMissing;
       auto checkCopy = [&](const Parameter &parameter, ParameterMode mode, const Ast &source, Span where) {
         if (mode != ParameterMode::Value && !requiresGenericCopy(parameter)) return;
@@ -2981,6 +3002,17 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         if (lacksGenericCopy(proveGenericCopy(program, file, source, facts, active)))
           candidateMissing = MissingContract{where, true};
       };
+      // Explicit constraints apply even when the type does not occur
+      // in a value parameter (factories and type-only tail packs).
+      for (std::size_t i = 0; i < explicitCount; ++i) {
+        const auto &argument = explicitTypes->children[i + 1];
+        auto *source = typeParameter(argument);
+        if (!source || destination.generics[i].comptime) continue;
+        const auto &parameter = destination.generics[i];
+        checkCopy(parameter, ParameterMode::In, argument, argument->span);
+        if (callableBound(parameter) && !callableBound(*source))
+          candidateMissing = MissingContract{argument->span, false};
+      }
       std::set<std::string> inferNames;
       for (std::size_t i = explicitCount; i < destination.generics.size(); ++i)
         if (!destination.generics[i].comptime) inferNames.insert(destination.generics[i].name);
@@ -3025,7 +3057,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
         const auto index = static_cast<std::size_t>(parameter - destination.generics.data());
         if (index < explicitCount) {
           const auto &typeArgument = explicitTypes->children[index + 1];
-          const auto *source = genericType(typeArgument, decl.generics);
+          const auto *source = typeParameter(typeArgument);
           checkCopy(*parameter, copyMode, typeArgument, typeArgument->span);
           if (callableBound(*parameter) && source && !callableBound(*source))
             candidateMissing = MissingContract{arg->span, false};
@@ -3054,7 +3086,7 @@ void checkGenericBody(Program &program, const File &file, const Decl &decl,
            "E230");
   };
   bool unsafe = decl.unsafe;
-  bool hasReceiver = implicitReceiver;
+  bool hasReceiver = owner != nullptr;
   Ast activeReturn = decl.type;
   bool valueReturn = genericReturn;
   auto walk = [&](auto &&self, const Ast &node, const Names &shadowed, const Bindings &bindings,
@@ -3533,7 +3565,7 @@ void auditGenericCopyDeclaration(Program &program, const File &file, const Decl 
   for (const auto &[name, value] : decl.initializers)
     auditGenericCopyExpression(program, file, value, facts);
   auditGenericCopyExpression(program, file, decl.body, facts);
-  checkGenericBody(program, file, decl, facts, owner != nullptr);
+  checkGenericBody(program, file, decl, facts, owner);
   if (program.options.auditGenericCopy && !facts.empty()) {
     GenericAuditBindings bindings;
     for (const auto &parameter : decl.params) {

@@ -763,3 +763,37 @@ reject('convergence.fstring.spec','generics','G01',
 reject('convergence.fstring.unmatched','syntax','SYNTAX',
        'func f() !string {f"text }"} // BAD',
        'func f() !string {f"text }}"}','unmatched closing interpolation brace',phase='syntax')
+# Declaration-only calls must use the same owner and expanded formals
+# even when no concrete use of the enclosing function exists.
+reject('convergence.proof.owner-callable','generics','G01',
+       'class Task<F> {pub method run(f:in F) i32 {f()}} // BAD',
+       'class Task<F:func() i32> {pub method run(f:in F) i32 {f()}}',
+       'generic call requires a declared callable constraint')
+reject('convergence.proof.owner-shadow','generics','G01',
+       'class Task<F:func() i32> {pub method run<F>(f:in F) i32 {f()}} // BAD',
+       'class Task<F> {pub method run<F:func() i32>(f:in F) i32 {f()}}',
+       'generic call requires a declared callable constraint')
+reject('convergence.proof.owner-copy','generics','G01',
+       'class Task<T> {pub method get(x:in T) T {x}} // BAD',
+       'class Task<T:Copyable> {pub method get(x:in T) T {x}}',
+       'reading this generic place by value requires a declared Copyable proof')
+reject('convergence.proof.factory-tail','generics','G01',
+       'func verify<Us...:Copyable>() void {}\n'
+       'func relay<T>() void {verify<i32,T>();} // BAD',
+       'func relay<T:Copyable>() void {verify<i32,T>();}',
+       'generic call requires a declared Copyable proof')
+reject('convergence.proof.factory-callable','generics','G01',
+       'func verify<F:func() i32>() void {}\n'
+       'func relay<T>() void {verify<T>();} // BAD',
+       'func relay<T:func() i32>() void {verify<T>();}',
+       'generic call requires a declared callable constraint')
+reject('convergence.proof.owned-tail','generics','G01',
+       'func consume<Ts...>(values:owned Ts...) void {}\n'
+       'func relay<T>(x:in T) void {consume(1,true,x);} // BAD',
+       'func relay<T:Copyable>(x:in T) void {consume(1,true,x);}',
+       'generic call requires a declared Copyable proof')
+reject('convergence.proof.callable-tail','generics','G01',
+       'func apply<Fs...:func() i32>(values:in Fs...) void {}\n'
+       'func relay<F,G:func() i32>(x:in F,y:in G) void {apply(y,x);} // BAD',
+       'func relay<F:func() i32,G:func() i32>(x:in F,y:in G) void {apply(y,x);}',
+       'generic call requires a declared callable constraint')

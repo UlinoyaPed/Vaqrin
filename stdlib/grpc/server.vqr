@@ -132,10 +132,10 @@ pub class Server {
         serve#(raw stream, raw session, options, true, stop)
     }
     pub method# acceptTls(listener: *net.TcpListener, acceptor: *const tls.TlsAcceptor, options: ServeOptions) !void {
-        raw, _ := listener.accept#()!;
-        raw.setReadTimeout#(some(options.timeout))!;
-        raw.setWriteTimeout#(some(options.timeout))!;
-        var secure = acceptor.accept(move(raw))!;
+        socket, _ := listener.accept#()!;
+        socket.setReadTimeout#(some(options.timeout))!;
+        socket.setWriteTimeout#(some(options.timeout))!;
+        var secure = acceptor.accept(move(socket))!;
         serveTls#(move(secure), options)
     }
     method# registerRoute(path: str, handler: RouteHandler) !void {

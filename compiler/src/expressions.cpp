@@ -2078,24 +2078,39 @@ static bool staticFormatArgument(Type *type) {
          type->kind == Kind::Char || type->kind == Kind::Text || type->kind == Kind::View;
 }
 
-// Only the resolved variadic std/fmt output overloads use static patterns.
-// The slice-based formatter deliberately retains runtime parsing.
-static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
+// Keep validation and lowering on one parsed representation. Literal
+// operations retain the existing write boundaries, including escaped braces.
+struct OutputPart {
+  std::string literal;
+  std::optional<std::size_t> argument;
+  std::uint64_t width = 0;
+  int precision = -1;
+  // Private std/fmt OutputPart ABI: Left, Center, ZeroFill, Sign.
+  unsigned flags = 0;
+  unsigned style = 0;
+};
+
+static std::vector<OutputPart> compileOutputPattern(const Ast &pattern, ArrayRef<Type *> params,
+                                                    unsigned sizeBits) {
   if (pattern->kind != NodeKind::Text)
     fail(pattern->span, "static output requires a literal format pattern", "E202");
   const std::string_view text = pattern->text;
+  std::vector<OutputPart> plan;
   std::vector<bool> used(params.size() - 1);
   std::size_t next = 0;
   bool indexed = false;
   auto invalid = [&](const char *message) { fail(pattern->span, message, "E202"); };
-  std::size_t pos = 0;
+  std::size_t pos = 0, literalStart = 0;
+  auto literal = [&](std::size_t start, std::size_t length) {
+    if (length) plan.push_back(OutputPart{std::string(text.substr(start, length)), {}});
+  };
   auto eat = [&](char ch) {
     if (pos == text.size() || text[pos] != ch) return false;
     ++pos;
     return true;
   };
-  auto number = [&]() -> std::optional<std::size_t> {
-    std::size_t value = 0;
+  auto number = [&]() -> std::optional<std::uint64_t> {
+    std::uint64_t value = 0;
     const auto *start = text.data() + pos;
     auto [end, error] = std::from_chars(start, text.data() + text.size(), value);
     if (error == std::errc::result_out_of_range) invalid("format number out of range");
@@ -2104,9 +2119,15 @@ static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
     return value;
   };
   while (pos < text.size()) {
+    const auto brace = pos;
     const char ch = text[pos++];
     if (ch != '{' && ch != '}') continue;
-    if (eat(ch)) continue;
+    literal(literalStart, brace - literalStart);
+    if (eat(ch)) {
+      literal(brace, 1);
+      literalStart = pos;
+      continue;
+    }
     if (ch == '}') invalid("unmatched closing format brace");
     auto index = number();
     if (index ? next != 0 : indexed) invalid("cannot mix indexed and sequential format fields");
@@ -2114,17 +2135,26 @@ static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
     const auto selected = index ? *index : next++;
     if (selected >= used.size()) invalid("format field has no corresponding argument");
     used[selected] = true;
+    OutputPart part{{}, static_cast<std::size_t>(selected)};
     auto *type = params[selected + 1];
     if (type->kind == Kind::Reference) type = type->parts.front();
     const bool integer = type->kind == Kind::Int;
     const bool floating = type->kind == Kind::Float;
     if (eat(':')) {
-      if (eat('+') && !integer && !floating) invalid("format sign requires a number");
-      if (!eat('<') && !eat('>')) eat('^');
-      number();
+      if (eat('+')) {
+        if (!integer && !floating) invalid("format sign requires a number");
+        part.flags |= 8;
+      }
+      if (eat('<')) part.flags |= 1;
+      else if (!eat('>') && eat('^')) part.flags |= 2;
+      if (pos < text.size() && text[pos] == '0') part.flags |= 4;
+      part.width = number().value_or(0);
+      if (sizeBits < 64 && part.width >= (std::uint64_t(1) << sizeBits))
+        invalid("format width out of range for the target");
       if (eat('.')) {
         auto digits = number();
         if (!digits || *digits > 64 || !floating) invalid("invalid floating format precision");
+        part.precision = static_cast<int>(*digits);
       }
       if (pos < text.size() && text[pos] != '}') {
         const char spec = text[pos++];
@@ -2133,11 +2163,51 @@ static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
         } else if (std::string_view("feg").find(spec) != text.npos) {
           if (!floating) invalid("floating format requires a floating argument");
         } else invalid("unknown output format specifier");
+        part.style = static_cast<unsigned char>(spec);
       }
     }
     if (!eat('}')) invalid("expected closing format brace");
+    plan.push_back(std::move(part));
+    literalStart = pos;
   }
+  literal(literalStart, text.size() - literalStart);
   if (std::ranges::find(used, false) != used.end()) invalid("unused static format argument");
+  return plan;
+}
+
+static Constant *outputPlanConstant(Program &p, Type *slice, ArrayRef<OutputPart> parts, Span span) {
+  auto *step = slice->parts.front();
+  p.ensureSized(step, span);
+  auto *layout = dyn_cast<StructType>(step->ir);
+  if (!layout || step->fields.size() != 6)
+    fail(span, "incompatible standard fmt output plan", "E290");
+  auto size = [&](std::uint64_t v) { return ConstantInt::get(p.sizeTy->ir, v); };
+  auto byte = [&](unsigned v) { return ConstantInt::get(p.integer(8, false)->ir, v); };
+  SmallVector<Constant *> entries;
+  for (const auto &part : parts) {
+    auto *str = ConstantStruct::get(cast<StructType>(p.viewTy->ir),
+                                  {p.bytes(part.literal), size(part.literal.size())});
+    std::array<std::pair<std::string_view, Constant *>, 6> values{{
+        {"literal", str}, {"index", size(part.argument ? *part.argument : ~std::uint64_t(0))},
+        {"width", size(part.width)}, {"precision", ConstantInt::getSigned(p.integer(32, true)->ir, part.precision)},
+        {"flags", byte(part.flags)}, {"style", byte(part.style)}}};
+    SmallVector<Constant *> fields(layout->getNumElements());
+    for (const auto &field : step->fields) {
+      auto item = std::ranges::find(values, std::string_view(field.decl->name),
+                                   &std::pair<std::string_view, Constant *>::first);
+      if (item == values.end() || layout->getElementType(field.index) != item->second->getType())
+        fail(span, "incompatible standard fmt output plan field", "E290");
+      fields[field.index] = item->second;
+    }
+    if (std::ranges::find(fields, nullptr) != fields.end())
+      fail(span, "incompatible standard fmt output plan layout", "E290");
+    entries.push_back(ConstantStruct::get(layout, fields));
+  }
+  auto *array = ArrayType::get(layout, entries.size());
+  auto *global = new GlobalVariable(*p.module, array, true, GlobalValue::PrivateLinkage,
+                                    ConstantArray::get(array, entries), "fmt.output.plan");
+  global->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
+  return ConstantStruct::get(cast<StructType>(slice->ir), {global, size(entries.size())});
 }
 
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
@@ -2385,10 +2455,12 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         }
       }
       if (t->parameterMode != ParameterMode::Value) {
-        if (!from || from == t->parts[0] ||
-            (from->kind == Kind::Reference && from->parts == t->parts && (t->readOnly || !from->readOnly)) ||
-            (p.scopedViewInput(t) && p.canAdaptViewInput(from, t->parts[0]))) {
-          c.ranks.push_back(from == t->parts[0] ? 1 : 2);
+        // A forwarded loan of the same data type is just as exact as
+        // borrowing a fresh place. Do not tie it with a view conversion.
+        const bool exact = from && (from == t->parts[0] ||
+            (from->kind == Kind::Reference && from->parts == t->parts && (t->readOnly || !from->readOnly)));
+        if (!from || exact || (p.scopedViewInput(t) && p.canAdaptViewInput(from, t->parts[0]))) {
+          c.ranks.push_back(exact ? 1 : 2);
           continue;
         }
         auto *source = from->kind == Kind::Reference ? from->parts[0] : from;
@@ -2652,16 +2724,38 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     literal->text = bytes.take_front(size).str();
     return literal;
   };
+  auto loweredDefinition = best->definition;
+  std::optional<unsigned> plannedArgument;
+  Constant *plannedValue = nullptr;
   if (!typeOnly && classType && best->definition.file->standard &&
       best->definition.file->package == "fmt" && d.name == "field" &&
       classType->def.decl && classType->def.decl->name == "Interpolation")
-    checkOutputPattern(n->children[1], ArrayRef<Type *>(best->parameters).drop_front());
+    compileOutputPattern(n->children[1], ArrayRef<Type *>(best->parameters).drop_front(), p.sizeTy->bits);
   if (!typeOnly && !classType) {
-    if (best->definition.file->standard && best->definition.file->package == "fmt" &&
-        (d.name == "scan" || d.name == "parse"))
+    const auto &file = *best->definition.file;
+    if (file.standard && file.package == "fmt" && (d.name == "scan" || d.name == "parse"))
       checkScanPattern(staticPattern(n->children[d.name == "parse" ? 2 : 1]), d, best->substitutions);
-    if (auto index = outputPatternIndex(best->definition))
-      checkOutputPattern(staticPattern(n->children[1 + *index]), ArrayRef<Type *>(best->parameters).drop_front(*index));
+    if (auto index = outputPatternIndex(best->definition)) {
+      auto plan = compileOutputPattern(staticPattern(n->children[1 + *index]),
+                                       ArrayRef<Type *>(best->parameters).drop_front(*index), p.sizeTy->bits);
+      // Only after ordinary overload resolution, substitute the internal
+      // ABI for this known stdlib definition. All value operands still go
+      // through the original call's argument evaluation and lifetime checks.
+      auto internal = p.resolve(file, d.name == "writeTo" ? "writePrepared" : d.name + "Prepared", n->span);
+      if (internal.size() != 1 || !internal.front().file->standard || internal.front().file->module != file.module)
+        fail(n->span, "missing standard fmt output plan executor", "E290");
+      loweredDefinition = p.specializePacks(internal.front(), d.params.size());
+      auto signature = best->parameters;
+      auto *part = p.named("OutputPart", file, n->span);
+      auto *slice = p.slice(part, true);
+      signature[*index] = slice;
+      if (p.parameters(loweredDefinition, best->substitutions, nullptr, best->constants) != signature ||
+          p.type(loweredDefinition.decl->type, *loweredDefinition.file, best->substitutions, best->constants) !=
+          p.type(d.type, file, best->substitutions, best->constants))
+        fail(n->span, "incompatible standard fmt output plan executor", "E290");
+      plannedArgument = *index + 1;
+      plannedValue = outputPlanConstant(p, slice, plan, n->children[*plannedArgument]->span);
+    }
   }
   if (queryCallables)
     for (unsigned i = 0; i < d.params.size(); ++i)
@@ -2695,7 +2789,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   if (typeOnly && !d.generator && (!declaring || declaring->kind != Kind::Generator))
     return {p.type(d.type, *best->definition.file, best->substitutions, best->constants)};
   bool dynamic = declaring && declaring->kind == Kind::Interface;
-  auto *entry = dynamic ? nullptr : &p.function(best->definition, best->substitutions, declaring, best->constants);
+  auto *entry = dynamic ? nullptr : &p.function(loweredDefinition, best->substitutions, declaring, best->constants);
   if (delegation && entry && entry->lowering) fail(n->span, "cyclic constructor delegation");
   Type *returnType = entry ? entry->result :
       p.type(d.type, *best->definition.file, best->substitutions, best->constants);
@@ -2846,6 +2940,10 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     deferredLoans.push_back(pinBorrow(loan, n->span, scopes.size() - 1));
   }
   for (unsigned i = 1; i < n->children.size(); ++i) {
+    if (plannedArgument && i == *plannedArgument) {
+      values.push_back(plannedValue);
+      continue;
+    }
     if (d.params[i - 1].comptime) continue;
     auto *t = best->parameters[i - 1 + offset];
     if (defer && scopedCallableInput(t))

@@ -228,6 +228,22 @@ func writeArg(writer: *io.Writer, value: FormatArg, options: FormatOptions) !voi
     }
 }
 
+// Both parsed dynamic specifications and compiler-prepared output use
+// the same interpretation of the validated presentation code.
+func applyStyle(options: mut FormatOptions, code: u8) !void {
+    switch code {
+        98 => { options.radix = 2; },
+        111 => { options.radix = 8; },
+        100 => { options.radix = 10; },
+        120 => { options.radix = 16; },
+        88 => { options.radix = 16; options.uppercase = true; },
+        102 => { options.floatStyle = FloatStyle.Fixed; },
+        101 => { options.floatStyle = FloatStyle.Scientific; },
+        103 => { options.floatStyle = FloatStyle.General; },
+        _ => return FormatError.InvalidFormat,
+    }
+}
+
 func parseSpec(value: str) !FormatOptions {
     var options = FormatOptions();
     var bytes = value.asBytes();
@@ -261,17 +277,7 @@ func parseSpec(value: str) !FormatOptions {
         options.precision = i32(precision)!;
     }
     if index < bytes.len() {
-        switch bytes[index] {
-            98 => { options.radix = 2; },
-            111 => { options.radix = 8; },
-            100 => { options.radix = 10; },
-            120 => { options.radix = 16; },
-            88 => { options.radix = 16; options.uppercase = true; },
-            102 => { options.floatStyle = FloatStyle.Fixed; },
-            101 => { options.floatStyle = FloatStyle.Scientific; },
-            103 => { options.floatStyle = FloatStyle.General; },
-            _ => return FormatError.InvalidFormat,
-        }
+        applyStyle(mut options, bytes[index])!;
         index++;
     }
     if index != bytes.len() { return FormatError.InvalidFormat; }
@@ -483,6 +489,100 @@ pub func writeTo<T, Ts...>(writer: *io.Writer, pattern: str, first: in T, rest: 
 pub func format<T, Ts...>(pattern: str, first: in T, rest: in Ts...) !string {
     var writer = io.MemoryWriter();
     writePacked(raw writer, false, pattern, in first, in rest...)!;
+    text.fromBytes(writer.asSlice())
+}
+
+// Internal ABI for statically resolved output only. The compiler emits a
+// read-only array of these operations, not a runtime format string.
+class OutputPart {
+    pub var literal: str;
+    pub var index: usize;
+    pub var width: usize;
+    pub var precision: i32;
+    pub var flags: u8;
+    pub var style: u8;
+}
+func preparedOptions(step: in OutputPart) !FormatOptions {
+    var options = FormatOptions();
+    options.width = step.width;
+    options.precision = step.precision;
+    options.alignment = if (step.flags & 1u8) != 0 { Alignment.Left }
+                       else if (step.flags & 2u8) != 0 { Alignment.Center }
+                       else { Alignment.Right };
+    if (step.flags & 4u8) != 0 { options.fill = '0'; }
+    options.showSign = (step.flags & 8u8) != 0;
+    if step.style != 0 { applyStyle(mut options, step.style)!; }
+    options
+}
+
+func writePreparedValue<T: Integer>(writer: *io.Writer, value: in T, options: FormatOptions) !void {
+    writeInt<T>(writer, value, options)
+}
+func writePreparedValue(writer: *io.Writer, value: in f32, options: FormatOptions) !void {
+    writeFloat(writer, f64(value), options)
+}
+func writePreparedValue(writer: *io.Writer, value: in f64, options: FormatOptions) !void {
+    writeFloat(writer, value, options)
+}
+func writePreparedValue(writer: *io.Writer, value: in bool, options: FormatOptions) !void {
+    writeBool(writer, value, options)
+}
+func writePreparedValue(writer: *io.Writer, value: in char, options: FormatOptions) !void {
+    writeChar(writer, value, options)
+}
+func writePreparedValue(writer: *io.Writer, value: in str, options: FormatOptions) !void {
+    writeString(writer, value, options)
+}
+func writePreparedValue(writer: *io.Writer, value: in string, options: FormatOptions) !void {
+    writeString(writer, value, options)
+}
+
+func writePrepared<T, Ts...>(writer: *io.Writer, plan: []const OutputPart, first: in T, rest: in Ts...) !void {
+    for part in plan {
+        if part.index == ~usize(0) {
+            io.writeString(writer, part.literal)!;
+        } else {
+            var options = preparedOptions(in part)!;
+            if part.index == 0 {
+                writePreparedValue(writer, in first, options)!;
+            } else {
+                // No erased heap argument list. Specialization retains the
+                // type and original in slot of every already-evaluated operand.
+                var index: usize = 1;
+                comptime for item in rest {
+                    if part.index == index { writePreparedValue(writer, in item, options)!; }
+                    index++;
+                }
+            }
+        }
+    }
+}
+
+func printPrepared<T, Ts...>(plan: []const OutputPart, first: in T, rest: in Ts...) !void {
+    var output = io.stdout();
+    writePrepared(raw output, plan, in first, in rest...)!;
+    output.flush#()
+}
+func printlnPrepared<T, Ts...>(plan: []const OutputPart, first: in T, rest: in Ts...) !void {
+    var output = io.stdout();
+    writePrepared(raw output, plan, in first, in rest...)!;
+    io.writeString(raw output, "\n")!;
+    output.flush#()
+}
+func eprintPrepared<T, Ts...>(plan: []const OutputPart, first: in T, rest: in Ts...) !void {
+    var output = io.stderr();
+    writePrepared(raw output, plan, in first, in rest...)!;
+    output.flush#()
+}
+func eprintlnPrepared<T, Ts...>(plan: []const OutputPart, first: in T, rest: in Ts...) !void {
+    var output = io.stderr();
+    writePrepared(raw output, plan, in first, in rest...)!;
+    io.writeString(raw output, "\n")!;
+    output.flush#()
+}
+func formatPrepared<T, Ts...>(plan: []const OutputPart, first: in T, rest: in Ts...) !string {
+    var writer = io.MemoryWriter();
+    writePrepared(raw writer, plan, in first, in rest...)!;
     text.fromBytes(writer.asSlice())
 }
 

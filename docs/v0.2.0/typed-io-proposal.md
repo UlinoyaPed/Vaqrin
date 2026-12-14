@@ -27,6 +27,8 @@ core.Tuple<Ts...> 按真实 std/core 模块身份解析（含合法 import alias
 
 fmt.format/print/println/eprint/eprintln/writeTo 使用 comptime pattern: str 和异构 in 参数包。单个 str/string 输入始终原样输出，不解析花括号；有额外格式参数时必须静态模板。若需要零参数模板转义，另设明确的静态模板入口（名称待定），避免重载随模板内容改变。运行时模板走显式 formatDynamic/printDynamic/writeDynamicTo，保留 FormatArg（现有数组重载迁移期间保留，最终标注弃用，不改变行为）。静态模板支持字符串字面量、comptime const 以及可证明的 CTFE 字符串；当前 CTFE 字符串支持范围须独立验收，不能把普通 const 当 comptime。编译期检查索引、参数个数（每个参数至少被引用一次）、类型、格式选项；自动与显式索引不混用；重复索引允许且不重复求值实参。
 
+已实现的静态输出路径：六个标准 fmt 变参入口在选定真实重载后生成只读的字面片段及字段选项表。写入器按表执行，不在运行中重新解析模板，也不建立堆上的 FormatArg 参数包；所有实参仍按通常顺序求值一次，匹配后的字段读取对应的原 in 槽。动态模板入口继续运行时检查，复用相同的选项解释和基础类型渲染。此路径不改变写入失败、flush 或无参数字符串的行为；扫描及 f-string 的计划化是独立步骤。
+
 格式说明符建议 [[fill]align][sign][#][0][width][.precision][type]。整数 d/b/o/x/X，浮点 f/e/g，默认显示，调试 ?；字符串宽度/精度按 Unicode 标量值，不是终端列宽。负整数按数学符号输出，补码需明确 bitCast 或合法显式转换。# 前缀、补零及符号顺序明确（-0xff、+0001，补零位于符号/前缀之后）；拒绝不适用于类型的任何选项，而非静默忽略。先支持已有选项，扩展项另列测试；宽度、精度与分配受资源限制。Display/Debug 只读借用对象，Writer 写入可失败；自定义对象宽度需有明确定义的缓存/计数策略，不调用 Display 两遍或承诺其无副作用。
 
 ## 4. f-string

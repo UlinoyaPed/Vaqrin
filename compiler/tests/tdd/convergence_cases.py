@@ -1,5 +1,5 @@
 """ADR-014--020: target regressions. No claim of a passing build."""
-from case_common import run, reject, main, RESOURCE, COUNTED
+from case_common import add, run, reject, main, unit, RESOURCE, COUNTED
 
 # Already normative, independent of new language features.
 run('convergence.syntax.contextual-names','syntax','SYNTAX',main(
@@ -814,6 +814,66 @@ reject('convergence.proof.callable-tail','generics','G01',
        'func relay<F,G:func() i32>(x:in F,y:in G) void {apply(y,x);} // BAD',
        'func relay<F:func() i32,G:func() i32>(x:in F,y:in G) void {apply(y,x);}',
        'generic call requires a declared callable constraint')
+
+# ADR-020: a checked static template must use an executable plan, not
+# simply pass the original text to the runtime dynamic-template parser.
+add('convergence.format.plan-static-ir','format','API','ir',unit("""
+    func main() !void {
+        fmt.println("值{{{0:+05d}}}/{1}/{0}", 12, 7)!;
+    }
+    """, ('fmt',)), opt=['-O0'], patterns=[r'@fmt[.]output[.]plan.*private .*constant',
+                                           r'call .*fmt[.]writePrepared'],
+    forbidden=[r'call .*fmt[.](writePacked|parseSpec)', r'coll[.]Vec<fmt[.]FormatArg'])
+add('convergence.format.plan-dynamic-control-ir','format','API','ir',unit("""
+    func main() !void {
+        var values = [1]fmt.FormatArg{fmt.arg(12)};
+        var result = fmt.formatDynamic("{}", values[:])!;
+        io.println(result)!;
+    }
+    """, ('fmt', 'io')), opt=['-O0'], patterns=[r'call .*fmt[.]parseSpec'])
+run('convergence.format.plan-evaluation','format','API',main(
+    'var n=5; var result=fmt.format("值{{{0:+05d}}}/{1}/{0}", in n, bump(mut n))!; '
+    'io.println(result)!; io.println(n)!;',
+    'func bump(n:mut i32) i32 {n=12; 7}', result='!void'),
+    '值{+0012}/7/12\n12\n', imports=('fmt','io'))
+run('convergence.format.plan-writer','format','API',main(
+    'var writer=io.MemoryWriter(); fmt.writeTo(raw writer, template, 31, 1.25, "λ")!; '
+    'io.println(text.fromBytes(writer.asSlice())!)!;',
+    'comptime const template="{0:X}/{2:^3}/{1:.2f}";', result='!void'),
+    '1F/ λ /1.25\n', imports=('fmt','io','text'))
+
+run('convergence.format.plan-writer-error','format','API',main("""
+    var sink = Sink();
+    var stopped = fmt.writeTo(raw sink, "pre{}post", 98);
+    io.println(result.errorOf(stopped).unwrap() == io.IoError.Cancelled)!;
+    io.println(sink.attempts)!;
+    io.println(text.fromBytes(sink.output.asSlice())!)!;
+    """, """
+    class Sink {
+        #implements: io.Writer
+        pub var output: io.MemoryWriter;
+        pub var attempts: i32;
+        pub init() : output(io.MemoryWriter()), attempts(0) {}
+        pub method# write(data: []const u8) !usize {
+            attempts++;
+            if attempts > 1 { return io.IoError.Cancelled; }
+            output.write#(data)
+        }
+        pub method# flush() !void {}
+    }
+    """, result='!void'), 'true\n2\npre\n', imports=('fmt','io','result','text'))
+
+run('convergence.parameters.exact-forwarded-text','parameters','CALL.CONTRACT',main("""
+    var owner = text.fromBytes("abc".asBytes())!;
+    var view: str = "abc";
+    out(choose(in owner)); out(forward(in owner));
+    out(choose(in view)); out(forwardView(in view));
+    """, """
+    func choose(x: in string) i32 { 1 }
+    func choose(x: in str) i32 { 2 }
+    func forward(x: in string) i32 { choose(in x) }
+    func forwardView(x: in str) i32 { choose(in x) }
+    """, result='!void'), '1\n1\n2\n2\n', imports=('text',))
 
 run('convergence.format.comptime-pattern','format','API',main(
     'comptime const pattern="{}:{}"; io.println(fmt.format(pattern, 7, true)!)!;',

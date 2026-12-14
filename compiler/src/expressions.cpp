@@ -183,6 +183,15 @@ static ExplicitConversionResult explicitConversionResult(std::string_view name) 
   return ExplicitConversionResult::None;
 }
 
+static bool ownBoxMember(Type *type, std::string_view member) {
+  return type->kind == Kind::Box && (member == "asPtr" || member == "intoInner");
+}
+
+static bool dotDereferencesHandle(Type *type, std::string_view member, bool pointerOffset) {
+  return (type->kind == Kind::Pointer && !pointerOffset) ||
+         (type->kind == Kind::Box && !ownBoxMember(type, member));
+}
+
 Type *Body::hint(const Ast &n) {
   if (!n) return p.voidTy;
   switch (n->kind) {
@@ -324,7 +333,7 @@ Type *Body::hint(const Ast &n) {
     const auto hasPackCandidate = [](const std::vector<Definition> &defs) {
       return std::ranges::any_of(defs, [](const Definition &def) { return hasValuePack(*def.decl) || hasTypePack(*def.decl); });
     };
-    auto probePack = [&](const std::vector<Definition> &defs, Type *declaring,
+    auto probeCall = [&](const std::vector<Definition> &defs, Type *declaring,
                          std::optional<ValueAt> receiver = std::nullopt) -> Type * {
       return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                     receiver, declaring, false, nullptr, true).type;
@@ -361,7 +370,7 @@ Type *Body::hint(const Ast &n) {
       }
       if (hasPackCandidate(defs) &&
           std::ranges::all_of(defs, [](const Definition &def) { return def.decl->kind == DeclKind::Function; }))
-        return probePack(defs, nullptr);
+        return probeCall(defs, nullptr);
       if (!defs.empty() && std::ranges::all_of(defs, [](const Definition &def) { return def.decl->generator; }))
         return invoke(n, defs, std::vector<Ast>(typeArguments.begin(), typeArguments.end()),
                       std::nullopt, nullptr, false, nullptr, true).type;
@@ -376,14 +385,12 @@ Type *Body::hint(const Ast &n) {
       return definition.generics.size() == typeArguments.size() && !hasComptimeParameters(definition) &&
              std::ranges::none_of(definition.generics, &Parameter::comptime);
     };
-    auto returnType = [&](Definition definition, Type *declaring = nullptr) {
-      auto types = declaring ? p.classTypes(declaring) : Types{};
+    auto returnType = [&](Definition definition) {
+      Types types;
       for (unsigned i = 0; i < typeArguments.size(); ++i)
         types[definition.decl->generics[i].name] = parseType(typeArguments[i]);
-      if (definition.decl->generator || (declaring && declaring->kind == Kind::Generator))
-        return p.function(definition, types, declaring).result;
-      return p.type(definition.decl->type, *definition.file, types,
-                    declaring ? declaring->comptimeArguments : Constants{});
+      if (definition.decl->generator) return p.function(definition, types).result;
+      return p.type(definition.decl->type, *definition.file, types);
     };
     if (callee->kind == NodeKind::Member) {
       auto source = callee->children[0];
@@ -393,34 +400,34 @@ Type *Body::hint(const Ast &n) {
           ((callee->text == "unwrap" && n->children.size() == 1) ||
            (callee->text == "expect" && n->children.size() == 2)))
         return receiver->parts[0];
-      if (receiver && (receiver->kind == Kind::Class || receiver->kind == Kind::Generator)) {
-        int i = source->kind == NodeKind::Name ? findLocal(source->text) : -1;
-        bool writable = i < 0 || locals[i].writable;
-        auto methods = p.methods(receiver, callee->text, false);
-        if (hasPackCandidate(methods))
-          return probePack(methods, receiver, ValueAt{receiver, nullptr, nullptr, writable});
-        Definition method{};
-        for (auto def : methods) {
-          auto *candidate = def.decl;
-          const bool consumes = source->kind == NodeKind::Move;
-          if (candidate->params.size() + 1 != n->children.size() || !canHint(*candidate) ||
-              (candidate->consumingReceiver != consumes) ||
-              (consumes && (n->text == "#" || !def.receiverPath.empty())) ||
-              (!consumes && ((!candidate->readOnly && !writable) || candidate->readOnly == (n->text == "#"))) ||
-              ((!candidate->visible || !def.publicPath) && owner != receiver))
-            continue;
-          if (!method.decl || (!candidate->readOnly && method.decl->readOnly))
-            method = def;
-          else if (candidate->readOnly == method.decl->readOnly)
-            return nullptr;
+      if (receiver) {
+        auto place = source;
+        while (place->kind == NodeKind::Unary && (place->text == "post?" || place->text == "post!"))
+          place = place->children.front();
+        const auto local = place->kind == NodeKind::Name ? findLocal(place->text) : -1;
+        // These are only signature hints. Full place projection, access
+        // and ownership checks still happen when the receiver is lowered.
+        bool writable = local < 0 || locals[local].writable;
+        if (place->kind == NodeKind::Unary && place->text == "*") {
+          if (auto *handle = hint(place->children.front()); handle && handle->kind == Kind::Pointer)
+            writable = !handle->readOnly;
         }
-        if (method.decl) {
-          auto *actual = method.declaringType ? method.declaringType : receiver;
-          return returnType(method, actual);
+        if (receiver->kind == Kind::Reference) {
+          writable = !receiver->readOnly;
+          receiver = receiver->parts.front();
+        }
+        const bool offset = callee->text == "offset" && n->children.size() == 2 && typeArguments.empty();
+        if (dotDereferencesHandle(receiver, callee->text, offset)) {
+          if (receiver->kind == Kind::Pointer) writable = !receiver->readOnly;
+          receiver = receiver->parts.front();
+        }
+        if (receiver->kind == Kind::Class || receiver->kind == Kind::Interface || receiver->kind == Kind::Generator) {
+          return probeCall(p.methods(receiver, callee->text, false), receiver,
+                           ValueAt{receiver, nullptr, nullptr, writable});
         }
       }
-      // Associated pack functions may live on an explicitly specialized
-      // class. Resolve only a known pack family here.
+      // An associated function is resolved on its concrete class, even
+      // when the class is named through a transparent alias.
       auto base = source->kind == NodeKind::Generic ? source->children.front() : source;
       auto basePath = path(base);
       if (!basePath.empty() && findLocal(basePath.substr(0, basePath.find('.'))) < 0) {
@@ -429,17 +436,8 @@ Type *Body::hint(const Ast &n) {
           associatedType = generics.at(basePath);
         } else {
           auto defs = p.resolve(lexicalFile(), basePath, n->span);
-          auto declaresPack = [&](auto &&self, const std::vector<Decl> &members) -> bool {
-            for (const auto &member : members) {
-              if (member.kind == DeclKind::Conditional &&
-                  (self(self, member.members) || self(self, member.otherwise))) return true;
-              if (member.kind == DeclKind::Function && member.associated &&
-                  member.name == callee->text && (hasValuePack(member) || hasTypePack(member))) return true;
-            }
-            return false;
-          };
-          if (defs.size() == 1 && defs.front().decl->kind == DeclKind::Class &&
-              declaresPack(declaresPack, defs.front().decl->members)) {
+          if (defs.size() == 1 && (defs.front().decl->kind == DeclKind::Class ||
+                                   defs.front().decl->kind == DeclKind::Alias)) {
             std::vector<Ast> arguments;
             if (source != base) arguments.assign(source->children.begin() + 1, source->children.end());
             if (arguments.size() == defs.front().decl->generics.size())
@@ -447,8 +445,7 @@ Type *Body::hint(const Ast &n) {
           }
         }
         if (associatedType && associatedType->kind == Kind::Class) {
-          auto methods = p.methods(associatedType, callee->text, true);
-          if (hasPackCandidate(methods)) return probePack(methods, associatedType);
+          return probeCall(p.methods(associatedType, callee->text, true), associatedType);
         }
       }
     }
@@ -458,23 +455,9 @@ Type *Body::hint(const Ast &n) {
       if (owner && dot == key.npos && findLocal("self") >= 0) {
         auto methods = p.methods(owner, key, false);
         if (!methods.empty()) {
-          if (hasPackCandidate(methods)) {
-            const auto &self = locals[findLocal("self")];
-            const bool writable = self.type == owner ? self.writable : !self.type->readOnly;
-            return probePack(methods, owner, ValueAt{owner, nullptr, nullptr, writable});
-          }
-          Type *result = nullptr;
-          for (auto def : methods) {
-            auto &method = *def.decl;
-            if (method.params.size() + 1 != n->children.size() || !canHint(method) ||
-                method.consumingReceiver || method.readOnly == (n->text == "#"))
-              continue;
-            auto *actual = def.declaringType ? def.declaringType : owner;
-            auto *type = returnType(def, actual);
-            if (result && result != type) return nullptr;
-            result = type;
-          }
-          return result;
+          const auto &self = locals[findLocal("self")];
+          const bool writable = self.type == owner ? self.writable : !self.type->readOnly;
+          return probeCall(methods, owner, ValueAt{owner, nullptr, nullptr, writable});
         }
       }
       auto ds = p.resolve(lexicalFile(), key, n->span);
@@ -488,13 +471,13 @@ Type *Body::hint(const Ast &n) {
         // type-only resolution instead of leaving every outer overload tied.
         if (!canHint(candidate)) {
           if (std::ranges::all_of(ds, [](const Definition &item) { return item.decl->kind == DeclKind::Function; }))
-            return probePack(ds, nullptr);
+            return probeCall(ds, nullptr);
           return nullptr;
         }
         auto *type = returnType(def);
         if (result && result != type) {
           if (std::ranges::all_of(ds, [](const Definition &item) { return item.decl->kind == DeclKind::Function; }))
-            return probePack(ds, nullptr);
+            return probeCall(ds, nullptr);
           return nullptr;
         }
         result = type;
@@ -661,17 +644,10 @@ ValueAt Body::place(const Ast &n) {
   return v;
 }
 
-namespace {
-bool ownBoxMember(Type *type, std::string_view member) {
-  return type->kind == Kind::Box && (member == "asPtr" || member == "intoInner");
-}
-} // namespace
-
 ValueAt Body::dotReceiver(ValueAt value, std::string_view member, Span span, bool pointerOffset) {
   // References are legacy storage aliases, not another public pointer layer.
   if (value.type->kind == Kind::Reference) value = dereference(value, span);
-  if ((value.type->kind == Kind::Pointer && !pointerOffset) ||
-      (value.type->kind == Kind::Box && !ownBoxMember(value.type, member)))
+  if (dotDereferencesHandle(value.type, member, pointerOffset))
     return dereference(value, span, true);
   return value;
 }

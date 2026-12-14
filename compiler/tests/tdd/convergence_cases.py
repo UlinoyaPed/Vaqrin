@@ -748,6 +748,43 @@ run('convergence.overload.nested-return-evidence','generics','G01',main(
        func choose(x:i32) i32 {out(1); x}
        func emit(x:u8) void {out(i32(x)+1000);}
        func emit(x:i32) void {out(x);}'''), '2\n1003\n1\n5\n')
+OVERLOAD_RECEIVER = '''
+func emit(x:u8) void {out(i32(x)+1000);}
+func emit(x:i32) void {out(x);}
+class Picker {
+    pub var calls:i32;
+    pub init():calls(0) {}
+    pub method choose(x:u8) u8 {out(2); x}
+    pub method choose(x:i32) i32 {out(1); x}
+    pub method implicitChoice() void {emit(choose(u8(4)));}
+    pub method# step<T:Copyable>(x:T) T {calls++; x}
+    pub static func named<T:Copyable>(x:T) T {x}
+}
+type PickerAlias = Picker;
+'''
+run('convergence.overload.member-return-evidence','methods','G01 R02',main(
+    '''var p=Picker(); var indirect=raw p; var boxed=new Picker()!;
+    var separate=p.choose(u8(3)); emit(separate);
+    emit(p.choose(u8(3))); emit(p.choose(5));
+    emit(indirect.choose(u8(6))); emit(boxed.choose(u8(7)));
+    p.implicitChoice(); emit(PickerAlias.named(u8(9)));''',
+    OVERLOAD_RECEIVER,result='!void'),
+    '2\n1003\n2\n1003\n1\n5\n2\n1006\n2\n1007\n2\n1004\n1009\n')
+run('convergence.overload.mutable-member-evidence','methods','G01 R02',main(
+    '''var p=Picker(); emit(p.step#(u8(3))); out(p.calls);
+    var boxed=some(new Picker()!);
+    (emitStep(mut boxed)? orelse -1); out(boxed?.calls orelse -1);
+    var absent:?^Picker=null; out(emitStep(mut absent)? orelse -1);''',
+    OVERLOAD_RECEIVER+'''
+    func emitStep(owner:mut ?^Picker) ?i32 {
+        emit(owner?.step#(u8(7)));
+        some(1)
+    }''',result='!void'), '1003\n1\n1007\n1\n-1\n')
+reject('convergence.overload.member-still-needs-writable-receiver','methods','G01 R02',
+       OVERLOAD_RECEIVER + 'func f(p:in Picker) void {p.step#(u8(3));} // BAD',
+       'func f(p:mut Picker) void {emit(p.step#(u8(3)));}',
+       r"requires a writable receiver",trace=True,diagnostic_code='E230',
+       diagnostic_columns=[33,34])
 run('convergence.output.first-field-domain','generics','G01',main(
     '''var buffer=io.MemoryWriter();
     fmt.writeTo(raw buffer,"{} {}",'A',42i128)!;

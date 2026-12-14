@@ -256,33 +256,84 @@ func indexFromU64(value: u64) usize {
     (__vqr_parse_bits<usize>(u128(value)))
 }
 
-pub func randomU64<R: Rng>(rng: *R) u64 { rng.nextU64#() }
-pub func randomU32<R: Rng>(rng: *R) u32 { __vqr_parse_bits<u32>(u128(rng.nextU64() >> 32)) }
-pub func randomBool<R: Rng>(rng: *R) bool { (rng.nextU64() & 1) != 0 }
-pub func fill<R: Rng>(rng: *R, dst: []u8) void { rng.fill(dst); }
+func unit32(word: u64) f32 { f32(word >> 40) * 5.9604644775390625e-8f32 }
+func unit64(word: u64) f64 { f64(word >> 11) * 1.1102230246251565e-16 }
 
-pub func rangeInt<R: Rng>(rng: *R, low: u64, highExclusive: u64) !u64 {
-    if low >= highExclusive { return RandomError.EmptyRange; }
-    var width = highExclusive - low;
-    var threshold = (u64(0) -% width) % width;
-    for {
-        var value = rng.nextU64#();
-        if value >= threshold { return low + value % width; }
+class RandomValue<T: Numeric> {
+    comptime if meta.isFloat<T>() {
+        comptime if meta.bitWidth<T>() == 32 {
+            pub static func draw<R: Rng>(rng: mut R) T { T(unit32(rng.nextU64#())) }
+        } else {
+            pub static func draw<R: Rng>(rng: mut R) T { T(unit64(rng.nextU64#())) }
+        }
+    } else {
+        comptime if meta.bitWidth<T>() <= 64 {
+            pub static func draw<R: Rng>(rng: mut R) T {
+                __vqr_parse_bits<T>(u128(rng.nextU64#() >> (64 - meta.bitWidth<T>())))
+            }
+        } else {
+            pub static func draw<R: Rng>(rng: mut R) T {
+                var high = u128(rng.nextU64#());
+                var low = u128(rng.nextU64#());
+                __vqr_parse_bits<T>(((high << 64) | low) >> (128 - meta.bitWidth<T>()))
+            }
+        }
     }
 }
 
+pub func next<T: Numeric, R: Rng>(rng: mut R) T {
+    RandomValue<T>.draw<R>(mut rng)
+}
+
+pub func randomU64<R: Rng>(rng: *R) u64 { next<u64,R>(mut *rng) }
+pub func randomU32<R: Rng>(rng: *R) u32 { next<u32,R>(mut *rng) }
+pub func randomBool<R: Rng>(rng: *R) bool { (rng.nextU64#() & 1) != 0 }
+
+pub func fill<R: Rng>(rng: mut R, dst: []u8) void { rng.fill#(dst); }
+pub func fill<R: Rng>(rng: *R, dst: []u8) void { fill<R>(mut *rng, dst); }
+
+// Internal callers establish width > 0 from their range or slice length.
+func below<T: UnsignedInteger, R: Rng>(rng: mut R, width: T) T {
+    // Reject the low incomplete residue set before reducing modulo width.
+    var threshold = (T(0) -% width) % width;
+    for {
+        var value = next<T,R>(mut rng);
+        if value >= threshold { return value % width; }
+    }
+}
+
+func rangeUnsigned<T: UnsignedInteger, R: Rng>(rng: mut R, low: T, highExclusive: T) !T {
+    if low >= highExclusive { return RandomError.EmptyRange; }
+    low + below<T,R>(mut rng, highExclusive - low)
+}
+
+pub func rangeInt<R: Rng>(rng: *R, low: u64, highExclusive: u64) !u64 {
+    rangeUnsigned<u64,R>(mut *rng, low, highExclusive)
+}
+
 pub func rangeInt<R: Rng>(rng: *R, low: i64, highExclusive: i64) !i64 {
+    rangeSigned64<R>(mut *rng, low, highExclusive)
+}
+
+func rangeSigned64<R: Rng>(rng: mut R, low: i64, highExclusive: i64) !i64 {
     if low >= highExclusive { return RandomError.EmptyRange; }
     var orderedLow = convert.bitCast<u64, i64>(low) ^ 0x8000000000000000u64;
     var orderedHigh = convert.bitCast<u64, i64>(highExclusive) ^ 0x8000000000000000u64;
-    var sampled = rangeInt<R>(rng, orderedLow, orderedHigh)!;
+    var sampled = rangeUnsigned<u64,R>(mut rng, orderedLow, orderedHigh)!;
     convert.bitCast<i64, u64>(sampled ^ 0x8000000000000000u64)
 }
 
 pub func rangeFloat<R: Rng>(rng: *R, low: f64, high: f64) !f64 {
+    rangeFloat64<R>(mut *rng, low, high)
+}
+
+func rangeFloat64<R>(rng: mut R, low: f64, high: f64) !f64 {
     if !math.isFinite(low) || !math.isFinite(high) || low > high { return RandomError.EmptyRange; }
     if low == high { return low; }
-    var unit = f64(rng.nextU64#() >> 11) * 1.1102230246251565e-16;
+    interpolate64(low, high, unit64(rng.nextU64#()))
+}
+
+func interpolate64(low: f64, high: f64, unit: f64) f64 {
     var result = if (low <= 0.0 && high >= 0.0) {
         low * (1.0 - unit) + high * unit
     } else {
@@ -294,9 +345,13 @@ pub func rangeFloat<R: Rng>(rng: *R, low: f64, high: f64) !f64 {
 }
 
 pub func rangeFloat<R: Rng>(rng: *R, low: f32, high: f32) !f32 {
+    rangeFloat32<R>(mut *rng, low, high)
+}
+
+func rangeFloat32<R>(rng: mut R, low: f32, high: f32) !f32 {
     if !math.isFinite(low) || !math.isFinite(high) || low > high { return RandomError.EmptyRange; }
     if low == high { return low; }
-    var unit = f32(rng.nextU64#() >> 40) * 5.9604644775390625e-8f32;
+    var unit = unit32(rng.nextU64#());
     var result = if (low <= 0.0f32 && high >= 0.0f32) {
         low * (1.0f32 - unit) + high * unit
     } else {
@@ -307,52 +362,86 @@ pub func rangeFloat<R: Rng>(rng: *R, low: f32, high: f32) !f32 {
     result
 }
 
-pub class UniformInt<T: Copyable + Movable> {
-    var low: T;
-    var highExclusive: T;
-    init(lower: T, upper: T) : low(lower), highExclusive(upper) {}
-    pub static func new(lower: T, upper: T) !Self {
-        if meta.bitWidth<T>() > 64 { return RandomError.UnsupportedWidth; }
-        if lower >= upper { return RandomError.EmptyRange; }
-        UniformInt<T>(lower, upper)
-    }
-
-    pub method# sample<R: Rng>(rng: *R) !T {
-        if __vqr_parse_signed<T>() {
-            var lower = convert.checkedCast<i64, T>(low)!.unwrap();
-            var upper = convert.checkedCast<i64, T>(highExclusive)!.unwrap();
-            T(rangeInt<R>(rng, lower, upper)!)
+class IntegerRange<T: Integer> {
+    comptime if meta.bitWidth<T>() <= 64 {
+        comptime if __vqr_parse_signed<T>() {
+            pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+                var sampledValue: i64 = rangeSigned64<R>(mut rng, convert.widen<i64>(low), convert.widen<i64>(high))!;
+                convert.narrow<T,i64>(sampledValue)
+            }
         } else {
-            var lower = convert.checkedCast<u64, T>(low)!.unwrap();
-            var upper = convert.checkedCast<u64, T>(highExclusive)!.unwrap();
-            T(rangeInt<R>(rng, lower, upper)!)
+            pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+                var sampledValue: u64 = rangeUnsigned<u64,R>(mut rng, convert.widen<u64>(low), convert.widen<u64>(high))!;
+                convert.narrow<T,u64>(sampledValue)
+            }
+        }
+    } else {
+        comptime if __vqr_parse_signed<T>() {
+            pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+                const sign = 1u128 << 127;
+                var orderedLow = bitCast<u128>(convert.widen<i128>(low)) ^ sign;
+                var orderedHigh = bitCast<u128>(convert.widen<i128>(high)) ^ sign;
+                var sampled = rangeUnsigned<u128,R>(mut rng, orderedLow, orderedHigh)!;
+                var sampledValue: i128 = bitCast<i128>(sampled ^ sign);
+                convert.narrow<T,i128>(sampledValue)
+            }
+        } else {
+            pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+                var sampledValue: u128 = rangeUnsigned<u128,R>(mut rng, convert.widen<u128>(low), convert.widen<u128>(high))!;
+                convert.narrow<T,u128>(sampledValue)
+            }
         }
     }
 }
 
-pub class UniformFloat<T: Copyable + Movable> {
+pub func rangeInt<T: Integer, R: Rng>(rng: mut R, low: T, highExclusive: T) !T {
+    IntegerRange<T>.sample<R>(mut rng, low, highExclusive)
+}
+
+class FloatRange<T: Float> {
+    comptime if meta.bitWidth<T>() == 32 {
+        pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+            var sampledValue: f32 = rangeFloat32<R>(mut rng, convert.widen<f32>(low), convert.widen<f32>(high))!;
+            convert.narrow<T,f32>(sampledValue)
+        }
+    } else {
+        pub static func sample<R: Rng>(rng: mut R, low: T, high: T) !T {
+            var sampledValue: f64 = rangeFloat64<R>(mut rng, convert.widen<f64>(low), convert.widen<f64>(high))!;
+            convert.narrow<T,f64>(sampledValue)
+        }
+    }
+}
+
+pub func rangeFloat<T: Float, R: Rng>(rng: mut R, low: T, high: T) !T {
+    FloatRange<T>.sample<R>(mut rng, low, high)
+}
+
+pub class UniformInt<T: Integer> {
+    var low: T;
+    var highExclusive: T;
+    init(lower: T, upper: T) : low(lower), highExclusive(upper) {}
+    pub static func new(lower: T, upper: T) !Self {
+        if lower >= upper { return RandomError.EmptyRange; }
+        UniformInt<T>(lower, upper)
+    }
+
+    pub method# sample<R: Rng>(rng: mut R) !T { rangeInt<T,R>(mut rng, low, highExclusive) }
+    pub method# sample<R: Rng>(rng: *R) !T { sample#<R>(mut *rng) }
+}
+
+pub class UniformFloat<T: Float> {
     var low: T;
     var high: T;
     init(lower: T, upper: T) : low(lower), high(upper) {}
     pub static func new(lower: T, upper: T) !Self {
-        if meta.bitWidth<T>() != 32 && meta.bitWidth<T>() != 64 {
-            return RandomError.UnsupportedWidth;
-        }
         if !math.isFinite(lower) || !math.isFinite(upper) || lower > upper {
             return RandomError.EmptyRange;
         }
         UniformFloat<T>(lower, upper)
     }
 
-    pub method# sample<R: Rng>(rng: *R) !T {
-        if meta.bitWidth<T>() == 32 {
-            T(rangeFloat<R>(rng, convert.checkedCast<f32, T>(low)!.unwrap(),
-                                  convert.checkedCast<f32, T>(high)!.unwrap())!)
-        } else {
-            T(rangeFloat<R>(rng, convert.checkedCast<f64, T>(low)!.unwrap(),
-                                  convert.checkedCast<f64, T>(high)!.unwrap())!)
-        }
-    }
+    pub method# sample<R: Rng>(rng: mut R) !T { rangeFloat<T,R>(mut rng, low, high) }
+    pub method# sample<R: Rng>(rng: *R) !T { sample#<R>(mut *rng) }
 }
 
 pub class Bernoulli {
@@ -368,7 +457,7 @@ pub class Bernoulli {
     pub method# sample<R: Rng>(rng: *R) bool {
         if probability == 0.0 { return false; }
         if probability == 1.0 { return true; }
-        rangeFloat<R>(rng, 0.0, 1.0)! < probability
+        unit64(rng.nextU64#()) < probability
     }
 }
 
@@ -393,9 +482,9 @@ pub class Normal {
             },
             null => {},
         }
-        var unit = (f64(rng.nextU64() >> 11) + 1.0) * 1.1102230246251565e-16;
+        var unit = (f64(rng.nextU64#() >> 11) + 1.0) * 1.1102230246251565e-16;
         if unit >= 1.0 { unit = math.nextAfter<f64>(1.0, 0.0); }
-        var angleUnit = rangeFloat<R>(rng, 0.0, 1.0)!;
+        var angleUnit = unit64(rng.nextU64#());
         var radius = math.sqrt(-2.0 * math.log(unit));
         var angle = math.tau<f64>() * angleUnit;
         spare = some(radius * math.sin(angle));
@@ -412,7 +501,7 @@ pub class Exponential {
     }
 
     pub method# sample<R: Rng>(rng: *R) f64 {
-        var unit = rangeFloat<R>(rng, 0.0, 1.0)!;
+        var unit = unit64(rng.nextU64#());
         var survival = 1.0 - unit;
         if survival <= 0.0 { survival = 1.1102230246251565e-16; }
         -math.log(survival) / rate
@@ -426,7 +515,7 @@ pub class WeightedIndex {
     init() : cumulative(coll.Vec<f64>()), total(0.0) {}
     pub static func new(weights: []const f64) !Self {
         var out = WeightedIndex();
-        out.update(weights)!;
+        out.update#(weights)!;
         move(out)
     }
 
@@ -437,7 +526,7 @@ pub class WeightedIndex {
             if !math.isFinite(weight) || weight < 0.0 { return RandomError.InvalidWeights; }
             sum += weight;
             if !math.isFinite(sum) { return RandomError.InvalidWeights; }
-            next.push(sum)!;
+            next.push#(sum)!;
         }
         if sum <= 0.0 || weights.len() == 0 { return RandomError.InvalidWeights; }
         cumulative = move(next);
@@ -445,8 +534,8 @@ pub class WeightedIndex {
     }
 
     pub method# sample<R: Rng>(rng: *R) usize {
-        var target = rangeFloat<R>(rng, 0.0, total)!;
-        if target >= total { target = math.nextAfter<f64>(total, 0.0); }
+        // new/update only commit a strictly positive finite total.
+        var target = interpolate64(0.0, total, unit64(rng.nextU64#()));
         var first: usize = 0;
         var end = cumulative.len();
         for first < end {
@@ -462,7 +551,7 @@ pub func shuffle<R: Rng, T: Movable>(items: []T, rng: *R) void {
     var index = items.len();
     for index > 1 {
         index--;
-        var selected = indexFromU64(rangeInt<R>(rng, 0, u64(index + 1))!);
+        var selected = indexFromU64(below<u64,R>(mut *rng, u64(index + 1)));
         if selected != index {
             core.swap<T>(mut items[index], mut items[selected]);
         }
@@ -471,27 +560,27 @@ pub func shuffle<R: Rng, T: Movable>(items: []T, rng: *R) void {
 
 pub func choose<R: Rng, T>(items: []const T, rng: *R) ?*const T {
     if items.len() == 0 { return null; }
-    var index = indexFromU64(rangeInt<R>(rng, 0, u64(items.len()))!);
+    var index = indexFromU64(below<u64,R>(mut *rng, u64(items.len())));
     some(raw items[index])
 }
 pub func chooseMut<R: Rng, T>(items: []T, rng: *R) ?*T {
     if items.len() == 0 { return null; }
-    var index = indexFromU64(rangeInt<R>(rng, 0, u64(items.len()))!);
+    var index = indexFromU64(below<u64,R>(mut *rng, u64(items.len())));
     some(raw items[index])
 }
 
 pub func sample<R: Rng, T: Copyable + Movable>(items: []const T, count: usize, rng: *R) !coll.Vec<T> {
     if count > items.len() { return RandomError.SampleTooLarge; }
     var indices = coll.Vec<usize>.withCapacity(items.len())!;
-    for i in usize(0)..items.len() { indices.push(i)!; }
+    for i in usize(0)..items.len() { indices.push#(i)!; }
     for i in usize(0)..count {
-        var j = indexFromU64(rangeInt<R>(rng, u64(i), u64(items.len()))!);
+        var j = i + indexFromU64(below<u64,R>(mut *rng, u64(items.len() - i)));
         var tmp = indices[i];
         indices[i] = indices[j];
         indices[j] = tmp;
     }
     var result = coll.Vec<T>.withCapacity(count)!;
-    for i in usize(0)..count { result.push(items[indices[i]])!; }
+    for i in usize(0)..count { result.push#(items[indices[i]])!; }
     move(result)
 }
 
@@ -500,10 +589,10 @@ pub func reservoirSample<R: Rng, T: Movable, I: Movable + Copyable>(items: I, co
     var seen: usize = 0;
     for item in move(items) {
         if seen < count {
-            result.push(move(item))!;
+            result.push#(move(item))!;
         } else {
             if seen == ~usize(0) { return RandomError.SampleTooLarge; }
-            var selected = indexFromU64(rangeInt<R>(rng, 0, u64(seen + 1))!);
+            var selected = indexFromU64(below<u64,R>(mut *rng, u64(seen + 1)));
             if selected < count { result[selected] = move(item); }
         }
         if seen == ~usize(0) { return RandomError.SampleTooLarge; }
@@ -513,33 +602,14 @@ pub func reservoirSample<R: Rng, T: Movable, I: Movable + Copyable>(items: I, co
     move(result)
 }
 
-func appendScalar(value: char, output: *coll.Vec<u8>) !void {
-    var scalar = convert.fromChar(value);
-    if scalar < 0x80 {
-        output.push(u8(scalar)!)!;
-    } else if scalar < 0x800 {
-        output.push(u8(0xc0 | (scalar >> 6))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
-    } else if scalar < 0x10000 {
-        output.push(u8(0xe0 | (scalar >> 12))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
-    } else {
-        output.push(u8(0xf0 | (scalar >> 18))!)!;
-        output.push(u8(0x80 | ((scalar >> 12) & 0x3f))!)!;
-        output.push(u8(0x80 | ((scalar >> 6) & 0x3f))!)!;
-        output.push(u8(0x80 | (scalar & 0x3f))!)!;
-    }
-}
-
 pub func randomString<R: Rng>(alphabet: str, length: usize, rng: *R) !string {
     var scalars = coll.Vec<char>();
-    for scalar in text.chars(alphabet) { scalars.push(scalar)!; }
+    for scalar in text.chars(alphabet) { scalars.push#(scalar)!; }
     if scalars.isEmpty() && length != 0 { return RandomError.EmptyAlphabet; }
-    var output = coll.Vec<u8>();
+    var output = text.StringBuilder();
     for i in usize(0)..length {
-        var index = indexFromU64(rangeInt<R>(rng, 0, u64(scalars.len()))!);
-        appendScalar(scalars.asConstSlice()[index], raw output)!;
+        var index = indexFromU64(below<u64,R>(mut *rng, u64(scalars.len())));
+        output.appendChar#(scalars[index])!;
     }
-    text.fromBytes(output.asConstSlice())
+    (move output).intoString()
 }

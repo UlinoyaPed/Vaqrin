@@ -366,3 +366,97 @@ run('proposal.api.serde-default-explicit-composition','programs','API',main('''
     out(if ret[0].0=="a" && ret[0].1==41u32 {1} else {0});
     ''',result='!void'),'[-12,null]\n-12\n1\n1\n',
     imports=('io','json','serde','coll','cbor'),suite=P)
+
+RANDOM_WORD = '''
+class WordRng {
+    #implements: random.Rng
+    pub var word:u64;
+    pub var calls:usize;
+    pub init(value:u64):word(value),calls(0){}
+    pub method# nextU64() u64 { calls++; word }
+    pub method# fill(dst:[]u8) void {
+        for i in usize(0)..dst.len() { dst[i]=77; }
+    }
+}
+'''
+run('proposal.api.random-canonical-next','numeric','API',main('''
+    var r=WordRng(0x8000000000000001u64);
+    out(i32(random.next<u8>(mut r)));
+    out(i32(random.next<i8>(mut r)));
+    out(i32(random.next<i1>(mut r)));
+    out(if random.next<u64>(mut r)==0x8000000000000001u64 {1} else {0});
+    out(if random.next<u128>(mut r)==0x80000000000000018000000000000001u128 {1} else {0});
+    out(if random.next<f32>(mut r)==0.5f32 && random.next<f64>(mut r)==0.5 {1} else {0});
+    out(i32(r.calls)!);
+    ''',RANDOM_WORD,result='!void'),'128\n-128\n-1\n1\n1\n1\n8\n',imports=('random',),suite=P)
+
+run('proposal.api.random-canonical-legacy','numeric','API',main('''
+    var r=WordRng(0x8000000100000001u64);
+    out(if random.randomU64(raw r)==r.word {1} else {0});
+    out(if random.rangeFloat(raw r,-2.0f64,2.0f64)! == 0.000000000931322574615478515625 {1} else {0});
+    out(i32(r.calls)!);
+    ''',RANDOM_WORD,result='!void'),'1\n1\n2\n',imports=('random',),suite=P)
+
+run('proposal.api.random-canonical-ranges','numeric','API',main('''
+    var r=WordRng(~u64(0));
+    out(i32(random.rangeInt<i8>(mut r,-5,5)!));
+    out(i32(random.rangeInt(mut r,3u16,4u16)!));
+    out(if random.rangeInt<u128>(mut r,3,4)! == 3 {1} else {0});
+    var minimum=bitCast<i128>(1u128 << 127);
+    out(if random.rangeInt<i128>(mut r,minimum,minimum+1)! == minimum {1} else {0});
+    out(if random.rangeFloat<f32>(mut r,1.0,bitCast<f32>(0x3f800001u32))! == 1.0f32 {1} else {0});
+    out(if random.rangeFloat(mut r,0.0f64,1.0f64)! == bitCast<f64>(0x3fefffffffffffffu64) {1} else {0});
+    var bad=random.rangeInt<u8>(mut r,3,3);
+    var invalid=random.rangeFloat<f64>(mut r,math.nan<f64>(),1.0);
+    out(if result.errorOf(bad).unwrap()==random.RandomError.EmptyRange {1} else {0});
+    out(if result.errorOf(invalid).unwrap()==random.RandomError.EmptyRange {1} else {0});
+    out(if random.rangeFloat<f64>(mut r,-3.0,-3.0)! == -3.0 {1} else {0});
+    out(i32(r.calls)!);
+    ''',RANDOM_WORD,result='!void'),'0\n3\n1\n1\n1\n1\n1\n1\n1\n8\n',
+    imports=('random','math','result'),suite=P)
+
+run('proposal.api.random-canonical-rejection','numeric','API',main('''
+    var r=ScriptRng();
+    out(i32(random.rangeInt<u8>(mut r,0,10)!));
+    out(i32(r.calls)!);
+    ''','''
+    class ScriptRng {
+        #implements: random.Rng
+        pub var calls:usize;
+        pub init():calls(0){}
+        pub method# nextU64() u64 {
+            calls++;
+            if calls==1 {0u64} else {23u64}
+        }
+        pub method# fill(dst:[]u8) void {}
+    }
+    ''',result='!void'),'3\n2\n',imports=('random',),suite=P)
+
+run('proposal.api.random-canonical-adapters','numeric','API',main('''
+    var r=WordRng(~u64(0));
+    out(if random.randomU32(raw r)==~u32(0) && random.randomBool(raw r) {1} else {0});
+    var dst=[3]u8{0,0,0};
+    random.fill(mut r,dst[:]);
+    out(i32(dst[2]));
+    random.fill(raw r,dst[:]);
+    out(i32(dst[0]));
+    var integers=random.UniformInt<u128>.new(7u128,8u128)!;
+    out(if integers.sample#(mut r)! == 7 {1} else {0});
+    var floats=random.UniformFloat<f32>.new(2.0f32,2.0f32)!;
+    out(if floats.sample#(mut r)! == 2.0f32 {1} else {0});
+    out(i32(r.calls)!);
+    ''',RANDOM_WORD,result='!void'),'1\n77\n77\n1\n1\n4\n',imports=('random',),suite=P)
+
+run('proposal.api.random-canonical-consumers','numeric','API',main('''
+    var r=WordRng(~u64(0));
+    var weights=[3]f64{0.0,1.0,0.0};
+    var distribution=random.WeightedIndex.new(weights[:])!;
+    out(i32(distribution.sample#(raw r))!);
+    var values=[3]i32{10,20,30};
+    var pick=random.sample(values[:],3,raw r)!;
+    out(pick[0]); out(pick[1]); out(pick[2]);
+    var unicode=random.randomString("α界𐐷",2,raw r)!;
+    out(if unicode=="αα" {1} else {0});
+    var empty=random.randomString("",0,raw r)!;
+    out(if empty=="" {1} else {0});
+    ''',RANDOM_WORD,result='!void'),'1\n10\n30\n20\n1\n1\n',imports=('random',),suite=P)

@@ -2464,6 +2464,13 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
     if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare || arg->kind == NodeKind::If)
       return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child, names); });
+    if (arg->kind == NodeKind::Index && arg->children.size() == 2) {
+      // User-defined indexing can invoke runtime methods; only a fixed array
+      // has intrinsic projection semantics that CTFE can prove here.
+      auto *base = hint(arg->children.front());
+      return base && base->kind == Kind::Array && self(self, arg->children[0], names) &&
+             self(self, arg->children[1], names);
+    }
     if (arg->kind == NodeKind::Block) {
       auto scope = names;
       for (const auto &statement : arg->children) {
@@ -2513,7 +2520,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
     auto root = qualified.substr(0, qualified.find('.'));
     const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block ||
-                            pattern->kind == NodeKind::Switch ||
+                            pattern->kind == NodeKind::Switch || pattern->kind == NodeKind::Index ||
                             staticProjection(staticProjection, pattern, staticNames);
     if (!expression && qualified.empty()) return pattern;
     auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();

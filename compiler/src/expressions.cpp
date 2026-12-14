@@ -2428,18 +2428,36 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, message, "E202");
   }
   auto &d = *best->definition.decl;
+  // Prove scalar expressions from lexical comptime values and immutable
+  // package comptime declarations before evaluating them at the call site.
+  auto constantsInScope = visibleConstants();
+  auto staticValue = [&](auto &&self, const Ast &arg) -> bool {
+    if (arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
+        arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character) return true;
+    if (arg->kind == NodeKind::Unary) {
+      if (arg->text != "+" && arg->text != "-" && arg->text != "!" && arg->text != "~") return false;
+      return self(self, arg->children.front());
+    }
+    if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare)
+      return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child); });
+    auto name = path(arg);
+    if (name.empty()) return false;
+    auto root = name.substr(0, name.find('.'));
+    if (arg->kind == NodeKind::Name && constantsInScope.contains(root)) return true;
+    if (findLocal(root) >= 0) return false;
+    if (owner && findLocal("self") >= 0 &&
+        llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; })) return false;
+    auto definitions = p.resolve(lexicalFile(), name, arg->span);
+    return definitions.size() == 1 && definitions[0].decl->kind == DeclKind::Global &&
+           definitions[0].decl->comptime;
+  };
   // A named comptime constant is as static as the literal it contains.
   // Only consult lexical compile-time bindings, never ordinary const locals.
   auto staticPattern = [&](const Ast &pattern) -> Ast {
-    auto constants = visibleConstants();
-    // Evaluate calls only when each argument is visibly a compile-time value.
-    // More complex expressions remain obligations for the general CTFE path.
+    auto &constants = constantsInScope;
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
-    if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(), [&](const Ast &arg) {
-          return arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
-                 arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character ||
-                 (arg->kind == NodeKind::Name && constants.contains(arg->text));
-        })) return pattern;
+    if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
+                              [&](const Ast &arg) { return staticValue(staticValue, arg); })) return pattern;
     auto qualified = path(call ? pattern->children.front() : pattern);
     if (qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));
@@ -2563,6 +2581,26 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     fail(n->span, "generator factories and operations are unavailable during compile-time evaluation", "E220");
   if (evaluating && d.external)
     fail(n->span, "external calls are unavailable during compile-time evaluation", "E220");
+  // Scalar Value arguments can be fully evaluated before emitting the call.
+  // Avoid generating runtime arithmetic for a compile-time-only call.
+  if (d.comptime && !evaluating && !receiver && !defer && !inPlace && entry &&
+      llvm::all_of(llvm::enumerate(d.params), [&](const auto &item) {
+        auto *t = best->parameters[item.index()];
+        return parameterMode(item.value().type) == ParameterMode::Value &&
+               (t->kind == Kind::Int || t->kind == Kind::Float || t->kind == Kind::Bool || t->kind == Kind::Char) &&
+               staticValue(staticValue, n->children[item.index() + 1]);
+      })) {
+    std::vector<Constant *> values;
+    for (unsigned i = 0; i < d.params.size(); ++i) {
+      if (d.params[i].comptime) continue;
+      auto evaluated = p.evaluate(n->children[i + 1], lexicalFile(), best->parameters[i],
+                                  generics, constantsInScope, this);
+      values.push_back(evaluated.second);
+    }
+    p.lower(*entry, true);
+    auto *value = interpret(*entry->ir, values, n->span);
+    return returnType == p.voidTy ? voidValue() : ValueAt{returnType, value};
+  }
   std::vector<Value *> values;
   Value *callee = entry ? entry->ir : nullptr;
   const bool scopedReceiver = receiver && receiver->type->kind == Kind::Class && receiver->type->scopedBorrow;

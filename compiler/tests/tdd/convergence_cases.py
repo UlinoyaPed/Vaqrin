@@ -851,3 +851,15 @@ reject('convergence.format.comptime-call-runtime-argument','format','API',
        'comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f(flag:bool) !string {fmt.format(template(flag),7)} // BAD',
        'comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(true),7)}',
        'static output requires a literal format pattern', imports=('fmt',))
+
+run('convergence.format.comptime-call-expressions','format','API',main(
+    'io.println(fmt.format(template(base + 1 == 3), 8)!)!;',
+    'comptime const base=2; comptime func template(flag:bool) str {if flag {"yes={}"} else {"no={}"}}',
+    result='!void'), 'yes=8\n', imports=('fmt','io'))
+reject('convergence.format.runtime-expression','format','API',
+       'const base=2; comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(base == 2),7)} // BAD',
+       'comptime const base=2; comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(base == 2),7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+run('convergence.comptime.scalar-expression','generics','G01',main(
+    'comptime const base=4; out(add(base + 1));',
+    'comptime func add(value:i32) i32 {value + 3}'), '8\n')

@@ -1307,3 +1307,72 @@ run('convergence.in-interface-pointer.writable-target','parameters','CALL.CONTRA
         pub method get() i32 {n}
     }
     func bump(p:in *MutableCounter) i32 {(*p).inc#(); (*p).get()}'''),'10\n10\n')
+
+run('convergence.utf8.scalar-at-matches-iteration','programs','API',main(
+    r'''const sample="AРꀀ🚀\u{100021}";
+    var cursor=text.chars(sample);
+    var checks:i32=0;
+    for i in usize(0)..usize(5) {
+        var actual=text.scalarAt(sample,i);
+        var expected=cursor.next#();
+        if actual.unwrap()==expected.unwrap() {checks++;}
+    }
+    out(checks);
+    out(if text.scalarAt(sample,5)==null && cursor.next#()==null {1} else {0});
+    out(if text.scalarAt(sample,1).unwrap()=='Р' &&
+           text.scalarAt(sample,2).unwrap()=='ꀀ' &&
+           text.scalarAt(sample,4).unwrap()=='\u{100021}' {1} else {0});'''),
+    '5\n1\n1\n',imports=('text',))
+run('convergence.utf8.whitespace-does-not-match-truncated-scalars','programs','API',main(
+    r'''const value="\u{3000}Р\u{b000}\u{100020}\u{2003}";
+    out(if text.trim(value)=="Р\u{b000}\u{100020}" {1} else {0});
+    out(if text.trimStart(value)=="Р\u{b000}\u{100020}\u{2003}" {1} else {0});
+    out(if text.trimEnd(value)=="\u{3000}Р\u{b000}\u{100020}" {1} else {0});
+    var words=text.words(" \u{3000}Р\u{b000}\u{100020}\u{2003}end\t");
+    out(if words.next#().unwrap()=="Р\u{b000}\u{100020}" &&
+           words.next#().unwrap()=="end" && words.next#()==null {1} else {0});
+    out(if text.trim(" \t\u{3000}\u{85}") == "" {1} else {0});'''),
+    '1\n1\n1\n1\n1\n',imports=('text',))
+run('convergence.utf8.decode-prefix-small-scalars','programs','API',main(
+    '''const ascii="A!";
+    const latin="é!";
+    const yi="ꀀ!";
+    var (a,aw)=unicode.decodeUtf8(ascii.asBytes())!;
+    var (e,ew)=unicode.decodeUtf8(latin.asBytes())!;
+    var (y,yw)=unicode.decodeUtf8(yi.asBytes())!;
+    out(if a=='A' && aw==1 {1} else {0});
+    out(if e=='é' && ew==2 {1} else {0});
+    out(if y=='ꀀ' && yw==3 {1} else {0});''',result='!void'),
+    '1\n1\n1\n',imports=('unicode',))
+run('convergence.utf8.encode-decode-supplementary','programs','API',main(
+    r'''var buffer=[5]u8{65, 65, 65, 65, 33};
+    var encoded=unicode.encodeUtf8('🚀',buffer[:])!;
+    var (glyph,consumed)=unicode.decodeUtf8(buffer[:])!;
+    out(if glyph=='🚀' && encoded==4 && consumed==4 && buffer[4]==33 {1} else {0});
+    var upper="\u{10ffff}";
+    var (last,n)=unicode.decodeUtf8(upper.asBytes())!;
+    out(if last=='\u{10ffff}' && n==4 {1} else {0});''',result='!void'),
+    '1\n1\n',imports=('unicode',))
+run('convergence.utf8.text-parse-and-format-roundtrip','programs','API',main(
+    r'''const value="Рꀀ🚀\u{100021}";
+    var decodedText=text.fromBytes(value.asBytes())!;
+    var cursor=text.chars(decodedText);
+    var builder=text.StringBuilder();
+    for let some(ch)=cursor.next#() {builder.appendChar#(ch)!;}
+    out(if text.equal(builder.asStr(),value) {1} else {0});
+    out(if fmt.parse<char>("ꀀ","{:c}")! == 'ꀀ' && parse.parseChar("🚀")! == '🚀' {1} else {0});''',
+    result='!void'),'1\n1\n',imports=('fmt','parse','text'))
+
+run('convergence.utf8.validation-retains-error-categories','programs','API',main(
+    r"""var shortBytes=[1]u8{0xc2};
+    var surrogate=[3]u8{0xed,0xa0,0x80};
+    var aboveLimit=[4]u8{0xf4,0x90,0x80,0x80};
+    var good=[4]u8{0xf4,0x8f,0xbf,0xbf};
+    var a=text.fromBytes(shortBytes[:]);
+    var b=text.fromBytes(surrogate[:]);
+    var c=text.fromBytes(aboveLimit[:]);
+    out(if result.errorOf(a).unwrap()==text.Utf8Error.InvalidUtf8 &&
+           result.errorOf(b).unwrap()==text.Utf8Error.InvalidUtf8 &&
+           result.errorOf(c).unwrap()==text.Utf8Error.InvalidUtf8 {1} else {0});
+    out(if text.fromBytes(good[:])! == "\u{10ffff}" {1} else {0});""",
+    result='!void'),'1\n1\n',imports=('result','text'))

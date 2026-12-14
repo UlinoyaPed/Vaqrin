@@ -5,25 +5,6 @@ import (coll, cmp)
 // Byte ranges are half-open; no returned view cuts a UTF-8 scalar.
 pub error TextError { OutOfRange, InvalidBoundary }
 
-func scalarWidthAt(data: []const u8, index: usize) usize {
-    var lead = data[index];
-    if lead < 0x80 { return 1; }
-    if lead < 0xe0 { return 2; }
-    if lead < 0xf0 { return 3; }
-    4
-}
-
-func scalarCodeAt(data: []const u8, index: usize) u32 {
-    var width = scalarWidthAt(data, index);
-    var lead = u32(data[index]);
-    if width == 1 { return lead; }
-    var value = lead & (u32(0x7f) >> (width + 1));
-    for i in usize(1)..width {
-        value = (value << 6) | (u32(data[index + i]) & 0x3f);
-    }
-    value
-}
-
 func scalarBoundary(data: []const u8, index: usize) bool {
     index == data.len() || (index < data.len() && (data[index] & 0xc0) != 0x80)
 }

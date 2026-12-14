@@ -13,21 +13,43 @@ pub func scalarCount(value: str) usize {
     count
 }
 
+// These helpers read already-validated text storage. The byte validator
+// below checks bounds, lead bytes and continuations before accepting a scalar.
+func scalarWidthAt(data: []const u8, index: usize) usize {
+    var lead = data[index];
+    if lead < 0x80 { return 1; }
+    if lead < 0xe0 { return 2; }
+    if lead < 0xf0 { return 3; }
+    4
+}
+
+func scalarLeadPayload(lead: u32, width: usize) u32 {
+    // UTF-8 multibyte leads contain 5, 4 or 3 payload bits, respectively.
+    if width == 1 { return lead; }
+    lead & (u32(0x7f) >> width)
+}
+
+func scalarCodeAt(data: []const u8, index: usize, width: usize) u32 {
+    var code = scalarLeadPayload(u32(data[index]), width);
+    for i in usize(1)..width {
+        code = (code << 6) | (u32(data[index + i]) & 0x3f);
+    }
+    code
+}
+
+func scalarCodeAt(data: []const u8, index: usize) u32 {
+    scalarCodeAt(data, index, scalarWidthAt(data, index))
+}
+
 pub class Scalars {
     var bytes: []const u8;
     var index: usize;
     pub init(value: str) : bytes(value.asBytes()), index(0) {}
     pub method# next() ?char {
         if index == bytes.len() { return null; }
-        var head = u32(bytes[index]);
-        index++;
-        if head < 0x80 { return __vqr_char(head); }
-        var continuation = if head < 0xe0 { 1 } else if head < 0xf0 { 2 } else { 3 };
-        var code = head & (u32(0x7f) >> (continuation + 1));
-        for i in 0..continuation {
-            code = (code << 6) | (u32(bytes[index]) & 0x3f);
-            index++;
-        }
+        var width = scalarWidthAt(bytes, index);
+        var code = scalarCodeAt(bytes, index, width);
+        index += width;
         __vqr_char(code)
     }
 }
@@ -46,7 +68,7 @@ pub func validateUtf8(values: in []const u8) !void {
         if lead < 0xc2 || lead > 0xf4 { return Utf8Error.InvalidUtf8; }
         var count: usize = if lead < 0xe0 { 1 } else if lead < 0xf0 { 2 } else { 3 };
         if count > values.len() - position { return Utf8Error.InvalidUtf8; }
-        var code = lead & (u32(0x7f) >> (count + 1));
+        var code = scalarLeadPayload(lead, count + 1);
         for i in usize(0)..count {
             var byte = u32(values[position]);
             if byte < 0x80 || byte > 0xbf { return Utf8Error.InvalidUtf8; }

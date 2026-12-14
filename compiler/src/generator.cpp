@@ -5,6 +5,8 @@
 #include <llvm/IR/Dominators.h>
 #include <llvm/Transforms/Utils/Local.h>
 
+#include <limits>
+
 namespace vqr::detail {
 namespace {
 
@@ -282,6 +284,19 @@ void Body::buildGenerator(FunctionEntry &entry) {
           fail(decl.span, "recursive by-value layout of generator frame '" + entry.result->name + "'", "E230");
         p.deferredStackAlignment.push_back(slot);
         continue;
+      }
+      // The frame must preserve explicit alloca alignment as well as the
+      // natural alignment of its allocated type. A zero-length array carries
+      // alignment without adding a live field or changing slot contents.
+      const auto required = slot->getAlign();
+      const auto &targetLayout = p.module->getDataLayout();
+      if (required > targetLayout.getABITypeAlign(type)) {
+        if (required.value() > std::numeric_limits<unsigned>::max())
+          fail(decl.span, "generator slot alignment cannot be represented in its frame", "E290");
+        auto *carrier = FixedVectorType::get(ir.getInt8Ty(), static_cast<unsigned>(required.value()));
+        if (targetLayout.getABITypeAlign(carrier) < required)
+          fail(decl.span, "generator slot alignment cannot be represented on this target", "E290");
+        layout.push_back(ArrayType::get(carrier, 0));
       }
       fields.emplace(slot, layout.size());
       layout.push_back(type);

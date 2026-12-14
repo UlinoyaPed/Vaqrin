@@ -883,3 +883,14 @@ run('convergence.format.generic-comptime-call','format','API',main(
 run('convergence.comptime.nested-generic-call','generics','G01',main(
     'out(twice(identity<i32>(3) + 1));',
     'comptime func identity<T:Copyable>(x:T) T {x} comptime func twice(x:i32) i32 {x * 2}'), '8\n')
+
+run('convergence.format.comptime-if-pattern','format','API',main(
+    'comptime const flag=true; io.println(fmt.format(if flag {"yes={}"} else {"no={}"}, 8)!)!;',
+    result='!void'), 'yes=8\n', imports=('fmt','io'))
+reject('convergence.format.runtime-if-pattern','format','API',
+       'func f(flag:bool) !string {fmt.format(if flag {"{}"} else {"{}"},7)} // BAD',
+       'func f() !string {comptime const flag=true; fmt.format(if flag {"{}"} else {"{}"},7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+run('convergence.comptime.if-argument','generics','G01',main(
+    'comptime const flag=true; out(twice(if flag {4} else {5}));',
+    'comptime func twice(x:i32) i32 {x * 2}'), '8\n')

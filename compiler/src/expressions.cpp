@@ -2435,14 +2435,17 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     return path(callee->kind == NodeKind::Generic ? callee->children.front() : callee);
   };
   auto staticValue = [&](auto &&self, const Ast &arg) -> bool {
+    if (!arg) return false;
     if (arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
         arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character) return true;
     if (arg->kind == NodeKind::Unary) {
       if (arg->text != "+" && arg->text != "-" && arg->text != "!" && arg->text != "~") return false;
       return self(self, arg->children.front());
     }
-    if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare)
+    if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare || arg->kind == NodeKind::If)
       return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child); });
+    if (arg->kind == NodeKind::Block)
+      return arg->children.empty() && arg->tail && self(self, arg->tail);
     const bool call = arg->kind == NodeKind::Call && !arg->children.empty();
     auto name = call ? calleePath(arg->children.front()) : path(arg);
     if (name.empty()) return false;
@@ -2467,13 +2470,17 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
     if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
                               [&](const Ast &arg) { return staticValue(staticValue, arg); })) return pattern;
+    const bool expression = pattern->kind == NodeKind::If || pattern->kind == NodeKind::Block;
     auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
-    if (qualified.empty()) return pattern;
+    if (!expression && qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));
     auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();
     Type *type = nullptr;
     Constant *value = nullptr;
-    if (found != constants.end()) {
+    if (expression) {
+      if (!staticValue(staticValue, pattern)) return pattern;
+      std::tie(type, value) = p.evaluate(pattern, lexicalFile(), nullptr, generics, constants, this);
+    } else if (found != constants.end()) {
       std::tie(type, value) = found->second;
     } else {
       // A runtime local or receiver field hides a package constant.

@@ -869,26 +869,41 @@ ValueAt Body::borrowExpression(const Ast &n, Type *t) {
   return borrow(expression(n), t, n->span, false);
 }
 
-ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
+ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing, ValueAt *comparisonMiddle) {
   if (passing == ParameterMode::Value) passing = t->parameterMode;
   if (!argumentModeMatches(syntax, passing)) rejectArgumentMode(syntax);
   const auto &n = argumentExpression(syntax);
   validateScopedCallArgument(n, t);
   p.verifyValueParameter(t, passing, n->span);
+  auto keep = [&](ValueAt value) {
+    if (comparisonMiddle && value.type != p.neverTy) {
+      // Capture this operand before call-only argument adaptations or the
+      // construction of a Value parameter's independent copy. A forwarded
+      // in parameter already carries a hidden reference; retain its place.
+      if (passing == ParameterMode::In && value.type->kind == Kind::Reference &&
+          !scopedCallableInput(t))
+        value = dereference(value, n->span);
+      if (!value.borrowed && (value.type->kind == Kind::Class || p.drops(value.type)))
+        value = keepOperatorOperand(value, n->span);
+      *comparisonMiddle = value;
+    }
+    return value;
+  };
+  auto evaluate = [&](Type *expected) { return keep(expression(n, expected)); };
   if (scopedCallableInput(t)) {
     if (deferredCleanup)
       fail(n->span, "a scoped callable cannot be borrowed through a deferred block", "E230");
     if (t->readOnly && n->kind == NodeKind::Lambda)
-      return borrow(expression(n, t->parts[0]), t, n->span, true);
+      return borrow(evaluate(t->parts[0]), t, n->span, true);
     if (n->kind != NodeKind::Name || findLocal(n->text) < 0)
       fail(n->span, "a scoped callable argument must name its whole local environment", "E230");
     auto callable = name(n, true);
     if (callable.type != t->parts[0])
       fail(n->span, "a scoped callable argument must match the borrowed environment type", "E201");
-    return borrow(callable, t, n->span, false);
+    return borrow(keep(callable), t, n->span, false);
   }
   if (owningParameterMode(passing)) {
-    auto v = expression(n, t);
+    auto v = evaluate(t);
     if (v.type != p.neverTy && v.borrowed) {
       if (passing == ParameterMode::Move)
         fail(n->span, "move parameter requires 'move object' or an owning temporary", "E230");
@@ -900,7 +915,7 @@ ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
     return v;
   }
   if (t->kind != Kind::Reference) {
-    auto v = expression(n, t);
+    auto v = evaluate(t);
     if (t->kind == Kind::Pointer) {
       auto origin = storedBorrow(v);
       if (origin.raw) {
@@ -933,7 +948,7 @@ ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
     if (scopedView && target == p.viewTy && n->kind == NodeKind::Text) context = target;
     llvm::SaveAndRestore access(writablePath, t->parameterMode == ParameterMode::Mut
                                                 ? static_cast<const Node *>(n.get()) : nullptr);
-    auto value = expression(n, context);
+    auto value = evaluate(context);
     if (value.type != p.neverTy && t->parameterMode == ParameterMode::Mut &&
         value.temporaryBorrow && !value.origin.untrackedSliceElement)
       fail(n->span, "mut requires a writable position that is not a temporary object", "E230");
@@ -966,17 +981,27 @@ ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing) {
            "E201");
     return borrow(value, t, n->span, t->parameterMode == ParameterMode::In);
   }
-  return expression(n, t);
+  return evaluate(t);
 }
 
-ValueAt Body::placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer) {
+ValueAt Body::placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer,
+                                  ValueAt *comparisonMiddle) {
   const auto &n = argumentExpression(syntax);
   if (defer && generatorItem) defer->requiresFixedFrame = true;
   auto *destination = slot(t, "argument.destination");
-  LocalConstruction placement{n.get(), t, nullptr, destination};
+  auto *storage = comparisonMiddle ? slot(t, "compare.middle") : destination;
+  LocalConstruction placement{n.get(), t, nullptr, storage};
+  // This argument must not take the original middle object's ownership.
+  // Existing storage can be kept; only rvalues need the retained slot.
+  placement.preferExisting = comparisonMiddle != nullptr;
   llvm::SaveAndRestore target(localConstruction, &placement);
-  auto value = argument(syntax, t);
-  if (!live() || placement.address == destination) return value;
+  auto value = argument(syntax, t, ParameterMode::Value, comparisonMiddle);
+  if (!live()) return value;
+  if (comparisonMiddle) {
+    LocalConstruction copy{n.get(), t, nullptr, destination};
+    return copyIntoPlacement(value, copy, n->span);
+  }
+  if (placement.address == destination) return value;
   fail(n->span, "immovable Value argument requires an existing source or direct construction", "E290");
 }
 
@@ -3921,8 +3946,8 @@ ValueAt Body::expression(const Ast &n, Type *expected) {
   }
   v = coerce(v, expected, n->span);
   if (localConstruction && localConstruction->initializer == n.get() &&
-      !localConstruction->acceptsErrorStatus && !localConstruction->address &&
-      (!localConstruction->expected || localConstruction->expected == v.type) &&
+      !localConstruction->acceptsErrorStatus && !localConstruction->preferExisting &&
+      !localConstruction->address && (!localConstruction->expected || localConstruction->expected == v.type) &&
       v.borrowed && v.address && !p.movable(v.type) && p.copyable(v.type))
     return copyIntoPlacement(v, *localConstruction, n->span);
   return v;

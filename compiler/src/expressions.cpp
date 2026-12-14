@@ -1123,6 +1123,40 @@ ValueAt Body::compareText(const Ast &n, ValueAt left) {
   return {p.boolTy, result};
 }
 
+ValueAt Body::keepOperatorOperand(ValueAt value, Span span) {
+  if (value.borrowed) return value;
+  // Own the evaluated temporary until the enclosing full expression ends,
+  // also when a later operand propagates or a comparison short-circuits.
+  auto *existing = value.constructedInPlace ? value.address : nullptr;
+  auto *initial = existing ? nullptr : read(value, span);
+  auto id = bind(" <operator operand " + std::to_string(locals.size()) + ">", value.type, false,
+                 initial, span, temporaryScope, existing);
+  recordBorrow(id, value, span);
+  initialized[id].ownedAllocations = value.ownedAllocations;
+  return {value.type, nullptr, locals[id].slot, false, id, true, true, bindingOrigin(id)};
+}
+
+static bool usesOperatorOverload(Type *type) {
+  return type->kind == Kind::Class || type->kind == Kind::Interface;
+}
+
+ValueAt Body::overloadOperator(std::string_view op, ValueAt left, const Ast &right, Span span,
+                              ValueAt *comparisonMiddle) {
+  auto defs = p.methods(left.type, "operator" + std::string(op), false);
+  if (defs.empty()) fail(span, "type does not implement '" + std::string(op) + "'");
+  if (!left.borrowed) left = keepOperatorOperand(left, span);
+  auto call = std::make_shared<Node>();
+  call->kind = NodeKind::Binary;
+  call->span = span;
+  call->text = op;
+  call->children = {nullptr, right};
+  auto value = invoke(call, defs, {}, left, left.type, false, nullptr, false, comparisonMiddle);
+  if (value.type != p.neverTy && value.type != p.boolTy &&
+      (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="))
+    fail(span, "comparison operator must return bool", "E201");
+  return value;
+}
+
 ValueAt Body::binary(const Ast &n, Type *expected) {
   auto &op = n->text;
   if (op == "catch" || op == "orelse") return fallback(n, expected);
@@ -1171,26 +1205,8 @@ ValueAt Body::binary(const Ast &n, Type *expected) {
     context = expected;
   auto left = expression(n->children[0], literalNumericContext(n->children[0], context));
   if (left.type == p.neverTy) return left;
-  if (left.type->kind == Kind::Class || left.type->kind == Kind::Interface) {
-    auto defs = p.methods(left.type, "operator" + op, false);
-    if (defs.empty()) fail(n->span, "type does not implement '" + op + "'");
-    if (!left.address) {
-      // Like a method receiver, an owning temporary must be registered before
-      // evaluating the right operand, including its error-propagation paths.
-      const auto local = bind(" <operator receiver " + std::to_string(locals.size()) + ">",
-                              left.type, false, read(left, n->span), n->span, temporaryScope);
-      recordBorrow(local, left, n->span);
-      initialized[local].ownedAllocations = left.ownedAllocations;
-      left = {left.type, nullptr, locals[local].slot, false, local, true, true, bindingOrigin(local)};
-    }
-    auto fake = std::make_shared<Node>(*n);
-    fake->children = {nullptr, n->children[1]};
-    auto value = invoke(fake, defs, {}, left, left.type);
-    if (value.type != p.neverTy && value.type != p.boolTy &&
-        (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="))
-      fail(n->span, "comparison operator must return bool", "E201");
-    return value;
-  }
+  if (usesOperatorOverload(left.type))
+    return overloadOperator(op, left, n->children[1], n->span);
   if ((left.type == p.textTy || left.type == p.viewTy) && (op == "==" || op == "!="))
     return compareText(n, left);
   left = {left.type, read(left, n->span, false)};
@@ -1221,21 +1237,28 @@ ValueAt Body::chain(const Ast &n) {
   }
   auto left = expression(first, context);
   if (left.type == p.neverTy) return left;
-  left = {left.type, read(left, n->span, false)};
   auto *end = block("compare.end");
   std::vector<std::pair<Value *, BasicBlock *>> edges;
   std::vector<BindingStates> states;
   auto size = initialized.size();
   for (std::size_t i = 0; i < n->names.size(); ++i) {
-    auto next = n->children[i + 1];
-    auto right = expression(next, literalNumericContext(next, left.type));
-    if (right.type == p.neverTy) break;
+    const auto &next = n->children[i + 1];
     const auto op = n->bindingSpans[i];
-    right = {right.type, read(right, op, false)};
-    auto v = operate(n->names[i], left, right, op);
+    const bool final = i + 1 == n->names.size();
+    ValueAt right, v;
+    if (usesOperatorOverload(left.type)) {
+      v = overloadOperator(n->names[i], left, next, op, final ? nullptr : &right);
+      if (v.type == p.neverTy || !live()) break;
+    } else {
+      left = {left.type, read(left, op, false)};
+      right = expression(next, literalNumericContext(next, left.type));
+      if (right.type == p.neverTy) break;
+      right = {right.type, read(right, op, false)};
+      v = operate(n->names[i], left, right, op);
+    }
     auto *from = ir.GetInsertBlock();
     states.push_back(initialized);
-    if (i + 1 == n->names.size()) {
+    if (final) {
       edges.emplace_back(v.value, from);
       ir.CreateBr(end);
     } else {
@@ -2080,8 +2103,9 @@ static void checkOutputPattern(const Ast &pattern, ArrayRef<Type *> params) {
 
 ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &args,
                      std::optional<ValueAt> receiver, Type *classType, bool delegation, DeferRegistration *defer,
-                     bool typeOnly) {
-  if (auto expanded = expandPackArguments(n)) return invoke(expanded, defs, args, receiver, classType, delegation, defer, typeOnly);
+                     bool typeOnly, ValueAt *comparisonMiddle) {
+  if (auto expanded = expandPackArguments(n))
+    return invoke(expanded, defs, args, receiver, classType, delegation, defer, typeOnly, comparisonMiddle);
   struct Candidate {
     Definition definition;
     Types substitutions;
@@ -2631,7 +2655,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     if (!param.comptime) continue;
     if (t->kind != Kind::Int && t->kind != Kind::Float && t->kind != Kind::Char && t->kind != Kind::Bool)
       fail(param.span, "comptime value parameters currently require scalar types", "E290");
-    best->constants[param.name] = p.evaluate(n->children[i + 1], lexicalFile(), t, generics, visibleConstants(), this);
+    auto &constant = best->constants[param.name];
+    constant = p.evaluate(n->children[i + 1], lexicalFile(), t, generics, visibleConstants(), this);
+    if (comparisonMiddle && i == 0) *comparisonMiddle = {constant.first, constant.second};
   }
   auto *declaring = best->definition.declaringType ? best->definition.declaringType : classType;
   if (typeOnly && !d.generator && (!declaring || declaring->kind != Kind::Generator))
@@ -2795,8 +2821,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const bool placed = (dynamic || (entry && entry->valueParametersInPlace)) && p.inPlaceValueParameter(t);
     if (dynamic && !placed && !p.movable(t))
       fail(n->children[i]->span, "this call cannot take an immovable Value argument", "E290");
-    auto value = placed ? placedValueArgument(n->children[i], t, defer)
-                        : argument(n->children[i], t, parameterMode(d.params[i - 1].type));
+    auto *retain = i == 1 ? comparisonMiddle : nullptr;
+    auto value = placed ? placedValueArgument(n->children[i], t, defer, retain)
+                        : argument(n->children[i], t, parameterMode(d.params[i - 1].type), retain);
     temporaryBorrow |= value.temporaryBorrow;
     if (!addressArguments.empty()) {
       if (t->kind == Kind::Reference)

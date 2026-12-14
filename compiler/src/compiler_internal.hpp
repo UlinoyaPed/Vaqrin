@@ -483,6 +483,7 @@ private:
     Value *destination = nullptr;
     bool acceptsErrorStatus = false;
     Value *errorStatus = nullptr;
+    bool preferExisting = false;
   };
   LocalConstruction *localConstruction = nullptr;
   Value *returnDestination = nullptr;
@@ -594,9 +595,11 @@ private:
   ValueAt borrow(ValueAt v, Type *t, Span span, bool materialize);
   ValueAt borrowExpression(const Ast &n, Type *t);
   void validateScopedCallArgument(const Ast &arg, Type *parameter);
-  ValueAt argument(const Ast &n, Type *t, ParameterMode passing = ParameterMode::Value);
+  ValueAt argument(const Ast &n, Type *t, ParameterMode passing = ParameterMode::Value,
+                   ValueAt *comparisonMiddle = nullptr);
   ValueAt copyIntoPlacement(ValueAt value, LocalConstruction &placement, Span span);
-  ValueAt placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer);
+  ValueAt placedValueArgument(const Ast &syntax, Type *t, DeferRegistration *defer,
+                              ValueAt *comparisonMiddle = nullptr);
   ValueAt referenceName(int local, Span span);
   Type *referenceHint(const Ast &n);
   bool tracksAddressPayload(int id) const;
@@ -635,6 +638,9 @@ private:
   int pinBorrow(ValueAt value, Span span, std::size_t scope);
   ValueAt unary(const Ast &n, Type *expected);
   ValueAt binary(const Ast &n, Type *expected);
+  ValueAt keepOperatorOperand(ValueAt value, Span span);
+  ValueAt overloadOperator(std::string_view op, ValueAt left, const Ast &right, Span span,
+                           ValueAt *comparisonMiddle = nullptr);
   ValueAt compareText(const Ast &node, ValueAt left);
   ValueAt operate(std::string_view op, ValueAt left, ValueAt right, Span span);
   ValueAt chain(const Ast &n);
@@ -658,7 +664,8 @@ private:
   Type *inferClassConstruction(const Ast &n, Definition definition, Type *expected, bool required);
   ValueAt invoke(const Ast &n, const std::vector<Definition> &defs, const std::vector<Ast> &typeArgs,
                  std::optional<ValueAt> receiver = std::nullopt, Type *classType = nullptr,
-                 bool delegation = false, DeferRegistration *defer = nullptr, bool typeOnly = false);
+                 bool delegation = false, DeferRegistration *defer = nullptr, bool typeOnly = false,
+                 ValueAt *comparisonMiddle = nullptr);
   ValueAt construct(const Ast &n, Type *t, const std::vector<Definition> &defs = {});
   ValueAt allocate(const Ast &n);
   ValueAt lambda(const Ast &n, Type *expected, bool planOnly = false);

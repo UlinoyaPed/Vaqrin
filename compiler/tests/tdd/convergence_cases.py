@@ -1154,3 +1154,78 @@ for mode in ('mut', 'move', 'owned'):
            bad,'class Rank { pub operator +(right:in i32) i32 { right } }',
            r'operator argument must be by value or read-only in',phase='syntax',diagnostic_code='E110',
            diagnostic_columns=[column,column+len(mode)])
+
+CHAIN_RANK = '''
+class Rank {
+    #copy: disabled
+    var value:i32;
+    pub init(n:i32) : value(n) {}
+    deinit() {out(20 + value);}
+    pub operator <(other:in Rank) bool {out(10 + value); value < other.value}
+    pub operator <=(other:in Rank) bool {out(30 + value); value <= other.value}
+}
+func next(n:i32) Rank {out(n); Rank(n)}
+'''
+run('convergence.operator.chain-short-circuit-and-cleanup','cleanup','D01',main(
+    '''var yes = next(1) < next(2) <= next(3);
+    out(if yes {100} else {0});
+    var no = next(3) < next(2) < next(1);
+    out(if no {0} else {200});''', CHAIN_RANK),
+    '1\n2\n11\n3\n32\n23\n22\n21\n100\n3\n2\n13\n22\n23\n200\n')
+run('convergence.operator.chain-right-propagation','cleanup','D01',main(
+    '''var outcome = compare()! catch false;
+    out(if outcome {1} else {0});''',
+    CHAIN_RANK + '''
+    error ChainError { Unavailable }
+    func unavailable() !Rank {out(99); ChainError.Unavailable}
+    func compare() !bool {next(4) < next(5) < unavailable()!}'''),
+    '4\n5\n14\n99\n25\n24\n0\n')
+run('convergence.operator.chain-contextual-scalar','numeric','API',main(
+    '''const low=Rank(2);
+    out(if low <= 3 + 1 < 5u8 {1} else {0});
+    out(if low <= 3 + 1 < 4u8 {0} else {1});''',
+    '''class Rank {
+        var value:u8;
+        pub init(n:u8) : value(n) {}
+        pub operator <=(key:u8) bool {value <= key}
+    }'''),'1\n1\n')
+run('convergence.operator.chain-shared-value-copies-once','ownership','M01',main(
+    'var low=Rank(1); var high=Rank(3); var yes = low < Rank(2) <= high; out(if yes {100} else {0});',
+    '''class Rank {
+        #copy: enable
+        var value:i32;
+        pub init(n:i32) : value(n) {}
+        pub copy() Self {out(10 + value); Self(value)}
+        deinit() {out(20 + value);}
+        pub operator <(other:Rank) bool {value < other.value}
+        pub operator <=(other:in Rank) bool {value <= other.value}
+    }'''),'12\n22\n22\n100\n23\n21\n')
+run('convergence.operator.chain-interface','numeric','API',main(
+    '''var low=Rank(1); var high=Rank(3);
+    var left:*const Less = raw low; var right:*const Less = raw high;
+    out(if (*left) < 2 < 3u8 {1} else {0});
+    out(if (*right) < 2 < 3u8 {0} else {1});''',
+    '''interface Less {pub operator <(key:u8) bool;}
+    class Rank {
+        #implements: Less
+        var value:u8;
+        pub init(n:u8) : value(n) {}
+        pub operator <(key:u8) bool {value < key}
+    }'''),'1\n1\n')
+chain_bad='func f(a:in Rank,b:in Rank,c:in Rank) bool {a < b <= c} // BAD'
+chain_column=chain_bad.index('<=')
+reject('convergence.operator.chain-second-comparison-must-return-bool','numeric','API',
+       '''class Rank {
+          pub operator <(rhs:in Rank) bool {true}
+          pub operator <=(rhs:in Rank) i32 {1}
+       }
+       '''.strip()+'\n'+chain_bad,
+       'func f(a:in Rank,b:in Rank,c:in Rank) bool {a < b && b < c}',
+       r'comparison operator must return bool',diagnostic_code='E201',
+       diagnostic_columns=[chain_column,chain_column+2])
+
+run('convergence.operator.chain-borrowed-parameters','parameters','CALL.CONTRACT',main(
+    '''const a=Rank(1); const b=Rank(2); const c=Rank(3);
+    out(if between(in a,in b,in c) {100} else {0});''',
+    CHAIN_RANK + 'func between(a:in Rank, b:in Rank, c:in Rank) bool {a < b <= c}'),
+    '11\n32\n100\n23\n22\n21\n')

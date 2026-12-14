@@ -863,3 +863,23 @@ reject('convergence.format.runtime-expression','format','API',
 run('convergence.comptime.scalar-expression','generics','G01',main(
     'comptime const base=4; out(add(base + 1));',
     'comptime func add(value:i32) i32 {value + 3}'), '8\n')
+
+run('convergence.comptime.nested-scalar-call','generics','G01',main(
+    'out(twice(plus(2) + 1));',
+    'comptime func plus(x:i32) i32 {x + 1} comptime func twice(x:i32) i32 {x * 2}'), '8\n')
+run('convergence.format.nested-comptime-call','format','API',main(
+    'io.println(fmt.format(template(positive(1)), 8)!)!;',
+    'comptime func positive(x:i32) bool {x > 0} comptime func template(flag:bool) str {if flag {"yes={}"} else {"no={}"}}',
+    result='!void'), 'yes=8\n', imports=('fmt','io'))
+reject('convergence.format.nested-runtime-call','format','API',
+       'func positive() bool {true} comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(positive()),7)} // BAD',
+       'comptime func positive() bool {true} comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(positive()),7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+
+run('convergence.format.generic-comptime-call','format','API',main(
+    'io.println(fmt.format(template<i32>(7), 8)!)!;',
+    'comptime func template<T:Copyable>(x:T) str {"number={}"}',
+    result='!void'), 'number=8\n', imports=('fmt','io'))
+run('convergence.comptime.nested-generic-call','generics','G01',main(
+    'out(twice(identity<i32>(3) + 1));',
+    'comptime func identity<T:Copyable>(x:T) T {x} comptime func twice(x:i32) i32 {x * 2}'), '8\n')

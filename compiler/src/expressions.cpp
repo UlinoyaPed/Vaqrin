@@ -2431,6 +2431,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   // Prove scalar expressions from lexical comptime values and immutable
   // package comptime declarations before evaluating them at the call site.
   auto constantsInScope = visibleConstants();
+  auto calleePath = [&](const Ast &callee) {
+    return path(callee->kind == NodeKind::Generic ? callee->children.front() : callee);
+  };
   auto staticValue = [&](auto &&self, const Ast &arg) -> bool {
     if (arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
         arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character) return true;
@@ -2440,16 +2443,22 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     }
     if (arg->kind == NodeKind::Binary || arg->kind == NodeKind::Compare)
       return llvm::all_of(arg->children, [&](const Ast &child) { return self(self, child); });
-    auto name = path(arg);
+    const bool call = arg->kind == NodeKind::Call && !arg->children.empty();
+    auto name = call ? calleePath(arg->children.front()) : path(arg);
     if (name.empty()) return false;
     auto root = name.substr(0, name.find('.'));
-    if (arg->kind == NodeKind::Name && constantsInScope.contains(root)) return true;
+    if (!call && arg->kind == NodeKind::Name && constantsInScope.contains(root)) return true;
     if (findLocal(root) >= 0) return false;
     if (owner && findLocal("self") >= 0 &&
         llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; })) return false;
     auto definitions = p.resolve(lexicalFile(), name, arg->span);
-    return definitions.size() == 1 && definitions[0].decl->kind == DeclKind::Global &&
-           definitions[0].decl->comptime;
+    if (definitions.size() != 1 || !definitions[0].decl->comptime) return false;
+    const auto &declaration = *definitions[0].decl;
+    if (!call) return declaration.kind == DeclKind::Global;
+    return declaration.kind == DeclKind::Function && !hasTypePack(declaration) && !hasValuePack(declaration) &&
+           declaration.params.size() + 1 == arg->children.size() &&
+           llvm::all_of(ArrayRef<Ast>(arg->children).drop_front(),
+                        [&](const Ast &child) { return self(self, child); });
   };
   // A named comptime constant is as static as the literal it contains.
   // Only consult lexical compile-time bindings, never ordinary const locals.
@@ -2458,7 +2467,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
     const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
     if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(),
                               [&](const Ast &arg) { return staticValue(staticValue, arg); })) return pattern;
-    auto qualified = path(call ? pattern->children.front() : pattern);
+    auto qualified = call ? calleePath(pattern->children.front()) : path(pattern);
     if (qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));
     auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();
@@ -2477,7 +2486,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
       if (call) {
         if (definitions[0].decl->kind != DeclKind::Function ||
             definitions[0].decl->params.size() + 1 != pattern->children.size() ||
-            !definitions[0].decl->generics.empty())
+            hasTypePack(*definitions[0].decl) || hasValuePack(*definitions[0].decl))
           return pattern;
         std::tie(type, value) = p.evaluate(pattern, lexicalFile(), nullptr, generics, constants, this);
       } else {

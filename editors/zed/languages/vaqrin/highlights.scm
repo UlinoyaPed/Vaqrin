@@ -27,9 +27,13 @@
 
 (source_file (identifier) @function . (bracket "("))
 (source_file (keyword "const") . (identifier) @constant)
-(source_file (keyword ["func" "method" "generator"]) . (identifier) @function)
-(source_file (keyword ["func" "method"]) . (operator "#") . (identifier) @function)
+(source_file (keyword ["func" "generator"]) . (identifier) @function)
+(source_file (keyword "func") . (operator "#") . (identifier) @function)
 (source_file (keyword ["class" "interface" "enum" "type" "error"]) . (identifier) @type)
+((source_file (identifier) @keyword . (identifier) @function)
+ (#eq? @keyword "method"))
+((source_file (identifier) @keyword . (operator "#") . (identifier) @function)
+ (#eq? @keyword "method"))
 ((source_file (identifier) @type.builtin)
  (#match? @type.builtin "^([iu][1-9][0-9]*|isize|usize|f16|f32|f64|bool|char|str|string|void|never|ErrorId|Self|c_int|c_char)$"))
 

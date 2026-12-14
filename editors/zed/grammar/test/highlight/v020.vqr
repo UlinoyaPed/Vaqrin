@@ -71,3 +71,16 @@ func withWriter<F: Copyable + func#(item: in i32) void>() void {}
 func withOwner<F: move func(item: move ^i32) void>() void {}
                // ^ keyword
 func choose<F: func(item: in i32) *const i32 + Copyable>() void {}
+
+class ContextNames {
+    pub method read() i32 { 1 }
+     // ^ keyword
+            // ^ function
+    pub method# write() void {}
+     // ^ keyword
+             // ^ function
+}
+func names() void {
+    var method = 1;
+     // ^ variable
+}

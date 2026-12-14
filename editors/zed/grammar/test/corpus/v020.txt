@@ -78,3 +78,29 @@ pub generator pairs() (i64, i64) { yield (1, 2); }
   (bracket)
   (delimiter)
   (bracket))
+
+==================
+Contextual method and reserved owned
+==================
+var method = 1; pub method# read(value: owned i32) void {}
+---
+
+(source_file
+  (keyword)
+  (identifier)
+  (operator)
+  (number)
+  (delimiter)
+  (keyword)
+  (identifier)
+  (operator)
+  (identifier)
+  (bracket)
+  (identifier)
+  (delimiter)
+  (keyword)
+  (identifier)
+  (bracket)
+  (identifier)
+  (bracket)
+  (bracket))

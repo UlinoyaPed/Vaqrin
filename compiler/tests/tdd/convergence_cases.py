@@ -927,3 +927,14 @@ reject('convergence.format.runtime-tuple-pattern','format','API',
 run('convergence.comptime.tuple-argument','generics','G01',main(
     'comptime const pair=(4,true); out(twice(pair.0));',
     'comptime func twice(x:i32) i32 {x * 2}'), '8\n')
+
+run('convergence.format.global-tuple-pattern','format','API',main(
+    'io.println(fmt.format(pair.0, 8)!)!;',
+    'comptime const pair:(str,bool)=("global={}",true);', result='!void'), 'global=8\n', imports=('fmt','io'))
+reject('convergence.format.global-runtime-tuple-pattern','format','API',
+       'const pair:(str,bool)=("{}",true); func f() !string {fmt.format(pair.0,7)} // BAD',
+       'comptime const pair:(str,bool)=("{}",true); func f() !string {fmt.format(pair.0,7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+run('convergence.comptime.global-tuple-argument','generics','G01',main(
+    'out(twice(pair.0));',
+    'comptime const pair=(4,true); comptime func twice(x:i32) i32 {x * 2}'), '8\n')

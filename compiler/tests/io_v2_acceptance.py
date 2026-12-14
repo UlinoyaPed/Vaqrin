@@ -784,13 +784,13 @@ class IoV2Acceptance(CompilerCase):
         self.assertFalse(list(self.root.glob(".vaqrin-*")))
 
     def test_cross_module_comptime_format_pattern(self):
-        self.source("patterns/data.vqr", "package patterns\npub comptime const template = \"value={}\";\n")
+        self.source("patterns/data.vqr", "package patterns\npub comptime const template = \"value={}\";\npub comptime const pair: (str,bool) = (\"pair={}\", true);\n")
         source = self.source("main.vqr", r"""
             import (fmt, io, patterns as p)
-            func main() !void { io.println(fmt.format(p.template, 17)!)!; }
+            func main() !void { io.println(fmt.format(p.template, 17)!)!; io.println(fmt.format(p.pair.0, 18)!)!; }
         """)
         self.process(VAQC, source, "-o", "program")
-        self.assertEqual(self.process("./program").stdout, b"value=17\n")
+        self.assertEqual(self.process("./program").stdout, b"value=17\npair=18\n")
         shadow = self.source("shadow.vqr", r"""
             import (fmt, patterns as p)
             class Data {pub var template:str;}

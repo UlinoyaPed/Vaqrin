@@ -1199,3 +1199,82 @@ run('boundary.aggregate-address-store-live-and-opaque','lifetime','S04 S06',main
         return *pair.0[i]+*pair.1;
     }
     '''),'9\n9\n4\n')
+
+# Narrow integers use their real value range, not the range of an i8.
+run('boundary.num-width-signed-division','numeric','NUMERIC',main('''
+    var zero:i1=0;
+    var negative=num.minValue<i1>();
+    out(i32(negative));
+    out(i32(num.divEuclid<i1>(zero,negative)!));
+    out(i32(num.remEuclid<i1>(zero,negative)!));
+    out(i32(num.signum<i1>(negative)));
+    out(i32(num.signum<i1>(zero)));
+    var overflow=num.divEuclid<i1>(negative,negative);
+    var remOverflow=num.remEuclid<i1>(negative,negative);
+    var zeroDivisor=num.divEuclid<i1>(negative,zero);
+    out(if result.errorOf(overflow).unwrap()==num.NumError.Overflow {1} else {0});
+    out(if result.errorOf(remOverflow).unwrap()==num.NumError.Overflow {1} else {0});
+    out(if result.errorOf(zeroDivisor).unwrap()==num.NumError.DivisionByZero {1} else {0});
+    ''',result='!void'),'-1\n0\n0\n-1\n0\n1\n1\n1\n',imports=('num','result'))
+
+run('boundary.num-width-division-control','numeric','NUMERIC',main('''
+    out(i32(num.divEuclid<i8>(-7,3)!));
+    out(i32(num.divEuclid<i8>(-7,-3)!));
+    out(i32(num.remEuclid<i8>(-7,3)!));
+    out(i32(num.remEuclid<i8>(-7,-3)!));
+    out(i32(num.signum<i8>(7)));
+    out(i32(num.signum<u1>(1)));
+    out(i32(num.divEuclid<u1>(1,1)!));
+    ''',result='!void'),'-3\n3\n2\n2\n1\n1\n1\n',imports=('num',))
+
+run('boundary.num-width-signed-powers-and-products','numeric','NUMERIC',main('''
+    var negative=num.minValue<i1>();
+    out(i32(num.powInt<i1>(negative,1)!));
+    out(i32(num.powInt<i1>(negative,17)!));
+    out(i32(num.powInt<i1>(0,2)!));
+    var even=num.powInt<i1>(negative,2);
+    var exponentZero=num.powInt<i1>(0,0);
+    out(if result.errorOf(even).unwrap()==num.NumError.Overflow {1} else {0});
+    out(if result.errorOf(exponentZero).unwrap()==num.NumError.Overflow {1} else {0});
+    var values=[3]i1{negative,0,negative};
+    out(i32(num.product<i1>(values[0..1])!));
+    out(i32(num.product<i1>(values[:])!));
+    var empty=num.product<i1>(values[0..0]);
+    var overflowPair=[2]i1{negative,negative};
+    var overflow=num.product<i1>(overflowPair[:]);
+    out(if result.errorOf(empty).unwrap()==num.NumError.Overflow {1} else {0});
+    out(if result.errorOf(overflow).unwrap()==num.NumError.Overflow {1} else {0});
+    ''',result='!void'),'-1\n-1\n0\n1\n1\n-1\n0\n1\n1\n',imports=('num','result'))
+
+run('boundary.num-width-powers-and-products-control','numeric','NUMERIC',main('''
+    out(i32(num.powInt<i8>(-2,7)!));
+    out(i32(num.powInt<u1>(1,0)!));
+    var overflow=num.powInt<i8>(2,7);
+    out(if result.errorOf(overflow).unwrap()==num.NumError.Overflow {1} else {0});
+    var values=[3]i8{-2,4,-3};
+    out(i32(num.product<i8>(values[:])!));
+    out(i32(num.product<i8>(values[0..0])!));
+    ''',result='!void'),'-128\n1\n1\n24\n1\n',imports=('num','result'))
+
+for prefix, lo, hi in [
+    ('i1',-1,0), ('u1',0,1), ('i2',-2,1), ('u2',0,3),
+    ('i3',-4,3), ('u3',0,7),
+]:
+    # Independent mathematical oracle: truncate nonnegative distance from first.
+    pairs=[(a,b) for a in range(lo,hi+1) for b in range(lo,hi+1)]
+    run('boundary.num-width-midpoint-'+prefix,'numeric','NUMERIC',main(
+        '\n'.join(f'out(i32(num.midpoint<{prefix}>({a},{b})));' for a,b in pairs)),
+        ''.join(f'{a + (abs(a-b)//2 if a <= b else -(abs(a-b)//2))}\n'
+                for a,b in pairs),imports=('num',))
+
+run('boundary.num-width-midpoint-extremes','numeric','NUMERIC',main('''
+    var first=num.minValue<i128>();
+    var last=num.maxValue<i128>();
+    out(if num.midpoint<i128>(first,last)==-1 {1} else {0});
+    out(if num.midpoint<i128>(last,first)==0 {1} else {0});
+    out(if num.midpoint<i128>(first,first)==first {1} else {0});
+    out(if num.midpoint<i128>(last,last)==last {1} else {0});
+    var end=num.maxValue<u128>();
+    out(if num.midpoint<u128>(0,end)==end/2 {1} else {0});
+    out(if num.midpoint<u128>(end,0)==end/2+1 {1} else {0});
+    ''') ,'1\n1\n1\n1\n1\n1\n',imports=('num',))

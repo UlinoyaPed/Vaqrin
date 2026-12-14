@@ -43,7 +43,7 @@
 - `product<T>(values: []const T) -> !T`
 - `average<T>(values: []const T) -> !?T`
 
-这些运算函数面向整数 T。语言当前没有 `Unsigned<T>` 类型级映射，因此 `absDiff` 使用 u128 返回；对最小有符号值求绝对值、gcd 结果无法装入 T 等情况会返回错误。
+这些运算函数面向整数 T。语言当前没有 `Unsigned<T>` 类型级映射，因此 `absDiff` 使用 u128 返回；对最小有符号值求绝对值、gcd 结果无法装入 T 等情况会返回错误。 `midpoint(a,b)` 不溢出，不能整除时向第一个参数舍入。对只能表示 −1 和 0 的 `i1`，`powInt(-1, 奇数)` 返回 −1；零次幂、非零底数的正偶次幂及空切片的 `product` 因结果 1 无法表示而返回 `Overflow`。
 
 **BigUint**
 

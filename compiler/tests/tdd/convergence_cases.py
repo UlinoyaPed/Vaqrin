@@ -742,6 +742,12 @@ run('convergence.output.float-overload','generics','G01',main(
     'out(pick(1.25)); out(pick(-2.5));',
     '''func pick(x:[]const u8) i32 {0}
     func pick(x:in f64) i32 {1}'''),'1\n1\n')
+run('convergence.overload.nested-return-evidence','generics','G01',main(
+    'emit(choose(u8(3))); emit(choose(5));',
+    '''func choose(x:u8) u8 {out(2); x}
+       func choose(x:i32) i32 {out(1); x}
+       func emit(x:u8) void {out(i32(x)+1000);}
+       func emit(x:i32) void {out(x);}'''), '2\n1003\n1\n5\n')
 run('convergence.output.first-field-domain','generics','G01',main(
     '''var buffer=io.MemoryWriter();
     fmt.writeTo(raw buffer,"{} {}",'A',42i128)!;

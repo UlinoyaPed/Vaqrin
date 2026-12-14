@@ -117,7 +117,7 @@ class Generators(CompilerCase):
                 yield (move(a), second()! catch { return; });
                 out(500);
             }
-            generator owned() (Resource, Resource) {
+            generator ownedPairs() (Resource, Resource) {
                 var a = Resource(2);
                 var b = Resource(3);
                 yield (move(a), move(b));
@@ -132,7 +132,7 @@ class Generators(CompilerCase):
                     null => { out(0); },
                     some(_) => { panic("partial tuple escaped"); },
                 }
-                for first, _ in owned() { out(first.id + 200); }
+                for first, _ in ownedPairs() { out(first.id + 200); }
                 {
                     var g = mixed();
                     var item = g.next#().unwrap();

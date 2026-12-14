@@ -26,8 +26,8 @@ func heapWorks() !bool {
     var items = coll.Vec<u64>();
     for value in u64(0)..u64(96) { items.push#(value)!; }
     var boxed = new u64(23)!;
-    var owned = text.fromBytes("Windows heap".asBytes())!;
-    var copy = owned;
+    var heapText = text.fromBytes("Windows heap".asBytes())!;
+    var copy = heapText;
     return aligned && items[95] == 95 && *boxed == 23 && copy == "Windows heap";
 }
 

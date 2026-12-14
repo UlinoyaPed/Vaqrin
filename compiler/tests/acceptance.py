@@ -141,23 +141,28 @@ class Acceptance(CompilerCase):
                 io.println(pointer?.number orelse 0)!;
                 io.println(pointer?.get() orelse 0)!;
                 var boxed = some(new Item(8)!);
+                io.println(boxed?.number orelse 0)!;
+                io.println(boxed?.get() orelse 0)!;
+                var absent: ?^Item = null;
+                io.println(absent?.get() orelse 9)!;
                 if let some(ref owner) = boxed {
                     io.println((*owner).get())!;
                     var address = owner.asPtr();
                     unsafe { io.println((*address).get())!; }
                 }
             }
-        """, "7\n7\n7\n7\n7\n7\n8\n8\n")
-        for member in ("number", "get()"):
-            with self.subTest(member=member):
-                entry = self.source("optional.vqr", setup + f"""
-                    func main() !void {{
-                        var indirect = some(new Item(8)!);
-                        var value = indirect?.{member} orelse 0;
-                    }}
-                """)
-                diagnostic = self.process(VAQC, "check", entry, good=False).stderr
-                self.assertIn(b"cannot copy the Optional payload", diagnostic)
+        """, "7\n7\n7\n7\n7\n7\n8\n8\n9\n8\n8\n")
+
+        # Selecting a member borrows the active payload; obtaining the
+        # whole Box by value is still prohibited without explicit move.
+        entry = self.source("optional.vqr", setup + """
+            func main() !void {
+                var indirect = some(new Item(8)!);
+                var stolen = indirect? orelse { return; };
+            }
+        """)
+        diagnostic = self.process(VAQC, "check", entry, good=False).stderr
+        self.assertIn(b"cannot copy the Optional payload", diagnostic)
 
     def test_v020_select_requires_explicit_dereference(self):
         program = """
@@ -5077,7 +5082,7 @@ func main() !void {
             func peel(value: core.NestedOptional<i32>) ?i32 { (value?)? }
             func outside(value: core.OptionalResult<i32>) core.OptionalResult<i32> { some(value?) }
             func field(value: ?Item) ?i32 { (value?).id }
-            func owned(value: move ?^Probe) ?i32 {
+            func readOwned(value: move ?^Probe) ?i32 {
                 var outer = Probe(90);
                 var inner = (move value)?;
                 (*inner).id
@@ -5110,8 +5115,8 @@ func main() !void {
                 io.println(callback(null)? orelse 0)!;
                 var counter = 0;
                 io.println(once(raw counter)? orelse counter)!;
-                io.println((owned(some(new Probe(7)!)))? orelse 0)!;
-                io.println(owned(null)? orelse 0)!;
+                io.println((readOwned(some(new Probe(7)!)))? orelse 0)!;
+                io.println(readOwned(null)? orelse 0)!;
                 var present: ?i32 = some(21);
                 {
                     var unused = [ref# counter]() ErrorId => { counter++; Lookup.Missing };
@@ -6013,6 +6018,7 @@ func main() !void {
                 deinit() { io.println(id)! catch {}; }
             }
             func takeItem(item: move Owned) i32 { item.id }
+            func borrowItem(item: in Owned) i32 { item.id }
         """
         self.hosted("import (opt)\n" + setup + """
             func main() !void {
@@ -6061,14 +6067,21 @@ func main() !void {
                     if retained.id != 6 { panic("the callback lost its result owner"); }
                     io.println(16)!;
                 }
+                {
+                    var payload = some(Owned{id: 7});
+                    // A movable, read-only function value may satisfy
+                    // the move-func receiver; its argument still moves.
+                    var outcome = opt.Transform<Owned>.mapOwned<i32>(move(payload), takeItem);
+                    io.println(10 + outcome.unwrap())!;
+                }
             }
-        """, "2\n101\n101\n201\n8\n201\n201\n2\n9\n3\n4\n14\n5\n16\n6\n", "-O2")
+        """, "2\n101\n101\n201\n8\n201\n201\n2\n9\n3\n4\n14\n5\n16\n6\n7\n17\n", "-O2")
         cases = (
             ("payload", "opt.Transform<Owned>.map<i32>(payload, takeItem);",
              b"move parameter requires 'move object' or an owning temporary"),
             ("callback", "opt.Transform<i32>.mapOwned<i32>(1, callback);",
              b"move parameter requires 'move object' or an owning temporary"),
-            ("copy_as_move", "opt.Transform<Owned>.mapOwned<i32>(move(payload), takeItem);",
+            ("borrow_as_move", "opt.Transform<Owned>.mapOwned<i32>(move(payload), borrowItem);",
              b"no accessible overload matches the argument types and receiver"),
         )
         for name, statement, expected in cases:

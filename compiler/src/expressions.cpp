@@ -483,9 +483,20 @@ Type *Body::hint(const Ast &n) {
         const auto &candidate = *def.decl;
         if (candidate.kind != DeclKind::Function || candidate.params.size() + 1 != n->children.size())
           continue;
-        if (!canHint(candidate)) return nullptr;
+        // A generic or heterogeneous overload family can still supply a
+        // known return type after matching these operands. Reuse ordinary
+        // type-only resolution instead of leaving every outer overload tied.
+        if (!canHint(candidate)) {
+          if (std::ranges::all_of(ds, [](const Definition &item) { return item.decl->kind == DeclKind::Function; }))
+            return probePack(ds, nullptr);
+          return nullptr;
+        }
         auto *type = returnType(def);
-        if (result && result != type) return nullptr;
+        if (result && result != type) {
+          if (std::ranges::all_of(ds, [](const Definition &item) { return item.decl->kind == DeclKind::Function; }))
+            return probePack(ds, nullptr);
+          return nullptr;
+        }
         result = type;
       }
       if (result) return result;
@@ -4019,6 +4030,9 @@ ValueAt Body::call(const Ast &n, Type *expected, DeferRegistration *defer) {
     }
     auto v = [&] {
       llvm::SaveAndRestore access(writablePath, n->text == "#" ? static_cast<const Node *>(base.get()) : nullptr);
+      // Like field selection, look through an active wrapper in place.
+      // A method receiver is a place; it does not copy the wrapped Box.
+      llvm::SaveAndRestore positions(positionContext, true);
       return expression(base);
     }();
     if (!live()) return neverValue();

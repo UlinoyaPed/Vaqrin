@@ -2353,7 +2353,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           continue;
         }
         auto *source = from->kind == Kind::Reference ? from->parts[0] : from;
-        if (t->parameterMode == ParameterMode::In && p.canNarrowAddressPermission(source, t->parts[0])) {
+        if (t->parameterMode == ParameterMode::In &&
+            (p.canNarrowAddressPermission(source, t->parts[0]) ||
+             p.canAdaptInterfacePointer(source, t->parts[0], a->span))) {
           c.ranks.push_back(3);
           continue;
         }
@@ -2394,18 +2396,9 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
         }
         if (!from && !math && a->kind != NodeKind::Null) break;
         if (p.canNarrowAddressPermission(from, t) || canWidenFunctionSafety(from, t) ||
-            (t == p.viewTy && from == p.textTy)) {
+            (t == p.viewTy && from == p.textTy) || p.canAdaptInterfacePointer(from, t, a->span)) {
           rank += 1;
           break;
-        }
-        if (from && from->kind == Kind::Pointer && t->kind == Kind::Pointer &&
-            from->parts[0]->kind == Kind::Class && t->parts[0]->kind == Kind::Interface &&
-            (t->readOnly || !from->readOnly)) {
-          p.ensureSized(from->parts[0], a->span);
-          if (from->parts[0]->conformances.contains(t->parts[0])) {
-            rank += 1;
-            break;
-          }
         }
         if (t->kind == Kind::Optional || t->kind == Kind::Result) {
           rank += 2;

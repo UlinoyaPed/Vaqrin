@@ -762,6 +762,8 @@ public:
   bool scopedViewInput(Type *t) const;
   bool canAdaptViewInput(Type *from, Type *target) const;
   static bool canNarrowAddressPermission(Type *from, Type *target);
+  static bool interfacePointerShape(Type *from, Type *target);
+  bool canAdaptInterfacePointer(Type *from, Type *target, Span use);
   bool viewContractSource(Type *parameter) const;
   int borrowParameter(Definition def, const std::vector<Type *> &parameters, Type *result, bool receiver);
   Type *slice(Type *t, bool readOnly);

@@ -966,11 +966,12 @@ ValueAt Body::argument(const Ast &syntax, Type *t, ParameterMode passing, ValueA
         value = coerce(value, target, n->span);
       }
     }
-    // Qualification changes the value, not the type of the caller's slot.
-    // Only an in-argument may borrow the resulting full-expression temporary.
+    // Qualification and interface adaptation create a new pointer value,
+    // not a new type for the caller's slot. Only in can borrow that temporary.
     if (t->parameterMode == ParameterMode::In) {
       auto *source = value.type->kind == Kind::Reference ? value.type->parts[0] : value.type;
-      if (p.canNarrowAddressPermission(source, target)) {
+      if (p.canNarrowAddressPermission(source, target) ||
+          p.canAdaptInterfacePointer(source, target, n->span)) {
         if (value.type->kind == Kind::Reference) value = dereference(value, n->span);
         value = coerce(value, target, n->span);
       }
@@ -1872,11 +1873,11 @@ ValueAt Body::coerce(ValueAt v, Type *t, Span span) {
       (t->readOnly || !v.type->readOnly)) {
     return {t, read(v, span, false), nullptr, false, -1, false, v.temporaryBorrow, v.origin};
   }
-  if (t->kind == Kind::Pointer && t->parts[0]->kind == Kind::Interface && v.type->kind == Kind::Pointer &&
-      v.type->parts[0]->kind == Kind::Class && (t->readOnly || !v.type->readOnly)) {
+  if (p.interfacePointerShape(v.type, t)) {
     auto *table = p.interfaceTable(v.type->parts[0], t->parts[0], span);
+    const auto origin = storedBorrow(v);
     auto *view = ir.CreateInsertValue(PoisonValue::get(t->ir), read(v, span), 0);
-    return {t, ir.CreateInsertValue(view, table, 1), nullptr, false, -1, false, v.temporaryBorrow};
+    return {t, ir.CreateInsertValue(view, table, 1), nullptr, false, -1, false, v.temporaryBorrow, origin};
   }
   if (p.canNarrowAddressPermission(v.type, t))
     return {t, read(v, span), nullptr, false, -1, false, v.temporaryBorrow,

@@ -1229,3 +1229,81 @@ run('convergence.operator.chain-borrowed-parameters','parameters','CALL.CONTRACT
     out(if between(in a,in b,in c) {100} else {0});''',
     CHAIN_RANK + 'func between(a:in Rank, b:in Rank, c:in Rank) bool {a < b <= c}'),
     '11\n32\n100\n23\n22\n21\n')
+
+INTERFACE_POINTER_CALL = '''
+interface Reader {pub method get() i32;}
+class Number {
+    #implements: Reader
+    pub var value:i32;
+    pub init(n:i32) : value(n) {}
+    pub method get() i32 {value}
+}
+func read(value:in *const Reader) i32 {(*value).get()}
+func byValue(value:*const Reader) i32 {(*value).get()}
+'''
+run('convergence.in-interface-pointer.explicit-control','parameters','CALL.CONTRACT',main(
+    '''var number=Number(40); var p=raw number;
+    var view:*const Reader=p; var callback:func(in *const Reader) i32=read;
+    out(byValue(p)); out(read(in view)); out(callback(view));''',INTERFACE_POINTER_CALL),
+    '40\n40\n40\n')
+run('convergence.in-interface-pointer.direct-and-forwarded','parameters','CALL.CONTRACT',main(
+    '''var number=Number(41); var p=raw number;
+    var converted:*const Reader=p;
+    out(byValue(p)); out(read(converted));
+    out(read(p)); out(read(in p)); out(forward(in p));''',INTERFACE_POINTER_CALL+
+    'func forward(value:in *Number) i32 {read(in value)}'),
+    '41\n41\n41\n41\n41\n')
+run('convergence.in-interface-pointer.indirect-and-permission','parameters','CALL.CONTRACT',main(
+    '''const number=Number(42); var p=raw number;
+    var callback:func(in *const Reader) i32=read;
+    out(callback(in p));
+    out(callback(raw number));''',INTERFACE_POINTER_CALL),
+    '42\n42\n')
+run('convergence.in-interface-pointer.snapshot','parameters','CALL.CONTRACT',main(
+    '''var a=Number(11); var b=Number(22); var p=raw a;
+    out(replace(in p,mut p,raw b));
+    out(p.get());''',INTERFACE_POINTER_CALL+'''
+    func replace(view:in *const Reader, slot:mut *Number, next:*Number) i32 {
+        slot=next;
+        (*view).get()
+    }'''),'11\n22\n')
+run('convergence.in-interface-pointer.exact-overload-first','parameters','CALL.CONTRACT',main(
+    '''var number=Number(3); var p=raw number;
+    var view:*const Reader=p;
+    out(pick(in p)); out(pick(in view));''',INTERFACE_POINTER_CALL+'''
+    func pick(value:in *const Reader) i32 {100+read(in value)}
+    func pick(value:in *Number) i32 {value.get()}'''),'3\n103\n')
+reject('convergence.in-interface-pointer.no-readonly-upgrade','positions','C04',
+       INTERFACE_POINTER_CALL+'''
+       func expect(value:in *Reader) void {}
+       func f(p:*const Number) void {expect(in p);} // BAD
+       ''',
+       'func f(p:*Number) void {var view:*Reader=p; expect(in view);}',
+       r'no accessible overload matches',diagnostic_code='E202',diagnostic_columns=[43,44])
+reject('convergence.in-interface-pointer.no-mut-conversion','positions','C04',
+       INTERFACE_POINTER_CALL+'''
+       func expect(value:mut *const Reader) void {}
+       func f(p:*Number) void {expect(mut p);} // BAD
+       ''',
+       'func f(p:*Number) void {var view:*const Reader=p; expect(mut view);}',
+       r'no accessible overload matches',diagnostic_code='E202',diagnostic_columns=[37,38])
+reject('convergence.in-interface-pointer.requires-declared-conformance','parameters','CALL.CONTRACT',
+       INTERFACE_POINTER_CALL+'''
+       class Other {pub method get() i32 {0}}
+       func f(p:*Other) i32 {read(in p)} // BAD
+       ''',
+       'func f(p:*Number) i32 {var view:*const Reader=p; read(in view)}',
+       r'no accessible overload matches',diagnostic_code='E202',diagnostic_columns=[33,34])
+
+run('convergence.in-interface-pointer.writable-target','parameters','CALL.CONTRACT',main(
+    '''var value=Counter(9); var p=raw value;
+    out(bump(in p)); out(value.get());''',
+    '''interface MutableCounter {pub method# inc() void; pub method get() i32;}
+    class Counter {
+        #implements: MutableCounter
+        var n:i32;
+        pub init(value:i32) : n(value) {}
+        pub method# inc() void {n++;}
+        pub method get() i32 {n}
+    }
+    func bump(p:in *MutableCounter) i32 {(*p).inc#(); (*p).get()}'''),'10\n10\n')

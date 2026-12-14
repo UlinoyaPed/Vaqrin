@@ -178,6 +178,19 @@ bool Program::canNarrowAddressPermission(Type *from, Type *target) {
          !from->readOnly && target->readOnly && from->parts == target->parts;
 }
 
+bool Program::interfacePointerShape(Type *from, Type *target) {
+  return from && target && from->kind == Kind::Pointer && target->kind == Kind::Pointer &&
+         from->parts[0]->kind == Kind::Class && target->parts[0]->kind == Kind::Interface &&
+         (target->readOnly || !from->readOnly);
+}
+
+bool Program::canAdaptInterfacePointer(Type *from, Type *target, Span use) {
+  if (!interfacePointerShape(from, target)) return false;
+  auto *object = from->parts[0];
+  ensureSized(object, use);
+  return object->conformances.contains(target->parts[0]);
+}
+
 bool Program::canAdaptViewInput(Type *from, Type *target) const {
   if (!from) return false;
   if (from->kind == Kind::Reference) from = from->parts[0];

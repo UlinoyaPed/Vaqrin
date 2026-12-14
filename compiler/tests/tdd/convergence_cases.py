@@ -834,3 +834,20 @@ reject('convergence.format.global-runtime-pattern','format','API',
        'const template="{}"; func f() !string {fmt.format(template,7)} // BAD',
        'comptime const template="{}"; func f() !string {fmt.format(template,7)}',
        'static output requires a literal format pattern', imports=('fmt',))
+
+run('convergence.format.comptime-call-pattern','format','API',main(
+    'io.println(fmt.format(template(), 8)!)!;',
+    'comptime func template() str {"number={}"}', result='!void'),
+    'number=8\n', imports=('fmt','io'))
+reject('convergence.format.runtime-call-pattern','format','API',
+       'func template() str {"{}"} func f() !string {fmt.format(template(),7)} // BAD',
+       'comptime func template() str {"{}"} func f() !string {fmt.format(template(),7)}',
+       'static output requires a literal format pattern', imports=('fmt',))
+run('convergence.format.comptime-call-argument','format','API',main(
+    'comptime const flag=true; io.println(fmt.format(template(flag), 8)!)!;',
+    'comptime func template(flag:bool) str {if flag {"yes={}"} else {"no={}"}}',
+    result='!void'), 'yes=8\n', imports=('fmt','io'))
+reject('convergence.format.comptime-call-runtime-argument','format','API',
+       'comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f(flag:bool) !string {fmt.format(template(flag),7)} // BAD',
+       'comptime func template(flag:bool) str {if flag {"{}"} else {"{}"}} func f() !string {fmt.format(template(true),7)}',
+       'static output requires a literal format pattern', imports=('fmt',))

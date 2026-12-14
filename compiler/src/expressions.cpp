@@ -2431,10 +2431,18 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   // A named comptime constant is as static as the literal it contains.
   // Only consult lexical compile-time bindings, never ordinary const locals.
   auto staticPattern = [&](const Ast &pattern) -> Ast {
-    auto qualified = path(pattern);
+    auto constants = visibleConstants();
+    // Evaluate calls only when each argument is visibly a compile-time value.
+    // More complex expressions remain obligations for the general CTFE path.
+    const bool call = pattern->kind == NodeKind::Call && !pattern->children.empty();
+    if (call && !llvm::all_of(ArrayRef<Ast>(pattern->children).drop_front(), [&](const Ast &arg) {
+          return arg->kind == NodeKind::Text || arg->kind == NodeKind::Number ||
+                 arg->kind == NodeKind::Boolean || arg->kind == NodeKind::Character ||
+                 (arg->kind == NodeKind::Name && constants.contains(arg->text));
+        })) return pattern;
+    auto qualified = path(call ? pattern->children.front() : pattern);
     if (qualified.empty()) return pattern;
     auto root = qualified.substr(0, qualified.find('.'));
-    auto constants = visibleConstants();
     auto found = pattern->kind == NodeKind::Name ? constants.find(root) : constants.end();
     Type *type = nullptr;
     Constant *value = nullptr;
@@ -2447,11 +2455,19 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
           llvm::any_of(owner->fields, [&](const auto &field) { return field.decl->name == root; }))
         return pattern;
       auto definitions = p.resolve(lexicalFile(), qualified, pattern->span);
-      if (definitions.size() != 1 || definitions[0].decl->kind != DeclKind::Global ||
-          !definitions[0].decl->comptime) return pattern;
-      auto &global = p.global(definitions[0]);
-      type = global.type;
-      value = global.ir->getInitializer();
+      if (definitions.size() != 1 || !definitions[0].decl->comptime) return pattern;
+      if (call) {
+        if (definitions[0].decl->kind != DeclKind::Function ||
+            definitions[0].decl->params.size() + 1 != pattern->children.size() ||
+            !definitions[0].decl->generics.empty())
+          return pattern;
+        std::tie(type, value) = p.evaluate(pattern, lexicalFile(), nullptr, generics, constants, this);
+      } else {
+        if (definitions[0].decl->kind != DeclKind::Global) return pattern;
+        auto &global = p.global(definitions[0]);
+        type = global.type;
+        value = global.ir->getInitializer();
+      }
     }
     if (type != p.textTy && type != p.viewTy) return pattern;
     auto *address = value->getAggregateElement(0u);

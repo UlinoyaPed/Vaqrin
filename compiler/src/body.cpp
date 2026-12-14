@@ -405,22 +405,23 @@ void Body::invalidateOwnedAddresses(ValueAt owner) {
   }
 }
 
-bool Body::tracksPointerPayload(int id) const {
+bool Body::tracksAddressPayload(int id) const {
   const auto &local = locals[id];
-  return local.type->kind == Kind::Pointer && local.slot && !local.reference &&
-         !local.fixedAlias && !local.refCapture;
+  return local.slot && !local.reference && !local.fixedAlias && !local.refCapture &&
+         (local.type->kind == Kind::Pointer ||
+          (isFixedAddressAggregate(local.type) && !p.hasReference(local.type)));
 }
 
 const Borrow &Body::bindingOrigin(int id) const {
-  if (!tracksPointerPayload(id)) return locals[id].origin;
+  if (!tracksAddressPayload(id)) return locals[id].origin;
   static const Borrow unknown{};
-  const auto &payload = initialized[id].pointerPayload;
+  const auto &payload = initialized[id].addressPayload;
   return payload ? *payload : unknown;
 }
 
 void Body::setBindingOrigin(int id, Borrow origin) {
-  if (tracksPointerPayload(id)) {
-    initialized[id].pointerPayload = origin == Borrow{} ? nullptr
+  if (tracksAddressPayload(id)) {
+    initialized[id].addressPayload = origin == Borrow{} ? nullptr
         : std::make_shared<const Borrow>(std::move(origin));
   } else {
     locals[id].origin = std::move(origin);
@@ -450,6 +451,20 @@ Borrow Body::storedBorrow(const ValueAt &value) const {
   return *stored;
 }
 
+static Borrow replaceAddressElement(Borrow origin, ArrayRef<unsigned> path, Borrow replacement) {
+  if (path.empty()) return replacement;
+  const auto index = path.front();
+  auto fields = origin.elements ? *origin.elements : std::map<unsigned, Borrow>{};
+  const auto previous = fields.find(index);
+  auto child = replaceAddressElement(previous != fields.end() ? previous->second : Borrow{},
+                                     path.drop_front(), std::move(replacement));
+  if (child == Borrow{}) fields.erase(index);
+  else fields.insert_or_assign(index, std::move(child));
+  origin.elements = fields.empty() ? nullptr
+      : std::make_shared<const std::map<unsigned, Borrow>>(std::move(fields));
+  return origin;
+}
+
 bool Body::stillOwnsAllocation(int owner, int allocation) const {
   return owner >= 0 && initialized[owner].ownedAllocations &&
          std::ranges::find(*initialized[owner].ownedAllocations, allocation) != initialized[owner].ownedAllocations->end();
@@ -475,7 +490,7 @@ void Body::exposeBorrowContents(int owner) {
   // owns the allocation. It does not end the lifetime of the allocation.
   initialized[owner].ownedAllocations.reset();
   if (locals[owner].addressExposed ||
-      (!carriesBorrow(locals[owner].type) && !locals[owner].origin.elements &&
+      (!carriesBorrow(locals[owner].type) && !bindingOrigin(owner).elements &&
        !p.drops(locals[owner].type))) return;
   locals[owner].addressExposed = true;
   exposedBorrowContents.push_back(owner);
@@ -487,7 +502,8 @@ void Body::forgetExposedBorrowContents() {
     local.origin.elements.reset();
     // An opaque mutation can transfer ownership rather than destroy it.
     initialized[owner].ownedAllocations.reset();
-    if (local.type->kind == Kind::Pointer && !local.reference) setBindingOrigin(owner, {});
+    if (tracksAddressPayload(owner) || (local.type->kind == Kind::Pointer && !local.reference))
+      setBindingOrigin(owner, {});
   }
 }
 
@@ -1139,17 +1155,17 @@ void Body::merge(const std::vector<BindingStates> &states, std::size_t size) {
                return i < s.size() && (s[i] || s[i].life == BindingState::Life::MaybeInitialized);
              }))
       initialized[i].life = BindingState::Life::MaybeInitialized;
-    if (initialized[i] && tracksPointerPayload(i)) {
-      const auto &first = states.front()[i].pointerPayload;
-      if (std::ranges::all_of(states, [&](const auto &state) { return state[i].pointerPayload == first; })) {
-        initialized[i].pointerPayload = first;
+    if (initialized[i] && tracksAddressPayload(i)) {
+      const auto &first = states.front()[i].addressPayload;
+      if (std::ranges::all_of(states, [&](const auto &state) { return state[i].addressPayload == first; })) {
+        initialized[i].addressPayload = first;
       } else {
         Borrow combined;
         bool hasValue = false;
         for (const auto &state : states)
           mergeValueBorrow(combined, hasValue,
                            {locals[i].type, nullptr, nullptr, false, -1, false, false,
-                            state[i].pointerPayload ? *state[i].pointerPayload : Borrow{}}, {}, &state);
+                            state[i].addressPayload ? *state[i].addressPayload : Borrow{}}, {}, &state);
         setBindingOrigin(i, std::move(combined));
       }
     }
@@ -2949,14 +2965,19 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
     rejectViewEscape(value, n->span);
     rejectTemporaryBorrow(value, n->span);
     auto *r = read(value, n->span);
-    const auto pointerPayload = l.type->kind == Kind::Pointer ? storedBorrow(value) : Borrow{};
+    Borrow addressPayload;
+    if (l.type->kind == Kind::Pointer || isDirectOrWrappedStorageView(l.type) || addressWrapperPayload(l.type) ||
+        (isFixedAddressAggregate(l.type) && (!value.borrowed || !p.customCopy(l.type))))
+      addressPayload = storedBorrow(value);
     if (!whole) {
       requireInit(l, n->span);
       checkAccess(l, true, n->span);
     }
     if (!whole) {
       if (l.origin.root >= 0) {
-        locals[l.origin.root].origin.elements.reset();
+        // Fixed aggregate payloads live in the flow state. Update the
+        // affected path after committing the store, not while evaluating it.
+        if (!tracksAddressPayload(l.origin.root)) locals[l.origin.root].origin.elements.reset();
         if (!l.origin.independentHeap) initialized[l.origin.root].ownedAllocations.reset();
       }
       forgetExposedBorrowContents();
@@ -2972,16 +2993,37 @@ void Body::statementContents(const Ast &n, std::size_t bindingScope) {
       setAlive(l.local, true);
       initialized[l.local].ownedAllocations = value.ownedAllocations;
     }
-    if (l.type->kind == Kind::Pointer) {
-      int storage = whole ? l.local : -1;
-      if (l.local >= 0 && locals[l.local].fixedAlias && l.origin.root >= 0 &&
-          !l.origin.alternatives && l.origin.fields.empty() &&
-          locals[l.origin.root].slot == l.address && locals[l.origin.root].type == l.type)
-        storage = l.origin.root;
-      if (storage >= 0) {
-        setBindingOrigin(storage, pointerPayload.raw && !locals[storage].addressExposed
-            ? pointerPayload : Borrow{});
-      }
+    const bool fixed = l.local >= 0 && locals[l.local].fixedAlias;
+    int storage = whole && !fixed ? l.local : -1;
+    if (fixed && l.origin.root >= 0 && !l.origin.alternatives && l.origin.fields.empty() &&
+        locals[l.origin.root].slot == l.address && locals[l.origin.root].type == l.type)
+      storage = l.origin.root;
+    if (storage >= 0 && (l.type->kind == Kind::Pointer ||
+                         (isFixedAddressAggregate(l.type) && tracksAddressPayload(storage)))) {
+      const bool known = l.type->kind == Kind::Pointer ? addressPayload.raw : addressPayload.elements != nullptr;
+      setBindingOrigin(storage, known && !locals[storage].addressExposed ? std::move(addressPayload) : Borrow{});
+    } else if (storage < 0 && (!whole || fixed)) {
+      const auto &origin = l.origin;
+      auto update = [&](int root) {
+        if (root < 0 || !tracksAddressPayload(root) || !isFixedAddressAggregate(locals[root].type)) return;
+        if (origin.alternatives || origin.captures || origin.independentHeap || locals[root].addressExposed) {
+          setBindingOrigin(root, {});
+          return;
+        }
+        auto path = ArrayRef<unsigned>(origin.fields);
+        if (!origin.canProjectFields) {
+          // An opaque array index may touch any element of that array,
+          // but not a sibling of the array in its enclosing aggregate.
+          const auto unknown = std::ranges::find(path, std::numeric_limits<unsigned>::max());
+          if (unknown != path.end()) path = path.take_front(unknown - path.begin());
+          setBindingOrigin(root, replaceAddressElement(bindingOrigin(root), path, {}));
+        } else {
+          setBindingOrigin(root, replaceAddressElement(bindingOrigin(root), path, addressPayload));
+        }
+      };
+      update(origin.root);
+      if (origin.alternatives)
+        for (int alternative : *origin.alternatives) update(alternative);
     } else if (whole && (carriesBorrow(l.type) || l.type->kind == Kind::Class)) {
       locals[l.local].origin = {};
     }
@@ -3312,7 +3354,8 @@ ValueAt Body::loop(const Ast &n) {
   if (!singleIteration) {
     for (std::size_t i = 0; i < locals.size(); ++i) {
       const auto &origin = bindingOrigin(i);
-      if ((origin.rawSources && locals[i].writable) ||
+      if (((origin.rawSources || (isFixedAddressAggregate(locals[i].type) && origin.elements)) &&
+           locals[i].writable) ||
           (origin.raw && origin.root >= 0 &&
            (locals[i].writable || p.drops(locals[origin.root].type))))
         setBindingOrigin(i, {});

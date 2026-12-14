@@ -1157,3 +1157,45 @@ run('boundary.aggregate-address-join-keeps-unknown-and-siblings','lifetime','S04
         if flag {*pair.0[1]} else {*pair.1}
     }
     '''),'7\n7\n')
+
+reject('boundary.aggregate-address-store-join','lifetime','S04 S06',
+       'func f(flag:bool) i32 {var a=1; var b=2; var initial=3; var live=4;\n'
+       'var pair=(raw initial,raw live);\n'
+       'if flag {pair=(raw a,raw live);} else {pair=(raw b,raw live);}\n'
+       'drop a; drop b;\nreturn *pair.0; // BAD\n}',
+       'return *pair.1;', 'all possible address targets have ended')
+
+for field, dropped, other in [(0, 'c', 1), (1, 'b', 0)]:
+    reject('boundary.aggregate-address-store-field-'+str(field),'lifetime','S04 S06',
+           'func f() i32 {var a=1; var b=2; var c=3;\n'
+           'var pair=([2]*i32{raw a,raw b},0); pair.0[0]=raw c;\n'
+           f'drop {dropped};\nreturn *pair.0[{field}]; // BAD\n}}',
+           f'return *pair.0[{other}];', 'target lifetime has ended after drop')
+
+reject('boundary.aggregate-address-store-unknown-index-keeps-sibling','lifetime','S04 S06',
+       'func f(index:usize) i32 {var a=1; var b=2; var c=3;\n'
+       'var pair=([2]*i32{raw a,raw b},raw c); pair.0[index]=raw a;\n'
+       'drop c;\nreturn *pair.1; // BAD\n}',
+       'return *pair.0[index];', 'target lifetime has ended after drop')
+
+run('boundary.aggregate-address-store-live-and-opaque','lifetime','S04 S06',main(
+    'var z=9; out(join(false,raw z)); out(opaque(raw z)); out(indexed(0));',
+    '''
+    func join(flag:bool, external:*i32) i32 {
+        var a=1; var b=2; var pair=(raw a,raw b);
+        if flag {pair.0=raw b;} else {pair=(external,raw a);}
+        drop b; return *pair.0;
+    }
+    func overwrite(target:mut (*i32,i32), external:*i32) void {target.0=external;}
+    func opaque(external:*i32) i32 {
+        var local=1; var pair=(raw local,0);
+        overwrite(mut pair,external);
+        drop local; return *pair.0;
+    }
+    func indexed(i:usize) i32 {
+        var a=1; var b=2; var c=3;
+        var pair=([2]*i32{raw a,raw b},raw a);
+        pair.0[i]=raw c;
+        return *pair.0[i]+*pair.1;
+    }
+    '''),'9\n9\n4\n')

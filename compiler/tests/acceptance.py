@@ -3358,6 +3358,20 @@ class Acceptance(CompilerCase):
         self.assertNotIn(b"memcpy", symbols)
         self.assertNotIn(b"memset", symbols)
 
+    def test_release_tag_matches_compiler_version_before_packaging(self):
+        script = REPOSITORY / "compiler/tools/release.py"
+        version = (REPOSITORY / "compiler/VERSION").read_text(encoding="utf-8").strip()
+        major, minor, patch_level = map(int, version.split("."))
+        for tag in (f"v{version}", f"v{version}-rc.1"):
+            with self.subTest(tag=tag):
+                self.process(sys.executable, script, "check-tag", tag)
+        wrong = f"v{major + 1}.{minor}.{patch_level}"
+        mismatch = self.process(sys.executable, script, "check-tag", wrong, good=False)
+        self.assertIn(b"does not match compiler/VERSION", mismatch.stderr)
+        self.assertIn(wrong.encode(), mismatch.stderr)
+        invalid = self.process(sys.executable, script, "check-tag", f"v{version}-rc..1", good=False)
+        self.assertIn(b"Release tags must use", invalid.stderr)
+
     def test_windows_release_entry_uses_native_system_entropy(self):
         release = runpy.run_path(str(REPOSITORY / "compiler/tools/release.py"))
         source = self.source("release.vqr", release["WINDOWS_SMOKE_SOURCE"])

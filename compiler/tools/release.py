@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -231,8 +232,21 @@ func main() !i32 {
             raise RuntimeError("installed POSIX runtime smoke test failed")
 
 
+def compiler_version():
+    return (ROOT / "compiler" / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def check_tag(tag):
+    matched = re.fullmatch(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?", tag)
+    if not matched:
+        raise SystemExit("Release tags must use vMAJOR.MINOR.PATCH with an optional prerelease suffix.")
+    version = compiler_version()
+    if matched.group(1) != version:
+        raise SystemExit(f"Release tag {tag!r} does not match compiler/VERSION ({version}); no build or upload.")
+
+
 def smoke_version(compiler, llvm_version):
-    version = (ROOT / "compiler" / "VERSION").read_text(encoding="utf-8").strip()
+    version = compiler_version()
     expected = f"vaqc {version} (Vaqrin {version}, LLVM {llvm_version})\n"
     result = subprocess.run([str(compiler), "--version"], capture_output=True, text=True, check=True)
     if result.stdout != expected or result.stderr:
@@ -280,9 +294,11 @@ if __name__ == "__main__":
         build_llvm()
     elif sys.argv[1:] == ["package"]:
         package()
+    elif len(sys.argv) == 3 and sys.argv[1] == "check-tag":
+        check_tag(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "smoke":
         prefix = Path(sys.argv[2]).resolve()
         compiler = prefix / "bin" / ("vaqc.exe" if WINDOWS else "vaqc")
         smoke(compiler, prefix)
     else:
-        sys.exit("usage: release.py llvm|package|smoke PREFIX")
+        sys.exit("usage: release.py llvm|package|check-tag TAG|smoke PREFIX")

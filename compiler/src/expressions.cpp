@@ -281,7 +281,30 @@ Type *Body::hint(const Ast &n) {
   case NodeKind::Member: {
     // A projection supplies type evidence without evaluating its base.
     // Access and initialization are still checked when lowering the place.
-    auto *base = hint(n->children.front());
+    const auto &source = n->children.front();
+    auto target = source->kind == NodeKind::Generic ? source->children.front() : source;
+    auto qualifier = path(target);
+    if (!qualifier.empty() && findLocal(qualifier.substr(0, qualifier.find('.'))) < 0) {
+      auto defs = p.resolve(lexicalFile(), qualifier, n->span);
+      if (defs.size() == 1 && (defs[0].decl->kind == DeclKind::Enum ||
+                               defs[0].decl->kind == DeclKind::Alias)) {
+        std::vector<Ast> args;
+        if (source != target) args.assign(source->children.begin() + 1, source->children.end());
+        if (args.size() != defs[0].decl->generics.size()) return nullptr;
+        auto *type = p.named(qualifier, lexicalFile(), n->span, generics, args, visibleConstants(), target->span);
+        if (type->kind != Kind::Enum) return nullptr;
+        p.ensureSized(type, n->span);
+        auto variant = std::ranges::find(type->variants, n->text, &Variant::name);
+        return variant != type->variants.end() && variant->fields.empty() ? type : nullptr;
+      }
+      if (source == target && !p.import(lexicalFile(), qualifier).empty()) {
+        auto members = p.resolve(lexicalFile(), qualifier + "." + n->text, n->span);
+        if (members.size() == 1 && members[0].decl->kind == DeclKind::Global)
+          return p.global(members[0]).type;
+        return nullptr;
+      }
+    }
+    auto *base = hint(source);
     if (!base) return nullptr;
     if (base->kind == Kind::Pointer || base->kind == Kind::Box) base = base->parts.front();
     if (base->kind == Kind::Tuple) {

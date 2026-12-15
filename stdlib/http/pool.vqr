@@ -56,7 +56,7 @@ pub class AsyncPool {
                        consumer: *ResponseConsumer) !void {
         var deadline = some(time.Deadline.after(client.limits.timeout)!);
         secure, authority, connection := acquire#(address, deadline)!;
-        connection.sendStreamUntil(request, source, consumer, deadline)!;
+        connection.sendStreamUntil#(request, source, consumer, deadline)!;
         recycle#(secure, move(authority), move(connection));
     }
 

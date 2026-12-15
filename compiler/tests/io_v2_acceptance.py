@@ -193,6 +193,52 @@ class IoV2Acceptance(CompilerCase):
             }
         """, "true\n" * 18)
 
+    def test_writable_library_adapters_compile(self):
+        cases = {
+            "net": """
+                import (net)
+                func f(tcp:mut net.AsyncTcpStream, listener:mut net.AsyncTcpListener,
+                       udp:mut net.AsyncUdpSocket) !void {
+                    tcp.shutdownRead#()!;
+                    listener.close#()!;
+                    udp.close#()!;
+                    var hosts=net.resolveHost("localhost")!;
+                }
+            """,
+            "http": """
+                import (http)
+                func f(server:mut http.Server, asyncServer:mut http.AsyncServer,
+                       response:mut http.Response, headers:mut http.HeaderMap,
+                       connection:mut http.AsyncConnection, pool:mut http.AsyncPool,
+                       request:*http.Request, consumer:*http.ResponseConsumer) !void {
+                    server.close#()!; asyncServer.close#()!; response.close#()!;
+                    var values=headers.getAll("example")!; headers.clear#();
+                    var query=http.decodeQuery("a=b")!;
+                    connection.sendStreaming#(request, consumer)!;
+                    pool.sendStreaming#("http://localhost", request, null, consumer)!;
+                }
+            """,
+            "files-and-streams": """
+                import (fs, asyncstream, log, time, url)
+                func f(file:mut fs.File, one:mut asyncstream.ChannelStream<i32>,
+                       both:mut asyncstream.StreamMerge<i32>, records:mut log.BufferHandler) !void {
+                    var options=fs.OpenOptions(); options.read#(true);
+                    var opened=fs.open("fixture",options)!;
+                    file.setPermissions#(fs.Permissions(384))!;
+                    var item=one.nextTimeout#(time.Duration.fromSeconds(1))!;
+                    one.close#(); both.close#(); records.clear#();
+                    var query=url.parseQuery("a=b&c=d")!;
+                    var removed=query.remove#("a");
+                    var items=[2](str,str){("a","b"),("c","d")};
+                    var encoded=url.encodeQuery(items[:])!;
+                }
+            """,
+        }
+        for name, program in cases.items():
+            with self.subTest(name=name):
+                source = self.source(name + ".vqr", program)
+                self.process(VAQC, "check", source)
+
     def test_stdout_broken_pipe_is_catchable(self):
         source = self.source("broken_pipe.vqr", f"""
             import (io)

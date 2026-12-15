@@ -118,7 +118,7 @@ pub class Server {
     init(value: move net.TcpListener) : listener(move(value)), limits(HttpLimits()) {}
     pub static func bind(address: net.SocketAddr) !Self { Server(net.listenTcp(address)!) }
     pub method localAddr() !net.SocketAddr { listener.localAddr() }
-    pub method# close() !void { listener.close() }
+    pub method# close() !void { listener.close#() }
     pub method# serveOne(handler: *Handler) !void {
         var accepted = listener.accept#()!;
         accepted.0.setReadTimeout#(some(limits.timeout))!;

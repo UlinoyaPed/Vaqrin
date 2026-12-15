@@ -11,8 +11,8 @@ pub class ChannelStream<T: Movable + Sendable> {
     var receiver: channel.Receiver<T>;
     pub init(receiver: move channel.Receiver<T>) : receiver(move(receiver)) {}
     pub method# next() core.ResultOptional<T> { receiver.recv#() }
-    pub method# nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout(timeout) }
-    pub method# close() void { receiver.close(); }
+    pub method# nextTimeout(timeout: time.Duration) core.ResultOptional<T> { receiver.recvTimeout#(timeout) }
+    pub method# close() void { receiver.close#(); }
 }
 
 pub func fromChannel<T: Movable + Sendable>(receiver: move channel.Receiver<T>) ChannelStream<T> {
@@ -141,8 +141,8 @@ pub class StreamMerge<T: Movable + Sendable> {
     }
 
     pub method# close() void {
-        left.close();
-        right.close();
+        left.close#();
+        right.close#();
         leftEnded = true;
         rightEnded = true;
     }

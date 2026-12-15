@@ -66,7 +66,7 @@ pub class AsyncConnection {
     }
 
     pub method# sendStreaming(request: *Request, consumer: *ResponseConsumer) !void {
-        sendStreamUntil(request, null, consumer, some(time.Deadline.after(limits.timeout)!))
+        sendStreamUntil#(request, null, consumer, some(time.Deadline.after(limits.timeout)!))
     }
 
     pub method# sendWithBodyStream(request: *Request, source: *io.Reader, consumer: *ResponseConsumer) !void {
@@ -221,7 +221,7 @@ pub class AsyncServer {
     init(value: move net.AsyncTcpListener) : listener(move(value)), limits(HttpLimits()) {}
     pub static func bind(address: net.SocketAddr) !Self { AsyncServer(net.AsyncTcpListener.bind(address)!) }
     pub method localAddr() !net.SocketAddr { listener.localAddr() }
-    pub method# close() !void { listener.close() }
+    pub method# close() !void { listener.close#() }
 
     pub method# serveOne(handler: *Handler, acceptDeadline: ?time.Deadline) !void {
         socket, peer := listener.accept#(acceptDeadline)!;

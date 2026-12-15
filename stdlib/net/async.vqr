@@ -62,7 +62,7 @@ pub class AsyncTcpStream {
             return result;
         }
     }
-    pub method# shutdownRead() !void { stream.shutdownRead() }
+    pub method# shutdownRead() !void { stream.shutdownRead#() }
     pub method# shutdownWrite() !void { stream.shutdownWrite#() }
     pub method# flush() !void { stream.flush#() }
     pub method# close() !void { stream.close#() }
@@ -91,7 +91,7 @@ pub class AsyncTcpListener {
             return (AsyncTcpStream.fromTcp(move(socket))!, peer);
         }
     }
-    pub method# close() !void { listener.close() }
+    pub method# close() !void { listener.close#() }
 }
 
 extern "C" func __vqr_net_resolve_start(host: *const u8, status: *i32) usize;
@@ -137,7 +137,7 @@ pub class AsyncUdpSocket {
         AsyncUdpSocket(move(value))
     }
     pub method localAddr() !SocketAddr { socket.localAddr() }
-    pub method# close() !void { socket.close() }
+    pub method# close() !void { socket.close#() }
     pub method# sendTo(src: []const u8, address: SocketAddr, deadline: ?time.Deadline) !usize {
         var fd = socket.systemDescriptor()!;
         for {

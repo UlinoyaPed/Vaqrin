@@ -809,6 +809,22 @@ reject('convergence.overload.box-inner-still-requires-move','methods','G01 R02',
        OVERLOAD_RECEIVER + 'func bad() !void {var b=new u8(7)!; emit(b.intoInner());} // BAD',
        'func bad() !void {var b=new u8(7)!; emit((move b).intoInner());}',
        r"intoInner consumes its receiver",trace=True,diagnostic_code='E230')
+add('convergence.overload.qualified-value-evidence','packages','G01 PACKAGE','project',
+    unit(main('''
+        var separate=remote.value; emit(separate);
+        emit(remote.value);
+        emit(remote.Tag.Ready);
+        emit(TagAlias.Ready);
+        { var remote=Shadow(); emit(remote.value); }
+    ''','''
+        type TagAlias = remote.Tag;
+        class Shadow {pub var value:i32; pub init():value(6) {}}
+        func emit(n:u8) void {out(i32(n)+1000);}
+        func emit(n:i32) void {out(n);}
+        func emit(n:remote.Tag) void {out(2000);}
+    '''),imports=('values as remote',),trace=True),
+    files={'values/value.vqr':'package values;\npub const value:u8=7;\npub enum Tag { Ready }\n'},
+    entry='main::main',stdout='1007\n1007\n2000\n2000\n6\n')
 run('convergence.output.first-field-domain','generics','G01',main(
     '''var buffer=io.MemoryWriter();
     fmt.writeTo(raw buffer,"{} {}",'A',42i128)!;

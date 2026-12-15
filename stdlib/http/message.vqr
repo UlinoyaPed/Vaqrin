@@ -138,7 +138,7 @@ pub class HeaderMap {
     pub method getAll(name: str) !coll.Vec<string> {
         var out = coll.Vec<string>();
         for field in entries.iterRef() {
-            if sameName(field.0, name) { out.push(field.1)!; }
+            if sameName(field.0, name) { out.push#(field.1)!; }
         }
         move(out)
     }
@@ -155,7 +155,7 @@ pub class HeaderMap {
         }
         found
     }
-    pub method# clear() void { entries.clear(); }
+    pub method# clear() void { entries.clear#(); }
 }
 
 pub class Body {
@@ -245,7 +245,7 @@ pub class Response {
     pub method bodyBytes() []const u8 { payload.bytes() }
     pub method# body() *Body { raw payload }
     pub method# setBody(body: move Body) void { payload = move(body); }
-    pub method# close() !void { payload.close() }
+    pub method# close() !void { payload.close#() }
 }
 
 pub func parseUrl(value: str) !Url { uri.parse(value) }
@@ -257,7 +257,7 @@ pub func decodeQuery(value: str) !coll.Vec<(string,string)> {
     for field in query.items() {
         var key = text.fromBytes(field.key().asBytes())!;
         var item = text.fromBytes(field.value().asBytes())!;
-        out.push((move(key), move(item)))!;
+        out.push#((move(key), move(item)))!;
     }
     move(out)
 }

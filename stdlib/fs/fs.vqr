@@ -88,7 +88,7 @@ pub class File {
     pub method# syncData() !void { handle.syncData#() }
     pub method# truncate(size: u64) !void { handle.truncate#(size) }
     pub method# metadata() !Metadata { Metadata(handle.metadata#()!) }
-    pub method# setPermissions(value: Permissions) !void { handle.setMode(value.mode()) }
+    pub method# setPermissions(value: Permissions) !void { handle.setMode#(value.mode()) }
     pub deinit() { handle.close#()! catch {}; }
 }
 
@@ -119,7 +119,7 @@ pub class Directory {
 }
 
 pub func open(name: path.Path, options: OpenOptions) !File { options.open#(name) }
-pub func open(name: str, options: OpenOptions) !File { options.open(name) }
+pub func open(name: str, options: OpenOptions) !File { options.open#(name) }
 pub func create(name: path.Path) !File {
     var options = OpenOptions();
     options.write#(true);

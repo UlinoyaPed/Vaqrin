@@ -303,7 +303,7 @@ pub class BufferHandler {
     pub method# flush() !void {}
     pub method len() usize { stored.len() }
     pub method records() []const Record { stored.asConstSlice() }
-    pub method# clear() void { stored.clear(); }
+    pub method# clear() void { stored.clear#(); }
 }
 
 pub class MultiHandler {

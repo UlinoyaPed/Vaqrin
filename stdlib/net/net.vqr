@@ -394,7 +394,7 @@ pub func resolveAddr(name: str, port: u16) !coll.Vec<SocketAddr> {
 pub func resolveHost(name: str) !coll.Vec<IpAddr> {
     var addresses = resolveAddr(name, 0)!;
     var hosts = coll.Vec<IpAddr>.withCapacity(addresses.len())!;
-    for address in addresses.iterRef() { hosts.push(address.ip())!; }
+    for address in addresses.iterRef() { hosts.push#(address.ip())!; }
     move(hosts)
 }
 

@@ -354,11 +354,11 @@ func formatInt(value: i64) !string {
 }
 
 pub func newLogger(handler: *Handler) !Logger { Logger.new(handler) }
-pub func trace(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log(Level.Trace, message, attrs) }
+pub func trace(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Trace, message, attrs) }
 pub func debug(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Debug, message, attrs) }
 pub func info(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Info, message, attrs) }
-pub func warn(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log(Level.Warn, message, attrs) }
-pub func logError(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log(Level.Error, message, attrs) }
-pub func fatal(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log(Level.Fatal, message, attrs) }
+pub func warn(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Warn, message, attrs) }
+pub func logError(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Error, message, attrs) }
+pub func fatal(logger: *Logger, message: str, attrs: []const Attr) !void { logger.log#(Level.Fatal, message, attrs) }
 
-pub func flush(logger: *Logger) !void { logger.flush() }
+pub func flush(logger: *Logger) !void { logger.flush#() }

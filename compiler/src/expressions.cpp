@@ -240,6 +240,10 @@ Type *Body::hint(const Ast &n) {
     return n->tail ? hint(n->tail) : nullptr;
   case NodeKind::Move:
     return hint(n->children[0]);
+  case NodeKind::New:
+    // The declared allocation type fixes the result independently of
+    // constructor overloads or the allocator. Do not lower either here.
+    return p.aggregate(Kind::Result, {p.box(parseType(n->type))});
   case NodeKind::Unary: {
     auto *t = hint(n->children[0]);
     if (n->text == "!") return p.boolTy;
@@ -395,6 +399,9 @@ Type *Body::hint(const Ast &n) {
     if (callee->kind == NodeKind::Member) {
       auto source = callee->children[0];
       auto *receiver = hint(source);
+      if (receiver && receiver->kind == Kind::Box && callee->text == "intoInner" &&
+          n->text.empty() && n->children.size() == 1 && typeArguments.empty())
+        return receiver->parts.front(); // Consumption is checked when lowering the call.
       if (receiver && (receiver->kind == Kind::Optional || receiver->kind == Kind::Result) &&
           n->text.empty() && typeArguments.empty() &&
           ((callee->text == "unwrap" && n->children.size() == 1) ||
@@ -3122,7 +3129,7 @@ ValueAt Body::invoke(const Ast &n, const std::vector<Definition> &defs, const st
   }
   if (entry) p.lower(*entry, evaluating);
   if (receiver && !defer) {
-    noteReceiverPointerRead(*receiver);
+    noteReceiverPointerRead(*receiver, true);
     if (entry && entry->lowered && best->definition.receiverPath.empty() &&
         !entry->entryReceiverPointerReads.empty()) {
       const auto carrier = storedBorrow(*receiver);

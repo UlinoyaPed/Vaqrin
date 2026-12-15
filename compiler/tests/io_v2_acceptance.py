@@ -128,7 +128,7 @@ class IoV2Acceptance(CompilerCase):
                         _ => sink.write#(src),
                     }
                 }
-                pub method# flush() !void {}
+                pub method# flush() !void {calls++;}
             }
             class SplitReader {
                 #implements: io.Reader
@@ -173,10 +173,14 @@ class IoV2Acceptance(CompilerCase):
                 var payload = "payload".asBytes();
                 var interruptedWrite = fanout.write#(payload);
                 io.println(result.errorOf(interruptedWrite).unwrap() == io.IoError.WouldBlock)!;
+                var pendingFlush = fanout.flush#();
+                io.println(result.errorOf(pendingFlush).unwrap() == io.IoError.WouldBlock && second.calls == 2)!;
                 var wrong = fanout.write#("changed".asBytes());
                 io.println(result.errorOf(wrong).unwrap() == io.IoError.InvalidArgument)!;
                 io.println(fanout.write#(payload)! == 7)!;
                 io.println(bytes.equal(first.asSlice(), payload) && bytes.equal(second.sink.asSlice(), payload))!;
+                fanout.flush#()!;
+                io.println(second.calls == 4)!;
 
                 var teeInput = io.MemoryReader(payload);
                 var mirror = SplitWriter{sink: io.MemoryWriter(), calls: 0};
@@ -187,7 +191,7 @@ class IoV2Acceptance(CompilerCase):
                 io.println(tee.read#(dst[0..1])! == 1 && tee.read#(dst[1..7])! == 6)!;
                 io.println(bytes.equal(dst[:], payload) && bytes.equal(mirror.sink.asSlice(), payload))!;
             }
-        """, "true\n" * 16)
+        """, "true\n" * 18)
 
     def test_stdout_broken_pipe_is_catchable(self):
         source = self.source("broken_pipe.vqr", f"""

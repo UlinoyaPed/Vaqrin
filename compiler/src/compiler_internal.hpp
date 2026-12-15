@@ -581,7 +581,7 @@ private:
   bool requireLiveRoot(int root, bool raw, Span span);
   void recheckCallBorrow(const Borrow &origin, Span span, ArrayRef<int> transferredBoxes = {});
   void checkAccess(ValueAt v, bool write, Span span);
-  void noteReceiverPointerRead(ValueAt value);
+  void noteReceiverPointerRead(ValueAt value, bool invokesReceiver = false);
   bool hasReceiverReservation(const ValueAt &v) const;
   void checkRootAccess(int root, Borrow origin, bool write, Span span, int carrier = -1);
   Borrow joinBorrow(Borrow left, Borrow right, Type *type, Span span);

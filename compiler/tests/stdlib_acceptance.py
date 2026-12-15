@@ -849,6 +849,30 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "42\n99\n")
 
+    def test_public_log_helpers_use_writable_handler(self):
+        self.hosted("""
+            import (log)
+            class CountingHandler {
+                #implements: log.Handler
+                pub init() {}
+                pub method enabled(level: log.Level) bool { true }
+                pub method# handle(record: *const log.Record) !void { io.println(record.message()) }
+                pub method# flush() !void { io.println("flushed") }
+            }
+            func main() !void {
+                var handler = CountingHandler();
+                var logger = log.Logger.new(raw handler)!;
+                var attrs = [0]log.Attr{};
+                log.trace(raw logger, "trace", attrs[:])!;
+                log.debug(raw logger, "debug", attrs[:])!;
+                log.info(raw logger, "info", attrs[:])!;
+                log.warn(raw logger, "warn", attrs[:])!;
+                log.logError(raw logger, "error", attrs[:])!;
+                log.fatal(raw logger, "fatal", attrs[:])!;
+                log.flush(raw logger)!;
+            }
+        """, "trace\ndebug\ninfo\nwarn\nerror\nfatal\nflushed\n")
+
     def test_json_and_async_logging(self):
         self.hosted(r"""
             import (channel, log)

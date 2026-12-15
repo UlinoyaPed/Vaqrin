@@ -785,6 +785,30 @@ reject('convergence.overload.member-still-needs-writable-receiver','methods','G0
        'func f(p:mut Picker) void {emit(p.step#(u8(3)));}',
        r"requires a writable receiver",trace=True,diagnostic_code='E230',
        diagnostic_columns=[33,34])
+run('convergence.overload.allocated-receiver-evidence','methods','G01 R02',main(
+    '''emit((new Allocated(3)!).value());
+    emit((new Allocated(0)!).value() catch u8(8));''',
+    '''error BuildError { Bad }
+    class Allocated {
+        var n:u8;
+        pub init(input:u8) !void:n(input) {
+            out(1); if input == 0 {return BuildError.Bad;}
+        }
+        pub method value() u8 {out(2); n}
+        deinit() {out(9);}
+    }
+    func emit(n:u8) void {out(1000+i32(n));}
+    func emit(n:i32) void {out(n);}''', result='!void'),
+    '1\n2\n1003\n9\n1\n1008\n')
+run('convergence.overload.box-inner-return-evidence','methods','G01 R02',main(
+    '''var separate=(new i32(5)!).intoInner(); emit(separate);
+    emit((new i32(6)!).intoInner());
+    var b=new u8(7)!; emit((move b).intoInner());''',
+    OVERLOAD_RECEIVER,result='!void'),'5\n6\n1007\n')
+reject('convergence.overload.box-inner-still-requires-move','methods','G01 R02',
+       OVERLOAD_RECEIVER + 'func bad() !void {var b=new u8(7)!; emit(b.intoInner());} // BAD',
+       'func bad() !void {var b=new u8(7)!; emit((move b).intoInner());}',
+       r"intoInner consumes its receiver",trace=True,diagnostic_code='E230')
 run('convergence.output.first-field-domain','generics','G01',main(
     '''var buffer=io.MemoryWriter();
     fmt.writeTo(raw buffer,"{} {}",'A',42i128)!;

@@ -208,10 +208,12 @@ Borrow Body::joinBorrow(Borrow left, Borrow right, Type *type, Span span) {
   return merged;
 }
 
-void Body::noteReceiverPointerRead(ValueAt value) {
+void Body::noteReceiverPointerRead(ValueAt value, bool invokesReceiver) {
   // The entry block has no predecessor and this access precedes its first
   // branch. We do not infer an unconditional access from a later branch.
-  if (!deferredCleanup && !positionContext && value.receiverPointerField >= 0 &&
+  // Projecting a position is not itself a read. A method call on that
+  // position is an actual access, even inside an enclosing projection.
+  if (!deferredCleanup && (invokesReceiver || !positionContext) && value.receiverPointerField >= 0 &&
       ir.GetInsertBlock() == &fn->getEntryBlock())
     entryReceiverPointerReads.insert(static_cast<unsigned>(value.receiverPointerField));
 }

@@ -109,7 +109,7 @@ pub class MultiWriter {
 
     pub method# flush() !void {
         if !pending.isEmpty() { return IoError.WouldBlock; }
-        for target in targets { target.flush()!; }
+        for target in targets { target.flush#()!; }
     }
 }
 

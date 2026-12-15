@@ -138,7 +138,7 @@ pub class Sha256 {
         digest.finish#(raw output[0])!;
         output
     }
-    pub method# reset() !void { digest.reset() }
+    pub method# reset() !void { digest.reset#() }
 }
 pub func sha256(data: []const u8) ![32]u8 {
     var digest = Sha256()!;
@@ -156,7 +156,7 @@ pub class Sha512 {
         digest.finish#(raw output[0])!;
         output
     }
-    pub method# reset() !void { digest.reset() }
+    pub method# reset() !void { digest.reset#() }
 }
 pub func sha512(data: []const u8) ![64]u8 {
     var digest = Sha512()!;

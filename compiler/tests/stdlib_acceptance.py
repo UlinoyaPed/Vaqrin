@@ -27,6 +27,77 @@ class StandardLibraryAcceptance(CompilerCase):
         self.assertEqual(compiled.returncode, 0, compiled.stderr.decode(errors="replace"))
         return self.process("./example", input=input).stdout.decode()
 
+    def test_bytes_buffer_mutable_view_and_clear_reuse(self):
+        self.hosted("""
+            import (bytes, debug)
+            func main() !void {
+                var buffer = bytes.Buffer.withCapacity(8)!;
+                debug.assert(buffer.write#("abc".asBytes())! == 3);
+                var view = buffer.asMutSlice#();
+                view[1] = 88;
+                debug.assert(buffer.asSlice()[1] == 88);
+                debug.assert(buffer.readByte#().unwrap() == 97);
+                buffer.advance#(1)!;
+                buffer.compact#();
+                debug.assert(buffer.len() == 1 && buffer.unread()[0] == 99);
+                var capacity = buffer.capacity();
+                buffer.advance#(1)!;
+                buffer.clear#();
+                debug.assert(buffer.isEmpty() && buffer.capacity() == capacity);
+                debug.assert(buffer.readByte#() == null);
+                buffer.writeByte#(90)!;
+                debug.assert(buffer.readByte#().unwrap() == 90);
+            }
+        """, "")
+
+    def test_linalg_vector_normalizes_owned_elements_in_place(self):
+        self.hosted("""
+            import (debug, linalg)
+            func main() !void {
+                var data = [2]f64{3.0, 4.0};
+                var vector = linalg.Vector<f64>.fromSlice(data[:])!;
+                vector.normalize#()!;
+                var normalized = vector.asSlice();
+                debug.assert(normalized[0] > 0.599999 && normalized[0] < 0.600001);
+                debug.assert(normalized[1] > 0.799999 && normalized[1] < 0.800001);
+                debug.assert(data[0] == 3.0 && data[1] == 4.0);
+            }
+        """, "")
+
+    def test_crypto_digest_reset_discards_prior_input_and_reopens(self):
+        self.hosted("""
+            import (crypto, debug, result)
+            func main() !void {
+                var sha256 = crypto.Sha256()!;
+                var sha512 = crypto.Sha512()!;
+                sha256.update#("discard".asBytes())!;
+                sha512.update#("discard".asBytes())!;
+                sha256.reset#()!;
+                sha512.reset#()!;
+                sha256.update#("abc".asBytes())!;
+                sha512.update#("abc".asBytes())!;
+                var first256 = sha256.finish#()!;
+                var first512 = sha512.finish#()!;
+                var abc256 = crypto.sha256("abc".asBytes())!;
+                var abc512 = crypto.sha512("abc".asBytes())!;
+                debug.assert(abc256[0] == 0xba && abc256[31] == 0xad);
+                debug.assert(abc512[0] == 0xdd && abc512[63] == 0x9f);
+                debug.assert(crypto.constantTimeEq(first256[:], abc256[:]));
+                debug.assert(crypto.constantTimeEq(first512[:], abc512[:]));
+                var finished = sha256.update#("abc".asBytes());
+                debug.assert(result.errorOf(finished).unwrap() == crypto.CryptoError.InvalidState);
+                sha256.reset#()!;
+                sha512.reset#()!;
+                var empty256 = sha256.finish#()!;
+                var empty512 = sha512.finish#()!;
+                var expected256 = crypto.sha256("".asBytes())!;
+                var expected512 = crypto.sha512("".asBytes())!;
+                debug.assert(empty256[0] == 0xe3 && empty512[0] == 0xcf);
+                debug.assert(crypto.constantTimeEq(empty256[:], expected256[:]));
+                debug.assert(crypto.constantTimeEq(empty512[:], expected512[:]));
+            }
+        """, "")
+
     def test_learning_examples(self):
         examples = REPOSITORY / "examples"
         for path, data, expected in (

@@ -40,7 +40,9 @@ pub func distance<T: Copyable>(a: in []const T, b: in []const T) !T {
     total
 }
 
-pub func normalize<T: Copyable>(values: []T) !void {
+pub func normalize<T: Copyable>(values: []T) !void { normalizeSlice<T>(values) }
+
+func normalizeSlice<T: Copyable>(values: []T) !void {
     var scale = normInf<T>(values);
     if !math.isFinite<T>(scale) { return LinalgError.NonFinite; }
     if scale == T(0) { return LinalgError.ZeroNorm; }
@@ -87,7 +89,7 @@ pub class Vector<T: Copyable + Movable> {
     }
     pub method dot(other: in Self) !T { dotSlices<T>(asSlice(), other.asSlice()) }
     pub method norm() T { norm2<T>(asSlice()) }
-    pub method# normalize() !void { linalg.normalize<T>(asMutSlice()) }
+    pub method# normalize() !void { normalizeSlice<T>(asMutSlice#()) }
     pub method add(other: in Self) !Self {
         if len() != other.len() { return LinalgError.ShapeMismatch; }
         var out = Vector<T>.zeros(len())!;

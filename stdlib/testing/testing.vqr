@@ -29,10 +29,10 @@ pub class T {
     pub method# cleanup(callback: CleanupFunction) !void { cleanups.push#(callback) }
     pub method# run(name: str, test: TestFunction) !bool {
         var child = T(name)!;
-        test(raw child)! catch { child.fail("test returned an error"); };
-        child.runCleanups();
+        test(raw child)! catch { child.fail#("test returned an error"); };
+        child.runCleanups#();
         if child.failed() {
-            fail(name);
+            fail#(name);
             return false;
         }
         true

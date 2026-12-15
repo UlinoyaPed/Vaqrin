@@ -98,6 +98,26 @@ class StandardLibraryAcceptance(CompilerCase):
             }
         """, "")
 
+    def test_testing_subtest_reports_failure_and_cleans_up_once(self):
+        self.hosted("""
+            import (debug, testing)
+            func first() !void { io.println("first")!; }
+            func second() !void { io.println("second")!; }
+            func pass(state: *testing.T) !void {
+                state.cleanup#(first)!;
+                state.cleanup#(second)!;
+            }
+            func fail(state: *testing.T) !void {
+                state.cleanup#(first)!;
+                return testing.TestError.PropertyFailed;
+            }
+            func main() !void {
+                var parent = testing.T("parent")!;
+                debug.assert(parent.run#("passing child", pass)! && !parent.failed());
+                debug.assert(!parent.run#("failing child", fail)! && parent.failed());
+            }
+        """, "second\nfirst\nfirst\n")
+
     def test_learning_examples(self):
         examples = REPOSITORY / "examples"
         for path, data, expected in (

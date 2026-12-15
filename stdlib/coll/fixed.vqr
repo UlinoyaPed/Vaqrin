@@ -135,8 +135,8 @@ pub class FixedVec<T: Movable, comptime N: usize> {
         var result = FixedVec<T, N>();
         var count = length - index;
         for i in usize(0)..count {
-            var item = remove(index).unwrap();
-            switch result.push(move(item)) {
+            var item = remove#(index).unwrap();
+            switch result.push#(move(item)) {
                 PushResult.Stored => {},
                 _ => panic("FixedVec split capacity invariant"),
             }
@@ -169,7 +169,7 @@ pub class FixedVec<T: Movable, comptime N: usize> {
     pub clone() Self {
         var result = FixedVec<T, N>();
         for item in iterRef() {
-            switch result.push(*item) {
+            switch result.push#(*item) {
                 PushResult.Stored => {},
                 _ => panic("FixedVec clone capacity invariant"),
             }

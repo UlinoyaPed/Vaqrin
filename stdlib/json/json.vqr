@@ -66,7 +66,7 @@ pub class JsonArray {
     pub init() : values(coll.Vec<Value>()) {}
     pub method len() usize { values.len() }
     pub method isEmpty() bool { values.isEmpty() }
-    pub method# reserve(count: usize) !void { values.reserve(count) }
+    pub method# reserve(count: usize) !void { values.reserve#(count) }
     // Structural array edits can invalidate element addresses.
     pub method get(index: usize) ?*const Value {
         if index >= values.len() { return null; }
@@ -77,9 +77,9 @@ pub class JsonArray {
         some(unsafe { __vqr_owned_element_address(values.getPtr#(index).unwrap()) })
     }
     pub method# push(value: move Value) !void { values.push#(move(value)) }
-    pub method# pop() ?Value { values.pop() }
+    pub method# pop() ?Value { values.pop#() }
     pub method# insert(index: usize, value: move Value) !void { values.insert#(index, move(value)) }
-    pub method# remove(index: usize) ?Value { values.remove(index) }
+    pub method# remove(index: usize) ?Value { values.remove#(index) }
     pub method# replace(index: usize, value: move Value) ?Value { values.replace#(index, move(value)) }
     pub method asSlice() []const Value { values.asConstSlice() }
     pub method iterRef() iterator.SliceIterRef<Value> {

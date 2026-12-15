@@ -62,12 +62,12 @@ pub class CsvReader {
     }
 
     pub method# readFields(dst: *coll.Vec<string>) !bool {
-        dst.clear();
-        var row = readRecord()!;
+        dst.clear#();
+        var row = readRecord#()!;
         switch move(row) {
             null => false,
             some(fields) => {
-                for field in fields.asConstSlice() { dst.push(field)!; }
+                for field in fields.asConstSlice() { dst.push#(field)!; }
                 true
             },
         }

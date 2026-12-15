@@ -183,7 +183,7 @@ pub class Regex {
                 null => { done = true; },
                 some(item) => {
                     var matched = item.matched;
-                    for i in cursor..matched.startByte { output.push(value.asBytes()[i])!; }
+                    for i in cursor..matched.startByte { output.push#(value.asBytes()[i])!; }
                     var captures = core.Exchange<?Captures>.replace(mut item.captures, null).unwrap();
                     appendReplacement(replacement, raw captures, raw output)!;
                     cursor = matched.endByte;
@@ -194,7 +194,7 @@ pub class Regex {
                     } else if matched.endByte < value.byteLen() {
                         var next = unicode.decodeUtf8(value.asBytes()[matched.endByte..value.asBytes().len()])! catch { return RegexError.InvalidUtf8; };
                         for i in matched.endByte..(matched.endByte + next.1) {
-                            output.push(value.asBytes()[i])!;
+                            output.push#(value.asBytes()[i])!;
                         }
                         cursor = matched.endByte + next.1;
                         search = cursor;
@@ -206,7 +206,7 @@ pub class Regex {
             }
         }
         if !replaced { return text.fromBytes(value.asBytes()); }
-        for i in cursor..value.byteLen() { output.push(value.asBytes()[i])!; }
+        for i in cursor..value.byteLen() { output.push#(value.asBytes()[i])!; }
         text.fromBytes(output.asConstSlice())
     }
 }
@@ -346,18 +346,18 @@ func appendReplacement(replacement: str, captures: *const Captures, output: *col
     var position: usize = 0;
     for position < bytes.len() {
         if bytes[position] != 36 || position + 1 >= bytes.len() {
-            output.push(bytes[position])!;
+            output.push#(bytes[position])!;
             position++;
             continue;
         }
         var next = bytes[position + 1];
         if next == 36 {
-            output.push(36)!;
+            output.push#(36)!;
             position += 2;
         } else if next == 38 {
             var full = captures.get(0);
             if core.isSome<Match>(full) {
-                for byte in full.unwrap().asStr().asBytes() { output.push(byte)!; }
+                for byte in full.unwrap().asStr().asBytes() { output.push#(byte)!; }
             }
             position += 2;
         } else if 48 <= next && next <= 57 {
@@ -368,11 +368,11 @@ func appendReplacement(replacement: str, captures: *const Captures, output: *col
             }
             var capture = captures.get(index);
             if core.isSome<Match>(capture) {
-                for byte in capture.unwrap().asStr().asBytes() { output.push(byte)!; }
+                for byte in capture.unwrap().asStr().asBytes() { output.push#(byte)!; }
             }
             position++;
         } else {
-            output.push(36)!;
+            output.push#(36)!;
             position++;
         }
     }
@@ -403,10 +403,10 @@ pub func findAll(pattern: str, value: str) !coll.Vec<Match> {
     var iterator = regex.findAll(value);
     var done = false;
     for !done {
-        var item = iterator.next()!;
+        var item = iterator.next#()!;
         switch item {
             null => { done = true; },
-            some(found) => result.push(found)!
+            some(found) => result.push#(found)!
         }
     }
     move(result)
@@ -418,10 +418,10 @@ pub func split(pattern: str, value: str) !coll.Vec<str> {
     var iterator = regex.split(value);
     var done = false;
     for !done {
-        var item = iterator.next()!;
+        var item = iterator.next#()!;
         switch item {
             null => { done = true; },
-            some(part) => result.push(part)!
+            some(part) => result.push#(part)!
         }
     }
     move(result)

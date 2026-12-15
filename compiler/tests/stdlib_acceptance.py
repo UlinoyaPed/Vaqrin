@@ -2942,6 +2942,74 @@ class StandardLibraryAcceptance(CompilerCase):
     def test_unicode(self):
         self.assertEqual(self.example("examples/stdlib/unicode.vqr"), "é\n17.0.0\n")
 
+    def test_writable_collection_and_text_helpers(self):
+        programs = {
+            "regex": r'''
+                import (debug, regex)
+                func main() !void {
+                    debug.assert(regex.replaceAll("([0-9]+)", "a12b3", "<$1>")! == "a<12>b<3>");
+                    debug.assert(regex.replace("[0-9]+", "a1b2", "_")! == "a_b2");
+                    debug.assert(regex.escape("a+b")! == "a\\+b");
+                    var hits=regex.findAll("[0-9]+","x12y3")!;
+                    debug.assert(hits.len() == 2 && hits[0].startByte == 1);
+                    var pieces=regex.split(",","a,b,c")!;
+                    debug.assert(pieces.len() == 3 && pieces[1] == "b");
+                    io.println("ok")!;
+                }
+            ''',
+            "csv": r'''
+                import (coll, csv, debug)
+                func main() !void {
+                    var source=io.MemoryReader("a,b\r\nc\r\n".asBytes());
+                    var reader=csv.CsvReader(raw source,csv.CsvOptions())!;
+                    var fields=coll.Vec<string>();
+                    debug.assert(reader.readFields#(raw fields)! && fields.len() == 2 && fields[1] == "b");
+                    debug.assert(reader.readFields#(raw fields)! && fields.len() == 1 && fields[0] == "c");
+                    debug.assert(!reader.readFields#(raw fields)! && fields.isEmpty());
+                    io.println("ok")!;
+                }
+            ''',
+            "json": r'''
+                import (debug, json)
+                func main() !void {
+                    var items=json.JsonArray();
+                    items.reserve#(4)!;
+                    items.push#(json.parse("1")!)!;
+                    items.push#(json.parse("2")!)!;
+                    debug.assert(json.stringify(items.remove#(0).unwrap())! == "1");
+                    debug.assert(json.stringify(items.pop#().unwrap())! == "2" &&
+                                 items.pop#() == null && items.isEmpty());
+                    debug.assert(json.unescapeString("a\\nb")! == "a\nb");
+                    io.println("ok")!;
+                }
+            ''',
+            "toml": '''
+                import (debug, toml)
+                func main() !void {
+                    var table=toml.parse("x = 5")!;
+                    debug.assert(!table.remove#("missing"));
+                    debug.assert(table.remove#("x") && table.get("x") == null && table.len() == 0);
+                    io.println("ok")!;
+                }
+            ''',
+            "fixed": '''
+                import (coll, debug)
+                func main() !void {
+                    var items=coll.FixedVec<i32,4>();
+                    items.push#(1); items.push#(2); items.push#(3);
+                    var copy=items.clone();
+                    var tail=items.splitOff#(1)!;
+                    debug.assert(items.len() == 1 && copy.len() == 3 && tail.len() == 2);
+                    debug.assert(tail.pop#().unwrap() == 3 && tail.pop#().unwrap() == 2);
+                    debug.assert(copy.pop#().unwrap() == 3 && items.pop#().unwrap() == 1);
+                    io.println("ok")!;
+                }
+            ''',
+        }
+        for name, program in programs.items():
+            with self.subTest(package=name):
+                self.hosted(program, "ok\n")
+
     def test_regex(self):
         self.assertEqual(self.example("examples/stdlib/regex.vqr"), "é\ntrue\n1\nabab\nab\n3\n")
 

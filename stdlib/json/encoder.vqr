@@ -55,9 +55,9 @@ pub func escapeString(value: str) !string { escapeQuoted(value, false) }
 
 pub func unescapeString(value: str) !string {
     var source = coll.Vec<u8>();
-    source.push(34)!;
-    for byte in value.asBytes() { source.push(byte)!; }
-    source.push(34)!;
+    source.push#(34)!;
+    for byte in value.asBytes() { source.push#(byte)!; }
+    source.push#(34)!;
     var encoded = text.fromBytes(source.asConstSlice())!;
     var parsed = parse(encoded)!;
     switch move(parsed) {

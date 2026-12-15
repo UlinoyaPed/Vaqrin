@@ -93,7 +93,7 @@ pub class Document {
     pub method# remove(key: str) bool {
         for index in usize(0)..entries.len() {
             if entries.getPtr(index).unwrap().key == key {
-                var removed = entries.remove(index);
+                var removed = entries.remove#(index);
                 return true;
             }
         }

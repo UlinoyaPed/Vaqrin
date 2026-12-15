@@ -10,7 +10,7 @@ Application → emb 语义设备 → HAL/平台封装 → 官方 SDK。首版直
 
 ## 2. 直接 OOP 构造
 
-不使用强制 wiring/Hardware/hw/main(hw)、公开 Plan、StaticLed/DynamicLed 两套设备名称。普通对象、类成员、RAII 与泛型绑定即为基本模型。param 优先使用静态绑定，运行期表达式自然产生运行期绑定；初始状态、业务参数不是 param。具体类型与统一表示见[语言规范草案](specification-draft.md)。
+不使用强制 wiring/Hardware/hw/main(hw)、公开 Plan、StaticLed/DynamicLed 两套设备名称。普通对象、类成员、RAII 与泛型绑定即为基本模型。对于具体装置，可以用 object 表达式将接线、校准、状态和方法直接组织在同一个即时匿名类实例中；无特殊单例机制或强制静态存储。param 优先使用静态绑定，运行期表达式自然产生运行期绑定；初始状态、业务参数不是 param。具体类型与统一表示见[语言规范草案](specification-draft.md)。
 
 ```vaqrin
 import (emb, time)
@@ -116,35 +116,86 @@ poll/tryRead 为立即尝试；wait/read/write/flush 按合同阻塞，区分部
 
 芯片描述包含外设数量、引脚功能和时钟；板级描述包含实际接线、板载设备及 USB/Flash/PSRAM 等保留资源；应用配置直接绑定在设备对象中。宿主 Mock GPIO、时钟、I2C/SPI、故障注入，验证极性/消抖/超时/初始化失败/释放/并发；不允许 Mock 结果冒充真实硬件验证。
 
+具体装置的引脚与极性、接法、外设类型、时序、校准值密切相关；只提取 Pin 参数并不能提供可靠的通用控制器。一个仅在当前装置使用的控制器采用 [object](specification-draft.md#6-即时匿名类对象-object) 直接组合硬件及其行为：
+
 ```vaqrin
-class DoorController {
-    #copy: disabled
-
-    param ledPin: i32;
-    param buttonPin: i32;
-    param servoPin: i32;
-
-    var light = emb.Led(ledPin, activeLow: true)!;
-    var button = emb.Button(buttonPin, debounce: 20ms)!;
-    var motor = emb.Servo(servoPin, frequency: 50Hz)!;
-    var opened = false;
-
-    pub method# run() !void {
-        for {
-            button.waitForPress#()!;
-            opened = !opened;
-            light.set#(opened)!;
-            motor.setAngle#(if opened {90deg} else {0deg})!;
-            button.waitForRelease#()!;
-        }
-    }
-}
+import (emb, time)
+import suffix (time.*, units.*)
 
 func main() !void {
-    var door = DoorController(15, 16, 17)!;
+    var door = object {
+        var light = emb.Led(15, activeLow: true, initialOn: false)!;
+
+        var button = emb.Button(
+            16,
+            debounce: 20ms,
+        )!;
+
+        var motor = emb.Servo(
+            17,
+            frequency: 50Hz,
+            minPulse: 600us,
+            maxPulse: 2400us,
+            initialAngle: 0deg,
+        )!;
+
+        var requestedOpen = false;
+
+        pub method# open() !void {
+            motor.setAngle#(90deg)!;
+            requestedOpen = true;
+            light.on#()!;
+        }
+
+        pub method# close() !void {
+            motor.setAngle#(0deg)!;
+            requestedOpen = false;
+            light.off#()!;
+        }
+
+        pub method# toggle() !void {
+            if requestedOpen {
+                close#()!;
+            } else {
+                open#()!;
+            }
+        }
+
+        pub method# run() !void {
+            for {
+                button.waitForPress#()!;
+                toggle#()!;
+                button.waitForRelease#()!;
+            }
+        }
+    }!;
+
     door.run#()!;
 }
 ```
+
+requestedOpen 记录最近一次成功接受的目标角度请求，不是门已到位的实测状态；灯输出若失败不会自动撤销已经成功提交的舵机动作。初始角度也只是请求，实际运动、校准与限位需要设备验证。若应用要求反馈闭环或故障联锁，应明确加入传感器和状态机，不能由普通 RAII 或 object 隐含保证。底层 Led/Button/Servo 保留 param 特化，外层 object 不需要重复声明配置参数。对象在 main 中构造、普通作用域内存活，重复求值可能产生多个实例；不自动保证全局唯一或硬件资源独占。
+
+对于确实存在多种接线/外设组合的复用需求，优先让命名 class 接收具有相应能力的实际设备所有者，而非只接收 pin 列表。例如以下为接口与泛型推导示意（Light/Button/Actuator 的具体合同需定稿）：
+
+```vaqrin
+class DoorController<L: Light, B: Button, M: Actuator> {
+    #copy: disabled
+    var light: L;
+    var button: B;
+    var motor: M;
+
+    pub init(light: move L, button: move B, motor: move M) void
+        : light(move light), button(move button), motor(move motor) {}
+
+    pub method# open() !void {
+        motor.setAngle#(90deg)!;
+        light.on#()!;
+    }
+}
+```
+
+实例由调用方按实际接线构造并转移设备所有权。此处不要求为只用一次的装置提供这样的泛型类；设备的实际能力、极性、校准和底层所有权必须由具体设备实现承担。
 
 ```vaqrin
 var rgb = emb.NeoPixel(48, 1, brightness: 20pct,

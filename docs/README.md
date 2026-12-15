@@ -4,7 +4,7 @@
 - v0.2.0 开发中：[规范草案](v0.2.0/specification-draft.md)、[EBNF](v0.2.0/grammar.ebnf)、[迁移对照](v0.2.0/breaking-changes.md)、[标准库符合性与迁移](v0.2.0/stdlib-migration.md)及[实施记录](v0.2.0/implementation-plan.md)。
 - [v0.2.0 编译器质量整改及独立审计](v0.2.0/compiler-quality-plan.md) 记录编译器语义重构、测试纪律与阶段性验收门槛。
 - [v0.2.0 最新语义、Typed HIR 与语法收敛决策](v0.2.0/semantic-convergence.md)（ADR-014—020）及 [ADR 决策记录](v0.2.0/decisions.md)。目标规则和实施/验收状态分开。
-- [v0.3.0 设计提案](v0.3.0/README.md)：绑定参数、编译期类型计算、字面量后缀、自动效果推导及 SDK 嵌入式框架；尚未实现或发布。
+- [v0.3.0 设计提案](v0.3.0/README.md)：绑定参数、即时匿名类对象、编译期类型计算、字面量后缀、自动效果推导及 SDK 嵌入式框架；尚未实现或发布。
 - [语言规范 v0.1.4](language-spec-v0.1.4.md) 为历史版本。
 - [v0.1.4 引用实现](reference-implementation-v0.1.4.md) 说明编译器降低及实现边界。
 - [语言规范 v0.1.3](language-spec-v0.1.3.md) 为历史版本。

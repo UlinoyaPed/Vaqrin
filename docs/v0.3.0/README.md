@@ -4,14 +4,14 @@
 
 ## 文档导航
 
-- [语言规范草案](specification-draft.md)：param 绑定参数、结构化编译期值、type 与匿名记录、用户后缀、简化效果分析。
+- [语言规范草案](specification-draft.md)：param 绑定参数、结构化编译期值、type、匿名记录、即时匿名类对象 object、用户后缀、简化效果分析。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。
 - [实施与验收计划](implementation-plan.md)：可并行工作流、正反例、质量门槛及实施边界。
 
 ## 核心方向
 
-程序员描述意图与必要约束，编译器负责推导与验证，库负责真实硬件行为与生命周期。编译期绑定与 SDK 后端相互独立；SDK 首发，不提前实现 Native MMIO。默认直接创建设备对象，无集中式 hw、强制 Plan、StaticLed/DynamicLed 两套接口。param 描述构造时固定的绑定，comptime param 要求静态绑定，var 描述状态。避免由 LLVM 优化或任意表达式的部分求值决定类型身份。普通函数不要求效果注解。
+程序员描述意图与必要约束，编译器负责推导与验证，库负责真实硬件行为与生命周期。编译期绑定与 SDK 后端相互独立；SDK 首发，不提前实现 Native MMIO。默认直接创建设备对象，无集中式 hw、强制 Plan、StaticLed/DynamicLed 两套接口。param 描述构造时固定的绑定，comptime param 要求静态绑定，var 描述状态；object 在定义处立即构造匿名名义类实例，用于组织具体装置及局部行为，遵循普通所有权、存储和 RAII，不是特殊单例。避免由 LLVM 优化或任意表达式的部分求值决定类型身份。普通函数不要求效果注解。
 
 目标体验（示意，新语法尚未实现）：
 

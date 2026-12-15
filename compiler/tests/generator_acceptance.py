@@ -531,6 +531,26 @@ class Generators(CompilerCase):
             }
         """, "107\n13\n7\n7\n", "io, iter")
 
+    def test_iterator_adapter_copy_and_move_preserve_source_contract(self):
+        self.both(RESOURCE + """
+            class Counted {
+                #copy: enable
+                var item: ?i64;
+                pub init(n: i64) : item(some(n)) {}
+                pub copy() Self { out(80); Self(item.unwrap()) }
+                pub method# next() ?i64 { var n=item; item=null; n }
+            }
+            func main() void {
+                var original=Counted(10);
+                var copied=iter.TakeIter<Counted,i64>(original,1);
+                out(copied.next#().unwrap());
+                out(original.next#().unwrap());
+                var source=Counted(11);
+                var moved=iter.TakeIter<Counted,i64>(move(source),1);
+                out(moved.next#().unwrap());
+            }
+        """, "80\n10\n10\n11\n", "io, iter")
+
     def test_owned_reverse_and_map_while_stay_ended(self):
         self.both(RESOURCE + """
             class Backwards {

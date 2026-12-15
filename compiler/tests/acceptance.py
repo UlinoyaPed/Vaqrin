@@ -6350,7 +6350,12 @@ func main() !void {
                 source = self.source(name + "/main.vqr", cases +
                                      "func main() !void { var drops = 0; " + code + " }")
                 error = self.process(VAQC, "check", source, good=False).stderr
-                self.assertIn(b"move parameter requires 'move object' or an owning temporary", error)
+                # The iter constructors use ADR-016 owned; the opt APIs
+                # retain separate Copy/Move dispatch and its diagnostic.
+                expected = (b"owned parameter requires 'move object' or an owning temporary for non-Copyable arguments"
+                            if name in ("once", "optional")
+                            else b"move parameter requires 'move object' or an owning temporary")
+                self.assertIn(expected, error)
 
     def test_result_contracts(self):
         self.hosted("""

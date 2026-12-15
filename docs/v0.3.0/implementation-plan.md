@@ -53,6 +53,13 @@
 - 代码生成与工具：匿名对象布局/能力与等价 class 比较；没有强制静态存储、全局注册或隐式堆分配，LLVM IR/符号可验证；调试信息、formatter、AST 缓存、LSP、跨包泛型实例一致。稳定声明身份不依赖格式化前的原始行号。
 - 组合验收：具体门控 object 直接配置 LED/Button/Servo 与极性和校准；重复构造同一硬件资源仍应拒绝或返回 Busy。Mock 检查初始化回滚、请求状态与真实反馈区别、SDK 错误传播；实机测试独立。返回类型推导、自动类型擦除、特殊单例和隐式捕获非首版前置。
 
+## H. Cloneable 与标准包迁移（独立语言工作流）
+
+- 依据 [ADR-030-18](cloneable-design.md) 先保留 v0.2.0 复制/移动/clone 的 oracle，再实现 Cloneable 能力、core.clone 与 meta.isCloneable 共享判定；检查特殊成员可见性/安全性、返回类型、非移动边界、跨包泛型与缓存。
+- 第二阶段实现安全结构派生与失败 RAII、部分目标构造、递归能力 SCC 和字段级诊断；保护默认值求值、私有成员、借用、显式禁复制、资源 owner。record/object/param 与效果主线可用后增加组合验收，不阻塞普通 class。
+- 第三阶段先 Vec/VecDeque/FixedVec/FixedDeque，再审计链表、Map/Set、Box 和其它资源类型。动态 clone 保持 !Self；固定容器旧 Copyable clone() Self 不变，Cloneable-only 互斥分支 !Self。不得机械替换 get/iter/filled 等真实 Copyable 约束。保留 allocator 和已存在的 Copyable 元素复制行为。
+- 正反用例：Vec<Vec<i32>>、Vec<Student>、显式 clone Self/!Self、Cloneable 但不可 Copyable、非 Cloneable 设备、移动不触发 clone、旧调用兼容、递归 Node、失败点注入、源与目标分离、RAII 清理、O0/O2、LSP/增量缓存及 NoHeap/ISR 约束。旧 oracle 不减；标明实际验证证据，未实现项 Pending。
+
 ## 发布门槛及暂缓项
 
 每个工作流独立提交、先写正反例并验证旧 oracle；新规范、实施记录、验收状态分别记录。源码检查、编译成功、宿主测试、SDK 固件构建、真实板上测试、汇编/尺寸测量为不同证据。保留旧版本文档与 CI 纪律；未取得证据的项标 Pending，不声称通过。

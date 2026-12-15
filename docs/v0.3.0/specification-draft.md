@@ -406,3 +406,7 @@ var handler = object {
 优先 lowering 为内部匿名 class 与自动构造表达式；复用字段类型推导、泛型实例缓存、现有所有权/RAII、效果分析及 LLVM lowering。编译器必须区分字段初始化的构造点环境与方法自己的接收者/局部环境；不要直接把整个 object AST 移到包级而丢失词法类型及显式初始化外部值的语义。对于包含 move、临时值和 fallible 表达式的初始化，复用统一求值及清理路径。匿名类型、构造表达式及生成方法的调试位置、格式化、LSP、诊断、缓存需覆盖。没有特殊单例运行时，也没有自动全局初始化机制。详见 [实施计划](implementation-plan.md)。
 
 本节明确采纳即时匿名类对象模型；成员文法、生成构造与词法查找的细节尚待定稿，不将示例视为现行编译器已实现语法。
+
+## 7. Cloneable 显式克隆能力
+
+对应 ADR-030-18，完整语义、兼容矩阵与验收见 [Cloneable 设计与迁移](cloneable-design.md)。Copyable 蕴含 Cloneable，Movable 独立；普通隐式复制保持不可失败，禁止自动调用 clone。新增内建静态能力 Cloneable、core.clone<T: Cloneable>(value: in T) !T 与 meta.isCloneable<T>()。已有公开安全只读特殊成员 clone() Self / clone() !Self 保持精确返回类型；通用入口优先选定公开安全 clone，否则 Copyable 回退普通 copy，否则合法自动结构克隆。普通非 Copyable 数据类在无自定义资源/初始化/复制合同、显式禁复制或名称冲突，且成员均 Cloneable 时可合成 clone() !Self；tuple、array、enum、Optional、Result、record/object 等按实际载荷与普通 class 规则推导。默认组合对 Copyable 成员沿用普通 copy，其余显式 core.clone；不复制借用指向、裸指针目标或独占硬件资源，不重新求值默认字段/绑定。失败清理遵循 RAII；效果来自实际实现与失败清理，Cloneable 不保证 NoHeap 或 ISR 安全。Vec 仍 #copy: disabled，动态容器 clone 返回 !Self，已有固定容器 Copyable 分支 clone() Self 保持；新增 Cloneable-only 分支显式返回 !Self。禁止仅为泛型能力迁移而放宽原有按值 API 的 Copyable 约束。实现/测试 Pending。

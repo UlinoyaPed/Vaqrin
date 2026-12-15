@@ -6,6 +6,7 @@
 
 - [语言规范草案](specification-draft.md)：param 绑定参数、结构化编译期值、type、匿名记录、即时匿名类对象 object、用户后缀、简化效果分析。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
+- [Cloneable 与标准库迁移](cloneable-design.md)：显式可失败克隆、聚合派生、兼容迁移与验收。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。
 - [实施与验收计划](implementation-plan.md)：可并行工作流、正反例、质量门槛及实施边界。
 

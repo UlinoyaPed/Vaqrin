@@ -1,5 +1,5 @@
 package asyncstream
-import (channel, coll, core, meta, opt, task, time)
+import (channel, coll, core, opt, task, time)
 
 pub interface Stream<T: Movable> {
     method# next() core.ResultOptional<T>;
@@ -36,7 +36,7 @@ pub func collect<T: Movable, S>(source: mut S) !coll.Vec<T> {
 
 pub func forEach<T: Movable, S, F: func(move T) !void>(source: mut S, apply: mut F) !void {
     for {
-        var item: T = source.next()!? orelse { return; };
+        var item: T = source.next#()!? orelse { return; };
         apply(move(item))!;
     }
 }
@@ -45,13 +45,9 @@ pub class StreamMap<S: Movable, T: Movable, U: Movable, F: Copyable> {
     #copy: disabled
     var source: S;
     var transform: F;
-    comptime if meta.isCopyable<S>() {
-        pub init(source: S, transform: F) : source(move(source)), transform(transform) {}
-    } else {
-        pub init(source: move S, transform: F) : source(move(source)), transform(transform) {}
-    }
+    pub init(source: owned S, transform: F) : source(move(source)), transform(transform) {}
     pub method# next() core.ResultOptional<U> {
-        var item: T = source.next()!? orelse { return null; };
+        var item: T = source.next#()!? orelse { return null; };
         some(transform(move(item))!)
     }
 }
@@ -60,14 +56,10 @@ pub class StreamFilter<S: Movable, T: Movable, F: Copyable> {
     #copy: disabled
     var source: S;
     var predicate: F;
-    comptime if meta.isCopyable<S>() {
-        pub init(source: S, predicate: F) : source(move(source)), predicate(predicate) {}
-    } else {
-        pub init(source: move S, predicate: F) : source(move(source)), predicate(predicate) {}
-    }
+    pub init(source: owned S, predicate: F) : source(move(source)), predicate(predicate) {}
     pub method# next() core.ResultOptional<T> {
         for {
-            var item: T = source.next()!? orelse { return null; };
+            var item: T = source.next#()!? orelse { return null; };
             if predicate(raw item)! { return some(move(item)); }
         }
     }
@@ -77,14 +69,10 @@ pub class StreamTake<S: Movable, T: Movable> {
     #copy: disabled
     var source: S;
     var remaining: usize;
-    comptime if meta.isCopyable<S>() {
-        pub init(source: S, count: usize) : source(move(source)), remaining(count) {}
-    } else {
-        pub init(source: move S, count: usize) : source(move(source)), remaining(count) {}
-    }
+    pub init(source: owned S, count: usize) : source(move(source)), remaining(count) {}
     pub method# next() core.ResultOptional<T> {
         if remaining == 0 { return null; }
-        var item = source.next()!? orelse { remaining = 0; return null; };
+        var item = source.next#()!? orelse { remaining = 0; return null; };
         remaining--;
         some(move(item))
     }

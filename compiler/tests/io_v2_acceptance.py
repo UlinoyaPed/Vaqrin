@@ -239,6 +239,42 @@ class IoV2Acceptance(CompilerCase):
                 source = self.source(name + ".vqr", program)
                 self.process(VAQC, "check", source)
 
+    def test_async_stream_combinators_call_writable_source(self):
+        program = """
+            import (asyncstream, core)
+            class Counter {
+                #copy: disabled
+                #implements: asyncstream.Stream<i32>
+                var index:i32;
+                pub init():index(0) {}
+                pub method# next() core.ResultOptional<i32> {
+                    if index == 4 { return null; }
+                    index++;
+                    some(index)
+                }
+            }
+            func twice(n:move i32) !i32 { n*2 }
+            func aboveTwo(n:*const i32) !bool { *n>2 }
+            func show(n:move i32) !void { io.println(n) }
+            func main() !void {
+                var source=Counter();
+                var mapped=asyncstream.map<i32,i32>(move(source),twice);
+                var filtered=asyncstream.filter<i32>(move(mapped),aboveTwo);
+                var limited=asyncstream.take<i32>(move(filtered),2);
+                var sink=show;
+                asyncstream.forEach<i32>(mut limited,mut sink)!;
+                io.println(limited.next#()! == null)!;
+                // COPY_CONTROL
+            }
+        """
+        self.hosted(program, "4\n6\ntrue\n")
+        self.hosted(program.replace("#copy: disabled", "#copy: enable").replace("// COPY_CONTROL", """
+            var original=Counter();
+            var copy=asyncstream.StreamTake<Counter,i32>(original,1);
+            io.println(copy.next#()!.unwrap())!;
+            io.println(original.next#()!.unwrap())!;
+        """), "4\n6\ntrue\n1\n1\n")
+
     def test_stdout_broken_pipe_is_catchable(self):
         source = self.source("broken_pipe.vqr", f"""
             import (io)

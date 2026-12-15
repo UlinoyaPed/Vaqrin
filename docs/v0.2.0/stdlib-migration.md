@@ -136,6 +136,8 @@ JSON 数组和对象的元素查询直接使用 `get/getMut` 或 `valueAt/valueA
 
 `units`、`parallel`、`debug`、`testing`、`compress`、`crypto`、`asyncstream`、`persistent` 和 `ffi` 已进入标准库。各包已实现接口和平台范围见[标准包导览](../../stdlib/README.md)与[实现矩阵](../stdlib/Vaqrin-stdlib-package-matrix.md)。
 
+`asyncstream` 的 `forEach`、`map`、`filter` 和 `take` 通过 `next#()` 推进源流。直接构造 `StreamMap`、`StreamFilter` 或 `StreamTake` 时，`owned` 构造参数可以接收显式移动或新的拥有临时值；普通具名实参只有具备 Copyable 才复制。三个便捷函数 `map`、`filter`、`take` 仍按签名显式接收拥有源。
+
 ## 2026-12-09 API direction (ADR-013)
 
 The pointer-returning `get/get#` paragraphs above describe the migration baseline, not the final target. See [stdlib-api-v2.md](stdlib-api-v2.md) for the value-first contract, compatibility steps, constructor inference and the per-package audit. The current compatibility bridge introduces explicit pointer names before changing the existing `get` contract; do not claim that the breaking migration is complete.

@@ -188,20 +188,20 @@ pub class PackedReader {
     var cursor: Cursor;
     pub init(data: []const u8) : cursor(Cursor(data)) {}
     pub method remaining() usize { cursor.remaining() }
-    pub method# readUint64() !u64 { decodeUint64(cursor.readNumber(WireType.Varint)!) }
-    pub method# readUint32() !u32 { decodeUint32(cursor.readNumber(WireType.Varint)!) }
-    pub method# readInt64() !i64 { decodeInt64(cursor.readNumber(WireType.Varint)!) }
-    pub method# readInt32() !i32 { decodeInt32(cursor.readNumber(WireType.Varint)!) }
-    pub method# readSint64() !i64 { decodeSint64(cursor.readNumber(WireType.Varint)!) }
+    pub method# readUint64() !u64 { decodeUint64(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readUint32() !u32 { decodeUint32(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readInt64() !i64 { decodeInt64(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readInt32() !i32 { decodeInt32(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readSint64() !i64 { decodeSint64(cursor.readNumber#(WireType.Varint)!) }
     pub method# readSint32() !i32 { decodeSint32(cursor.readNumber#(WireType.Varint)!) }
-    pub method# readBool() !bool { decodeBool(cursor.readNumber(WireType.Varint)!) }
-    pub method# readEnum() !i32 { decodeEnum(cursor.readNumber(WireType.Varint)!) }
-    pub method# readFixed32() !u32 { decodeFixed32(cursor.readNumber(WireType.Fixed32)!) }
-    pub method# readFixed64() !u64 { decodeFixed64(cursor.readNumber(WireType.Fixed64)!) }
-    pub method# readSfixed32() !i32 { decodeSfixed32(cursor.readNumber(WireType.Fixed32)!) }
-    pub method# readSfixed64() !i64 { decodeSfixed64(cursor.readNumber(WireType.Fixed64)!) }
-    pub method# readFloat() !f32 { decodeFloat(cursor.readNumber(WireType.Fixed32)!) }
-    pub method# readDouble() !f64 { decodeDouble(cursor.readNumber(WireType.Fixed64)!) }
+    pub method# readBool() !bool { decodeBool(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readEnum() !i32 { decodeEnum(cursor.readNumber#(WireType.Varint)!) }
+    pub method# readFixed32() !u32 { decodeFixed32(cursor.readNumber#(WireType.Fixed32)!) }
+    pub method# readFixed64() !u64 { decodeFixed64(cursor.readNumber#(WireType.Fixed64)!) }
+    pub method# readSfixed32() !i32 { decodeSfixed32(cursor.readNumber#(WireType.Fixed32)!) }
+    pub method# readSfixed64() !i64 { decodeSfixed64(cursor.readNumber#(WireType.Fixed64)!) }
+    pub method# readFloat() !f32 { decodeFloat(cursor.readNumber#(WireType.Fixed32)!) }
+    pub method# readDouble() !f64 { decodeDouble(cursor.readNumber#(WireType.Fixed64)!) }
 }
 
 class Output {
@@ -255,20 +255,20 @@ pub class PackedWriter {
     var output: Output;
     pub init(maxBytes: usize) : output(Output(maxBytes)) {}
     pub method written() []const u8 { output.written() }
-    pub method# writeUint64(value: u64) !void { output.appendNumber(WireType.Varint, value) }
-    pub method# writeUint32(value: u32) !void { output.appendNumber(WireType.Varint, u64(value)) }
-    pub method# writeInt64(value: i64) !void { output.appendNumber(WireType.Varint, bitCast<u64>(value)) }
-    pub method# writeInt32(value: i32) !void { output.appendNumber(WireType.Varint, bitCast<u64>(i64(value))) }
-    pub method# writeSint64(value: i64) !void { output.appendNumber(WireType.Varint, binary.zigZagEncode(value)) }
+    pub method# writeUint64(value: u64) !void { output.appendNumber#(WireType.Varint, value) }
+    pub method# writeUint32(value: u32) !void { output.appendNumber#(WireType.Varint, u64(value)) }
+    pub method# writeInt64(value: i64) !void { output.appendNumber#(WireType.Varint, bitCast<u64>(value)) }
+    pub method# writeInt32(value: i32) !void { output.appendNumber#(WireType.Varint, bitCast<u64>(i64(value))) }
+    pub method# writeSint64(value: i64) !void { output.appendNumber#(WireType.Varint, binary.zigZagEncode(value)) }
     pub method# writeSint32(value: i32) !void { output.appendNumber#(WireType.Varint, binary.zigZagEncode(i64(value))) }
-    pub method# writeBool(value: bool) !void { output.appendNumber(WireType.Varint, if value { 1u64 } else { 0u64 }) }
-    pub method# writeEnum(value: i32) !void { output.appendNumber(WireType.Varint, bitCast<u64>(i64(value))) }
-    pub method# writeFixed32(value: u32) !void { output.appendNumber(WireType.Fixed32, u64(value)) }
-    pub method# writeFixed64(value: u64) !void { output.appendNumber(WireType.Fixed64, value) }
-    pub method# writeSfixed32(value: i32) !void { output.appendNumber(WireType.Fixed32, u64(bitCast<u32>(value))) }
-    pub method# writeSfixed64(value: i64) !void { output.appendNumber(WireType.Fixed64, bitCast<u64>(value)) }
-    pub method# writeFloat(value: f32) !void { output.appendNumber(WireType.Fixed32, u64(bitCast<u32>(value))) }
-    pub method# writeDouble(value: f64) !void { output.appendNumber(WireType.Fixed64, bitCast<u64>(value)) }
+    pub method# writeBool(value: bool) !void { output.appendNumber#(WireType.Varint, if value { 1u64 } else { 0u64 }) }
+    pub method# writeEnum(value: i32) !void { output.appendNumber#(WireType.Varint, bitCast<u64>(i64(value))) }
+    pub method# writeFixed32(value: u32) !void { output.appendNumber#(WireType.Fixed32, u64(value)) }
+    pub method# writeFixed64(value: u64) !void { output.appendNumber#(WireType.Fixed64, value) }
+    pub method# writeSfixed32(value: i32) !void { output.appendNumber#(WireType.Fixed32, u64(bitCast<u32>(value))) }
+    pub method# writeSfixed64(value: i64) !void { output.appendNumber#(WireType.Fixed64, bitCast<u64>(value)) }
+    pub method# writeFloat(value: f32) !void { output.appendNumber#(WireType.Fixed32, u64(bitCast<u32>(value))) }
+    pub method# writeDouble(value: f64) !void { output.appendNumber#(WireType.Fixed64, bitCast<u64>(value)) }
 }
 
 pub class Writer {

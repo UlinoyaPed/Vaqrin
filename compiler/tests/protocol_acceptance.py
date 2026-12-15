@@ -7,6 +7,7 @@ from queue import Queue
 import select
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import unittest
@@ -29,6 +30,50 @@ class ProtocolAcceptance(CompilerCase):
         schema = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(schema)
         return schema
+
+    def test_packed_all_scalar_methods(self):
+        # Assemble the wire bytes independently of Vaqrin's encoders.
+        encoded = bytes([0x96, 1, 7, 8, 9, 1, 3, 1, 13])
+        encoded += struct.pack("<IQiqfd", 0x87654321, 0xFEDCBA9876543210, -42, -43, 1.25, -2.5)
+        data = ",".join(map(str, encoded))
+        self.hosted(f"""
+            import (bytes, debug, protobuf, result)
+            func main() !void {{
+                var wire=[{len(encoded)}]u8{{{data}}};
+                var reader=protobuf.PackedReader(wire[:]);
+                debug.assert(reader.readUint64#()! == 150u64);
+                debug.assert(reader.readUint32#()! == 7u32);
+                debug.assert(reader.readInt64#()! == 8i64);
+                debug.assert(reader.readInt32#()! == 9i32);
+                debug.assert(reader.readSint64#()! == -1i64);
+                debug.assert(reader.readSint32#()! == -2i32);
+                debug.assert(reader.readBool#()!);
+                debug.assert(reader.readEnum#()! == 13i32);
+                debug.assert(reader.readFixed32#()! == 0x87654321u32);
+                debug.assert(reader.readFixed64#()! == 0xFEDCBA9876543210u64);
+                debug.assert(reader.readSfixed32#()! == -42i32);
+                debug.assert(reader.readSfixed64#()! == -43i64);
+                debug.assert(reader.readFloat#()! == 1.25f32);
+                debug.assert(reader.readDouble#()! == -2.5f64);
+                debug.assert(reader.remaining() == 0);
+                var failed=reader.readFixed32#();
+                debug.assert(result.errorOf(failed).unwrap() == protobuf.DecodeError.Truncated);
+
+                var writer=protobuf.PackedWriter({len(encoded)});
+                writer.writeUint64#(150)!; writer.writeUint32#(7)!;
+                writer.writeInt64#(8)!; writer.writeInt32#(9)!;
+                writer.writeSint64#(-1)!; writer.writeSint32#(-2)!;
+                writer.writeBool#(true)!; writer.writeEnum#(13)!;
+                writer.writeFixed32#(0x87654321)!; writer.writeFixed64#(0xFEDCBA9876543210)!;
+                writer.writeSfixed32#(-42)!; writer.writeSfixed64#(-43)!;
+                writer.writeFloat#(1.25)!; writer.writeDouble#(-2.5)!;
+                debug.assert(bytes.equal(writer.written(), wire[:]));
+                var overflow=writer.writeUint32#(1);
+                debug.assert(result.errorOf(overflow).unwrap() == protobuf.EncodeError.SizeLimit);
+                debug.assert(bytes.equal(writer.written(), wire[:]));
+                io.println("ok")!;
+            }}
+        """, "ok\n")
 
     def test_protobuf_reference(self):
         schema = self.reference_schema()

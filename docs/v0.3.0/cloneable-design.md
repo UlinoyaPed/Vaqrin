@@ -1,5 +1,7 @@
 # Cloneable：显式可失败克隆与迁移（ADR-030-18）
 
+> [ADR-030-19 简化提案（待确认）](simplification.md)　§2–4 的隐式派生和组合规则有修订提案。旧容器 API 保留兼容行为。
+
 状态：v0.3.0 设计目标，Pending 实施和验收。本文件不修改 v0.2.0 的 Copyable / Movable 语义，也不宣称当前工具链支持 Cloneable。基线 feature/v0.3.0 78ebf88e2a0f7d758ca023bbf982a47e3f425925（继承 dev adad2c3）。
 
 ## 1. 问题与决定

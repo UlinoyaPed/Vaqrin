@@ -11,7 +11,7 @@
 - Copyable 保证普通值复制不可恢复失败；Cloneable 保证可从只读源显式构造等价的新值/所有者，允许返回错误；Movable 保证合法重定位。Copyable 蕴含 Cloneable，反向不成立。Movable 独立；克隆不额外授予移动、修改源或跨线程资格。
 - Cloneable 的“独立”指新值拥有正确的资源所有权，源仍有效；不保证递归复制所有可达地址、不保证全局副作用回滚或物理存储不同。裸指针/视图复制地址/描述符且不延长寿命，string 复制共享不可变存储，Shared/Weak 复制共享引用计数。Vec 拥有独立元素槽。类型可定义更具体的显式 clone 合同。
 - 不新增 clone 参数模式、隐式 clone 或 clone 失败转 panic 的默认路径。赋值、参数、容器 push、for、swap、move、copy 和解包规则保持原义。拥有值交付仍遵守 owned/in/mut/move/Value 规则；不能用 Cloneable 代替 Copyable 的隐式复制约束。
-- Cloneable 与 Copyable/Movable 一样由编译器验证；不能靠 #implements: Cloneable 声称满足。Copyable 和公开安全的手写 clone 无需标注；结构派生必须显式申请。
+- Cloneable 与 Copyable/Movable 一样由编译器验证；不能靠 #implements: Cloneable 声称满足。Copyable 和公开安全的手写 clone 无需标注；首批结构派生必须显式申请，P2 的受限自动派生单列于 §7。
 
 | 类型 | Copyable | Cloneable | Movable |
 | --- | --- | --- | --- |
@@ -67,15 +67,28 @@ class Student {
 }
 ```
 
-无合法手写 clone 且非 Copyable 的普通数据 class，只有显式申请才可获得结构克隆。自定义 init/deinit/copy、同名特殊成员、不可克隆字段、已知自引用、特殊资源或布局拒绝派生。单有 `#copy: disabled` 不证明不可克隆，也不证明可克隆；它仍禁止普通复制，独占资源不得靠结构复制伪造第二个所有者。手写安全的公开特殊成员是具备自定义不变量时的出口。
+P0 中，无合法手写 clone 且非 Copyable 的普通数据 class，只有显式申请才可获得结构克隆。自定义 init/deinit/copy、同名特殊成员、不可克隆字段、已知自引用、特殊资源或布局拒绝派生。单有 `#copy: disabled` 不证明不可克隆，也不证明可克隆；它仍禁止普通复制，独占资源不得靠结构复制伪造第二个所有者。手写安全的公开特殊成员是具备自定义不变量时的出口。
 
 派生在定义类型内按字段声明顺序逐一调用 `core.clone`，包括自定义 clone 的 Copyable 字段；不重跑默认值，不读取未初始化字段。目标字段失败时已构造部分逆序析构，完整目标 deinit 不运行，源仍有效；不承诺撤销外部副作用。诊断给出实际不满足条件的字段路径。递归派生、非 Copyable tuple/array/Optional/Result/enum 的通用派生、匿名对象派生与 Box 深克隆后续独立验收；存在既有复制或公开安全 clone 的具体类型不受暂缓项影响。
 
 ## 4. Vec 与兼容性
 
-首批只扩展 `Vec<T>.clone() !Self` 的可用范围，不改现有签名或 allocator。对 Copyable 元素保持普通复制；对非 Copyable 且 Cloneable 的元素逐项调用 `core.clone`。这是 Vec 公开 clone 的兼容合同，因此 `core.clone(vec)` 也如此。与显式派生 class 的字段策略不同，不宣称统一深克隆所有可达资源。少数需要尊重 Copyable 元素自定义 clone 的调用方，可显式只读遍历并将每次 `core.clone` 的结果交付给新 Vec；首版不加第二个容器方法。
+在克隆接口上，首批只扩展 `Vec<T>.clone() !Self` 的可用范围，不改现有签名或 allocator。对 Copyable 元素保持普通复制；对非 Copyable 且 Cloneable 的元素逐项调用 `core.clone`。这是 Vec 公开 clone 的兼容合同，因此 `core.clone(vec)` 也如此。与显式派生 class 的字段策略不同，不宣称统一深克隆所有可达资源。少数需要尊重 Copyable 元素自定义 clone 的调用方，可显式只读遍历并将每次 `core.clone` 的结果交付给新 Vec；首版不加第二个容器方法。
 
-只处理已初始化元素；结果保有独立元素槽、源 allocator 与逻辑顺序。中途失败清理部分结果。原本按值索引、遍历或复制需要 Copyable 的接口不更改。VecDeque、FixedVec、FixedDeque、Map/Set、Box 等保留旧 API，后续逐类型审计，不因新能力降低原有约束。
+只处理已初始化元素；结果保有独立元素槽、源 allocator 与逻辑顺序。中途失败清理部分结果。原本按值索引、遍历或复制需要 Copyable 的接口不更改。[遍历和排序](vec-ergonomics.md) 单独验收，不给操作附加 Cloneable 条件。VecDeque、FixedVec、FixedDeque、Map/Set、Box 等保留旧 API，后续逐类型审计，不因新能力降低原有约束。
+
+### 4.1 嵌套克隆与失败路径
+
+```vaqrin
+var rows = coll.Vec<coll.Vec<i32>>();
+rows.push#(coll.Vec<i32>(1, 2)!)!;
+var backup = rows.clone()!;
+backup[0][0] = 9;
+```
+
+原表首项仍为 1。外层有独立的元素槽，第一行拥有独立的整数缓冲。对显式派生的 Student，`stus.clone()!` 逐项克隆 Student，name 允许共享不可变存储，修改副本的 scores 不得影响原表。排序、读写借用和消费迭代不触发 clone。
+
+将 [Vec.clone](../../stdlib/coll/vec.vqr) 的可用条件由 isCopyable 扩展为 isCloneable。按源分配器和长度一次预留目标空间，从只读源按下标递增构造。元素的 Copyable 分支继续普通复制；其余元素通过 in 读取并显式克隆，不先按值取出。内层 Vec 各自保留自己的分配器。每成功放入一项才增加目标长度。第 k 项失败先清理该项的未完成构造，再逆序释放前 k−1 项和目标缓冲，保留原错误。源有效，禁止为失败重试而移动或重复克隆同一项。
 
 ## 5. 编译器、反射、递归及效果
 
@@ -87,8 +100,17 @@ class Student {
 ## 6. 验收
 
 - 保留原 API 正反例。检查 i32/string、公开手写 clone、private/unsafe clone、meta 查询与泛型能力一致；不能因实例化失败再静默退回复制。
-- `Vec<Vec<i32>>` 和显式派生 Student 成功；未派生、无显式 clone 的非 Copyable Student 拒绝。计数器区分 Vec 对 Copyable 元素的普通复制和派生 class 对字段的显式克隆。
+- `Vec<Vec<i32>>` 和显式派生 Student 成功；P0 未派生、无显式 clone 的非 Copyable Student 拒绝克隆，仍允许排序和借用。计数器区分 Vec 对 Copyable 元素的普通复制和派生 class 对字段的显式克隆。
 - 在每个分配点注入错误：源仍可读，目标已构造部分恰好逆序析构一次；不改变既有 move/隐式 copy；验证嵌套 Result 的内层错误值不会误成为外层克隆错误。
 - 结果 ABI 不支持直接构造的场景必须明确诊断，不偷偷授予移权。保留跨包、缓存及 O0/O2 一致性验证。
+
+## 7. 受限自动派生（ADR-030-22，P2）
+
+P2 扩展结构派生的准入条件，独立验收后才取代 P0 的显式申请要求。调用仍须显式写 clone，普通赋值不分配。保持手写公开安全 clone、普通 copy、结构克隆的顺序。显式 `#derive: Cloneable` 继续可用，作用是要求编译器在声明或具体实例处验证承诺。
+
+- 自动候选限可聚合初始化的普通命名数据类，全部存储字段公开，字段类型逐一可公开安全克隆，允许普通业务方法。首批自动推导覆盖标量、string、满足条件的 Vec 和可证明满足本规则的数据类组成的有限嵌套。对泛型按完整实例检查，无证据时不反推额外公开泛型约束。
+- 有自定义生命周期或 clone 声明、显式禁用 copy、私有存储、裸指针或借用视图、特殊布局、资源型字段或递归依赖时，不推导新的自动结构克隆能力。以上限制只约束新增的自动候选，不删除已有 copy 或手写 clone。不能通过自动派生绕过 private 或 unsafe 成员。
+- 自动候选验证成功后获得和显式派生相同的公开 clone、能力查询与回滚路径。普通候选不合格时允许类本身存在，在请求克隆时报告字段路径。显式要求派生却不合格时必须诊断。外部包按定义包导出的能力摘要判断，不在不同调用点各自猜测。
+- 对照 P0 与 P2：§3 的 Student 去掉派生标记后，P0 拒绝克隆，P2 允许；两者都允许排序。以含不可克隆设备、显式禁用 copy、含私有存储的非 Copyable 类为反例。修改字段、跨包重建、旧缓存失效、能力约束参与重载和新增同名成员冲突都需回归。若自动派生改变已有合法调用的选择，先解决兼容性，再默认启用。
 
 未改动编译器或标准库实现，以上均待验收。

@@ -1,6 +1,6 @@
 # Vaqrin v0.3.0 设计提案
 
-> [ADR-030-19 首版范围](simplification.md)。先跑通 ESP32-S3 和 SDK 设备，再独立做语言便利层。
+> [ADR-030-19 首版范围](simplification.md)。ESP32-S3 设备与标准包易用性独立推进。
 
 状态：已修订的实施草案；未实现、未编译验证、未发布。基线为 dev / feature/v0.2.0 的 adad2c34353b3057c730e1ca8a0b7c0b9d4bc3d6（2026-12-15）。未替换 v0.2.0 规范或更改现行工具链。
 
@@ -8,6 +8,7 @@
 
 - [语言规范草案](specification-draft.md)：普通构造与编译期参数的边界、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
+- [Vec 与标准包的日常操作](vec-ergonomics.md)：从学生成绩排序看遍历、借用、Lambda、聚合简写与错误诊断。
 - [Cloneable 与标准库迁移](cloneable-design.md)：显式可失败克隆、聚合派生、兼容迁移与验收。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。
 - [实施与验收计划](implementation-plan.md)：可并行工作流、正反例、质量门槛及实施边界。

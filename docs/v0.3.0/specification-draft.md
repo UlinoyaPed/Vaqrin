@@ -255,4 +255,10 @@ var counter = object {
 
 ## 7. Cloneable 显式克隆能力
 
-见 [Cloneable 设计与迁移](cloneable-design.md)。Copyable 蕴含 Cloneable，Movable 独立；参数、赋值和迭代绝不隐式 clone。统一入口 `core.clone<T: Cloneable>(value: in T) !T` 先选公开安全的显式 clone，再回退普通复制；非 Copyable 数据类可显式申请结构派生。Vec 保留 Copyable 元素的历史复制行为，并支持非 Copyable 且 Cloneable 的元素。首版不追加通用递归派生或额外容器克隆接口。所有示例仍待实现与验收。
+见 [Cloneable 设计与迁移](cloneable-design.md)。Copyable 蕴含 Cloneable，Movable 独立；参数、赋值和迭代绝不隐式 clone。统一入口 `core.clone<T: Cloneable>(value: in T) !T` 先选公开安全的显式 clone，再回退普通复制；非 Copyable 数据类可显式申请结构派生。P2 的受限自动派生条件与兼容测试见克隆设计 §7。Vec 保留 Copyable 元素的历史复制行为，并支持非 Copyable 且 Cloneable 的元素。首版不追加通用递归派生或额外容器克隆接口。所有示例仍待实现与验收。
+
+## 8. 容器操作与类型推导（ADR-030-22）
+
+[Vec 与标准包的日常操作](vec-ergonomics.md) §3–6 是本轮修订草案的配套规则。直接遍历沿用原循环语法，对应按值、只读位置、可写位置和显式消费四种语义。禁止为了使普通遍历成立而隐式克隆或消费。标准包方法和自由函数共享回调的参数模式、访问权限及推导规则。下标仍提供位置，读值、借用和移动分别按原有合同判断。
+
+聚合字段简写仅扩展 field-initializer，EBNF 差异和块歧义处理见专题 §5。它不改变目标类型推导、成员查找、初始化顺序或所有权。以专题 §1 学生成绩样例和 §6 正反例作为跨包验收。原有错误与缺失传播规则保持不变。

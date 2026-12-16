@@ -9,6 +9,7 @@
 - [语言规范草案](specification-draft.md)：普通构造与编译期参数的边界、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
 - [Vec 与标准包的日常操作](vec-ergonomics.md)：从学生成绩排序看遍历、借用、Lambda、聚合简写与错误诊断。
+- [关联容器 API](associative-api.md)：默认键策略、计数、按需更新、保留首次值与失败边界。
 - [哈希表、树、集合与其他容器](collections-design.md)：查询副本与借用、重复键、插入失败、遍历和克隆资格。
 - [Cloneable 与标准库迁移](cloneable-design.md)：显式可失败克隆、聚合派生、兼容迁移与验收。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。

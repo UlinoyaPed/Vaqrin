@@ -1,12 +1,12 @@
 # Vaqrin v0.3.0 设计提案
 
-> [ADR-030-19 简化提案（待确认）](simplification.md)　首版聚焦 ESP32-S3、统一设备类型、局部 object、数值后缀与显式克隆。
+> [ADR-030-19 首版范围](simplification.md)。先跑通 ESP32-S3 和 SDK 设备，再独立做语言便利层。
 
-状态：设计方向已讨论确认，详细语义为实施前草案；未实现、未编译验证、未发布。基线为 dev / feature/v0.2.0 的 adad2c34353b3057c730e1ca8a0b7c0b9d4bc3d6（2026-12-15）。未替换 v0.2.0 规范或更改现行工具链。
+状态：已修订的实施草案；未实现、未编译验证、未发布。基线为 dev / feature/v0.2.0 的 adad2c34353b3057c730e1ca8a0b7c0b9d4bc3d6（2026-12-15）。未替换 v0.2.0 规范或更改现行工具链。
 
 ## 文档导航
 
-- [语言规范草案](specification-draft.md)：param 绑定参数、结构化编译期值、type、匿名记录、即时匿名类对象 object、用户后缀、简化效果分析。
+- [语言规范草案](specification-draft.md)：首版固定参数、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
 - [Cloneable 与标准库迁移](cloneable-design.md)：显式可失败克隆、聚合派生、兼容迁移与验收。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。
@@ -14,13 +14,13 @@
 
 ## 核心方向
 
-程序员描述意图与必要约束，编译器负责推导与验证，库负责真实硬件行为与生命周期。编译期绑定与 SDK 后端相互独立；SDK 首发，不提前实现 Native MMIO。默认直接创建设备对象，无集中式 hw、强制 Plan、StaticLed/DynamicLed 两套接口。param 描述构造时固定的绑定，comptime param 要求静态绑定，var 描述状态；object 在定义处立即构造匿名名义类实例，用于组织具体装置及局部行为，遵循普通所有权、存储和 RAII，不是特殊单例。避免由 LLVM 优化或任意表达式的部分求值决定类型身份。普通函数不要求效果注解。
+程序员描述意图与必要约束，编译器负责推导与验证，库负责真实硬件行为与生命周期。编译期绑定与 SDK 后端相互独立；SDK 首发，不提前实现 Native MMIO。默认直接创建设备对象，无集中式 hw、强制 Plan、StaticLed/DynamicLed 两套接口。普通 param 保值、不改类型；只有 comptime param 参与类型键。var 描述可变状态；object 在定义处立即构造匿名名义类实例，用于组织具体装置及局部行为，遵循普通所有权、存储和 RAII，不是特殊单例。避免由 LLVM 优化或任意表达式的部分求值决定类型身份。普通函数不要求效果注解。
 
-目标体验（示意，新语法尚未实现）：
+目标体验（采用后缀的示意；SDK 首条路径须在没有这些新语法时也能运行）：
 
 ```vaqrin
 import (emb, time)
-import suffix (time.*, units.*)
+import suffix (time.ms, units.Hz, units.deg)
 
 func main() !void {
     var light = emb.Led(15, activeLow: true)!;

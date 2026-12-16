@@ -75,7 +75,7 @@ P0 中，无合法手写 clone 且非 Copyable 的普通数据 class，只有显
 
 在克隆接口上，首批只扩展 `Vec<T>.clone() !Self` 的可用范围，不改现有签名或 allocator。对 Copyable 元素保持普通复制；对非 Copyable 且 Cloneable 的元素逐项调用 `core.clone`。这是 Vec 公开 clone 的兼容合同，因此 `core.clone(vec)` 也如此。与显式派生 class 的字段策略不同，不宣称统一深克隆所有可达资源。少数需要尊重 Copyable 元素自定义 clone 的调用方，可显式只读遍历并将每次 `core.clone` 的结果交付给新 Vec；首版不加第二个容器方法。
 
-只处理已初始化元素；结果保有独立元素槽、源 allocator 与逻辑顺序。中途失败清理部分结果。原本按值索引、遍历或复制需要 Copyable 的接口不更改。[遍历和排序](vec-ergonomics.md) 单独验收，不给操作附加 Cloneable 条件。VecDeque、FixedVec、FixedDeque、Map/Set、Box 等保留旧 API，后续逐类型审计，不因新能力降低原有约束。
+只处理已初始化元素；结果保有独立元素槽、源 allocator 与逻辑顺序。中途失败清理部分结果。原本按值索引、遍历或复制需要 Copyable 的接口不更改。[遍历和排序](vec-ergonomics.md) 单独验收，不给操作附加 Cloneable 条件。VecDeque、FixedVec、FixedDeque 的条件成员和 Map/Set 的键约束见[其他容器审查 §4](collections-design.md)。保留旧 API，不因新能力降低原有约束。Box 深克隆另议。
 
 ### 4.1 嵌套克隆与失败路径
 

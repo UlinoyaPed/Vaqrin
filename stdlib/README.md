@@ -84,16 +84,25 @@ func main() !void {
 }
 ```
 
-Vec 对 Copyable 元素按值复制。不可复制的具名元素用 `move(...)` 交付。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。`asSlice()` 的只读视图可追踪已知的 Vec 来源，甚至跨直接函数调用；已知的所有者销毁、整体替换和局部逃逸会被拒绝。重分配或相关元素移动后视图会失效，这类缓冲区操作仍需调用者避免。
+Vec 的 owned 形参可按值复制 Copyable 元素。不可复制的具名元素用 `move value` 交付，新构造的拥有值可直接传入。其 `reserve` 先分配，再搬迁已有元素，分配失败时保留原缓冲区和元素。Vec 还提供 `insert`、`remove`、`swapRemove`、`replace`、`retain`、`append`、`splitOff`、容量收缩和显式 `clone`。`pushPreserving` 与 `insertPreserving` 在失败时归还输入值。`asSlice()` 的只读视图可追踪已知的 Vec 来源，甚至跨直接函数调用；已知的所有者销毁、整体替换和局部逃逸会被拒绝。重分配或相关元素移动后视图会失效，这类缓冲区操作仍需调用者避免。
 
-`VecDeque` 使用循环缓冲槽数组，支持两端插入、移除和随机访问；`FixedDeque<T,N>` 使用内联固定槽，容量不足时以 `PushResult.Full(value)` 归还元素。两者均提供正反向借用迭代。Stack 以 Vec 尾部实现 LIFO，Queue 以 VecDeque 实现 FIFO。BinaryHeap 通过显式比较回调和 `HeapOrder.Min/Max` 构造最小堆或最大堆，也提供 `min()` / `max()` 使用 `<` 运算符；PriorityQueue 是同一实现的别名。
+`VecDeque` 使用循环缓冲槽数组，支持两端插入、移除和随机访问；`FixedDeque<T,N>` 使用内联固定槽，容量不足时以 `PushResult.Full(value)` 归还元素。两者均提供正反向借用迭代。Stack 以 Vec 尾部实现 LIFO，Queue 以 VecDeque 实现 FIFO，当前方法为 `enqueue#` 和 `dequeue#`。BinaryHeap 通过显式比较回调和 `HeapOrder.Min/Max` 构造最小堆或最大堆，也提供 `min()` / `max()` 使用 `<` 运算符；PriorityQueue 是同一实现的别名。堆顶指针只读。`intoSortedVec#()` 按弹出顺序排空堆，最大堆降序、最小堆升序。
 
-LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入、删除其他节点和链表拼接时保持稳定；按索引访问仍为 O(n)。HashMap/HashSet 使用开放寻址和 tombstone 删除标记，构造时必须提供哈希与相等回调。`HashMap.iterRef()` 按桶扫描，`keys()` 和 `values()` 提供键值投影。处理不可信键时可通过 `HashMap.withSecureHasher` 使用以进程随机种子初始化的 SipHash-2-4。BTreeMap/BTreeSet 使用最小度数为 4 的 B 树，构造时传入严格弱序比较回调。树迭代器保存节点游标，`range(lower, upper)` 遍历左闭右开区间。所有借用迭代器在容器结构变更后失效。关联容器的键只能通过只读借用访问，不能原地修改。
+LinkedList 使用双向节点和独立 Box 所有权表，节点地址在插入、删除其他节点和链表拼接时保持稳定；按索引访问仍为 O(n)。HashMap/HashSet 使用开放寻址和 tombstone 删除标记，通用构造需要哈希与相等回调，`coll.i32Map<V>()` 与 `coll.i64Map<V>()` 预先选好这两个回调。`map.iterRef()!` 按桶扫描，`keys()` 和 `values()` 提供键值投影。处理不可信键时可通过 `HashMap.withSecureHasher` 使用以进程随机种子初始化的 SipHash-2-4。BTreeMap/BTreeSet 使用最小度数为 4 的 B 树，构造时传入严格弱序比较回调。树迭代器保存节点游标，`range(lower, upper)` 遍历左闭右开区间。所有借用迭代器在容器结构变更后失效。关联容器的键只能通过只读借用访问，不能原地修改。
 
-HashMap 和 BTreeMap 的 `get(key)` / `get#(key)` 分别返回可空只读 / 可写指针；键不存在时返回 `null`。容器的结构性修改（含增删、扩容和节点重排）、替换或销毁可能使旧地址失效。
-Vec 的索引查询同样用 `get(i)` / `get#(i)`，越界返回 `null`；`at/atMut` 越界陷阱。容量变化或移动、删除元素的操作可能使旧地址失效。
+下表对应当前 [HashMap](coll/hash_map.vqr)、[BTreeMap](coll/btree.vqr) 和 [Vec](coll/vec.vqr) 声明。缺键或索引越界时，这三种查询均返回 `null`。
 
-当前的 `iterRef()` 和 `iterMut()` 仍返回裸指针迭代器，不提供静态生命周期保证。对于 Copyable 元素，可按索引读取副本；需要借用时，用 `get` / `getMut`，使编译器追踪借用来源。
+| 用途 | Map | Vec | 成功时取得 |
+| --- | --- | --- | --- |
+| 读取副本 | `m.get(key)` | `v.get(i)` | 值，需要 Copyable |
+| 读取原值 | `m.getPtr(key)` | `v.getPtr(i)` | 只读指针 |
+| 修改原值 | `m.getPtr#(key)` | `v.getPtr#(i)` | 可写指针 |
+
+Vec 的 `atPtr(i)` 和 `atPtr#(i)` 要求索引有效。借用指针不延长所有者寿命，删除、替换、扩容、节点重排或销毁可能使其失效。可用的 `iterRef()`、`iterMut#()` 也需要遵守相应容器的有效期约定。
+
+HashMap 计数可以写 `ref# count = *freq.getOrInsertPtr#(key, 0)!;`，然后执行 `count++;`。直接传入的初始值在调用前求值，即使命中也会交付。只想在缺键时创建初始值，可用 `getOrInsertWithPtr#`。不要在持有 count 并继续使用它时改变表结构。
+
+两个 Map 的 `insert#` 成功时，新键返回 `null`，等价键替换原键值对并返回旧值。HashMap 的 `insertPreserving#` 在失败时归还键和值。两个 Set 的 `insert#` 返回 false 表示已有等价元素，当前实现仍替换保存在集合里的元素。要取回实际存储的元素，用 `take#`。
 
 文本按字节比较，`chars` 按 Unicode 标量遍历。`fromBytes` 验证 UTF-8 后复制成不可变字符串，`StringBuilder.build()` 生成可独立持有的快照，之后仍可继续追加；不再使用构建器时，可用 `(move builder).intoString()` 完成转换。两者都返回 `!string`，`intoString()` 在成功或失败后都不归还构建器，也不保证零拷贝。拥有型 `string` 的副本共享不可变存储，`str` 与字节视图遵守来源的生命周期。
 

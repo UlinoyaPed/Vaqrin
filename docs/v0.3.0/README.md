@@ -6,6 +6,8 @@
 
 ## 文档导航
 
+- [一致性修订与语义审查](semantic-review.md)：ADR-030-25～030-30，连续存储接口、统一克隆、Map 分工、object 传播、累加类型与排序方向；包含兼容性审查及验收矩阵。
+
 - [语言规范草案](specification-draft.md)：普通构造与编译期参数的边界、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
 - [Vec 与标准包的日常操作](vec-ergonomics.md)：从学生成绩排序看遍历、借用、Lambda、聚合简写与错误诊断。
@@ -16,6 +18,8 @@
 - [实施与验收计划](implementation-plan.md)：可并行工作流、正反例、质量门槛及实施边界。
 
 ## 核心方向
+
+本轮收敛方案：连续序列通过名义 SliceSource/MutableSliceSource 及借用来源校验参与循环；Vec 显式克隆每项调用 core.clone（v0.3.0 行为迁移）；object 字段传播直达既有词法边界；sum<R>() 显式指定累加类型；排序方向用 algo.SortOrder，Map 复用已有原位访问 API。
 
 [ADR-030-21](decisions.md) 从两行代码出发。固定接线和现场读取的引脚都交给同一个构造器，成功后得到同一个类型。
 

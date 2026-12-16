@@ -18,11 +18,7 @@ class Student {
     pub var scores: coll.Vec<i32>;
 
     pub method total() i64 {
-        var sum = 0i64;
-        for score in scores {
-            sum += i64(score);
-        }
-        sum
+        scores.sum<i64>()
     }
 }
 
@@ -65,7 +61,7 @@ func main() !void {
 3 9 Qiu 210
 ```
 
-在字段简写和 Lambda 推导落地前，P0 的同一程序使用 `stus.push#({id: id, name: name, scores: io.readVec<i32>(3)!})!` 和 `(a, b: in Student) bool => { ... }`，保留同一比较逻辑。对照旧接口时把方法排序换为 `algo.sortBy(stus.asSlice#(), cmp)`，对切片执行对应的循环。
+在 sum<R>()（P1）、字段简写和 Lambda 推导落地前，P0 的 total 使用 i64 局部累加循环，其他部分的同一程序使用 `stus.push#({id: id, name: name, scores: io.readVec<i32>(3)!})!` 和 `(a, b: in Student) bool => { ... }`，保留同一比较逻辑。对照旧接口时把方法排序换为 `algo.sortBy(stus.asSlice#(), cmp)`，对切片执行对应的循环。
 
 人数为零时没有输出。最后一项成绩缺失时读入失败，不提交该学生，已构造的学生正常清理。格式化或写入失败沿原错误通道返回，已输出的行不回滚。若业务保证固定三科，可把字段改为 `[3]i32`，读入改为 `io.readArray<i32, 3>()!`，消除每人的动态成绩缓冲。两种版本排序和输出应一致。
 
@@ -93,7 +89,7 @@ func main() !void {
 | `for ref# x in v` | 在可写切片上建立元素别名 | 容器位置可写，修改落在原槽位 |
 | `for x in move v` | 转交给已有消费迭代器，逐次取出拥有值 | 可移动的完整拥有位置，循环后 v 已移出 |
 
-沿用 [v0.2.0 循环文法](../v0.2.0/grammar.ebnf)。在类型检查阶段按已解析的标准库能力选取只读切片、可写切片或消费迭代器。实现可用标准库内部登记的泛型声明与操作符号，按声明身份及实例参数匹配，不匹配名字文本。本节首批仅为 coll.Vec 提供该适配，不增加用户可见的迭代协议。别名、限定名、导入重命名和合法字段路径结果相同。同名用户类、仅有 asSlice 的类型和一般 next 迭代器不自动获得位置遍历。
+沿用 [v0.2.0 循环文法](../v0.2.0/grammar.ebnf)。ADR-030-25 的 public core.SliceSource<T>/MutableSliceSource<T> 以已解析名义接口和实例及借用来源适配连续序列，具体签名、用户自定义 Measurements 示例及拒绝条件见 [一致性修订与语义审查](semantic-review.md)。Vec、内联数组字段用户类与 FixedVec 分段验收；同名但未实现接口、仅有 asSlice 的类型、无法核验来源的实现和普通 next 迭代器不自动获得位置遍历。可写形式要求可写集合位置，维持真实借用来源。接口不赋予消费能力，for x in move v 首版仍仅走 Vec.intoIter。非连续容器和通用消费协议另议。别名、限定名、导入重命名及合法字段路径结果相同。
 
 - 集合表达式只求值一次。借用遍历不把接收者复制到临时容器，别名仅覆盖当轮，不能逃逸到容器寿命之外。可写循环体能修改当前元素。普通按值循环接受新鲜 Vec 时，拥有临时存活到循环退出。
 - 前三种路径均依赖原有存储。循环期间禁止使该存储或遍历范围失效，例如对同一容器 push、reserve、remove、clear、整体替换或移出。明确可见的冲突在操作处拒绝，包含直接别名和可证明的捕获。与当前元素无关的不同容器可修改。未知裸指针或外部调用仍遵循原有有效性责任，无全局排他保证。
@@ -106,19 +102,19 @@ func main() !void {
 
 | 调用 | 结果和行为 |
 | --- | --- |
-| `v.sort#()` | void，沿用 algo.sort 的升序比较要求 |
+| `v.sort#()`、`v.sort#(algo.SortOrder.Descending)` | void，默认升序，显式枚举方向 |
 | `v.sortBy#((a, b) => a.id < b.id)` | void，两个 in T，返回 bool，true 表示左项在前 |
 | `v.sortByKey#(s => s.id)` | void，取键函数接受 in T，按键升序 |
-| `v.sortByKeyDesc#(s => s.id)` | void，交换比较方向，等键时两向均为 false |
+| `v.sortByKey#(s => s.id, algo.SortOrder.Descending)` | void，交换比较方向，等键时两向均为 false；撤下旧草案 sortByKeyDesc# |
 | `v.reverse#()` | 沿用已有原地逆序 |
 | `v.find(s => s.id == 7)` | ?usize，首个满足条件的零基下标，未命中为 null |
 | `v.any(predicate)`、`v.all(predicate)` | bool，从前往后短路，空表分别为 false、true |
 | `v.count(predicate)` | usize，每项检查一次，空表为 0 |
-| `v.sum()` | 首批内建整数和浮点数，按原顺序从同类型零值累加，返回 T；沿用受检整数加法，不自动加宽 |
+| `v.sum()`、`v.sum<R>()` | 首批内建数值，默认返回 T，显式 R 先转换元素再以 R 零值累加；要求源类型全部有限值可精确表示，受检整数加法不变 |
 
-find、any、all、count 的谓词签名为 `(in T) bool`。find 找到即停止，不把索引当作跨插入或排序仍有效的身份。sum 的空表结果为零。若需要更宽的累加器，使用 §1 的显式循环。不可比较或非数值 T 仍能构造、遍历 Vec，仅在请求不适用的操作时诊断。
+find、any、all、count 的谓词签名为 `(in T) bool`。find 找到即停止，不把索引当作跨插入或排序仍有效的身份。sum 的空表结果为累加类型的零值；sum<R>() 可选更宽的累加器，如 scores.sum<i64>()，禁止从期望类型推导 R、隐式窄化或有损转换。泛型重载区分与转换矩阵见 ADR-030-29。不可比较或非数值 T 仍能构造、遍历 Vec，仅在请求不适用的操作时诊断。
 
-排序复用 [algo 的排序实现](../../stdlib/algo/order.vqr) 的原地实现，经可写视图进入同一个算法。维持包依赖无环，若直接导入造成环，将共享实现下沉至无容器依赖的内部模块。普通排序不承诺稳定性；要求稳定时仍可用 `algo.stableSortBy(v.asSlice#(), cmp)`。比较关系须为严格弱序，回调不得通过其他路径重排或使源容器失效。
+排序复用 [algo 的排序实现](../../stdlib/algo/order.vqr) 的原地实现，经可写视图进入同一个算法。维持包依赖无环，若直接导入造成环，将共享实现下沉至无容器依赖的内部模块。algo.SortOrder 仅定义 Ascending/Descending，普通重载而非默认形参，方向枚举保持唯一类型身份；Descending 对调比较参数而非取反，要求严格弱序（NaN 需显式策略）。普通排序不承诺稳定性；要求稳定时仍可用 `algo.stableSortBy(v.asSlice#(), cmp)`。比较关系须为严格弱序，回调不得通过其他路径重排或使源容器失效。
 
 取键方法首批接受按值返回、可复制且支持小于比较的标量键。结果按比较需要重新计算，禁止假定每个元素只计算一次。昂贵的键可在业务层预先计算。排序不缓存键，不为元素引入额外 clone。空表和单元素排序无需调用比较器或取键函数。排序与查询的回调不自动解开 ! 或 ? 包装。
 
@@ -152,3 +148,5 @@ field-initializer = identifier, [ ":", expression ] ;
 仅当候选修复满足可见性、位置、所有权和剩余参数约束时提供自动修复。不得将移动、克隆、吞掉错误作为自动编辑。没有稳定诊断 ID 时记录限制，保留原因和精确位置。
 
 正例还需覆盖空容器、相等键、首尾命中与缺失、短路次数、求和溢出、别名和跨包调用。用移动与析构计数器验证借用和排序不克隆元素，消费路径覆盖空表、正常结束、continue、break、提前返回及中途失败。对可能失效的非法代码仅做静态负例，不执行。输入、排序和打印的组合测试同时使用未派生 Student 和显式派生 Student，输出相同；另行测试克隆后的独立写入与失败清理。
+
+ADR-030-30 可将单键排序写为 `stus.sortByKey#(s => s.total(), algo.SortOrder.Descending)`；本例同分要求学号递增，仍使用上面的双键比较器。[一致性修订与语义审查](semantic-review.md) 给出此次增量的完整合同与验收。

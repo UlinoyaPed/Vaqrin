@@ -22,6 +22,17 @@ func histogram(keys: []const i64) !coll.HashMap<i64, i64> {
 
 ### 按学号分组
 
+ADR-030-27：简单分组优先复用当前 HashMap 的普通原位入口；需要缺键编辑成功后再提交时才使用 update#。
+
+```vaqrin
+ref# items = *groups.getOrInsertPtr#(id, coll.Vec<i32>())!;
+items.push#(score)!;
+```
+
+该片段假定 groups 是可写的 HashMap<i32, coll.Vec<i32>>。命中时普通实参仍求值、清理；缺键先插入条目，后续 push 失败可以留下空组。不需要新方法。BTreeMap 对齐此入口仍待 ADR-030-23 实施。返回指针失效合同不变，短写 `groups.getOrInsertPtr#(id, coll.Vec<i32>())!.push#(score)!` 只在现有单层接收者投影验收通过后作为正例。需要惰性工厂时沿用 getOrInsertWithPtr#。
+
+下面使用 update# 的缺键提交合同：
+
 ```vaqrin
 func record(groups: mut coll.HashMap<i32, coll.Vec<i32>>,
             id: i32, score: i32) !void {
@@ -114,3 +125,5 @@ for word in words {
 | 编译负例及对照 | 不可复制 V 的 getOr、非整数 V 的 add、无策略键的默认构造和已知回调借用逃逸分别定位到违规处。对照 getPtr、显式策略和合法原位编辑 |
 
 先验收无新语法的构造、查询、累加和保留首次插入，再验收闭包更新及故障路径。关联容器借用循环、自动派生和批量传播均不是这些 API 的依赖。O0/O2、跨包与安装库验证分开记录。
+
+参见 [一致性修订与语义审查](semantic-review.md) 中的版本兼容性与 ADR-030-27 审查，新增测试应对照普通 getOrInsertPtr# 后追加失败留下空项与 update# 缺键编辑失败不插入的差异。

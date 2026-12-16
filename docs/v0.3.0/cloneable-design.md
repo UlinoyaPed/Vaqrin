@@ -73,7 +73,7 @@ P0 中，无合法手写 clone 且非 Copyable 的普通数据 class，只有显
 
 ## 4. Vec 与兼容性
 
-在克隆接口上，首批只扩展 `Vec<T>.clone() !Self` 的可用范围，不改现有签名或 allocator。对 Copyable 元素保持普通复制；对非 Copyable 且 Cloneable 的元素逐项调用 `core.clone`。这是 Vec 公开 clone 的兼容合同，因此 `core.clone(vec)` 也如此。与显式派生 class 的字段策略不同，不宣称统一深克隆所有可达资源。少数需要尊重 Copyable 元素自定义 clone 的调用方，可显式只读遍历并将每次 `core.clone` 的结果交付给新 Vec；首版不加第二个容器方法。
+按 ADR-030-26，首批扩展 `Vec<T>.clone() !Self` 的可用范围，不改签名或 allocator。对所有 Cloneable 元素逐项调用 `core.clone`，包括存在公开安全自定义 clone 的 Copyable 元素；和派生字段使用同一选择顺序，不宣称统一深克隆所有可达资源。v0.2.0 的普通复制路径是明确的版本差异：旧程序的副作用、失败和调用次数可能变化。旧逐项普通复制可以使用 Vec.fromSlice(v.asSlice())!（默认分配器允许时）或显式用同一 allocator 构造目标并普通 push#；首版不新增第二个克隆方法。详见 [一致性修订与语义审查](semantic-review.md)。
 
 只处理已初始化元素；结果保有独立元素槽、源 allocator 与逻辑顺序。中途失败清理部分结果。原本按值索引、遍历或复制需要 Copyable 的接口不更改。[遍历和排序](vec-ergonomics.md) 单独验收，不给操作附加 Cloneable 条件。VecDeque、FixedVec、FixedDeque 的条件成员和 Map/Set 的键约束见[其他容器审查 §4](collections-design.md)。保留旧 API，不因新能力降低原有约束。Box 深克隆另议。
 
@@ -88,7 +88,7 @@ backup[0][0] = 9;
 
 原表首项仍为 1。外层有独立的元素槽，第一行拥有独立的整数缓冲。对显式派生的 Student，`stus.clone()!` 逐项克隆 Student，name 允许共享不可变存储，修改副本的 scores 不得影响原表。排序、读写借用和消费迭代不触发 clone。
 
-将 [Vec.clone](../../stdlib/coll/vec.vqr) 的可用条件由 isCopyable 扩展为 isCloneable。按源分配器和长度一次预留目标空间，从只读源按下标递增构造。元素的 Copyable 分支继续普通复制；其余元素通过 in 读取并显式克隆，不先按值取出。内层 Vec 各自保留自己的分配器。每成功放入一项才增加目标长度。第 k 项失败先清理该项的未完成构造，再逆序释放前 k−1 项和目标缓冲，保留原错误。源有效，禁止为失败重试而移动或重复克隆同一项。
+将 [Vec.clone](../../stdlib/coll/vec.vqr) 的可用条件由 isCopyable 扩展为 isCloneable。按源分配器和长度一次预留目标空间，从只读源按下标递增构造。所有元素通过 in 读取并执行 core.clone，不先按值取出；无手写 clone 的 Copyable 元素在实例化阶段选择普通复制。内层 Vec 各自保留自己的分配器。每成功放入一项才增加目标长度。第 k 项失败先清理该项的未完成构造，再逆序释放前 k−1 项和目标缓冲，保留原错误。源有效，禁止为失败重试而移动或重复克隆同一项。
 
 ## 5. 编译器、反射、递归及效果
 
@@ -100,7 +100,7 @@ backup[0][0] = 9;
 ## 6. 验收
 
 - 保留原 API 正反例。检查 i32/string、公开手写 clone、private/unsafe clone、meta 查询与泛型能力一致；不能因实例化失败再静默退回复制。
-- `Vec<Vec<i32>>` 和显式派生 Student 成功；P0 未派生、无显式 clone 的非 Copyable Student 拒绝克隆，仍允许排序和借用。计数器区分 Vec 对 Copyable 元素的普通复制和派生 class 对字段的显式克隆。
+- `Vec<Vec<i32>>` 和显式派生 Student 成功；P0 未派生、无显式 clone 的非 Copyable Student 拒绝克隆，仍允许排序和借用。保留 v0.2.0 对照；v0.3.0 计数器验证 Vec 与派生 class 一致选择公开手写 clone，普通 copy/赋值/按值遍历不调用 clone；覆盖 Copyable 自定义可失败 clone 的原错误和清理。
 - 在每个分配点注入错误：源仍可读，目标已构造部分恰好逆序析构一次；不改变既有 move/隐式 copy；验证嵌套 Result 的内层错误值不会误成为外层克隆错误。
 - 结果 ABI 不支持直接构造的场景必须明确诊断，不偷偷授予移权。保留跨包、缓存及 O0/O2 一致性验证。
 

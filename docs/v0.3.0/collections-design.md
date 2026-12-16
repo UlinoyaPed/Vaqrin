@@ -85,7 +85,7 @@ map-binding = "ref", identifier, ",", "ref", [ "#" ], identifier ;
 
 | 当前类型 | 源码观察 | 迁移目标或限制 |
 | --- | --- | --- |
-| [FixedVec](../../stdlib/coll/fixed.vqr) | 已有 asConstSlice 与 asSlice#，push 返回 PushResult | 先复用切片遍历。补只读 asSlice，保留 asConstSlice。满容量归还原值，不要求堆分配 |
+| [FixedVec](../../stdlib/coll/fixed.vqr) | 已有 asConstSlice 与 asSlice#，push 返回 PushResult | 复用 ADR-030-25 连续来源接口并验证借用来源；补只读 asSlice，保留 asConstSlice。满容量归还原值，不要求堆分配 |
 | [VecDeque、FixedDeque](../../stdlib/coll/deque.vqr) | 环形槽位，已有双向迭代器。动态版两端有 Preserving，定长版返回 PushResult | 按逻辑顺序借用，不为连续切片而搬移。容量 0、绕回、交错取首尾均须验证 |
 | [LinkedList](../../stdlib/coll/linked_list.vqr) | 按位置查找要走节点。append 还需转交所有权表并更新节点索引 | 遍历沿链接单次前进，禁止按下标反复读取造成平方级开销。拼接不承诺常数时间 |
 | [Stack、Queue](../../stdlib/coll/adapters.vqr) | 栈用 push/pop，队列用 enqueue/dequeue。均有保留输入的追加写法 | 保留旧调用。若落实 ADR-013 的 Queue.push/pop，转发同一 FIFO 实现，连同 preserving 成对补齐 |
@@ -104,7 +104,7 @@ map-binding = "ref", identifier, ",", "ref", [ "#" ], identifier ;
 | P1 对齐 | 把现有仅允许复制的实现以可验证条件提供。保留 FixedVec/FixedDeque 的 Self、VecDeque 的 !Self、原有分配器和复制语义。如果旧程序依赖声明可见性，先记录兼容差异 |
 | 后续扩展 | VecDeque 可对非 Copyable 且 Cloneable 元素按逻辑顺序显式克隆，失败回收已初始化部分。定长容器不能在 Self 签名内吞掉元素克隆失败，另行审定可失败入口 |
 
-Map、Set、堆、链表和持久容器不因字段可克隆就自动获得结构派生。对 Map/Set 的新副本，必须先证明新键保持等价、哈希与排序关系，保留比较器、哈希配置和分配器，避免复制桶、裸游标或节点指针。仅凭 K 满足 Cloneable 无法证明这些性质。本轮不授予通用 Map.clone。
+ADR-030-26 的 Vec 逐元素统一 core.clone 不改变本节其他容器已发布的复制/克隆入口；后续扩展时分别审查返回类型与版本行为。Map、Set、堆、链表和持久容器不因字段可克隆就自动获得结构派生。对 Map/Set 的新副本，必须先证明新键保持等价、哈希与排序关系，保留比较器、哈希配置和分配器，避免复制桶、裸游标或节点指针。仅凭 K 满足 Cloneable 无法证明这些性质。本轮不授予通用 Map.clone。
 
 ## 5. 验收清单（Pending）
 

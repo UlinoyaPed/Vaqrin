@@ -6,7 +6,7 @@
 
 ## 文档导航
 
-- [语言规范草案](specification-draft.md)：首版固定参数、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
+- [语言规范草案](specification-draft.md)：普通构造与编译期参数的边界、局部 object、数值后缀及 Cloneable；后续研究章节单独标记。
 - [嵌入式框架与平台](embedded-design.md)：直接 OOP 设备构造、SDK 后端、静态优先、资源所有权、驱动接口、平台移植及示例。
 - [Cloneable 与标准库迁移](cloneable-design.md)：显式可失败克隆、聚合派生、兼容迁移与验收。
 - [决策记录](decisions.md)：讨论中采纳、替换、推迟的设计与尚待定稿的问题。
@@ -14,18 +14,30 @@
 
 ## 核心方向
 
-程序员描述意图与必要约束，编译器负责推导与验证，库负责真实硬件行为与生命周期。编译期绑定与 SDK 后端相互独立；SDK 首发，不提前实现 Native MMIO。默认直接创建设备对象，无集中式 hw、强制 Plan、StaticLed/DynamicLed 两套接口。普通 param 保值、不改类型；只有 comptime param 参与类型键。var 描述可变状态；object 在定义处立即构造匿名名义类实例，用于组织具体装置及局部行为，遵循普通所有权、存储和 RAII，不是特殊单例。避免由 LLVM 优化或任意表达式的部分求值决定类型身份。普通函数不要求效果注解。
+[ADR-030-21](decisions.md) 从两行代码出发。固定接线和现场读取的引脚都交给同一个构造器，成功后得到同一个类型。
 
-目标体验（采用后缀的示意；SDK 首条路径须在没有这些新语法时也能运行）：
+```vaqrin
+import (emb)
+
+func driveOnce(pin: i32) !void {
+    var light = emb.Led(pin)!;
+    light.on#()!;
+    light.off#()!;
+}
+```
+
+调用方可以写 `driveOnce(15)!` 或 `driveOnce(readPin()!)!`。成功读取引脚后，两种调用都遵循相同的申请与释放流程。能否把 15 直接传到 SDK，用目标固件反汇编验证。首版不增加配置关键字、自动类型特化、强制 Plan 或两套 Led 类。ESP-IDF 负责硬件操作，设备库负责所有权与失败恢复。
+
+下面展示多设备组合。花括号传入普通选项值，数值后缀独立验收。首条点灯路径不依赖后缀或局部 object。
 
 ```vaqrin
 import (emb, time)
 import suffix (time.ms, units.Hz, units.deg)
 
 func main() !void {
-    var light = emb.Led(15, activeLow: true)!;
-    var key = emb.Button(16, debounce: 20ms)!;
-    var motor = emb.Servo(17, frequency: 50Hz)!;
+    var light = emb.Led(15, {activeLow: true})!;
+    var key = emb.Button(16, {debounce: 20ms})!;
+    var motor = emb.Servo(17, {frequency: 50Hz})!;
 
     for {
         key.waitForPress#()!;

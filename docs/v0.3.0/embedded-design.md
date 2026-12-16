@@ -6,46 +6,77 @@
 
 ## 1. 架构及首版选择
 
-Application → emb 语义设备 → 薄 ESP-IDF 封装。STM32Cube HAL 与通用跨平台 HAL 放到后续，不阻塞首版。避免自行实现寄存器驱动、SDK LL 绑定和复杂多后端选择。SDK 后端可静态特化参数，与动态/静态配置是独立维度。静态已知的 GPIO、极性、参数转换、频率、支持能力检查尽可能提前计算；SDK 自己维护的句柄、时钟、内存、外设分配和错误仍须遵守实际运行期合同。以后若存在性能瓶颈，再针对个别外设评估 LL/MMIO；不得在 SDK 管理的外设上未经协调混用直接寄存器写入。
+Application → emb 语义设备 → 薄 ESP-IDF 封装。STM32Cube HAL 与通用跨平台 HAL 放到后续，不阻塞首版。避免自行实现寄存器驱动、SDK LL 绑定和复杂多后端选择。板级常量和普通实参走同一条驱动路径。单位换算、极性转换等纯计算在值已知时可提前完成；SDK 自己维护的句柄、时钟、内存、外设分配和错误仍须遵守实际运行期合同。以后若存在性能瓶颈，再针对个别外设评估 LL/MMIO；不得在 SDK 管理的外设上未经协调混用直接寄存器写入。
 
 首版只需要设备 API、ESP-IDF 薄桥、板级映射与测试替身；不先承诺跨平台包边界。平台选择为项目构建配置，不在每个操作中动态选择后端；无强制虚函数或堆分配。
 
 ## 2. 直接 OOP 构造
 
-不使用强制 wiring/Hardware/hw/main(hw)、公开 Plan、StaticLed/DynamicLed 两套设备名称。普通对象、类成员、RAII 与泛型绑定即为基本模型。对于具体装置，可以用 object 表达式将接线、校准、状态和方法直接组织在同一个即时匿名类实例中；无特殊单例机制或强制静态存储。普通 pin 与 activeLow 都是固定值配置，同一 Led 类型，不按实参表达式静态特化；初始状态、业务参数不是 param。首版设备可先用普通类实现，不等待新语法。具体类型与统一表示见[语言规范草案](specification-draft.md)。
+### 2.1 固定接线与运行期选择
 
 ```vaqrin
-import (emb, time)
-import suffix (time.ms, units.Hz, units.deg)
+import (emb)
 
-func main() !void {
-    var light = emb.Led(15, activeLow: true)!;
-    var key = emb.Button(16, debounce: 20ms)!;
-    var motor = emb.Servo(17, frequency: 50Hz)!;
-    var extra = emb.Led(readPin()!)!;
-
-    for {
-        key.waitForPress#()!;
-        light.toggle#()!;
-        extra.toggle#()!;
-        motor.setAngle#(90deg)!;
-        key.waitForRelease#()!;
-    }
+func showPair(otherPin: i32) !void {
+    var a = emb.Led(15)!;
+    var b = emb.Led(otherPin, {activeLow: true})!;
+    a.on#()!;
+    b.on#()!;
 }
 ```
 
-`Led(15, activeLow: true)` 与 `Led(readPin()!)` 使用相同布局，动作最终调用 SDK；常量折叠只是优化。已固定接线用板级工厂，编译期已知值可提前算单位或检查纯配置；资源申请仍要运行期执行。公开的 `Led<15>()` 不在首版。设备动作是否返回 !void 由 SDK/底层合同决定，不能为追求简洁吞掉错误。
+若 15 可用且第一次申请成功，传入 15 作为 otherPin 时，第二次申请返回 Busy，传播错误时自动释放 a。两路构造均成功时，两次 on 都使用同一份方法定义。引脚来源和极性不改变类型。现场读取可直接写 `emb.Led(readPin()!)!`；读取失败时不会申请资源。
+
+### 2.2 只保留操作需要的数据
+
+```vaqrin
+pub class LedOptions {
+    pub var activeLow: bool = false;
+    pub var initialOn: bool = false;
+}
+```
+
+提供一参和二参两个普通 init 入口，二参形式的第二项固定为 LedOptions。一参入口等价于传入 `LedOptions{}`，两者共用一次初始化流程。选项按值读取，构造完成后修改调用方选项不会改变设备。选项类无 init，不含资源。首版不要求先建配置对象、硬件清单或 Plan。
+
+| 信息 | 保存位置 | 原因 |
+| --- | --- | --- |
+| pin | 私有 GPIO 输出所有者的 const 字段，或由其已有句柄提供 | 写入和释放使用同一资源，Led 不另存一份可修改的 pin |
+| activeLow | Led 私有 const 布尔字段 | 每次输出只转换一次，允许动态极性 |
+| initialOn | 只在初始化时读取 | 产生初始电平，成功后只保留当前逻辑请求 |
+| 最近成功请求的开关值 | Led 私有 var 字段 | 为 toggle 提供依据，不能当作输入采样 |
+| 关闭与释放进度 | GPIO 输出所有者 | move 转移唯一所有权，close 与析构用同一清理路径 |
+
+唯一写入路径按以下顺序执行（伪代码）。GPIO 层只接收物理电平，不再反相。初始化也使用相同的换算规则，输出使能顺序由平台合同决定。
+
+```text
+on()     → set(true)
+off()    → set(false)
+toggle() → set(!lastAccepted)
+
+set(requested):
+    physical = requested != activeLow
+    output.write(physical)  // 失败立即返回错误
+    lastAccepted = requested
+```
+
+驱动不得因缓存值相同而跳过显式写入。写入报错时保持上一成功请求，不能据此推断硬件未改变；状态无法安全继续使用时进入 §4 的恢复路径。构造内部的 GPIO 所有者负责校验、申请、配置和部分失败，不把仍需关闭的资源放进只读字段。
+
+### 2.3 静态优化的边界
+
+固定高有效接线下，局部 `Led(15)` 的 on 理想情况下可将常数 15 和 1 直接传入 SDK。对于 `Led(pin)`，即使 pin 未知，默认极性仍可能折叠。两者都没有按“静态或动态”选择实现的运行期分支。先让薄包装、简单转换对优化器可见；未跨包内联时按普通函数调用执行。禁止为了折叠而跳过资源检查、错误处理或可观察的 SDK 调用。
+
+跨模块传递、装进容器或把地址交给外部代码都可能使存储保留。按[实施计划 C](implementation-plan.md)分别测量局部指令、对象布局和整机开销。需要编译期强制约束的数组容量等另走已有泛型机制，不新增 Led 的引脚类型参数。
 
 板载资源可以提供 board.StatusLed()!、board.RgbLed()!、board.BootButton()! 等工厂，自动绑定板级配置，调用仍遵守所有权规则。板卡预设不能被视为每块 ESP32-S3 都具有相同接线。
 
 ## 3. 语义化设备、渐进式配置与逻辑信号
 
-GPIO Output 表达物理电平，Led/Button/Servo 表达逻辑动作。独立 Signal 和其他设备可以后续抽出。极性只转换一次。支持常用默认参数、具名配置、高级配置对象及可组合策略。配置值与设备所有者分离，但不强制每次先构造 Config。
+GPIO Output 表达物理电平，Led/Button/Servo 表达逻辑动作。独立 Signal 和其他设备可以后续抽出。极性只转换一次。常见接线用短构造，非默认值放在选项聚合里。配置值与设备所有者分离，但不强制每次先构造 Config。
 
 ```vaqrin
-var light = emb.Led(15, activeLow: true, initialOn: false)!;
-var key = emb.Button(16, activeLow: false,
-    pull: gpio.Pull.Down, debounce: 20ms)!;
+var light = emb.Led(15, {activeLow: true, initialOn: false})!;
+var key = emb.Button(16, {activeLow: false,
+    pull: gpio.Pull.Down, debounce: 20ms})!;
 ```
 
 考虑初始电平、输出使能前锁存、上下拉、驱动强度、开漏、复用、保持/关闭状态、睡眠、唤醒、校准、辅助信号、电源、复位与启动顺序。默认 LED 初始无效、按钮常见接地上拉并可配置消抖（具体默认值按板卡/设备合同）。硬件实际毛刺和上电默认状态仍依赖芯片及外部电路。输出请求状态/输出锁存值/实测输入明确区分；toggle 不能默认声称原子。关闭策略可支持 inactive/hold/high-Z，必须与真实资源释放和安全要求一致。
@@ -79,7 +110,7 @@ var motor = emb.Servo(15)!; // 前提是先前确已释放，且当前板支持�
 构造内部验证纯配置、申请、初始化；能提前计算的值可以提前算，不改变运行期板级校验和资源所有权。没有必须暴露的 Plan 类型。可选资源预览/报告及下列自动选择策略均非首版门槛。自动选择适合可替换资源（定时器、通道、分频、时钟源、DMA），已焊接引脚不可任意改变。Auto/Fixed/Prefer/AtLeast/AtMost 为候选选择策略，只用于有实际意义的配置；固定和上下界失败报错，偏好允许明确回退，实际频率/通道/分辨率可查询。共享定时器不得因一个设备重配而破坏其他设备。SDK 内部分配不可控时，不承诺精确静态通道号；验证实际资源与配置。
 
 ```vaqrin
-var pwmOut = pwm.Output(17, frequency: 5kHz)!;
+var pwmOut = pwm.Output(17, {frequency: 5kHz})!;
 pwmOut.setDuty#(50pct)!;
 ```
 
@@ -117,19 +148,15 @@ import suffix (time.*, units.*)
 
 func main() !void {
     var door = object {
-        var light = emb.Led(15, activeLow: true, initialOn: false)!;
+        var light = emb.Led(15, {activeLow: true, initialOn: false})!;
 
         var button = emb.Button(
-            16,
-            debounce: 20ms,
+            16, {debounce: 20ms},
         )!;
 
         var motor = emb.Servo(
-            17,
-            frequency: 50Hz,
-            minPulse: 600us,
-            maxPulse: 2400us,
-            initialAngle: 0deg,
+            17, {frequency: 50Hz, minPulse: 600us,
+                 maxPulse: 2400us, initialAngle: 0deg},
         )!;
 
         var requestedOpen = false;
@@ -167,7 +194,7 @@ func main() !void {
 }
 ```
 
-requestedOpen 记录最近一次成功接受的目标角度请求，不是门已到位的实测状态；灯输出若失败不会自动撤销已经成功提交的舵机动作。初始角度也只是请求，实际运动、校准与限位需要设备验证。若应用要求反馈闭环或故障联锁，应明确加入传感器和状态机，不能由普通 RAII 或 object 隐含保证。底层设备保留固定值配置，不需要特化；外层 object 直接写接线参数。对象在 main 中构造、普通作用域内存活，重复求值可能产生多个实例；不自动保证全局唯一或硬件资源独占。
+requestedOpen 记录最近一次成功接受的目标角度请求，不是门已到位的实测状态；灯输出若失败不会自动撤销已经成功提交的舵机动作。初始角度也只是请求，实际运动、校准与限位需要设备验证。若应用要求反馈闭环或故障联锁，应明确加入传感器和状态机，不能由普通 RAII 或 object 隐含保证。底层设备仅保存运行期操作所需的配置和状态；外层 object 直接写接线参数。对象在 main 中构造、普通作用域内存活，重复求值可能产生多个实例；不自动保证全局唯一或硬件资源独占。
 
 对于确实存在多种接线/外设组合的复用需求，优先让命名 class 接收具有相应能力的实际设备所有者，而非只接收 pin 列表。例如以下为接口与泛型推导示意（Light/Button/Actuator 的具体合同需定稿）：
 
@@ -191,16 +218,16 @@ class DoorController<L: Light, B: Button, M: Actuator> {
 实例由调用方按实际接线构造并转移设备所有权。此处不要求为只用一次的装置提供这样的泛型类；设备的实际能力、极性、校准和底层所有权必须由具体设备实现承担。
 
 ```vaqrin
-var rgb = emb.NeoPixel(48, 1, brightness: 20pct,
-    order: emb.ColorOrder.GRB)!;
+var rgb = emb.NeoPixel(48, 1, {brightness: 20pct,
+    order: emb.ColorOrder.GRB})!;
 rgb.fill#(color.Red);
 rgb.show#()!;
 ```
 
 ```vaqrin
-var servo = emb.Servo(17, frequency: 50Hz,
+var servo = emb.Servo(17, {frequency: 50Hz,
     minPulse: 600us, maxPulse: 2400us,
-    minAngle: 0deg, maxAngle: 180deg)!;
+    minAngle: 0deg, maxAngle: 180deg})!;
 servo.setAngle#(90deg)!;
 ```
 

@@ -125,6 +125,8 @@ class StandardLibraryAcceptance(CompilerCase):
             ("basics/control_flow.vqr", None, "excellent\nretry\npass\n2\n"),
             ("basics/collections.vqr", None, "2\n1\n0\n"),
             ("language/generics.vqr", None, "42\ntrue\n"),
+            ("language/generators.vqr", None,
+             "0\n1\n1\n2\n3\n5\n8\n13\n2\n20\n3\n40\n42\nclosed\n"),
             ("language/interfaces.vqr", None, "21\n16\n10\n"),
             ("language/ownership.vqr", None, "42\nCounter released\n"),
             ("language/optional.vqr", None, "42\n0\n-1\n"),

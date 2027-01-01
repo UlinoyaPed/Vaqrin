@@ -3345,7 +3345,7 @@ ValueAt Body::loop(const Ast &n) {
         return neverValue();
       }
       if (array.type->kind == Kind::Generator && array.address && array.borrowed)
-        fail(range->span, "iteration owns its generator; use move(g) or manually call g.next()", "E230");
+        fail(range->span, "iteration owns its generator; use move(g) or manually call g.next#()", "E230");
       if (array.type->kind == Kind::Class || array.type->kind == Kind::Generator) {
         auto call = std::make_shared<Node>();
         call->kind = NodeKind::Call;

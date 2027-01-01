@@ -21,7 +21,7 @@ Zed 的 `run code` 任务可直接启动单文件和各项目的入口文件。
 | [basics/collections.vqr](basics/collections.vqr) | `Vec` 的索引读取和 `HashMap` 频次统计 | `2`、`1`、`0` |
 | [language/aggregates.vqr](language/aggregates.vqr) | 类聚合初始化，展示显式类名、嵌套字段和由唯一参数类型确定的字面量。输出 `4`、`7`、`11` |
 | [language/optional.vqr](language/optional.vqr) | `?` 传播空值，`!` 传播错误，`orelse` 处理缺失，`catch` 处理错误 | `42`、`0`、`-1` |
-| [language/generators.vqr](language/generators.vqr) | 同步生成器、元组解包再产出、显式关闭 | Fibonacci 前 8 项，数对 (2, 20)、(3, 40)，最后 42、closed |
+| [language/generators.vqr](language/generators.vqr) | 同步生成器、元组解包再产出、用 `next#()` 推进并用 `close#()` 显式关闭 | Fibonacci 前 8 项，数对 (2, 20)、(3, 40)，最后 42、closed |
 | [language/generics.vqr](language/generics.vqr) | 类型参数和函数类型 | `42`、`true` |
 | [language/interfaces.vqr](language/interfaces.vqr) | 接口、带载荷的枚举和模式匹配 | `21`、`16`、`10` |
 | [language/ownership.vqr](language/ownership.vqr) | Box、借用、`move`、作用域退出时的析构 | `42`、`Counter released` |
@@ -71,4 +71,4 @@ printf '1 -2 43\n' | ./build/examples/stdin
 学习路线的输出由 `vaqc-stdlib-acceptance` 核对。P1102 的大输入与错误路径由
 `vaqc-io-acceptance` 覆盖，gRPC 示例的客户端和服务端由 `vaqc-protocol-acceptance` 联动运行。
 
-完整语法和所有权规则见[语言规范](../docs/language-spec-v0.1.5.md)。
+本分支示例使用 [v0.2.0 语法和所有权规则](../docs/v0.2.0/specification-draft.md)。[生成器的提前关闭](../docs/v0.2.0/generators.md)只执行清理路径，因此最后输出 `closed`，不会输出 `ordinary tail`。

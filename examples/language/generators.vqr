@@ -34,9 +34,9 @@ generator closeEarly() i64 {
 func main() !void {
     var numbers = fibonacci();
     for i in 0..8 {
-        io.println(numbers.next().unwrap())!;
+        io.println(numbers.next#().unwrap())!;
     }
-    numbers.close();
+    numbers.close#();
 
     for a, b in modifiedPairs() {
         io.println(a)!;
@@ -44,6 +44,6 @@ func main() !void {
     }
 
     var early = closeEarly();
-    io.println(early.next().unwrap())!;
-    early.close();
+    io.println(early.next#().unwrap())!;
+    early.close#();
 }

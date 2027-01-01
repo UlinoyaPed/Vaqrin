@@ -1,4 +1,5 @@
 """Exercise native generator state, ABI, ownership, and tooling."""
+import json
 import os
 import re
 import shutil
@@ -655,6 +656,27 @@ class Generators(CompilerCase):
                 audit = ("--audit-borrows",) if "active borrow" in message else ()
                 diagnostic = self.process(VAQC, "check", *audit, src, good=False).stderr.decode()
                 self.assertIn(message, diagnostic)
+
+    def test_generator_iteration_diagnostic_suggests_valid_calls(self):
+        prefix = "generator make() i64 { yield 1; }\nfunc main() void { var g = make(); "
+        for suggestion in ("for x in move(g) {}", "g.next#();"):
+            with self.subTest(suggestion=suggestion):
+                control = self.source("control.vqr", prefix + suggestion + " }")
+                self.process(VAQC, "check", control)
+
+        bad = self.source("borrow.vqr", prefix + "for x in g {} }")
+        self.process(VAQC, "check", "--syntax-only", bad)
+        result = self.process(VAQC, "check", "--diagnostics=json", bad, good=False)
+        self.assertEqual(result.returncode, 1)
+        diagnostic = json.loads(result.stderr)
+        start = len(prefix.splitlines()[-1] + "for x in ")
+        self.assertEqual(diagnostic["path"], str(bad))
+        self.assertEqual(diagnostic["code"], "E230")
+        self.assertEqual(diagnostic["range"], {
+            "start": {"line": 1, "character": start},
+            "end": {"line": 1, "character": start + 1},
+        })
+        self.assertIn("use move(g) or manually call g.next#()", diagnostic["message"])
 
     def test_syntax_cache_formatter_and_ast(self):
         unit = "package cached\npub generator pairs() (i64, i64) {\n    yield (1, 2);\n}\n"

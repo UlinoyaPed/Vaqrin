@@ -1,5 +1,7 @@
 # Cloneable：显式可失败克隆与迁移（ADR-030-18）
 
+> [R14 错误处理修订](readability/errors.md) 更新了默认分配、显式分配器、克隆和输出的目标签名。下文保留旧方案供迁移对照，冲突处以 R14 提案为准。
+
 > [ADR-030-19 首版范围](simplification.md)。第一批只交付能力、显式派生和 Vec；其余容器保持原行为。
 
 状态：v0.3.0 设计目标，Pending 实施和验收。本文件不修改 v0.2.0 的 Copyable / Movable 语义，也不宣称当前工具链支持 Cloneable。基线 feature/v0.3.0 78ebf88e2a0f7d758ca023bbf982a47e3f425925（继承 dev adad2c3）。

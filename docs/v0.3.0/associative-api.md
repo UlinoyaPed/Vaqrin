@@ -1,5 +1,7 @@
 # 关联容器 API（ADR-030-24）
 
+> [R14 错误处理修订](readability/errors.md) 更新了默认分配、显式分配器、克隆和输出的目标签名。下文保留旧方案供迁移对照，冲突处以 R14 提案为准。
+
 状态：v0.3.0 设计提案，未实现。基线 [1e60d77](https://github.com/UlinoyaPed/Vaqrin/commit/1e60d77426d2b8f16a4f284bde97b9077bfd800c) 的实际接口见[容器审查](collections-design.md)。以下默认构造、add、getOr、update 和 insertIfAbsent 均为新目标。沿用普通方法、owned 参数、闭包和现有错误传播。无需新增关键字、隐式插入下标或公开 Entry 借用类型。
 
 ## 1. 先看调用

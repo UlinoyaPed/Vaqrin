@@ -1,5 +1,7 @@
 # Vec 与标准包的日常操作（ADR-030-22）
 
+> [R14 错误处理修订](readability/errors.md) 更新了默认分配、显式分配器、克隆和输出的目标签名。下文保留旧方案供迁移对照，冲突处以 R14 提案为准。
+
 状态：v0.3.0 修订草案，Pending。基线为 `7fc2f400`。以下代码是验收目标。原始接口见 [Vec](../../stdlib/coll/vec.vqr)、[排序](../../stdlib/algo/order.vqr)、[迭代器](../../stdlib/iter/adapters.vqr)、[输入](../../stdlib/io/input.vqr) 和 [格式化](../../stdlib/fmt/fmt.vqr)。
 
 目标是让包含动态成绩表的 Student 能直接读入、排序、编号和输出。源表只在明确请求副本时才需要 Cloneable。以下示例故意不派生克隆能力。

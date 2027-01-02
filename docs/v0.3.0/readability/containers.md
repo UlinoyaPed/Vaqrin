@@ -6,7 +6,7 @@
 
 ## 希望用户第一次就能写出来
 
-以下是目标语法。P1102 保持 i64 计数、可恢复的输入与扩容错误、查询缺失取零。
+以下是目标语法。P1102 保持 i64 计数、可恢复的输入错误、[R14](errors.md) 的默认堆终止策略、查询缺失取零。
 
 ```vaqrin
 import (io, coll)
@@ -15,7 +15,7 @@ func main() !void {
     n, c := io.read<i64, i64>()!;
     freq := coll.i64Map<i64>();
     for _ in 0i64..n {
-        freq.add#(io.read<i64>()!, 1)!;
+        freq.add#(io.read<i64>()!, 1);
     }
 
     var answer: i64 = 0;
@@ -23,7 +23,7 @@ func main() !void {
         matches := freq.get(key - c)? orelse 0;
         answer += count * matches;
     }
-    io.println(answer)!;
+    io.println(answer);
 }
 ```
 
@@ -50,8 +50,8 @@ func main() !void {
 ### 四种需求分别怎么写
 
 ```vaqrin
-for score in scores { io.println(score)!; }
-for ref student in students { io.println(student.id)!; }
+for score in scores { io.println(score); }
+for ref student in students { io.println(student.id); }
 for ref# score in scores { score += 5; }
 for job in move jobs { execute(move job); }
 ```
@@ -60,7 +60,7 @@ for job in move jobs { execute(move job); }
 
 ```vaqrin
 for ref key, ref value in groups { inspect(key, value); }
-for ref key, ref# value in groups { value.push#(0)!; }
+for ref key, ref# value in groups { value.push#(0); }
 for _, ref# count in freq { count += 1; }
 ```
 
@@ -87,18 +87,18 @@ for _, ref# count in freq { count += 1; }
 
 | 用途 | 目标写法 | 约束 |
 | --- | --- | --- |
-| 创建 | `xs := coll.Vec<i32>(3, 1, 2)!;`、`counts := coll.HashMap<i64, i64>()!;` | 空容器显式给类型，非空仅在唯一可推导时省略。哈希策略初始化可能失败 |
+| 创建 | `xs := coll.Vec<i32>(3, 1, 2);`、`counts := coll.HashMap<i64, i64>();` | 空容器显式给类型，非空仅在唯一可推导时省略。无参 HashMap 要求启动时已取得安全种子 |
 | 成员判断 | `key in freq`、`x in seen`、`x in xs` | 返回 bool。Map 只查键，序列按相等关系线性查找，不消费或复制元素 |
 | 安全读取 | `xs.get(i)? orelse 0`、`freq.get(k)? orelse 0` | 默认值延迟求值，缺键不插入；不可复制元素用 getPtr |
 | 确定位置 | `xs[i] += 1;` | 序列边界检查；Map 没有缺键自动插入，不照搬 `freq[k]++` |
-| 统计 | `freq.add#(k, 1)!;` | 按 R06 处理缺键、扩容与受检整数溢出 |
-| 更新 | `old := freq.insert#(k, v)!;`、`removed := freq.remove#(k);` | 明确旧值类型、等价键替换及移交失败，不用布尔值模糊已存在与未写入 |
+| 统计 | `freq.add#(k, 1);` | 按 R06 处理缺键、扩容与受检整数溢出 |
+| 更新 | `old := freq.insert#(k, v);`、`removed := freq.remove#(k);` | 明确旧值类型、等价键替换及移交失败，不用布尔值模糊已存在与未写入 |
 | 查询 | `xs.any(x => x < 0)`、`xs.count(x => x >= 60)` | 借用参数；any 与 all 短路，空输入分别为 false 和 true，count 返回 usize |
 | 排序 | `xs.sort#();`、`rows.sortByKey#(s => s.id);` | 原地，无隐式克隆。稳定排序单独命名，取键次数不保证 |
 | 求和 | `scores.sum<i64>()` | 转换后累加，类型由调用点决定 |
-| 批量变换 | `ys := xs.filter(x => x > 0).map(x => x * 2).collectVec()!;` | 后续目标。中间惰性，终端收集显示分配失败；第一版仅支持按值的可复制输入和不可失败的回调 |
+| 批量变换 | `ys := xs.filter(x => x > 0).map(x => x * 2).collectVec();` | 后续目标。中间惰性，终端收集使用默认堆；第一版仅支持按值的可复制输入和不可失败的回调 |
 
-**管道的代价要可见。** 上例按源顺序先筛选当前元素再变换，不创建中间 Vec。创建管道时保存源借用或拥有游标，不能借用即将销毁的临时适配器。终端消耗管道，具名消费接收者按原规则写 `(move pipeline).collectVec()!`。上表的临时链须先验证新鲜接收者的交付规则；若不能直接交付，就先绑定并显式 move。回调捕获仍按既有规则，禁止延长借用、吞掉失败或为重试重复调用。收集失败时已发生的副作用不回滚，清理已收集前缀和剩余拥有值。可失败回调、并行化和通用借用管道另审。先交付普通循环，再拿同一任务和显式循环对比，不为每种容器复制一套链式方法。
+**管道的代价要可见。** 上例按源顺序先筛选当前元素再变换，不创建中间 Vec。创建管道时保存源借用或拥有游标，不能借用即将销毁的临时适配器。终端消耗管道，具名消费接收者按原规则写 `(move pipeline).collectVec()`。上表的临时链须先验证新鲜接收者的交付规则；若不能直接交付，就先绑定并显式 move。回调捕获仍按既有规则，禁止延长借用、吞掉失败或为重试重复调用。显式可恢复存储收集失败时已发生的副作用不回滚，清理已收集前缀和剩余拥有值。可失败回调、并行化和通用借用管道另审。先交付普通循环，再拿同一任务和显式循环对比，不为每种容器复制一套链式方法。
 
 ## 分阶段实现
 
